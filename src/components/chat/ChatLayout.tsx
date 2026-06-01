@@ -132,15 +132,6 @@ export function ChatLayout() {
       return
     }
 
-    getLatestMessagePerConversation().then(msgs => {
-      const convs = msgs.map(m => ({
-        contactPubkey: m.conversationId,
-        lastMessage: m,
-        unreadCount: 0
-      }))
-      setConversations(convs)
-    })
-
     const client = new NostrClient(relays)
     clientRef.current = client
 
@@ -159,15 +150,41 @@ export function ChatLayout() {
     // S31: subscribeToMessages è async (attende ensureRelay + _onauth su tutti i
     // relay prima della REQ). Flag cancelled: se il cleanup gira prima che la
     // Promise si risolva, la subscription appena creata viene chiusa subito.
+    //
+    // Carica il DB prima di aprire la subscription per calcolare il `since` corretto:
+    // - DB popolato → solo delta dall'ultimo messaggio noto (buffer 5 min per sicurezza)
+    // - DB vuoto (primo avvio o storage cancellata) → 6 mesi di storia
+    // Questo evita di perdere messaggi storici se l'IndexedDB è integra e permette
+    // di recuperare il massimo possibile se invece è stata svuotata.
     let cancelled = false
-    client.subscribeToMessages(publicKey, onEventStable).then((sub) => {
-      if (cancelled) {
-        sub.close()
-        return
-      }
-      subRef.current = sub
-    }).catch((err) => {
-      console.warn('[ChatLayout] apertura subscription fallita:', err)
+    getLatestMessagePerConversation().then(msgs => {
+      const convs = msgs.map(m => ({
+        contactPubkey: m.conversationId,
+        lastMessage: m,
+        unreadCount: 0
+      }))
+      setConversations(convs)
+
+      if (cancelled) return
+
+      const latestTs = msgs.reduce(
+        (max, m) => Math.max(max, m.lastMessage?.createdAt ?? 0), 0
+      )
+      const since = latestTs > 0
+        ? latestTs - 300
+        : Math.floor(Date.now() / 1000) - 180 * 24 * 60 * 60
+
+      console.debug('[ChatLayout] since calcolato:', new Date(since * 1000).toISOString())
+
+      client.subscribeToMessages(publicKey, onEventStable, since).then((sub) => {
+        if (cancelled) {
+          sub.close()
+          return
+        }
+        subRef.current = sub
+      }).catch((err) => {
+        console.warn('[ChatLayout] apertura subscription fallita:', err)
+      })
     })
 
     if (privateKey) {
@@ -212,7 +229,11 @@ export function ChatLayout() {
       subRef.current = null
       cancelledReopen = false
 
-      clientRef.current.subscribeToMessages(publicKey, onEventStable).then((sub) => {
+      // Per la recovery in foreground usiamo un since recente (30 min fa):
+      // vogliamo solo recuperare i messaggi arrivati mentre eravamo in background,
+      // non ri-scaricare tutta la storia (già in IndexedDB).
+      const sinceRecovery = Math.floor(Date.now() / 1000) - 30 * 60
+      clientRef.current.subscribeToMessages(publicKey, onEventStable, sinceRecovery).then((sub) => {
         if (cancelledReopen) { sub.close(); return }
         subRef.current = sub
         console.debug('[ChatLayout] subscription riaperta dopo foreground')
