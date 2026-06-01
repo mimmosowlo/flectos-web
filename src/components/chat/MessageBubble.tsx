@@ -167,7 +167,7 @@ export function MessageBubble({ message, onForward, onDelete }: Props) {
                       {children}
                     </a>
                   ),
-                  code: ({ inline, children, ...props }: { inline?: boolean; children?: React.ReactNode; [key: string]: unknown }) =>
+                  code: ({ inline, children, ...props }: { inline?: boolean; children?: React.ReactNode }) =>
                     inline ? (
                       <code
                         className={`px-1 py-0.5 rounded text-xs font-mono ${
