@@ -1,0 +1,164 @@
+import { useState, useRef } from 'react'
+import { VoiceRecorder } from './VoiceRecorder'
+import { uploadFileAny } from '../../lib/nostr/nip96'
+import { useAuthStore } from '../../store/authStore'
+
+const NIP96_SERVER = 'https://nostr.build/api/v2/upload/files'
+
+// Tipi di file accettati per gli allegati
+const ACCEPTED_FILE_TYPES = 'image/*,video/*,audio/*,.pdf,.txt,.doc,.docx,.zip'
+
+// Determina il mediaType da un File
+function getMediaType(file: File): 'image' | 'audio' | 'video' | 'file' {
+  if (file.type.startsWith('image/')) return 'image'
+  if (file.type.startsWith('audio/')) return 'audio'
+  if (file.type.startsWith('video/')) return 'video'
+  return 'file'
+}
+
+interface Props {
+  onSend: (text: string) => void
+  onSendMedia?: (url: string, mediaType: 'image' | 'audio' | 'video' | 'file') => void
+  disabled?: boolean
+}
+
+export function MessageInput({ onSend, onSendMedia, disabled }: Props) {
+  const { privateKey, loginMethod } = useAuthStore()
+  const [text, setText] = useState('')
+  const [uploading, setUploading] = useState(false)
+  const [uploadError, setUploadError] = useState<string | null>(null)
+  const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const fileInputRef = useRef<HTMLInputElement>(null)
+
+  const canUpload = loginMethod === 'nip07' || !!privateKey
+
+  const handleSend = () => {
+    const t = text.trim()
+    if (!t) return
+    onSend(t)
+    setText('')
+    if (textareaRef.current) {
+      textareaRef.current.style.height = '42px'
+    }
+    if (window.innerWidth >= 768) {
+      textareaRef.current?.focus()
+    }
+  }
+
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault()
+      handleSend()
+    }
+  }
+
+  const handleChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
+    setText(e.target.value)
+    const el = e.target
+    el.style.height = 'auto'
+    el.style.height = Math.min(el.scrollHeight, 128) + 'px'
+  }
+
+  // Logica upload condivisa da VoiceRecorder e file picker
+  const handleUploadFile = async (file: File) => {
+    if (!canUpload) return
+    setUploading(true)
+    setUploadError(null)
+    try {
+      const url = await uploadFileAny(file, NIP96_SERVER, privateKey, loginMethod)
+      const mediaType = getMediaType(file)
+      if (onSendMedia) {
+        onSendMedia(url, mediaType)
+      } else {
+        onSend(url)
+      }
+    } catch (e) {
+      const label = getMediaType(file) === 'audio' ? 'audio' : 'allegato'
+      setUploadError(`Upload ${label} fallito. Riprova.`)
+      console.error('NIP-96 upload error:', e)
+    } finally {
+      setUploading(false)
+    }
+  }
+
+  const handleRecordingComplete = (file: File) => handleUploadFile(file)
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+    // Reset input per poter selezionare lo stesso file due volte
+    e.target.value = ''
+    handleUploadFile(file)
+  }
+
+  return (
+    <div
+      className="px-4 py-3 bg-white dark:bg-amoled-surface border-t border-gray-200 dark:border-amoled-border flex flex-col gap-1 shrink-0"
+      style={{ paddingBottom: 'calc(0.75rem + env(safe-area-inset-bottom, 0px))' }}
+    >
+      {uploadError && (
+        <p className="text-xs text-red-500 dark:text-red-400 px-1">{uploadError}</p>
+      )}
+      <div className="flex items-end gap-2">
+        {/* Input file nascosto */}
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept={ACCEPTED_FILE_TYPES}
+          className="hidden"
+          onChange={handleFileChange}
+          disabled={disabled || uploading || !canUpload}
+        />
+
+        {/* Bottone allegato */}
+        <button
+          onClick={() => fileInputRef.current?.click()}
+          disabled={disabled || uploading || !canUpload}
+          className="w-10 h-10 rounded-full bg-gray-100 dark:bg-amoled-elevated text-gray-500 dark:text-gray-400 flex items-center justify-center hover:bg-gray-200 dark:hover:bg-amoled-muted transition-colors disabled:opacity-40 shrink-0"
+          aria-label="Allega file"
+          title="Allega file"
+        >
+          📎
+        </button>
+
+        <textarea
+          ref={textareaRef}
+          value={text}
+          onChange={handleChange}
+          onKeyDown={handleKeyDown}
+          rows={1}
+          placeholder={disabled ? 'Login con nsec per inviare messaggi' : 'Scrivi un messaggio…'}
+          disabled={disabled || uploading}
+          className="
+            flex-1 resize-none rounded-xl border border-gray-200 dark:border-amoled-border
+            px-4 py-2.5 text-sm
+            bg-white dark:bg-amoled-elevated
+            text-gray-900 dark:text-gray-100
+            placeholder:text-gray-400 dark:placeholder:text-gray-600
+            focus:outline-none focus:ring-2 focus:ring-primary
+            disabled:bg-gray-50 dark:disabled:bg-amoled-muted disabled:text-gray-400 dark:disabled:text-gray-600
+            overflow-y-auto
+          "
+          style={{ height: '42px', maxHeight: '128px' }}
+        />
+
+        {uploading ? (
+          <div className="w-10 h-10 flex items-center justify-center text-gray-400 text-xs animate-pulse shrink-0">
+            ⏳
+          </div>
+        ) : (
+          <VoiceRecorder onRecordingComplete={handleRecordingComplete} />
+        )}
+
+        <button
+          onClick={handleSend}
+          disabled={disabled || !text.trim() || uploading}
+          className="w-10 h-10 rounded-full bg-primary dark:bg-purple-800 text-white flex items-center justify-center hover:bg-primary-light dark:hover:bg-purple-700 transition-colors disabled:opacity-40 shrink-0"
+          aria-label="Invia"
+        >
+          ➤
+        </button>
+      </div>
+    </div>
+  )
+}

@@ -1,0 +1,397 @@
+import { useEffect, useRef, useState } from 'react'
+import { useAuthStore } from '../../store/authStore'
+import { useRelayStore } from '../../store/relayStore'
+import { useChatStore } from '../../store/chatStore'
+import { useRelayStatusStore } from '../../store/relayStatusStore'
+import { useNotificationStore } from '../../store/notificationStore'
+import { NostrClient } from '../../lib/nostr/client'
+import { unwrapGiftWrapAny } from '../../lib/nostr/nip17'
+import { RelayMonitor } from '../../lib/nostr/relayMonitor'
+import { saveMessage, getLatestMessagePerConversation } from '../../lib/db/database'
+import { showMessageNotification, shortPubkey } from '../../lib/notifications/notificationManager'
+import { ConversationList } from './ConversationList'
+import { ChatWindow } from './ChatWindow'
+import { NewChatModal } from './NewChatModal'
+import { IdentityPanel } from '../auth/IdentityPanel'
+import { SettingsPanel } from '../settings/SettingsPanel'
+import { SearchPanel } from '../search/SearchPanel'
+import { ThemeToggle } from '../ui/ThemeToggle'
+import { RelayStatusBar } from '../ui/RelayStatusBar'
+import { DebugPanel } from '../debug/DebugPanel'
+import { RestoreKeyBanner } from '../auth/RestoreKeyBanner'
+import { InstallBanner } from '../ui/InstallBanner'
+import { NotificationBanner } from '../ui/NotificationBanner'
+import { hexToBytes } from '@noble/hashes/utils'
+import { useNotifications } from '../../hooks/useNotifications'
+import { useProfileStore } from '../../store/profileStore'
+import logoSvg from '../../assets/logo.svg'
+import type { Event } from 'nostr-tools'
+import type { DecryptedMessage } from '../../types/nostr'
+
+export function ChatLayout() {
+  const { publicKey, privateKey, loginMethod, needsPrivateKey } = useAuthStore()
+  const relays = useRelayStore((s) => s.relays)
+  const {
+    addMessage, setConversations, activeConversation,
+    setActiveConversation, clearActiveConversation, upsertConversation,
+    markConversationRead
+  } = useChatStore()
+  const { setStatus, clearAll } = useRelayStatusStore()
+  const { enabled: notificationsEnabled } = useNotificationStore()
+  useNotifications() // sincronizza permissionStatus da Notification.permission ad ogni mount
+
+  const clientRef = useRef<NostrClient | null>(null)
+  const subRef = useRef<{ close: () => void } | null>(null)
+  const monitorRef = useRef<RelayMonitor | null>(null)
+
+  // S31 FIX RICEZIONE LIVE: onEvent come ref stabile invece di useCallback.
+  // Problema precedente: useCallback ricreava onEvent quando cambiavano le sue
+  // dipendenze (notificationsEnabled, addMessage, ecc.), ma il useEffect non aveva
+  // onEvent nelle sue deps (rimossa in S17 per evitare loop) → la subscription
+  // continuava a chiamare la versione stale con closure obsoleta → messaggi live
+  // non elaborati correttamente finché non si ricaricava la pagina.
+  // Soluzione: ref aggiornato ad ogni render, wrapper stabile passato alla subscription.
+  const onEventRef = useRef<(event: Event) => void>(() => {})
+  const onEventStable = useRef((event: Event) => onEventRef.current(event)).current
+
+  const [showNewChat, setShowNewChat] = useState(false)
+  const [showIdentity, setShowIdentity] = useState(false)
+  const [showSettings, setShowSettings] = useState(false)
+  const [showSidebar, setShowSidebar] = useState(true)
+  const [showSearch, setShowSearch] = useState(false)
+  const [showDebug, setShowDebug] = useState(false)
+
+  // Sessione 27: click sulla notifica → naviga alla conversazione
+  // handler: EventListener evita il conflitto di tipo tra nostr-tools Event e DOM Event (TS2352/TS2769 fix)
+  // Il doppio cast via unknown è necessario perché TypeScript non permette la conversione diretta
+  // da nostr-tools Event a CustomEvent DOM.
+  useEffect(() => {
+    const handler: EventListener = (e) => {
+      const { conversationId } = (e as unknown as CustomEvent<{ conversationId: string }>).detail
+      // Fix SEC-11: valida che conversationId sia una pubkey hex valida prima
+      // di aggiornare lo stato — previene injection via CustomEvent da script esterni.
+      if (!/^[0-9a-f]{64}$/.test(conversationId)) return
+      setActiveConversation(conversationId)
+      setShowSidebar(false)
+    }
+    window.addEventListener('nostr:open-conversation', handler)
+    return () => window.removeEventListener('nostr:open-conversation', handler)
+  }, [setActiveConversation])
+
+  // Aggiorna il ref ad ogni render — vede sempre lo state corrente
+  onEventRef.current = async (event: Event) => {
+    if (!privateKey && loginMethod !== 'nip07') {
+      console.warn('[onEvent] nessuna chiave disponibile — evento ignorato')
+      return
+    }
+    try {
+      console.debug('[onEvent] tentativo unwrap — event.id:', event.id.slice(0, 8))
+      const { content, senderPubkey, createdAt } = await unwrapGiftWrapAny(event, privateKey, loginMethod ?? 'generated')
+      console.debug('[onEvent] unwrap ok — sender:', senderPubkey.slice(0, 8), 'content:', content.slice(0, 20))
+
+      const isOwn = senderPubkey === publicKey
+      const conversationId = isOwn
+        ? (event.tags.find(t => t[0] === 'intended')?.[1] ?? senderPubkey)
+        : senderPubkey
+
+      const msg: DecryptedMessage = {
+        id: event.id,
+        conversationId,
+        senderPubkey,
+        content,
+        createdAt,
+        isOwn
+      }
+      await saveMessage(msg)
+      addMessage(msg)
+      upsertConversation(msg)
+
+      // Sessione 27: notifica browser se finestra non in focus e messaggio non proprio
+      if (notificationsEnabled && !isOwn && !document.hasFocus()) {
+        const profile = useProfileStore.getState().getProfile(senderPubkey)
+        const displayName = profile?.display_name || profile?.name || shortPubkey(senderPubkey)
+        showMessageNotification({
+          senderPubkey,
+          displayName,
+          messagePreview: content,
+          conversationId,
+        })
+      }
+    } catch (e) {
+      console.debug('[onEvent] unwrap fallito (evento non per noi o corrotto):', e)
+    }
+  }
+
+  useEffect(() => {
+    if (!publicKey) return
+
+    // BUG-25 FIX (S25): non aprire la subscription finché la chiave privata
+    // non è disponibile per i login che la richiedono.
+    if (loginMethod !== 'nip07' && !privateKey) {
+      console.debug('[ChatLayout] in attesa della chiave privata — subscription sospesa')
+      return
+    }
+
+    getLatestMessagePerConversation().then(msgs => {
+      const convs = msgs.map(m => ({
+        contactPubkey: m.conversationId,
+        lastMessage: m,
+        unreadCount: 0
+      }))
+      setConversations(convs)
+    })
+
+    const client = new NostrClient(relays)
+    clientRef.current = client
+
+    if (privateKey) {
+      client.setKeys(hexToBytes(privateKey), publicKey)
+    } else if (loginMethod === 'nip07') {
+      client.enableNip07Auth()
+    }
+
+    const monitor = new RelayMonitor(setStatus)
+    monitor.watch(relays)
+    monitorRef.current = monitor
+
+    console.debug('[ChatLayout] apertura subscription per', publicKey.slice(0, 8))
+
+    // S31: subscribeToMessages è async (attende ensureRelay + _onauth su tutti i
+    // relay prima della REQ). Flag cancelled: se il cleanup gira prima che la
+    // Promise si risolva, la subscription appena creata viene chiusa subito.
+    let cancelled = false
+    client.subscribeToMessages(publicKey, onEventStable).then((sub) => {
+      if (cancelled) {
+        sub.close()
+        return
+      }
+      subRef.current = sub
+    }).catch((err) => {
+      console.warn('[ChatLayout] apertura subscription fallita:', err)
+    })
+
+    if (privateKey) {
+      client.publishDmRelayList(privateKey).catch(err =>
+        console.warn('kind:10050 update failed:', err)
+      )
+    } else if (loginMethod === 'nip07') {
+      client.publishDmRelayListNip07().catch(err =>
+        console.warn('kind:10050 (NIP-07) update failed:', err)
+      )
+    }
+
+    return () => {
+      console.debug('[ChatLayout] cleanup subscription per', publicKey.slice(0, 8))
+      cancelled = true
+      subRef.current?.close()
+      client.close()
+      monitor.stopAll()
+      clearAll()
+      clientRef.current = null
+      subRef.current = null
+      monitorRef.current = null
+    }
+  }, [relays, publicKey, privateKey, loginMethod]) // eslint-disable-line
+
+  // S35: Foreground recovery — riapre la subscription quando la pagina
+  // torna visibile dopo essere stata in background.
+  // I browser possono sospendere/chiudere i WebSocket inattivi in background.
+  // SimplePool non gestisce la riconnessione autonoma: la subscription
+  // diventa "fantasma" (nessun errore, zero messaggi live).
+  // Strategia: al visibilitychange visible, chiudi sub corrente e riaprila.
+  useEffect(() => {
+    let cancelledReopen = false
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState !== 'visible') return
+      if (!clientRef.current || !publicKey) return
+      if (loginMethod !== 'nip07' && !privateKey) return
+
+      console.debug('[ChatLayout] foreground recovery — riapertura subscription')
+      subRef.current?.close()
+      subRef.current = null
+      cancelledReopen = false
+
+      clientRef.current.subscribeToMessages(publicKey, onEventStable).then((sub) => {
+        if (cancelledReopen) { sub.close(); return }
+        subRef.current = sub
+        console.debug('[ChatLayout] subscription riaperta dopo foreground')
+      }).catch((err) => {
+        console.warn('[ChatLayout] foreground recovery fallita:', err)
+      })
+    }
+
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+    return () => {
+      cancelledReopen = true
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
+    }
+  }, [publicKey, privateKey, loginMethod, onEventStable]) // eslint-disable-line
+
+  const handleStartChat = (pubkey: string) => {
+    setShowNewChat(false)
+    setActiveConversation(pubkey)
+    markConversationRead(pubkey)
+    setShowSidebar(false)
+  }
+
+  const handleSelectConversation = (pubkey: string) => {
+    setActiveConversation(pubkey)
+    markConversationRead(pubkey)
+    setShowSidebar(false)
+  }
+
+  const handleBackToList = () => {
+    setShowSidebar(true)
+    clearActiveConversation()
+  }
+
+  const handleSelectResult = (pubkey: string) => {
+    setActiveConversation(pubkey)
+    setShowSearch(false)
+    setShowSidebar(false)
+  }
+
+  return (
+    <div className="flex h-[100dvh] overflow-hidden bg-gray-50 dark:bg-amoled-bg dark:text-gray-100">
+
+      {needsPrivateKey && <RestoreKeyBanner />}
+
+      {/* SIDEBAR */}
+      <aside
+        className={`
+          flex flex-col
+          bg-white dark:bg-amoled-surface
+          border-r border-gray-200 dark:border-amoled-border
+          w-full md:w-80 shrink-0
+          ${showSidebar ? 'flex' : 'hidden md:flex'}
+        `}
+      >
+        <div className="px-4 py-3 border-b border-gray-100 dark:border-amoled-border bg-white dark:bg-amoled-surface">
+          {/* Riga 1: logo + titolo | bottoni azione */}
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2 min-w-0">
+              <img src={logoSvg} alt="Flectos" className="w-7 h-7 shrink-0" />
+              <h1 className="font-semibold text-gray-900 dark:text-gray-100 text-sm truncate">FLECTOS</h1>
+            </div>
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                onClick={() => setShowSettings(true)}
+                title="Impostazioni"
+                className="w-8 h-8 rounded-lg text-gray-500 dark:text-gray-400 text-sm flex items-center justify-center hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors"
+              >
+                ⚙️
+              </button>
+              <button
+                onClick={() => setShowSearch(true)}
+                title="Cerca nei messaggi"
+                className="w-8 h-8 rounded-lg text-gray-500 dark:text-gray-400 text-sm flex items-center justify-center hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors"
+              >
+                🔍
+              </button>
+              <button
+                onClick={() => setShowIdentity(true)}
+                title="La mia identità"
+                className="w-8 h-8 rounded-lg text-gray-500 dark:text-gray-400 text-sm flex items-center justify-center hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors"
+              >
+                🪪
+              </button>
+              {import.meta.env.DEV && (
+                <button
+                  onClick={() => setShowDebug(true)}
+                  title="Debug ricezione"
+                  className="w-8 h-8 rounded-lg text-gray-500 dark:text-gray-400 text-sm flex items-center justify-center hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors"
+                >
+                  🐞
+                </button>
+              )}
+              <ThemeToggle />
+              <button
+                onClick={() => setShowNewChat(true)}
+                title="Nuova conversazione"
+                className="hidden md:flex w-8 h-8 rounded-lg bg-purple-600 text-white text-lg items-center justify-center hover:bg-purple-700 transition-colors leading-none"
+              >
+                +
+              </button>
+            </div>
+          </div>
+          {/* Riga 2: stato relay */}
+          <div className="mt-2">
+            <RelayStatusBar />
+          </div>
+        </div>
+
+        <div className="flex-1 overflow-hidden flex flex-col min-h-0">
+          {/* Sessione 26: banner installazione PWA */}
+          <InstallBanner />
+          {/* Sessione 27: banner permesso notifiche (solo se status === 'default') */}
+          <NotificationBanner />
+          {showSearch ? (
+            <SearchPanel
+              onSelectResult={handleSelectResult}
+              onClose={() => setShowSearch(false)}
+            />
+          ) : (
+            <ConversationList onSelect={handleSelectConversation} nostrClient={clientRef.current} />
+          )}
+        </div>
+      </aside>
+
+      {/* AREA CHAT */}
+      <main
+        className={`
+          flex-1 flex flex-col min-w-0
+          ${showSidebar ? 'hidden md:flex' : 'flex'}
+        `}
+      >
+        {activeConversation ? (
+          <ChatWindow
+            contactPubkey={activeConversation}
+            nostrClient={clientRef.current}
+            onBack={handleBackToList}
+          />
+        ) : (
+          <div className="flex-1 flex items-center justify-center bg-gray-50 dark:bg-amoled-bg text-gray-400 dark:text-gray-600">
+            <div className="text-center space-y-3 px-6">
+              <div className="text-5xl">💬</div>
+              <p className="font-medium text-gray-600 dark:text-gray-400">Nessuna conversazione aperta</p>
+              <p className="text-sm text-gray-400 dark:text-gray-600">
+                Seleziona una chat dalla lista o iniziane una nuova.
+              </p>
+              <button
+                onClick={() => setShowNewChat(true)}
+                className="mt-2 px-5 py-2 bg-purple-600 text-white rounded-xl text-sm hover:bg-purple-700 transition-colors font-medium"
+              >
+                Nuova chat
+              </button>
+            </div>
+          </div>
+        )}
+      </main>
+
+      {(!activeConversation || showSidebar) && (
+        <button
+          onClick={() => setShowNewChat(true)}
+          title="Nuova conversazione"
+          aria-label="Avvia nuova conversazione"
+          className="fixed bottom-6 right-4 z-40 w-14 h-14 rounded-full bg-purple-600 hover:bg-purple-700 active:bg-purple-800 text-white text-2xl flex items-center justify-center shadow-lg shadow-purple-600/30 transition-all duration-200 hover:scale-105 active:scale-95 md:hidden"
+        >
+          +
+        </button>
+      )}
+
+      {showNewChat && (
+        <NewChatModal onClose={() => setShowNewChat(false)} onStart={handleStartChat} />
+      )}
+      {showIdentity && (
+        <IdentityPanel onClose={() => setShowIdentity(false)} />
+      )}
+      {showSettings && (
+        <SettingsPanel onClose={() => setShowSettings(false)} />
+      )}
+      {showDebug && (
+        <DebugPanel onClose={() => setShowDebug(false)} />
+      )}
+    </div>
+  )
+}

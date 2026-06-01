@@ -1,0 +1,45 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  * { box-sizing: border-box; }
+
+  html, body, #root {
+    height: 100%;
+    /* dvh: dynamic viewport height — si aggiorna quando la tastiera Android appare/sparisce */
+    /* Fallback a 100% per browser vecchi che non supportano dvh */
+    height: 100dvh;
+    margin: 0;
+    overflow: hidden;
+  }
+
+  body {
+    font-family: 'Inter', system-ui, sans-serif;
+    background: #F9FAFB;
+    color: #111827;
+    -webkit-font-smoothing: antialiased;
+    /* Evita il bounce su iOS e il pull-to-refresh accidentale su Android */
+    overscroll-behavior: none;
+  }
+}
+
+/* Dark mode: highlight termine di ricerca */
+.dark mark {
+  background-color: #7c3aed40;
+  color: #c4b5fd;
+  border-radius: 2px;
+}
+
+/* Scrollbar sottile su AMOLED */
+.dark ::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+.dark ::-webkit-scrollbar-track {
+  background: transparent;
+}
+.dark ::-webkit-scrollbar-thumb {
+  background: #1f1f1f;
+  border-radius: 2px;
+}

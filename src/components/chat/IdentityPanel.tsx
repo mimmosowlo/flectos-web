@@ -1,0 +1,105 @@
+import { useState } from 'react'
+import { useAuthStore } from '../../store/authStore'
+import { nip19 } from 'nostr-tools'
+import { exportToNsec } from '../../lib/crypto/keys'
+
+interface Props {
+  onClose: () => void
+}
+
+export function IdentityPanel({ onClose }: Props) {
+  const { publicKey, privateKey, loginMethod, logout } = useAuthStore()
+  const [copied, setCopied] = useState<'npub' | 'nsec' | null>(null)
+  const [showNsec, setShowNsec] = useState(false)
+
+  const npub = publicKey ? nip19.npubEncode(publicKey) : ''
+  const nsec = privateKey ? exportToNsec(privateKey) : null
+
+  const copy = async (text: string, type: 'npub' | 'nsec') => {
+    await navigator.clipboard.writeText(text)
+    setCopied(type)
+    setTimeout(() => setCopied(null), 2000)
+  }
+
+  return (
+    <div
+      className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4"
+      onClick={onClose}
+    >
+      <div
+        className="bg-white rounded-2xl shadow-xl w-full max-w-sm p-6 space-y-5"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between">
+          <h3 className="text-lg font-semibold text-gray-900">La mia identità</h3>
+          <button onClick={onClose} className="text-gray-400 hover:text-gray-600 text-xl leading-none">✕</button>
+        </div>
+
+        {/* Avatar placeholder */}
+        <div className="flex flex-col items-center gap-2 py-2">
+          <div className="w-16 h-16 rounded-full bg-purple-100 text-primary text-2xl flex items-center justify-center">
+            🧑
+          </div>
+          <span className="text-xs text-gray-500">
+            Login via {loginMethod === 'generated' ? 'chiave generata' : loginMethod === 'nsec' ? 'nsec importato' : 'estensione NIP-07'}
+          </span>
+        </div>
+
+        {/* npub — da condividere */}
+        <div className="space-y-1">
+          <label className="text-xs font-medium text-gray-500 uppercase tracking-wide">
+            Chiave pubblica (npub) — condividila con chi vuole scriverti
+          </label>
+          <div className="flex gap-2">
+            <code className="flex-1 bg-gray-50 border border-gray-200 rounded-lg px-3 py-2 text-xs break-all text-gray-800">
+              {npub}
+            </code>
+            <button
+              onClick={() => copy(npub, 'npub')}
+              className="shrink-0 px-3 py-2 bg-primary text-white text-xs rounded-lg hover:bg-primary-light transition-colors"
+            >
+              {copied === 'npub' ? '✓' : 'Copia'}
+            </button>
+          </div>
+        </div>
+
+        {/* nsec — solo se disponibile */}
+        {nsec && (
+          <div className="space-y-1">
+            <label className="text-xs font-medium text-gray-500 uppercase tracking-wide">
+              Chiave privata (nsec) — non condividere mai
+            </label>
+            <div className="flex gap-2">
+              <code className="flex-1 bg-red-50 border border-red-200 rounded-lg px-3 py-2 text-xs break-all text-red-800">
+                {showNsec ? nsec : '••••••••••••••••••••••••••••••••'}
+              </code>
+              <div className="flex flex-col gap-1">
+                <button
+                  onClick={() => setShowNsec(v => !v)}
+                  className="shrink-0 px-3 py-1 bg-gray-100 text-gray-600 text-xs rounded-lg hover:bg-gray-200 transition-colors"
+                >
+                  {showNsec ? 'Nascondi' : 'Mostra'}
+                </button>
+                <button
+                  onClick={() => copy(nsec, 'nsec')}
+                  className="shrink-0 px-3 py-1 bg-red-100 text-red-700 text-xs rounded-lg hover:bg-red-200 transition-colors"
+                >
+                  {copied === 'nsec' ? '✓' : 'Copia'}
+                </button>
+              </div>
+            </div>
+            <p className="text-xs text-red-500">⚠️ Salva questa chiave: non è memorizzata sul dispositivo.</p>
+          </div>
+        )}
+
+        {/* Logout */}
+        <button
+          onClick={() => { logout(); onClose() }}
+          className="w-full py-2.5 border border-gray-200 rounded-xl text-sm text-gray-600 hover:bg-gray-50 transition-colors"
+        >
+          Esci (logout)
+        </button>
+      </div>
+    </div>
+  )
+}
