@@ -168,7 +168,7 @@ export function ChatLayout() {
       if (cancelled) return
 
       const latestTs = msgs.reduce(
-        (max, m) => Math.max(max, m.lastMessage?.createdAt ?? 0), 0
+        (max, m) => Math.max(max, m.createdAt), 0
       )
       const since = latestTs > 0
         ? latestTs - 300
