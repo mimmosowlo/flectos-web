@@ -1,13 +1,17 @@
 import { useEffect, useRef, useState } from 'react'
 import { useChatStore } from '../../store/chatStore'
 import { useAuthStore } from '../../store/authStore'
+import { useProfileStore } from '../../store/profileStore'
+import { useNicknameStore } from '../../store/nicknameStore'
 import { nip19 } from 'nostr-tools'
 import { MessageBubble } from './MessageBubble'
 import { MessageInput } from './MessageInput'
-import { getMessagesByConversation, saveMessage } from '../../lib/db/database'
+import { getMessagesByConversation, saveMessage, deleteMessageById } from '../../lib/db/database'
 import { createGiftWrapsAny } from '../../lib/nostr/nip17'
 import { useProfile } from '../../hooks/useProfile'
 import { Avatar } from '../ui/Avatar'
+import { format, isSameDay } from 'date-fns'
+import { it } from 'date-fns/locale'
 import type { NostrClient } from '../../lib/nostr/client'
 import type { DecryptedMessage } from '../../types/nostr'
 
@@ -17,21 +21,59 @@ interface Props {
   onBack?: () => void
 }
 
+function DateSeparator({ timestamp }: { timestamp: number }) {
+  const date = new Date(timestamp * 1000)
+  const today = new Date()
+  const yesterday = new Date()
+  yesterday.setDate(today.getDate() - 1)
+
+  let label: string
+  if (isSameDay(date, today)) label = 'Oggi'
+  else if (isSameDay(date, yesterday)) label = 'Ieri'
+  else label = format(date, 'EEEE d MMMM yyyy', { locale: it })
+
+  return (
+    <div className="flex items-center gap-3 my-3">
+      <div className="flex-1 h-px bg-gray-200 dark:bg-amoled-border" />
+      <span className="text-[11px] font-medium text-gray-400 dark:text-gray-600 capitalize">{label}</span>
+      <div className="flex-1 h-px bg-gray-200 dark:bg-amoled-border" />
+    </div>
+  )
+}
+
 export function ChatWindow({ contactPubkey, nostrClient, onBack }: Props) {
   const { publicKey, privateKey, loginMethod } = useAuthStore()
-  const { messages, addMessage, upsertConversation } = useChatStore()
+  const { messages, addMessage, upsertConversation, removeMessage, conversations } = useChatStore()
+  const { getProfile } = useProfileStore()
+  const { getNickname, setNickname } = useNicknameStore()
   const [loading, setLoading] = useState(true)
   const [sendError, setSendError] = useState<string | null>(null)
+  const [editingNickname, setEditingNickname] = useState(false)
+  const [nicknameInput, setNicknameInput] = useState('')
+  const [forwardContent, setForwardContent] = useState<string | null>(null)
+  const [forwardToast, setForwardToast] = useState(false)
+  const [isAtBottom, setIsAtBottom] = useState(true)
   const bottomRef = useRef<HTMLDivElement>(null)
 
   const profile = useProfile(contactPubkey, nostrClient)
 
   const convMessages = messages[contactPubkey] ?? []
   const npub = nip19.npubEncode(contactPubkey)
-  const displayName =
+  const nickname = getNickname(contactPubkey)
+  const effectiveName =
+    nickname ||
     profile?.display_name ||
     profile?.name ||
     contactPubkey.slice(0, 8) + '…' + contactPubkey.slice(-4)
+
+  // Reset UI state locale al cambio di conversazione (il componente viene riusato,
+  // non rimontato, quindi il modal di inoltro o il nick editor resterebbero aperti)
+  useEffect(() => {
+    setForwardContent(null)
+    setEditingNickname(false)
+    setSendError(null)
+    setIsAtBottom(true)
+  }, [contactPubkey])
 
   useEffect(() => {
     if ((messages[contactPubkey]?.length ?? 0) > 0) {
@@ -45,19 +87,24 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack }: Props) {
     })
   }, [contactPubkey]) // eslint-disable-line
 
-  // FIX S32 BUG SCROLL — due effect separati:
-  // 1) Quando il caricamento finisce → scroll istantaneo all'ultimo messaggio
-  //    (behavior: 'instant' perché l'utente sta aprendo la chat, non serve animazione)
-  // 2) Quando arriva un nuovo messaggio live → scroll smooth (UX WhatsApp-style)
+  // Scroll istantaneo al caricamento iniziale
   useEffect(() => {
     if (loading) return
     bottomRef.current?.scrollIntoView({ behavior: 'instant' })
   }, [loading])
 
+  // Scroll smooth ai nuovi messaggi, solo se già in fondo
   useEffect(() => {
     if (loading) return
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
+    if (isAtBottom) {
+      bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
+    }
   }, [convMessages.length]) // eslint-disable-line
+
+  const handleScroll = (e: React.UIEvent<HTMLDivElement>) => {
+    const el = e.currentTarget
+    setIsAtBottom(el.scrollHeight - el.scrollTop - el.clientHeight < 80)
+  }
 
   const persistAndDispatch = async (msg: DecryptedMessage) => {
     await saveMessage(msg)
@@ -65,17 +112,24 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack }: Props) {
     upsertConversation(msg)
   }
 
+  const sendToContact = async (text: string, targetPubkey: string) => {
+    if ((!privateKey && loginMethod !== 'nip07') || !nostrClient || !publicKey) return undefined
+    const { toRecipient, toSelf } = await createGiftWrapsAny(text, privateKey, publicKey, targetPubkey, loginMethod)
+    await Promise.all([
+      nostrClient.publish(toRecipient),
+      nostrClient.publish(toSelf)
+    ])
+    return toSelf
+  }
+
   const handleSend = async (text: string) => {
     if ((!privateKey && loginMethod !== 'nip07') || !nostrClient || !publicKey) return
     setSendError(null)
     try {
-      const { toRecipient, toSelf } = await createGiftWrapsAny(text, privateKey, publicKey, contactPubkey, loginMethod)
-      await Promise.all([
-        nostrClient.publish(toRecipient),
-        nostrClient.publish(toSelf)
-      ])
+      const toSelf = await sendToContact(text, contactPubkey)
+      if (!toSelf) return
       await persistAndDispatch({
-        id: toSelf.id,           // FIX S23 BUG-21: usa toSelf.id — è l'evento che torna dalla subscription
+        id: toSelf.id,
         conversationId: contactPubkey,
         senderPubkey: publicKey,
         content: text,
@@ -95,13 +149,10 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack }: Props) {
     if ((!privateKey && loginMethod !== 'nip07') || !nostrClient || !publicKey) return
     setSendError(null)
     try {
-      const { toRecipient, toSelf } = await createGiftWrapsAny(mediaUrl, privateKey, publicKey, contactPubkey, loginMethod)
-      await Promise.all([
-        nostrClient.publish(toRecipient),
-        nostrClient.publish(toSelf)
-      ])
+      const toSelf = await sendToContact(mediaUrl, contactPubkey)
+      if (!toSelf) return
       await persistAndDispatch({
-        id: toSelf.id,           // FIX S23 BUG-21: stessa correzione per i media
+        id: toSelf.id,
         conversationId: contactPubkey,
         senderPubkey: publicKey,
         content: '',
@@ -114,6 +165,68 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack }: Props) {
       setSendError('Invio media fallito. Controlla la connessione e riprova.')
       console.error('Invio media fallito:', e)
     }
+  }
+
+  const handleDeleteMessage = async (id: string) => {
+    await deleteMessageById(id)
+    removeMessage(id)
+  }
+
+  const handleForward = (content: string) => {
+    setForwardContent(content)
+  }
+
+  const handleSendForward = async (targetPubkey: string) => {
+    if (!forwardContent || !nostrClient || !publicKey) return
+    try {
+      const toSelf = await sendToContact(forwardContent, targetPubkey)
+      if (!toSelf) return
+      const msg: DecryptedMessage = {
+        id: toSelf.id,
+        conversationId: targetPubkey,
+        senderPubkey: publicKey,
+        content: forwardContent,
+        createdAt: Math.floor(Date.now() / 1000),
+        isOwn: true
+      }
+      await saveMessage(msg)
+      addMessage(msg)
+      upsertConversation(msg)
+      setForwardContent(null)
+      setForwardToast(true)
+      setTimeout(() => setForwardToast(false), 2500)
+    } catch (e) {
+      console.error('Inoltro fallito:', e)
+    }
+  }
+
+  const saveNickname = () => {
+    setNickname(contactPubkey, nicknameInput)
+    setEditingNickname(false)
+  }
+
+  const startEditNickname = () => {
+    setNicknameInput(nickname ?? '')
+    setEditingNickname(true)
+  }
+
+  // Inserisce separatori di data tra messaggi di giorni diversi
+  const messageNodes: React.ReactNode[] = []
+  let lastDateKey: string | null = null
+  for (const msg of convMessages) {
+    const dateKey = format(msg.createdAt * 1000, 'yyyy-MM-dd')
+    if (dateKey !== lastDateKey) {
+      lastDateKey = dateKey
+      messageNodes.push(<DateSeparator key={`date-${dateKey}`} timestamp={msg.createdAt} />)
+    }
+    messageNodes.push(
+      <MessageBubble
+        key={msg.id}
+        message={msg}
+        onForward={handleForward}
+        onDelete={handleDeleteMessage}
+      />
+    )
   }
 
   return (
@@ -137,29 +250,67 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack }: Props) {
           size="md"
         />
         <div className="flex-1 min-w-0">
-          <p className="text-sm font-semibold text-gray-900 dark:text-gray-100 truncate">{displayName}</p>
+          {editingNickname ? (
+            <input
+              autoFocus
+              value={nicknameInput}
+              onChange={e => setNicknameInput(e.target.value)}
+              onBlur={saveNickname}
+              onKeyDown={e => {
+                if (e.key === 'Enter') saveNickname()
+                if (e.key === 'Escape') setEditingNickname(false)
+              }}
+              placeholder={profile?.display_name || profile?.name || 'Nickname…'}
+              className="text-sm font-semibold bg-transparent border-b border-purple-400 outline-none text-gray-900 dark:text-gray-100 w-full"
+            />
+          ) : (
+            <div className="flex items-center gap-1.5 group">
+              <p className="text-sm font-semibold text-gray-900 dark:text-gray-100 truncate">{effectiveName}</p>
+              <button
+                onClick={startEditNickname}
+                title="Imposta nickname"
+                className="shrink-0 opacity-0 group-hover:opacity-50 hover:!opacity-100 text-gray-400 transition-opacity text-xs leading-none"
+              >
+                ✏️
+              </button>
+            </div>
+          )}
           <p className="text-xs text-gray-400 dark:text-gray-600 truncate font-mono">{npub.slice(0, 20)}…</p>
         </div>
       </div>
 
-      {/* Messaggi — min-h-0 è critico: senza, flex-1 non si restringe mai su Android */}
-      <div className="flex-1 min-h-0 overflow-y-auto px-4 py-4 space-y-2 bg-gray-50 dark:bg-amoled-bg">
-        {loading ? (
-          <div className="flex flex-col items-center justify-center h-full gap-3 text-gray-400 dark:text-gray-600">
-            <div className="w-8 h-8 border-2 border-purple-300 dark:border-purple-800 border-t-purple-600 dark:border-t-purple-400 rounded-full animate-spin" />
-            <p className="text-sm">Caricamento messaggi…</p>
-          </div>
-        ) : convMessages.length === 0 ? (
-          <div className="flex flex-col items-center justify-center h-full gap-2 text-gray-400 dark:text-gray-600">
-            <p className="text-2xl">💬</p>
-            <p className="text-sm text-center">Nessun messaggio ancora.<br />Inizia la conversazione!</p>
-          </div>
-        ) : (
-          convMessages.map(msg => (
-            <MessageBubble key={msg.id} message={msg} />
-          ))
+      {/* Area messaggi — wrapper relativo per posizionare il bottone scroll-in-fondo */}
+      <div className="relative flex-1 min-h-0">
+        <div
+          onScroll={handleScroll}
+          className="absolute inset-0 overflow-y-auto px-4 py-4 space-y-2 bg-gray-50 dark:bg-amoled-bg"
+        >
+          {loading ? (
+            <div className="flex flex-col items-center justify-center h-full gap-3 text-gray-400 dark:text-gray-600">
+              <div className="w-8 h-8 border-2 border-purple-300 dark:border-purple-800 border-t-purple-600 dark:border-t-purple-400 rounded-full animate-spin" />
+              <p className="text-sm">Caricamento messaggi…</p>
+            </div>
+          ) : convMessages.length === 0 ? (
+            <div className="flex flex-col items-center justify-center h-full gap-2 text-gray-400 dark:text-gray-600">
+              <p className="text-2xl">💬</p>
+              <p className="text-sm text-center">Nessun messaggio ancora.<br />Inizia la conversazione!</p>
+            </div>
+          ) : (
+            messageNodes
+          )}
+          <div ref={bottomRef} />
+        </div>
+
+        {/* Bottone scroll-in-fondo — assoluto sopra l'area scrollabile */}
+        {!isAtBottom && (
+          <button
+            onClick={() => bottomRef.current?.scrollIntoView({ behavior: 'smooth' })}
+            className="absolute bottom-4 right-4 z-10 w-9 h-9 rounded-full bg-white dark:bg-amoled-elevated shadow-md border border-gray-200 dark:border-amoled-border flex items-center justify-center text-gray-500 dark:text-gray-400 hover:text-purple-600 dark:hover:text-purple-400 transition-colors"
+            title="Vai all'ultimo messaggio"
+          >
+            ↓
+          </button>
         )}
-        <div ref={bottomRef} />
       </div>
 
       {sendError && (
@@ -168,11 +319,54 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack }: Props) {
         </div>
       )}
 
+      {forwardToast && (
+        <div className="px-4 py-2 bg-green-50 dark:bg-green-950/50 border-t border-green-100 dark:border-green-900/50 shrink-0">
+          <p className="text-xs text-green-600 dark:text-green-400">↪️ Messaggio inoltrato</p>
+        </div>
+      )}
+
       <MessageInput
         onSend={handleSend}
         onSendMedia={handleSendMedia}
         disabled={!privateKey && loginMethod !== 'nip07'}
       />
+
+      {/* Modale inoltro */}
+      {forwardContent !== null && (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-sm p-4">
+          <div className="bg-white dark:bg-amoled-surface rounded-2xl w-full max-w-sm shadow-xl flex flex-col max-h-[65vh]">
+            <div className="px-4 py-3 border-b border-gray-100 dark:border-amoled-border flex items-center justify-between shrink-0">
+              <h3 className="font-semibold text-sm text-gray-900 dark:text-gray-100">Inoltra a…</h3>
+              <button
+                onClick={() => setForwardContent(null)}
+                className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 text-xl leading-none"
+              >
+                ✕
+              </button>
+            </div>
+            <div className="overflow-y-auto flex-1">
+              {conversations.length === 0 && (
+                <p className="text-sm text-gray-400 text-center py-8">Nessuna conversazione disponibile.</p>
+              )}
+              {conversations.map(conv => {
+                const p = getProfile(conv.contactPubkey)
+                const nick = getNickname(conv.contactPubkey)
+                const name = nick || p?.display_name || p?.name || nip19.npubEncode(conv.contactPubkey).slice(0, 12) + '…'
+                return (
+                  <button
+                    key={conv.contactPubkey}
+                    onClick={() => handleSendForward(conv.contactPubkey)}
+                    className="w-full flex items-center gap-3 px-4 py-3 hover:bg-gray-50 dark:hover:bg-amoled-elevated transition-colors text-left"
+                  >
+                    <Avatar pubkey={conv.contactPubkey} picture={p?.picture} name={p?.display_name ?? p?.name} size="sm" />
+                    <span className="text-sm font-medium text-gray-900 dark:text-gray-100 truncate">{name}</span>
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
