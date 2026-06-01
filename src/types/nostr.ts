@@ -1,0 +1,54 @@
+// Tipi condivisi in tutta l'app
+
+export interface KeyPair {
+  privateKey: string  // hex 64 char
+  publicKey: string   // hex 64 char
+}
+
+export interface AuthState {
+  publicKey: string
+  privateKey: string | null  // null se login via NIP-07 (chiave nell'estensione)
+  loginMethod: 'nsec' | 'generated' | 'nip07'
+}
+
+export interface DecryptedMessage {
+  id: string
+  conversationId: string   // pubkey del contatto
+  senderPubkey: string
+  content: string
+  mediaUrl?: string
+  mediaType?: 'image' | 'audio' | 'video' | 'file'
+  createdAt: number        // unix timestamp
+  isOwn: boolean
+}
+
+export interface Conversation {
+  contactPubkey: string
+  lastMessage?: DecryptedMessage
+  unreadCount: number
+}
+
+// NIP-01 kind:0 — profilo utente
+export interface NostrProfile {
+  pubkey: string
+  name?: string
+  display_name?: string
+  picture?: string
+  about?: string
+  nip05?: string
+  fetchedAt: number   // unix timestamp — per TTL cache (600s)
+}
+
+// Estende window per NIP-07
+declare global {
+  interface Window {
+    nostr?: {
+      getPublicKey(): Promise<string>
+      signEvent(event: object): Promise<object>
+      nip44?: {
+        encrypt(pubkey: string, plaintext: string): Promise<string>
+        decrypt(pubkey: string, ciphertext: string): Promise<string>
+      }
+    }
+  }
+}

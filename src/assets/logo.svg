@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="1024" height="1024" viewBox="0 0 1024 1024" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <rect width="1024" height="1024" rx="180" fill="#050505"/>
+
+  <!-- Outer orbital rings -->
+  <ellipse cx="512" cy="430" rx="210" ry="110"
+           transform="rotate(28 512 430)"
+           stroke="#F5F5F7"
+           stroke-width="28"
+           fill="none"/>
+
+  <ellipse cx="512" cy="430" rx="210" ry="110"
+           transform="rotate(-32 512 430)"
+           stroke="#A855F7"
+           stroke-width="24"
+           fill="none"
+           opacity="0.95"/>
+
+  <!-- Inner core -->
+  <circle cx="512" cy="430" r="78"
+          stroke="#F5F5F7"
+          stroke-width="24"
+          fill="none"/>
+
+  <circle cx="512" cy="430" r="22"
+          fill="#F5F5F7"/>
+
+  <!-- Nodes -->
+  <circle cx="346" cy="314" r="24" fill="#F5F5F7"/>
+  <circle cx="692" cy="466" r="28" fill="#A855F7"/>
+  <circle cx="430" cy="600" r="20" fill="#F5F5F7"/>
+
+  <!-- Stylized signal slash -->
+  <path d="M420 455
+           C470 360, 560 325, 645 340
+           C570 355, 500 405, 452 490"
+        stroke="#A855F7"
+        stroke-width="20"
+        stroke-linecap="round"
+        fill="none"/>
+
+  <!-- Wordmark -->
+  <text x="512"
+        y="835"
+        text-anchor="middle"
+        fill="#F5F5F7"
+        font-family="Arial, Helvetica, sans-serif"
+        font-size="92"
+        font-weight="700"
+        letter-spacing="12">
+        FLECTOS
+  </text>
+</svg>

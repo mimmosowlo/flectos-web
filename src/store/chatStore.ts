@@ -1,0 +1,86 @@
+import { create } from 'zustand'
+import type { DecryptedMessage, Conversation } from '../types/nostr'
+
+interface ChatStore {
+  conversations: Conversation[]
+  activeConversation: string | null
+  messages: Record<string, DecryptedMessage[]>
+
+  setActiveConversation: (pubkey: string) => void
+  clearActiveConversation: () => void
+  addMessage: (msg: DecryptedMessage) => void
+  upsertConversation: (msg: DecryptedMessage) => void
+  setConversations: (convs: Conversation[]) => void
+  markConversationRead: (pubkey: string) => void
+}
+
+export const useChatStore = create<ChatStore>((set) => ({
+  conversations: [],
+  activeConversation: null,
+  messages: {},
+
+  setActiveConversation: (pubkey) => set({ activeConversation: pubkey }),
+
+  clearActiveConversation: () => set({ activeConversation: null }),
+
+  addMessage: (msg) => set((state) => {
+    const key = msg.conversationId
+    const existing = state.messages[key] ?? []
+    if (existing.some(m => m.id === msg.id)) return state
+    const updated = [...existing, msg].sort((a, b) => a.createdAt - b.createdAt)
+    return { messages: { ...state.messages, [key]: updated } }
+  }),
+
+  upsertConversation: (msg) => set((state) => {
+    const existing = state.conversations.find(
+      c => c.contactPubkey === msg.conversationId
+    )
+    const currentActive = state.activeConversation
+    const shouldIncrement = !msg.isOwn && currentActive !== msg.conversationId
+
+    // FIX S32: non retrocedere lastMessage se arriva un messaggio con createdAt minore.
+    // Con NIP-17 i messaggi storici possono arrivare fuori ordine — usiamo sempre
+    // il messaggio con il createdAt più alto come lastMessage.
+    const currentLastTs = existing?.lastMessage?.createdAt ?? 0
+    const newLastMessage = msg.createdAt >= currentLastTs
+      ? msg
+      : existing!.lastMessage!
+
+    const upserted: Conversation = {
+      contactPubkey: msg.conversationId,
+      lastMessage: newLastMessage,
+      unreadCount: existing
+        ? (shouldIncrement ? existing.unreadCount + 1 : existing.unreadCount)
+        : (shouldIncrement ? 1 : 0)
+    }
+
+    const updatedConvs = existing
+      ? state.conversations.map(c =>
+          c.contactPubkey === msg.conversationId ? upserted : c
+        )
+      : [upserted, ...state.conversations]
+
+    updatedConvs.sort((a, b) => {
+      const ta = a.lastMessage?.createdAt ?? 0
+      const tb = b.lastMessage?.createdAt ?? 0
+      return tb - ta
+    })
+
+    return { conversations: updatedConvs }
+  }),
+
+  setConversations: (convs) => {
+    const sorted = [...convs].sort((a, b) => {
+      const ta = a.lastMessage?.createdAt ?? 0
+      const tb = b.lastMessage?.createdAt ?? 0
+      return tb - ta
+    })
+    set({ conversations: sorted })
+  },
+
+  markConversationRead: (pubkey) => set((state) => ({
+    conversations: state.conversations.map(c =>
+      c.contactPubkey === pubkey ? { ...c, unreadCount: 0 } : c
+    )
+  })),
+}))
