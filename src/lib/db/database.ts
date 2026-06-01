@@ -40,6 +40,14 @@ export async function searchMessages(query: string): Promise<DecryptedMessage[]>
     .toArray()
 }
 
+export async function deleteMessageById(id: string): Promise<void> {
+  await db.messages.delete(id)
+}
+
+export async function deleteMessagesByConversation(contactPubkey: string): Promise<void> {
+  await db.messages.where('conversationId').equals(contactPubkey).delete()
+}
+
 // FIX S32: sort in JS invece di orderBy(...).reverse() di Dexie —
 // il comportamento di .reverse() su index scan varia tra browser/versioni.
 // Ordiniamo esplicitamente per createdAt desc e prendiamo il primo per conversazione.

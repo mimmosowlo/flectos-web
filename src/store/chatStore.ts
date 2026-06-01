@@ -12,6 +12,8 @@ interface ChatStore {
   upsertConversation: (msg: DecryptedMessage) => void
   setConversations: (convs: Conversation[]) => void
   markConversationRead: (pubkey: string) => void
+  removeMessage: (id: string) => void
+  deleteConversation: (pubkey: string) => void
 }
 
 export const useChatStore = create<ChatStore>((set) => ({
@@ -83,4 +85,21 @@ export const useChatStore = create<ChatStore>((set) => ({
       c.contactPubkey === pubkey ? { ...c, unreadCount: 0 } : c
     )
   })),
+
+  removeMessage: (id) => set((state) => {
+    const newMessages: Record<string, DecryptedMessage[]> = {}
+    for (const [key, msgs] of Object.entries(state.messages)) {
+      newMessages[key] = msgs.filter(m => m.id !== id)
+    }
+    return { messages: newMessages }
+  }),
+
+  deleteConversation: (pubkey) => set((state) => {
+    const { [pubkey]: _, ...restMessages } = state.messages
+    return {
+      conversations: state.conversations.filter(c => c.contactPubkey !== pubkey),
+      messages: restMessages,
+      activeConversation: state.activeConversation === pubkey ? null : state.activeConversation,
+    }
+  }),
 }))
