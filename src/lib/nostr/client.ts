@@ -98,11 +98,11 @@ export class NostrClient {
   // Dopo l'AUTH, ri-fetcha gli storici su quel relay perché il relay
   // non li rimanda automaticamente dopo l'autenticazione.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  private _registerAuth(relay: any, pubkey: string, onEvent: (event: Event) => void) {
+  private _registerAuth(relay: any, pubkey: string, onEvent: (event: Event) => void, since: number) {
     if (!this._canAuth()) return
     const filter = {
       kinds: [1059],
-      since: Math.floor(Date.now() / 1000) - 30 * 24 * 60 * 60,
+      since,
       '#p': [pubkey]
     } as Filter
 
@@ -136,15 +136,18 @@ export class NostrClient {
 
   // S31: async perché attende ensureRelay + registrazione _onauth su tutti i
   // relay prima di aprire la REQ (vedi commento sul fix timing AUTH sotto).
-  async subscribeToMessages(pubkey: string, onEvent: (event: Event) => void) {
+  // since: timestamp da cui recuperare gli eventi. Passato da ChatLayout in base
+  // all'ultimo messaggio noto in IndexedDB — evita di scaricare eventi già salvati
+  // e permette di recuperare tutta la storia al primo avvio (o dopo un clear DB).
+  async subscribeToMessages(pubkey: string, onEvent: (event: Event) => void, since: number) {
     const filter = {
       kinds: [1059],
-      since: Math.floor(Date.now() / 1000) - 30 * 24 * 60 * 60,
+      since,
       '#p': [pubkey]
     } as Filter
 
     const subRelays = this._allRelays()
-    console.debug('[NostrClient] subscribeToMessages — pubkey:', pubkey.slice(0, 8), '— relay:', subRelays)
+    console.debug('[NostrClient] subscribeToMessages — pubkey:', pubkey.slice(0, 8), '— since:', new Date(since * 1000).toISOString(), '— relay:', subRelays)
 
     // Sessione 20 (BUG-20): registra nel pannello lo stato d'avvio.
     useDebugStore.getState().markSubStart(
@@ -164,7 +167,7 @@ export class NostrClient {
       await Promise.all(subRelays.map(async (url) => {
         try {
           const relay = await this.pool.ensureRelay(url)
-          this._registerAuth(relay, pubkey, onEvent)
+          this._registerAuth(relay, pubkey, onEvent, since)
         } catch (e) {
           console.warn('[NostrClient] ensureRelay/pre-AUTH fallito per', url, e)
         }
