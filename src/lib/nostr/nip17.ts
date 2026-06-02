@@ -2,7 +2,7 @@ import { finalizeEvent, generateSecretKey, getPublicKey, getEventHash } from 'no
 import type { Event } from 'nostr-tools'
 import { getConversationKey, encrypt, decrypt } from 'nostr-tools/nip44'
 import { hexToBytes } from '@noble/hashes/utils'
-import { schnorr } from '@noble/secp256k1'
+import { schnorr } from '@noble/curves/secp256k1'
 
 // Fix SEC-1 (compat): verifica solo la firma Schnorr BIP340 sul seal.id dichiarato,
 // senza ricalcolare l'id localmente. verifyEvent() di nostr-tools ricalcola
