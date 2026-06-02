@@ -7,7 +7,7 @@ import { useNotificationStore } from '../../store/notificationStore'
 import { NostrClient } from '../../lib/nostr/client'
 import { unwrapGiftWrapAny } from '../../lib/nostr/nip17'
 import { RelayMonitor } from '../../lib/nostr/relayMonitor'
-import { saveMessage, getLatestMessagePerConversation } from '../../lib/db/database'
+import { saveMessage, getLatestMessagePerConversation, existsById } from '../../lib/db/database'
 import { showMessageNotification, shortPubkey } from '../../lib/notifications/notificationManager'
 import { ConversationList } from './ConversationList'
 import { ChatWindow } from './ChatWindow'
@@ -85,6 +85,10 @@ export function ChatLayout() {
       return
     }
     try {
+      // Scarta eventi già in IndexedDB prima di qualsiasi decrypt — evita di
+      // ricifrare tutta la storia ad ogni connessione dopo il re-fetch senza since.
+      if (await existsById(event.id)) return
+
       console.debug('[onEvent] tentativo unwrap — event.id:', event.id.slice(0, 8))
       const { content, senderPubkey, createdAt } = await unwrapGiftWrapAny(event, privateKey, loginMethod ?? 'generated')
       console.debug('[onEvent] unwrap ok — sender:', senderPubkey.slice(0, 8), 'content:', content.slice(0, 20))
@@ -167,16 +171,12 @@ export function ChatLayout() {
 
       if (cancelled) return
 
-      const latestTs = msgs.reduce(
-        (max, m) => Math.max(max, m.createdAt), 0
-      )
-      const since = latestTs > 0
-        ? latestTs - 300
-        : Math.floor(Date.now() / 1000) - 180 * 24 * 60 * 60
+      // since = 0: il relay consegna tutta la storia disponibile. Gli eventi già
+      // in IndexedDB vengono scartati in onEvent (existsById) prima del decrypt,
+      // quindi il re-fetch non causa duplicati né lavoro inutile.
+      console.debug('[ChatLayout] apertura subscription senza since — recupero storia completa')
 
-      console.debug('[ChatLayout] since calcolato:', new Date(since * 1000).toISOString())
-
-      client.subscribeToMessages(publicKey, onEventStable, since).then((sub) => {
+      client.subscribeToMessages(publicKey, onEventStable, 0).then((sub) => {
         if (cancelled) {
           sub.close()
           return

@@ -40,6 +40,10 @@ export async function searchMessages(query: string): Promise<DecryptedMessage[]>
     .toArray()
 }
 
+export async function existsById(id: string): Promise<boolean> {
+  return (await db.messages.get(id)) !== undefined
+}
+
 export async function deleteMessageById(id: string): Promise<void> {
   await db.messages.delete(id)
 }
