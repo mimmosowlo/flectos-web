@@ -275,7 +275,36 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack }: Props) {
               </button>
             </div>
           )}
-          <p className="text-xs text-gray-400 dark:text-gray-600 truncate font-mono">{npub.slice(0, 20)}…</p>
+          {profile?.nip05 ? (
+            <p className="text-xs truncate flex items-center gap-1">
+              <span
+                className={
+                  profile.nip05Verified === true
+                    ? 'text-emerald-600 dark:text-emerald-400'
+                    : profile.nip05Verified === false
+                    ? 'text-gray-400 dark:text-gray-600 line-through'
+                    : 'text-gray-500 dark:text-gray-400'
+                }
+                title={
+                  profile.nip05Verified === true
+                    ? 'NIP-05 verificato'
+                    : profile.nip05Verified === false
+                    ? 'NIP-05 non verificabile (dominio non risponde o pubkey diversa)'
+                    : 'Verifica NIP-05 in corso…'
+                }
+              >
+                {profile.nip05.replace(/^_@/, '')}
+              </span>
+              {profile.nip05Verified === true && (
+                <span className="text-emerald-600 dark:text-emerald-400" aria-label="verificato">✓</span>
+              )}
+              {profile.nip05Verified === false && (
+                <span className="text-gray-400 dark:text-gray-600" aria-label="non verificato">·</span>
+              )}
+            </p>
+          ) : (
+            <p className="text-xs text-gray-400 dark:text-gray-600 truncate font-mono">{npub.slice(0, 20)}…</p>
+          )}
         </div>
       </div>
 

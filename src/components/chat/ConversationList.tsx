@@ -3,6 +3,7 @@ import { useChatStore } from '../../store/chatStore'
 import { useProfileStore } from '../../store/profileStore'
 import { useNicknameStore } from '../../store/nicknameStore'
 import { deleteMessagesByConversation } from '../../lib/db/database'
+import { fetchAndStoreProfile } from '../../lib/nostr/profile'
 import { nip19 } from 'nostr-tools'
 import { formatDistanceToNow } from 'date-fns'
 import { it } from 'date-fns/locale'
@@ -22,34 +23,22 @@ interface CtxMenu {
 
 export function ConversationList({ onSelect, nostrClient }: Props) {
   const { conversations, activeConversation, deleteConversation } = useChatStore()
-  const { getProfile, setProfile, isStale } = useProfileStore()
+  const { getProfile, isStale } = useProfileStore()
   const { getNickname } = useNicknameStore()
   const [ctxMenu, setCtxMenu] = useState<CtxMenu | null>(null)
   const menuRef = useRef<HTMLDivElement>(null)
 
+  // Refresh profili (kind:0 + verifica nip05) per ogni conversazione in lista.
+  // L'helper applica TTL + dedup HTTPS sulla picture + verifica in background:
+  // tenere la logica condivisa con useProfile evita drift tra le due strade.
   useEffect(() => {
     if (!nostrClient) return
+    const signal = { cancelled: false }
     conversations.forEach(conv => {
-      const pubkey = conv.contactPubkey
-      if (!isStale(pubkey)) return
-      nostrClient.fetchProfile(pubkey).then(event => {
-        if (!event) return
-        try {
-          const meta = JSON.parse(event.content)
-          setProfile({
-            pubkey,
-            name: meta.name,
-            display_name: meta.display_name,
-            picture: meta.picture,
-            about: meta.about,
-            nip05: meta.nip05,
-            fetchedAt: Math.floor(Date.now() / 1000)
-          })
-        } catch {
-          setProfile({ pubkey, fetchedAt: Math.floor(Date.now() / 1000) })
-        }
-      })
+      if (!isStale(conv.contactPubkey)) return
+      fetchAndStoreProfile(nostrClient, conv.contactPubkey, signal)
     })
+    return () => { signal.cancelled = true }
   }, [conversations, nostrClient]) // eslint-disable-line
 
   // Chiude il menu al click esterno

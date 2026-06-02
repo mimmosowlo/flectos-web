@@ -36,6 +36,10 @@ export interface NostrProfile {
   picture?: string
   about?: string
   nip05?: string
+  // NIP-05 verification: undefined = non ancora verificato in questa sessione,
+  // true = .well-known/nostr.json conferma la mappatura name→pubkey,
+  // false = risposta negativa (server down, name assente, pubkey diversa).
+  nip05Verified?: boolean
   fetchedAt: number   // unix timestamp — per TTL cache (600s)
 }
 
