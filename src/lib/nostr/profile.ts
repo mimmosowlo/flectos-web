@@ -1,0 +1,65 @@
+import { useProfileStore } from '../../store/profileStore'
+import { verifyNip05 } from './nip05'
+import type { NostrClient } from './client'
+
+/**
+ * Fetcha kind:0 per `pubkey` da tutti i relay e popola il `profileStore`.
+ * Avvia in background la verifica NIP-05 se il profilo dichiara un nip05.
+ *
+ * Usato da `useProfile` (apertura chat / header) e da `ConversationList`
+ * (refresh dei contatti in elenco). Tenere la logica in un punto solo evita
+ * che le due strade divergano (es. solo una applica la verifica nip05, solo
+ * una valida l'HTTPS sulla picture).
+ */
+export async function fetchAndStoreProfile(
+  client: NostrClient,
+  pubkey: string,
+  signal?: { cancelled: boolean }
+): Promise<void> {
+  const event = await client.fetchProfile(pubkey)
+  if (signal?.cancelled) return
+
+  const now = Math.floor(Date.now() / 1000)
+  const store = useProfileStore.getState()
+
+  if (!event) {
+    // Nessun kind:0 trovato: segniamo fetchedAt per rispettare il TTL
+    // e non riprovare in loop. Riproveremo allo scadere del TTL.
+    store.setProfile({ pubkey, fetchedAt: now })
+    return
+  }
+
+  try {
+    const meta = JSON.parse(event.content)
+    // Fix SEC-4: accetta solo URL HTTPS per le immagini profilo — previene
+    // tracking pixel e l'uso di schemi arbitrari (javascript:, data:, ecc.)
+    const pictureUrl = typeof meta.picture === 'string' && /^https:\/\/.+/.test(meta.picture)
+      ? meta.picture
+      : undefined
+    const nip05 = typeof meta.nip05 === 'string' ? meta.nip05 : undefined
+
+    store.setProfile({
+      pubkey,
+      name: typeof meta.name === 'string' ? meta.name : undefined,
+      display_name: typeof meta.display_name === 'string' ? meta.display_name : undefined,
+      picture: pictureUrl,
+      about: typeof meta.about === 'string' ? meta.about : undefined,
+      nip05,
+      nip05Verified: undefined,
+      fetchedAt: now
+    })
+
+    if (nip05) {
+      // Verifica in background: la spunta apparirà quando il fetch a
+      // .well-known/nostr.json risponde. Mai bloccare il render del profilo.
+      verifyNip05(nip05, pubkey).then((ok) => {
+        if (signal?.cancelled) return
+        const current = useProfileStore.getState().getProfile(pubkey)
+        if (!current) return
+        useProfileStore.getState().setProfile({ ...current, nip05Verified: ok })
+      })
+    }
+  } catch {
+    store.setProfile({ pubkey, fetchedAt: now })
+  }
+}

@@ -235,8 +235,11 @@ export class NostrClient {
     console.debug(`[NostrClient] publish ok — ${succeeded.length}/${outcomes.length} relay`)
   }
 
+  // Fetch del kind:0 su tutti i relay (utente + discovery): relay.nostr.band
+  // e gli altri big-relay hanno la copertura profili più ampia, mentre l'utente
+  // potrebbe avere solo relay DM-friendly. pool.get ritorna il primo evento ricevuto.
   async fetchProfile(pubkey: string): Promise<Event | null> {
-    return this.pool.get(this.relays, { kinds: [0], authors: [pubkey] })
+    return this.pool.get(this._allRelays(), { kinds: [0], authors: [pubkey] })
   }
 
   async publishDmRelayList(privkeyHex: string, retries = 3): Promise<void> {
