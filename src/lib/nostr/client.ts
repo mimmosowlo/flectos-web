@@ -30,19 +30,32 @@ export class NostrClient {
   // comunque eseguito — altrimenti damus/snort non servono i kind:1059.
   private useNip07Auth = false
 
-  // Fix SEC-13: rate limit globale sugli eventi in ingresso — previene flooding
-  // da relay malevoli che causerebbero N decrypt NIP-44 + N write IndexedDB al secondo.
-  private static readonly MAX_EVENTS_PER_SECOND = 30
-  private _eventBucket = { count: 0, resetAt: 0 }
+  // Fix SEC-13 (rev): dedup in-memory degli event.id già visti in questa
+  // sessione. Sostituisce il vecchio rate limit hard a 30 eventi/s che
+  // dropava silenziosamente il burst storico di kind:1059 (con `since: 0`
+  // più relay multipli, l'avvio supera di gran lunga 30/s → conversazioni
+  // e messaggi mancanti). Il dedup elimina i duplicati cross-relay (cheap)
+  // senza perdere eventi unici. La protezione anti-flood resta a livello
+  // applicativo: `existsById` salta DB-hit prima del decrypt e la verifica
+  // Schnorr scarta i Seal forgiati.
+  private _seenIds = new Set<string>()
+  private static readonly MAX_SEEN_IDS = 50_000
 
-  private _checkRateLimit(): boolean {
-    const now = Date.now()
-    if (now > this._eventBucket.resetAt) {
-      this._eventBucket.count = 0
-      this._eventBucket.resetAt = now + 1000
+  private _isDuplicateLive(id: string): boolean {
+    if (this._seenIds.has(id)) return true
+    if (this._seenIds.size >= NostrClient.MAX_SEEN_IDS) {
+      // Evict half (LRU approssimato): cancella le entry più vecchie per
+      // contenere la memoria su sessioni molto lunghe.
+      const toDrop = Math.floor(NostrClient.MAX_SEEN_IDS / 2)
+      const it = this._seenIds.values()
+      for (let i = 0; i < toDrop; i++) {
+        const next = it.next()
+        if (next.done) break
+        this._seenIds.delete(next.value)
+      }
     }
-    this._eventBucket.count++
-    return this._eventBucket.count <= NostrClient.MAX_EVENTS_PER_SECOND
+    this._seenIds.add(id)
+    return false
   }
 
   constructor(relays: string[]) {
@@ -119,6 +132,9 @@ export class NostrClient {
         const events = await this.pool.querySync([relay.url], filter)
         console.debug('[NostrClient] re-fetch post-AUTH:', events.length, 'eventi da', relay.url)
         events.forEach((ev) => {
+          // Stesso filtro dedup del path subscribeMany: evita di richiamare
+          // existsById/decrypt per eventi già consegnati live da altri relay.
+          if (this._isDuplicateLive(ev.id)) return
           useDebugStore.getState().addEvent({
             id: ev.id,
             receivedAt: Math.floor(Date.now() / 1000),
@@ -182,8 +198,9 @@ export class NostrClient {
       [filter],
       {
         onevent: (event) => {
-          if (!this._checkRateLimit()) {
-            console.warn('[NostrClient] rate limit raggiunto — evento scartato')
+          if (this._isDuplicateLive(event.id)) {
+            // Stesso evento già consegnato in questa sessione (da un altro
+            // relay) → niente di nuovo, ma non è una perdita.
             return
           }
           console.debug('[NostrClient] evento ricevuto — id:', event.id.slice(0, 8), 'kind:', event.kind)
