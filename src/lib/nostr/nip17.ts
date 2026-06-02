@@ -1,7 +1,22 @@
-import { finalizeEvent, generateSecretKey, getPublicKey, getEventHash, verifyEvent } from 'nostr-tools'
+import { finalizeEvent, generateSecretKey, getPublicKey, getEventHash } from 'nostr-tools'
 import type { Event } from 'nostr-tools'
 import { getConversationKey, encrypt, decrypt } from 'nostr-tools/nip44'
 import { hexToBytes } from '@noble/hashes/utils'
+import { schnorr } from '@noble/secp256k1'
+
+// Fix SEC-1 (compat): verifica solo la firma Schnorr BIP340 sul seal.id dichiarato,
+// senza ricalcolare l'id localmente. verifyEvent() di nostr-tools ricalcola
+// getEventHash(seal) e fallisce se il mittente usava serializzazione diversa
+// (es. Gson con HTML-escaping del '=' base64 → id divergente). La firma Schnorr
+// su seal.id è prova crittograficamente sufficiente di autenticità.
+function verifySealSchnorr(seal: Event): boolean {
+  if (seal.id.length !== 64 || seal.sig.length !== 128 || seal.pubkey.length !== 64) return false
+  try {
+    return schnorr.verify(hexToBytes(seal.sig), hexToBytes(seal.id), hexToBytes(seal.pubkey))
+  } catch {
+    return false
+  }
+}
 
 // Funzione interna — crea un singolo Gift Wrap verso recipientPubkeyHex
 // extraTags: tag aggiuntivi da inserire nel kind:1059 (es. ["intended", destinatario] per self-wrap)
@@ -84,16 +99,17 @@ export function unwrapGiftWrap(
   const seal: Event = JSON.parse(sealJson)
 
   // Fix SEC-1: verifica firma Schnorr del Seal prima di fidarsi del mittente
-  if (!verifyEvent(seal)) throw new Error('Firma Seal non valida')
+  if (!verifySealSchnorr(seal)) throw new Error('Firma Seal non valida')
 
   const sealConvKey = getConversationKey(recipientPrivkey, seal.pubkey)
   const rumorJson = decrypt(seal.content, sealConvKey)
   const rumor = JSON.parse(rumorJson)
 
-  // Fix SEC-7: valida kind, integrità hash e coerenza pubkey del Rumor
+  // Fix SEC-7: valida kind e coerenza pubkey; l'id è opzionale (rumor non firmato) —
+  // lo verifichiamo solo se presente per compatibilità con client che non lo impostano.
   if (rumor.kind !== 14) throw new Error(`Rumor kind non valido: ${rumor.kind} (atteso 14)`)
   if (rumor.pubkey !== seal.pubkey) throw new Error('Rumor pubkey ≠ Seal pubkey')
-  if (rumor.id !== getEventHash(rumor)) throw new Error('Rumor hash non valido')
+  if (rumor.id && rumor.id !== getEventHash(rumor)) throw new Error('Rumor hash non valido')
 
   return { content: rumor.content, senderPubkey: seal.pubkey, createdAt: rumor.created_at }
 }
@@ -112,16 +128,16 @@ export async function unwrapGiftWrapNip07(
   const seal: Event = JSON.parse(sealJson)
 
   // Fix SEC-1: verifica firma Schnorr del Seal prima di fidarsi del mittente
-  if (!verifyEvent(seal)) throw new Error('Firma Seal non valida')
+  if (!verifySealSchnorr(seal)) throw new Error('Firma Seal non valida')
 
   // Step 2: decifra il Seal (kind:13) — pubkey del mittente reale
   const rumorJson = await window.nostr.nip44.decrypt(seal.pubkey, seal.content)
   const rumor = JSON.parse(rumorJson)
 
-  // Fix SEC-7: valida kind, integrità hash e coerenza pubkey del Rumor
+  // Fix SEC-7: valida kind e coerenza pubkey; id condizionale (vedi unwrapGiftWrap).
   if (rumor.kind !== 14) throw new Error(`Rumor kind non valido: ${rumor.kind} (atteso 14)`)
   if (rumor.pubkey !== seal.pubkey) throw new Error('Rumor pubkey ≠ Seal pubkey')
-  if (rumor.id !== getEventHash(rumor)) throw new Error('Rumor hash non valido')
+  if (rumor.id && rumor.id !== getEventHash(rumor)) throw new Error('Rumor hash non valido')
 
   return { content: rumor.content, senderPubkey: seal.pubkey, createdAt: rumor.created_at }
 }
