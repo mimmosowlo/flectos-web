@@ -48,6 +48,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack }: Props) {
   const { getNickname, setNickname } = useNicknameStore()
   const [loading, setLoading] = useState(true)
   const [sendError, setSendError] = useState<string | null>(null)
+  const [optimisticText, setOptimisticText] = useState<string | null>(null)
   const [editingNickname, setEditingNickname] = useState(false)
   const [nicknameInput, setNicknameInput] = useState('')
   const [forwardContent, setForwardContent] = useState<string | null>(null)
@@ -93,13 +94,13 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack }: Props) {
     bottomRef.current?.scrollIntoView({ behavior: 'instant' })
   }, [loading])
 
-  // Scroll smooth ai nuovi messaggi, solo se già in fondo
+  // Scroll smooth ai nuovi messaggi e alla bolla ottimistica, solo se già in fondo
   useEffect(() => {
     if (loading) return
     if (isAtBottom) {
       bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
     }
-  }, [convMessages.length]) // eslint-disable-line
+  }, [convMessages.length, optimisticText]) // eslint-disable-line
 
   const handleScroll = (e: React.UIEvent<HTMLDivElement>) => {
     const el = e.currentTarget
@@ -125,6 +126,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack }: Props) {
   const handleSend = async (text: string) => {
     if ((!privateKey && loginMethod !== 'nip07') || !nostrClient || !publicKey) return
     setSendError(null)
+    setOptimisticText(text)
     try {
       const toSelf = await sendToContact(text, contactPubkey)
       if (!toSelf) return
@@ -139,6 +141,8 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack }: Props) {
     } catch (e) {
       setSendError('Invio fallito. Controlla la connessione e riprova.')
       console.error('Invio fallito:', e)
+    } finally {
+      setOptimisticText(null)
     }
   }
 
@@ -301,6 +305,9 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack }: Props) {
               {profile.nip05Verified === false && (
                 <span className="text-gray-400 dark:text-gray-600" aria-label="non verificato">·</span>
               )}
+              {profile.nip05Verified !== true && profile.nip05Verified !== false && (
+                <span className="text-gray-400 dark:text-gray-600 animate-pulse" aria-label="verifica in corso">…</span>
+              )}
             </p>
           ) : (
             <p className="text-xs text-gray-400 dark:text-gray-600 truncate font-mono">{npub.slice(0, 20)}…</p>
@@ -327,6 +334,15 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack }: Props) {
           ) : (
             messageNodes
           )}
+          {/* Bolla ottimistica: mostrata durante l'invio in corso */}
+          {optimisticText && (
+            <div className="flex justify-end">
+              <div className="max-w-[75%] rounded-2xl rounded-br-sm px-4 py-2 bg-primary/60 text-white flex items-center gap-2 select-none">
+                <span className="text-sm break-words">{optimisticText}</span>
+                <span className="w-3 h-3 border-2 border-white/70 border-t-transparent rounded-full animate-spin shrink-0" />
+              </div>
+            </div>
+          )}
           <div ref={bottomRef} />
         </div>
 
@@ -343,8 +359,15 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack }: Props) {
       </div>
 
       {sendError && (
-        <div className="px-4 py-2 bg-red-50 dark:bg-red-950/50 border-t border-red-100 dark:border-red-900/50 shrink-0">
+        <div className="px-4 py-2 bg-red-50 dark:bg-red-950/50 border-t border-red-100 dark:border-red-900/50 shrink-0 flex items-center justify-between gap-2">
           <p className="text-xs text-red-500 dark:text-red-400">{sendError}</p>
+          <button
+            onClick={() => setSendError(null)}
+            className="shrink-0 text-red-400 hover:text-red-600 dark:hover:text-red-300 text-base leading-none transition-colors"
+            aria-label="Chiudi errore"
+          >
+            ✕
+          </button>
         </div>
       )}
 
@@ -358,6 +381,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack }: Props) {
         onSend={handleSend}
         onSendMedia={handleSendMedia}
         disabled={!privateKey && loginMethod !== 'nip07'}
+        storageKey={contactPubkey}
       />
 
       {/* Modale inoltro */}
@@ -377,7 +401,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack }: Props) {
               {conversations.length === 0 && (
                 <p className="text-sm text-gray-400 text-center py-8">Nessuna conversazione disponibile.</p>
               )}
-              {conversations.map(conv => {
+              {conversations.filter(c => c.contactPubkey !== contactPubkey).map(conv => {
                 const p = getProfile(conv.contactPubkey)
                 const nick = getNickname(conv.contactPubkey)
                 const name = nick || p?.display_name || p?.name || nip19.npubEncode(conv.contactPubkey).slice(0, 12) + '…'

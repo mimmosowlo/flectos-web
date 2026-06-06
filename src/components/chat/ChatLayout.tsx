@@ -357,7 +357,7 @@ export function ChatLayout() {
               onClose={() => setShowSearch(false)}
             />
           ) : (
-            <ConversationList onSelect={handleSelectConversation} nostrClient={clientRef.current} />
+            <ConversationList onSelect={handleSelectConversation} nostrClient={clientRef.current} onNewChat={() => setShowNewChat(true)} />
           )}
         </div>
       </aside>

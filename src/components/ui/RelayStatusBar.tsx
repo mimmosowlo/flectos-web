@@ -1,34 +1,74 @@
+import { useEffect, useRef, useState } from 'react'
 import { useRelayStore } from '../../store/relayStore'
 import { useRelayStatusStore } from '../../store/relayStatusStore'
+import type { RelayStatus } from '../../store/relayStatusStore'
+
+function statusDot(status: RelayStatus | undefined) {
+  if (status === 'connected') return 'bg-green-500'
+  if (status === 'connecting') return 'bg-yellow-400'
+  return 'bg-red-500'
+}
+
+function statusLabel(status: RelayStatus | undefined) {
+  if (status === 'connected') return 'Connesso'
+  if (status === 'connecting') return 'Connessione…'
+  return 'Errore'
+}
 
 export function RelayStatusBar() {
   const relays = useRelayStore((s) => s.relays)
   const statuses = useRelayStatusStore((s) => s.statuses)
+  const [open, setOpen] = useState(false)
+  const ref = useRef<HTMLDivElement>(null)
 
   const connected = relays.filter((u) => statuses[u] === 'connected').length
   const total = relays.length
   const allOk = connected === total
   const allDown = connected === 0
 
-  const color = allOk
-    ? 'bg-green-500'
-    : allDown
-      ? 'bg-red-500'
-      : 'bg-yellow-400'
+  const color = allOk ? 'bg-green-500' : allDown ? 'bg-red-500' : 'bg-yellow-400'
 
-  const label = allOk
-    ? `${connected} relay connessi`
-    : allDown
-      ? 'Nessun relay raggiunto'
-      : `${connected}/${total} relay`
+  useEffect(() => {
+    if (!open) return
+    const handler = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false)
+    }
+    document.addEventListener('mousedown', handler)
+    return () => document.removeEventListener('mousedown', handler)
+  }, [open])
 
   return (
-    <button
-      title={label}
-      className="flex items-center gap-1.5 px-2 py-1 rounded-md hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors"
-    >
-      <span className={`w-2 h-2 rounded-full shrink-0 ${color} ${allOk ? '' : 'animate-pulse'}`} />
-      <span className="text-xs text-gray-500 dark:text-gray-400 tabular-nums">{connected}/{total}</span>
-    </button>
+    <div className="relative" ref={ref}>
+      <button
+        onClick={() => setOpen(v => !v)}
+        className="flex items-center gap-1.5 px-2 py-1 rounded-md hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors"
+        aria-expanded={open}
+        aria-label="Stato relay"
+      >
+        <span className={`w-2 h-2 rounded-full shrink-0 ${color} ${allOk ? '' : 'animate-pulse'}`} />
+        <span className="text-xs text-gray-500 dark:text-gray-400 tabular-nums">{connected}/{total} relay</span>
+        <span className="text-[10px] text-gray-400 dark:text-gray-600">{open ? '▲' : '▼'}</span>
+      </button>
+
+      {open && (
+        <div className="absolute left-0 top-full mt-1 z-50 bg-white dark:bg-amoled-elevated border border-gray-200 dark:border-amoled-border rounded-xl shadow-xl py-2 min-w-[260px]">
+          <p className="px-3 pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-gray-400 dark:text-gray-600">
+            Relay configurati
+          </p>
+          {relays.map((url) => {
+            const s = statuses[url]
+            return (
+              <div key={url} className="flex items-center gap-2.5 px-3 py-2 hover:bg-gray-50 dark:hover:bg-amoled-muted">
+                <span className={`w-2 h-2 rounded-full shrink-0 ${statusDot(s)} ${s !== 'connected' ? 'animate-pulse' : ''}`} />
+                <span className="flex-1 text-xs text-gray-700 dark:text-gray-300 truncate font-mono">{url}</span>
+                <span className={`text-[10px] shrink-0 ${s === 'connected' ? 'text-green-600 dark:text-green-400' : s === 'connecting' ? 'text-yellow-600 dark:text-yellow-400' : 'text-red-500 dark:text-red-400'}`}>
+                  {statusLabel(s)}
+                </span>
+              </div>
+            )
+          })}
+        </div>
+      )}
+    </div>
   )
 }

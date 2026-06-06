@@ -26,6 +26,7 @@ export function MessageBubble({ message, onForward, onDelete }: Props) {
   const time = format(createdAt * 1000, 'HH:mm', { locale: it })
 
   const [menuPos, setMenuPos] = useState<{ x: number; y: number } | null>(null)
+  const [confirmDelete, setConfirmDelete] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
   const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
@@ -48,7 +49,7 @@ export function MessageBubble({ message, onForward, onDelete }: Props) {
     return () => document.removeEventListener('mousedown', handler)
   }, [menuPos])
 
-  const openMenu = (x: number, y: number) => setMenuPos({ x, y })
+  const openMenu = (x: number, y: number) => { setMenuPos({ x, y }); setConfirmDelete(false) }
 
   const handleContextMenu = (e: React.MouseEvent) => {
     e.preventDefault()
@@ -82,7 +83,6 @@ export function MessageBubble({ message, onForward, onDelete }: Props) {
 
   const handleDelete = () => {
     setMenuPos(null)
-    if (!window.confirm('Eliminare questo messaggio dal dispositivo?')) return
     onDelete?.(id)
   }
 
@@ -262,13 +262,33 @@ export function MessageBubble({ message, onForward, onDelete }: Props) {
           {hasDelete && (
             <>
               <div className="my-1 border-t border-gray-100 dark:border-amoled-border" />
-              <button
-                onClick={handleDelete}
-                className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors text-left"
-              >
-                <span>🗑️</span>
-                <span>Elimina</span>
-              </button>
+              {confirmDelete ? (
+                <div className="px-4 py-3 space-y-2">
+                  <p className="text-xs text-gray-500 dark:text-gray-400">Eliminare dal dispositivo?</p>
+                  <div className="flex gap-2">
+                    <button
+                      onClick={handleDelete}
+                      className="flex-1 py-1.5 text-xs rounded-lg bg-red-500 text-white hover:bg-red-600 active:bg-red-700 transition-colors font-medium"
+                    >
+                      Elimina
+                    </button>
+                    <button
+                      onClick={() => setConfirmDelete(false)}
+                      className="flex-1 py-1.5 text-xs rounded-lg bg-gray-100 dark:bg-amoled-muted text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-amoled-border transition-colors"
+                    >
+                      Annulla
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <button
+                  onClick={() => setConfirmDelete(true)}
+                  className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors text-left"
+                >
+                  <span>🗑️</span>
+                  <span>Elimina</span>
+                </button>
+              )}
             </>
           )}
         </div>
