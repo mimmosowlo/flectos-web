@@ -19,6 +19,7 @@ interface Props {
   contactPubkey: string
   nostrClient: NostrClient | null
   onBack?: () => void
+  initialUnreadCount?: number
 }
 
 function DateSeparator({ timestamp }: { timestamp: number }) {
@@ -41,7 +42,7 @@ function DateSeparator({ timestamp }: { timestamp: number }) {
   )
 }
 
-export function ChatWindow({ contactPubkey, nostrClient, onBack }: Props) {
+export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCount = 0 }: Props) {
   const { publicKey, privateKey, loginMethod } = useAuthStore()
   const { messages, addMessage, upsertConversation, removeMessage, conversations } = useChatStore()
   const { getProfile } = useProfileStore()
@@ -55,6 +56,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack }: Props) {
   const [forwardToast, setForwardToast] = useState(false)
   const [isAtBottom, setIsAtBottom] = useState(true)
   const bottomRef = useRef<HTMLDivElement>(null)
+  const firstUnreadRef = useRef<HTMLDivElement>(null)
 
   const profile = useProfile(contactPubkey, nostrClient)
 
@@ -88,11 +90,18 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack }: Props) {
     })
   }, [contactPubkey]) // eslint-disable-line
 
-  // Scroll istantaneo al caricamento iniziale
+  // Scroll istantaneo al caricamento iniziale:
+  // - al primo messaggio non letto se ce ne sono (con separatore visuale)
+  // - altrimenti all'ultimo messaggio
+  // Dipende anche da contactPubkey per gestire il cambio conversazione con cache hit.
   useEffect(() => {
     if (loading) return
-    bottomRef.current?.scrollIntoView({ behavior: 'instant' })
-  }, [loading])
+    if (firstUnreadRef.current) {
+      firstUnreadRef.current.scrollIntoView({ behavior: 'instant', block: 'start' })
+    } else {
+      bottomRef.current?.scrollIntoView({ behavior: 'instant' })
+    }
+  }, [loading, contactPubkey]) // eslint-disable-line
 
   // Scroll smooth ai nuovi messaggi e alla bolla ottimistica, solo se già in fondo
   useEffect(() => {
@@ -214,14 +223,34 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack }: Props) {
     setEditingNickname(true)
   }
 
-  // Inserisce separatori di data tra messaggi di giorni diversi
+  // Inserisce separatori di data e il separatore "non letti" tra i messaggi
+  const firstUnreadIndex = initialUnreadCount > 0
+    ? Math.max(0, convMessages.length - initialUnreadCount)
+    : -1
+
   const messageNodes: React.ReactNode[] = []
   let lastDateKey: string | null = null
-  for (const msg of convMessages) {
+  for (let i = 0; i < convMessages.length; i++) {
+    const msg = convMessages[i]
     const dateKey = format(msg.createdAt * 1000, 'yyyy-MM-dd')
     if (dateKey !== lastDateKey) {
       lastDateKey = dateKey
       messageNodes.push(<DateSeparator key={`date-${dateKey}`} timestamp={msg.createdAt} />)
+    }
+    if (i === firstUnreadIndex) {
+      messageNodes.push(
+        <div
+          key="unread-separator"
+          ref={firstUnreadRef}
+          className="flex items-center gap-3 my-2 scroll-mt-4"
+        >
+          <div className="flex-1 h-px bg-purple-200 dark:bg-purple-900/60" />
+          <span className="text-[11px] font-medium text-purple-500 dark:text-purple-400 whitespace-nowrap">
+            {initialUnreadCount} {initialUnreadCount === 1 ? 'non letto' : 'non letti'}
+          </span>
+          <div className="flex-1 h-px bg-purple-200 dark:bg-purple-900/60" />
+        </div>
+      )
     }
     messageNodes.push(
       <MessageBubble
