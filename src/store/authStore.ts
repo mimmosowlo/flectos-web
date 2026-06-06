@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
+import { storeKeyBytes, zeroizeKeyBytes } from '../lib/crypto/keys'
 
 export type LoginMethod = 'generated' | 'nsec' | 'nip07'
 
@@ -26,13 +27,21 @@ export const useAuthStore = create<AuthStore>()(
       isAuthenticated: false,
       needsPrivateKey: false,
 
-      setAuth: (state) =>
-        set({ ...state, isAuthenticated: true, needsPrivateKey: false }),
+      setAuth: (state) => {
+        if (state.privateKey) storeKeyBytes(state.privateKey)
+        set({ ...state, isAuthenticated: true, needsPrivateKey: false })
+      },
 
-      restorePrivateKey: (privateKey) =>
-        set({ privateKey, needsPrivateKey: false }),
+      restorePrivateKey: (privateKey) => {
+        storeKeyBytes(privateKey)
+        set({ privateKey, needsPrivateKey: false })
+      },
 
       logout: () => {
+        // Zerizza i byte della chiave prima di rilasciare il riferimento.
+        // Le stringhe JS sono immutabili e non azzerabili, ma il Uint8Array
+        // a livello di modulo in keys.ts può essere sovrascritto.
+        zeroizeKeyBytes()
         set({
           publicKey: '',
           privateKey: null,

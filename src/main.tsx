@@ -35,29 +35,33 @@ if (savedTheme === 'dark') {
   document.documentElement.classList.add('dark')
 }
 
+function renderErrorScreen(title: string, detail: string): void {
+  // textContent al posto di innerHTML — nessun rischio di XSS da messaggi
+  // di errore che contengono accidentalmente markup HTML.
+  document.body.replaceChildren()
+  const wrapper = document.createElement('div')
+  wrapper.style.cssText = 'padding:32px;font-family:monospace;color:red;background:white;min-height:100vh'
+  const h2 = document.createElement('h2')
+  h2.textContent = title
+  const pre = document.createElement('pre')
+  pre.style.cssText = 'white-space:pre-wrap;word-break:break-word'
+  pre.textContent = detail
+  wrapper.append(h2, pre)
+  document.body.appendChild(wrapper)
+}
+
 window.addEventListener('error', (e) => {
-  document.body.innerHTML = `
-    <div style="padding:32px;font-family:monospace;color:red;background:white;min-height:100vh">
-      <h2>Errore globale</h2>
-      <pre style="white-space:pre-wrap;word-break:break-word">
-        ${e.message}
-        ${e.filename} : ${e.lineno}
-        ${e.error?.stack ?? ''}
-      </pre>
-    </div>
-  `
+  renderErrorScreen(
+    'Errore globale',
+    `${e.message}\n${e.filename} : ${e.lineno}\n${e.error?.stack ?? ''}`
+  )
 })
 
 window.addEventListener('unhandledrejection', (e) => {
-  document.body.innerHTML = `
-    <div style="padding:32px;font-family:monospace;color:red;background:white;min-height:100vh">
-      <h2>Promise non gestita</h2>
-      <pre style="white-space:pre-wrap;word-break:break-word">
-        ${String(e.reason)}
-        ${e.reason?.stack ?? ''}
-      </pre>
-    </div>
-  `
+  renderErrorScreen(
+    'Promise non gestita',
+    `${String(e.reason)}\n${e.reason?.stack ?? ''}`
+  )
 })
 
 class ErrorBoundary extends React.Component<
