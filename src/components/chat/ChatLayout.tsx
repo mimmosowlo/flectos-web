@@ -65,6 +65,7 @@ export function ChatLayout() {
   const [showSearch, setShowSearch] = useState(false)
   const [showDebug, setShowDebug] = useState(false)
   const [initialUnreadCount, setInitialUnreadCount] = useState(0)
+  const [scrollToMessageId, setScrollToMessageId] = useState<string | null>(null)
 
   // Sessione 27: click sulla notifica → naviga alla conversazione
   // handler: EventListener evita il conflitto di tipo tra nostr-tools Event e DOM Event (TS2352/TS2769 fix)
@@ -277,8 +278,9 @@ export function ChatLayout() {
     clearActiveConversation()
   }
 
-  const handleSelectResult = (pubkey: string) => {
+  const handleSelectResult = (pubkey: string, messageId?: string) => {
     setInitialUnreadCount(0)
+    setScrollToMessageId(messageId ?? null)
     setActiveConversation(pubkey)
     setShowSearch(false)
     setShowSidebar(false)
@@ -382,6 +384,8 @@ export function ChatLayout() {
             nostrClient={clientRef.current}
             onBack={handleBackToList}
             initialUnreadCount={initialUnreadCount}
+            scrollToMessageId={scrollToMessageId}
+            onScrollHandled={() => setScrollToMessageId(null)}
           />
         ) : (
           <div className="flex-1 flex items-center justify-center bg-gray-50 dark:bg-amoled-bg text-gray-400 dark:text-gray-600">
