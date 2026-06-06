@@ -8,6 +8,13 @@ export default defineConfig(({ command }) => ({
   esbuild: {
     drop: command === 'build' ? (['console', 'debugger'] as const) : [],
   },
+  server: {
+    headers: {
+      'X-Frame-Options': 'DENY',
+      'X-Content-Type-Options': 'nosniff',
+      'Referrer-Policy': 'no-referrer',
+    },
+  },
   plugins: [
     react(),
     VitePWA({

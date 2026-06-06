@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { useAuthStore } from '../../store/authStore'
 import { useRelayStore } from '../../store/relayStore'
 import { useChatStore } from '../../store/chatStore'
@@ -17,7 +17,11 @@ import { SettingsPanel } from '../settings/SettingsPanel'
 import { SearchPanel } from '../search/SearchPanel'
 import { ThemeToggle } from '../ui/ThemeToggle'
 import { RelayStatusBar } from '../ui/RelayStatusBar'
-import { DebugPanel } from '../debug/DebugPanel'
+// Caricato solo in DEV: Rollup elimina il dynamic import in produzione
+// quando import.meta.env.DEV è false, escludendo il codice dal bundle.
+const DebugPanel = import.meta.env.DEV
+  ? lazy(() => import('../debug/DebugPanel').then(m => ({ default: m.DebugPanel })))
+  : null
 import { RestoreKeyBanner } from '../auth/RestoreKeyBanner'
 import { InstallBanner } from '../ui/InstallBanner'
 import { NotificationBanner } from '../ui/NotificationBanner'
@@ -410,8 +414,10 @@ export function ChatLayout() {
       {showSettings && (
         <SettingsPanel onClose={() => setShowSettings(false)} />
       )}
-      {showDebug && (
-        <DebugPanel onClose={() => setShowDebug(false)} />
+      {showDebug && import.meta.env.DEV && DebugPanel && (
+        <Suspense fallback={null}>
+          <DebugPanel onClose={() => setShowDebug(false)} />
+        </Suspense>
       )}
     </div>
   )

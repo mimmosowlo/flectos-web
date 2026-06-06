@@ -34,7 +34,7 @@ export async function createNip98AuthEventNip07(
   method: string,
   payloadHash?: string
 ): Promise<object> {
-  if (!window.nostr) throw new Error('Estensione NIP-07 non disponibile')
+  if (!window.nostr?.signEvent) throw new Error('Estensione NIP-07 non disponibile o non supporta signEvent')
   const tags: string[][] = [['u', url], ['method', method]]
   if (payloadHash) tags.push(['payload', payloadHash])
   return await window.nostr.signEvent({
@@ -77,6 +77,18 @@ export async function uploadFileAny(
   return uploadFile(file, serverUrl, privateKey)
 }
 
+// Verifica che l'URL restituito dal server NIP-96 sia HTTPS/HTTP — blocca
+// javascript:, data: e altri schemi arbitrari che potrebbero causare XSS.
+function isValidFileUrl(url: unknown): url is string {
+  if (typeof url !== 'string') return false
+  try {
+    const { protocol } = new URL(url)
+    return protocol === 'https:' || protocol === 'http:'
+  } catch {
+    return false
+  }
+}
+
 async function _doUpload(file: File, serverUrl: string, authEvent: object): Promise<string> {
   const authHeader = toBase64(authEvent)
   const formData = new FormData()
@@ -96,11 +108,17 @@ async function _doUpload(file: File, serverUrl: string, authEvent: object): Prom
   const data = await res.json()
 
   // nostr.build v2: { status: 'success', data: [{ url: '...' }] }
-  if (data?.data?.[0]?.url) return data.data[0].url
+  if (data?.data?.[0]?.url) {
+    const url = data.data[0].url
+    if (!isValidFileUrl(url)) throw new Error(`URL file non valido restituito dal server: ${String(url).slice(0, 100)}`)
+    return url
+  }
 
   // fallback altri server NIP-96: { tags: [['url','...']] } o { nip94_event: { tags: [...] } }
   const tags: string[][] = data.tags ?? data.nip94_event?.tags ?? []
   const urlTag = tags.find((t: string[]) => t[0] === 'url')
-  if (!urlTag) throw new Error(`Risposta server non contiene URL del file. Body: ${JSON.stringify(data).slice(0, 200)}`)
+  if (!urlTag || !isValidFileUrl(urlTag[1])) {
+    throw new Error(`Risposta server non contiene URL valido. Body: ${JSON.stringify(data).slice(0, 200)}`)
+  }
   return urlTag[1]
 }
