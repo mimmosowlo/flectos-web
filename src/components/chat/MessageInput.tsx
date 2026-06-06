@@ -1,14 +1,12 @@
-import { useState, useRef } from 'react'
+import { useState, useRef, useEffect } from 'react'
 import { VoiceRecorder } from './VoiceRecorder'
 import { uploadFileAny } from '../../lib/nostr/nip96'
 import { useAuthStore } from '../../store/authStore'
 
 const NIP96_SERVER = 'https://nostr.build/api/v2/upload/files'
 
-// Tipi di file accettati per gli allegati
 const ACCEPTED_FILE_TYPES = 'image/*,video/*,audio/*,.pdf,.txt,.doc,.docx,.zip'
 
-// Determina il mediaType da un File
 function getMediaType(file: File): 'image' | 'audio' | 'video' | 'file' {
   if (file.type.startsWith('image/')) return 'image'
   if (file.type.startsWith('audio/')) return 'audio'
@@ -20,11 +18,14 @@ interface Props {
   onSend: (text: string) => void
   onSendMedia?: (url: string, mediaType: 'image' | 'audio' | 'video' | 'file') => void
   disabled?: boolean
+  storageKey?: string
 }
 
-export function MessageInput({ onSend, onSendMedia, disabled }: Props) {
+export function MessageInput({ onSend, onSendMedia, disabled, storageKey }: Props) {
   const { privateKey, loginMethod } = useAuthStore()
-  const [text, setText] = useState('')
+  const [text, setText] = useState(() =>
+    storageKey ? (localStorage.getItem(`draft:${storageKey}`) ?? '') : ''
+  )
   const [uploading, setUploading] = useState(false)
   const [uploadError, setUploadError] = useState<string | null>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
@@ -32,11 +33,31 @@ export function MessageInput({ onSend, onSendMedia, disabled }: Props) {
 
   const canUpload = loginMethod === 'nip07' || !!privateKey
 
+  // Restore draft when conversation changes
+  useEffect(() => {
+    const draft = storageKey ? (localStorage.getItem(`draft:${storageKey}`) ?? '') : ''
+    setText(draft)
+    if (textareaRef.current) {
+      textareaRef.current.style.height = '42px'
+    }
+  }, [storageKey])
+
+  // Persist draft on change
+  useEffect(() => {
+    if (!storageKey) return
+    if (text) {
+      localStorage.setItem(`draft:${storageKey}`, text)
+    } else {
+      localStorage.removeItem(`draft:${storageKey}`)
+    }
+  }, [text, storageKey])
+
   const handleSend = () => {
     const t = text.trim()
     if (!t) return
     onSend(t)
     setText('')
+    if (storageKey) localStorage.removeItem(`draft:${storageKey}`)
     if (textareaRef.current) {
       textareaRef.current.style.height = '42px'
     }
@@ -59,7 +80,6 @@ export function MessageInput({ onSend, onSendMedia, disabled }: Props) {
     el.style.height = Math.min(el.scrollHeight, 128) + 'px'
   }
 
-  // Logica upload condivisa da VoiceRecorder e file picker
   const handleUploadFile = async (file: File) => {
     if (!canUpload) return
     setUploading(true)
@@ -86,7 +106,6 @@ export function MessageInput({ onSend, onSendMedia, disabled }: Props) {
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (!file) return
-    // Reset input per poter selezionare lo stesso file due volte
     e.target.value = ''
     handleUploadFile(file)
   }
@@ -97,10 +116,18 @@ export function MessageInput({ onSend, onSendMedia, disabled }: Props) {
       style={{ paddingBottom: 'calc(0.75rem + env(safe-area-inset-bottom, 0px))' }}
     >
       {uploadError && (
-        <p className="text-xs text-red-500 dark:text-red-400 px-1">{uploadError}</p>
+        <div className="flex items-center justify-between gap-2 px-1">
+          <p className="text-xs text-red-500 dark:text-red-400">{uploadError}</p>
+          <button
+            onClick={() => setUploadError(null)}
+            className="shrink-0 text-red-400 hover:text-red-600 dark:hover:text-red-300 text-base leading-none transition-colors"
+            aria-label="Chiudi errore"
+          >
+            ✕
+          </button>
+        </div>
       )}
       <div className="flex items-end gap-2">
-        {/* Input file nascosto */}
         <input
           ref={fileInputRef}
           type="file"
@@ -110,7 +137,6 @@ export function MessageInput({ onSend, onSendMedia, disabled }: Props) {
           disabled={disabled || uploading || !canUpload}
         />
 
-        {/* Bottone allegato */}
         <button
           onClick={() => fileInputRef.current?.click()}
           disabled={disabled || uploading || !canUpload}

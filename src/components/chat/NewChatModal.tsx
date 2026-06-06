@@ -35,11 +35,11 @@ export function NewChatModal({ onClose, onStart }: Props) {
       onClick={onClose}
     >
       <div
-        className="bg-white rounded-2xl shadow-xl w-full max-w-sm p-6 space-y-4"
+        className="bg-white dark:bg-amoled-surface rounded-2xl shadow-xl w-full max-w-sm p-6 space-y-4"
         onClick={(e) => e.stopPropagation()}
       >
-        <h3 className="text-lg font-semibold text-gray-900">Nuova conversazione</h3>
-        <p className="text-sm text-gray-500">
+        <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100">Nuova conversazione</h3>
+        <p className="text-sm text-gray-500 dark:text-gray-400">
           Incolla l'<strong>npub</strong> o la pubkey hex del destinatario.
         </p>
         <input
@@ -49,15 +49,15 @@ export function NewChatModal({ onClose, onStart }: Props) {
           onChange={(e) => { setInput(e.target.value); setError('') }}
           onKeyDown={(e) => e.key === 'Enter' && handleSubmit()}
           autoFocus
-          className="w-full px-4 py-3 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+          className="w-full px-4 py-3 border border-gray-200 dark:border-amoled-border rounded-xl text-sm bg-white dark:bg-amoled-elevated text-gray-900 dark:text-gray-100 placeholder:text-gray-400 dark:placeholder:text-gray-600 focus:outline-none focus:ring-2 focus:ring-primary"
           spellCheck={false}
           autoComplete="off"
         />
-        {error && <p className="text-xs text-red-500">{error}</p>}
+        {error && <p className="text-xs text-red-500 dark:text-red-400">{error}</p>}
         <div className="flex gap-3 pt-1">
           <button
             onClick={onClose}
-            className="flex-1 py-2.5 rounded-xl border border-gray-200 text-sm text-gray-600 hover:bg-gray-50 transition-colors"
+            className="flex-1 py-2.5 rounded-xl border border-gray-200 dark:border-amoled-border text-sm text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-amoled-elevated transition-colors"
           >
             Annulla
           </button>

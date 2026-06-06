@@ -13,6 +13,7 @@ import type { NostrClient } from '../../lib/nostr/client'
 interface Props {
   onSelect: (pubkey: string) => void
   nostrClient: NostrClient | null
+  onNewChat?: () => void
 }
 
 interface CtxMenu {
@@ -21,16 +22,14 @@ interface CtxMenu {
   pubkey: string
 }
 
-export function ConversationList({ onSelect, nostrClient }: Props) {
+export function ConversationList({ onSelect, nostrClient, onNewChat }: Props) {
   const { conversations, activeConversation, deleteConversation } = useChatStore()
   const { getProfile, isStale } = useProfileStore()
   const { getNickname } = useNicknameStore()
   const [ctxMenu, setCtxMenu] = useState<CtxMenu | null>(null)
+  const [confirmDeleteFor, setConfirmDeleteFor] = useState<string | null>(null)
   const menuRef = useRef<HTMLDivElement>(null)
 
-  // Refresh profili (kind:0 + verifica nip05) per ogni conversazione in lista.
-  // L'helper applica TTL + dedup HTTPS sulla picture + verifica in background:
-  // tenere la logica condivisa con useProfile evita drift tra le due strade.
   useEffect(() => {
     if (!nostrClient) return
     const signal = { cancelled: false }
@@ -41,12 +40,12 @@ export function ConversationList({ onSelect, nostrClient }: Props) {
     return () => { signal.cancelled = true }
   }, [conversations, nostrClient]) // eslint-disable-line
 
-  // Chiude il menu al click esterno
   useEffect(() => {
     if (!ctxMenu) return
     const handler = (e: MouseEvent) => {
       if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
         setCtxMenu(null)
+        setConfirmDeleteFor(null)
       }
     }
     document.addEventListener('mousedown', handler)
@@ -56,21 +55,34 @@ export function ConversationList({ onSelect, nostrClient }: Props) {
   const handleContextMenu = (e: React.MouseEvent, pubkey: string) => {
     e.preventDefault()
     setCtxMenu({ x: e.clientX, y: e.clientY, pubkey })
+    setConfirmDeleteFor(null)
   }
 
   const handleDeleteConversation = async (pubkey: string) => {
     setCtxMenu(null)
-    if (!window.confirm('Eliminare questa conversazione? I messaggi verranno rimossi dal dispositivo.')) return
+    setConfirmDeleteFor(null)
     await deleteMessagesByConversation(pubkey)
     deleteConversation(pubkey)
   }
 
   if (conversations.length === 0) {
     return (
-      <div className="flex flex-col items-center justify-center h-full text-center px-6 py-12 text-gray-400">
-        <div className="text-3xl mb-2">📭</div>
-        <p className="text-sm">Nessuna conversazione ancora.</p>
-        <p className="text-xs mt-1">Premi <strong>+</strong> per iniziare.</p>
+      <div className="flex flex-col items-center justify-center h-full text-center px-6 py-12 gap-4">
+        <div className="text-4xl">📭</div>
+        <div>
+          <p className="text-sm font-medium text-gray-700 dark:text-gray-300">Nessuna conversazione</p>
+          <p className="text-xs text-gray-400 dark:text-gray-500 mt-1">
+            Condividi il tuo QR o incolla la npub di un contatto
+          </p>
+        </div>
+        {onNewChat && (
+          <button
+            onClick={onNewChat}
+            className="px-5 py-2 bg-purple-600 hover:bg-purple-700 active:bg-purple-800 text-white text-sm font-medium rounded-xl transition-colors"
+          >
+            + Inizia una chat
+          </button>
+        )}
       </div>
     )
   }
@@ -125,8 +137,11 @@ export function ConversationList({ onSelect, nostrClient }: Props) {
                       {lastText || (conv.lastMessage?.mediaType ? `[${conv.lastMessage.mediaType}]` : '')}
                     </p>
                     {hasUnread && (
-                      <span className="shrink-0 min-w-[18px] h-[18px] px-1 rounded-full bg-purple-600 text-white text-[10px] font-bold flex items-center justify-center leading-none">
-                        {conv.unreadCount > 99 ? '99+' : conv.unreadCount}
+                      <span className="relative shrink-0 inline-flex items-center justify-center">
+                        <span className="animate-ping absolute w-full h-full rounded-full bg-purple-400 opacity-40" />
+                        <span className="relative min-w-[18px] h-[18px] px-1 rounded-full bg-purple-600 text-white text-[10px] font-bold flex items-center justify-center leading-none">
+                          {conv.unreadCount > 99 ? '99+' : conv.unreadCount}
+                        </span>
                       </span>
                     )}
                   </div>
@@ -137,23 +152,43 @@ export function ConversationList({ onSelect, nostrClient }: Props) {
         })}
       </ul>
 
-      {/* Context menu tasto destro */}
+      {/* Context menu tasto destro con conferma inline */}
       {ctxMenu && (
         <div
           ref={menuRef}
-          className="fixed z-50 bg-white dark:bg-amoled-elevated border border-gray-200 dark:border-amoled-border rounded-xl shadow-xl py-1 min-w-[180px]"
+          className="fixed z-50 bg-white dark:bg-amoled-elevated border border-gray-200 dark:border-amoled-border rounded-xl shadow-xl py-1 min-w-[200px]"
           style={{
-            left: Math.min(ctxMenu.x, window.innerWidth - 196),
-            top: Math.min(ctxMenu.y, window.innerHeight - 60),
+            left: Math.min(ctxMenu.x, window.innerWidth - 216),
+            top: Math.min(ctxMenu.y, window.innerHeight - 100),
           }}
         >
-          <button
-            onClick={() => handleDeleteConversation(ctxMenu.pubkey)}
-            className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors text-left"
-          >
-            <span>🗑️</span>
-            <span>Elimina conversazione</span>
-          </button>
+          {confirmDeleteFor === ctxMenu.pubkey ? (
+            <div className="px-4 py-3 space-y-2">
+              <p className="text-xs text-gray-500 dark:text-gray-400">Eliminare questa conversazione?</p>
+              <div className="flex gap-2">
+                <button
+                  onClick={() => handleDeleteConversation(ctxMenu.pubkey)}
+                  className="flex-1 py-1.5 text-xs rounded-lg bg-red-500 text-white hover:bg-red-600 active:bg-red-700 transition-colors font-medium"
+                >
+                  Elimina
+                </button>
+                <button
+                  onClick={() => setConfirmDeleteFor(null)}
+                  className="flex-1 py-1.5 text-xs rounded-lg bg-gray-100 dark:bg-amoled-muted text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-amoled-border transition-colors"
+                >
+                  Annulla
+                </button>
+              </div>
+            </div>
+          ) : (
+            <button
+              onClick={() => setConfirmDeleteFor(ctxMenu.pubkey)}
+              className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors text-left"
+            >
+              <span>🗑️</span>
+              <span>Elimina conversazione</span>
+            </button>
+          )}
         </div>
       )}
     </>

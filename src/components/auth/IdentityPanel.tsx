@@ -12,6 +12,7 @@ export function IdentityPanel({ onClose }: Props) {
   const { publicKey, privateKey, loginMethod, logout } = useAuthStore()
   const [copied, setCopied] = useState<'npub' | 'nsec' | null>(null)
   const [showNsec, setShowNsec] = useState(false)
+  const [confirmLogout, setConfirmLogout] = useState(false)
   const canvasRef = useRef<HTMLCanvasElement>(null)
 
   const npub = publicKey ? nip19.npubEncode(publicKey) : ''
@@ -34,6 +35,14 @@ export function IdentityPanel({ onClose }: Props) {
     await navigator.clipboard.writeText(text)
     setCopied(type)
     setTimeout(() => setCopied(null), 2000)
+  }
+
+  const downloadQr = () => {
+    if (!canvasRef.current) return
+    const a = document.createElement('a')
+    a.href = canvasRef.current.toDataURL('image/png')
+    a.download = 'flectos-npub-qr.png'
+    a.click()
   }
 
   return (
@@ -69,6 +78,12 @@ export function IdentityPanel({ onClose }: Props) {
             <div className="rounded-xl overflow-hidden border border-gray-200 dark:border-amoled-border p-2 bg-white">
               <canvas ref={canvasRef} />
             </div>
+            <button
+              onClick={downloadQr}
+              className="text-xs text-gray-400 dark:text-gray-500 hover:text-purple-600 dark:hover:text-purple-400 transition-colors"
+            >
+              ↓ Scarica QR
+            </button>
           </div>
         )}
 
@@ -120,12 +135,37 @@ export function IdentityPanel({ onClose }: Props) {
         )}
 
         {/* Logout */}
-        <button
-          onClick={() => { logout(); onClose() }}
-          className="w-full py-2.5 border border-gray-200 dark:border-amoled-border rounded-xl text-sm text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-amoled-elevated transition-colors"
-        >
-          Esci (logout)
-        </button>
+        {confirmLogout ? (
+          <div className="rounded-xl border border-red-200 dark:border-red-900/50 bg-red-50 dark:bg-red-950/20 p-4 space-y-3">
+            <p className="text-sm font-medium text-red-700 dark:text-red-300">Conferma logout</p>
+            <ul className="text-xs text-red-600 dark:text-red-400 space-y-1 list-disc list-inside">
+              <li>Rimuove la chiave privata</li>
+              <li>Elimina tutti i messaggi locali</li>
+              <li>Chiude le connessioni ai relay</li>
+            </ul>
+            <div className="flex gap-2 pt-1">
+              <button
+                onClick={() => { logout(); onClose() }}
+                className="flex-1 py-2 rounded-xl bg-red-500 text-white text-sm font-medium hover:bg-red-600 active:bg-red-700 transition-colors"
+              >
+                Esci
+              </button>
+              <button
+                onClick={() => setConfirmLogout(false)}
+                className="flex-1 py-2 rounded-xl border border-gray-200 dark:border-amoled-border text-sm text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-amoled-elevated transition-colors"
+              >
+                Annulla
+              </button>
+            </div>
+          </div>
+        ) : (
+          <button
+            onClick={() => setConfirmLogout(true)}
+            className="w-full py-2.5 border border-gray-200 dark:border-amoled-border rounded-xl text-sm text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-amoled-elevated transition-colors"
+          >
+            Esci (logout)
+          </button>
+        )}
       </div>
     </div>
   )
