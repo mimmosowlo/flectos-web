@@ -36,7 +36,7 @@ export function ChatLayout() {
   const { publicKey, privateKey, loginMethod, needsPrivateKey } = useAuthStore()
   const relays = useRelayStore((s) => s.relays)
   const {
-    addMessage, setConversations, activeConversation,
+    addMessage, setConversations, activeConversation, conversations,
     setActiveConversation, clearActiveConversation, upsertConversation,
     markConversationRead
   } = useChatStore()
@@ -64,6 +64,7 @@ export function ChatLayout() {
   const [showSidebar, setShowSidebar] = useState(true)
   const [showSearch, setShowSearch] = useState(false)
   const [showDebug, setShowDebug] = useState(false)
+  const [initialUnreadCount, setInitialUnreadCount] = useState(0)
 
   // Sessione 27: click sulla notifica → naviga alla conversazione
   // handler: EventListener evita il conflitto di tipo tra nostr-tools Event e DOM Event (TS2352/TS2769 fix)
@@ -75,6 +76,8 @@ export function ChatLayout() {
       // Fix SEC-11: valida che conversationId sia una pubkey hex valida prima
       // di aggiornare lo stato — previene injection via CustomEvent da script esterni.
       if (!/^[0-9a-f]{64}$/.test(conversationId)) return
+      const conv = useChatStore.getState().conversations.find(c => c.contactPubkey === conversationId)
+      setInitialUnreadCount(conv?.unreadCount ?? 0)
       setActiveConversation(conversationId)
       setShowSidebar(false)
     }
@@ -255,12 +258,15 @@ export function ChatLayout() {
 
   const handleStartChat = (pubkey: string) => {
     setShowNewChat(false)
+    setInitialUnreadCount(0)
     setActiveConversation(pubkey)
     markConversationRead(pubkey)
     setShowSidebar(false)
   }
 
   const handleSelectConversation = (pubkey: string) => {
+    const conv = conversations.find(c => c.contactPubkey === pubkey)
+    setInitialUnreadCount(conv?.unreadCount ?? 0)
     setActiveConversation(pubkey)
     markConversationRead(pubkey)
     setShowSidebar(false)
@@ -272,6 +278,7 @@ export function ChatLayout() {
   }
 
   const handleSelectResult = (pubkey: string) => {
+    setInitialUnreadCount(0)
     setActiveConversation(pubkey)
     setShowSearch(false)
     setShowSidebar(false)
@@ -374,6 +381,7 @@ export function ChatLayout() {
             contactPubkey={activeConversation}
             nostrClient={clientRef.current}
             onBack={handleBackToList}
+            initialUnreadCount={initialUnreadCount}
           />
         ) : (
           <div className="flex-1 flex items-center justify-center bg-gray-50 dark:bg-amoled-bg text-gray-400 dark:text-gray-600">
