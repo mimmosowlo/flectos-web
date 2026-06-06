@@ -20,6 +20,8 @@ interface Props {
   nostrClient: NostrClient | null
   onBack?: () => void
   initialUnreadCount?: number
+  scrollToMessageId?: string | null
+  onScrollHandled?: () => void
 }
 
 function DateSeparator({ timestamp }: { timestamp: number }) {
@@ -42,7 +44,7 @@ function DateSeparator({ timestamp }: { timestamp: number }) {
   )
 }
 
-export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCount = 0 }: Props) {
+export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCount = 0, scrollToMessageId, onScrollHandled }: Props) {
   const { publicKey, privateKey, loginMethod } = useAuthStore()
   const { messages, addMessage, upsertConversation, removeMessage, conversations } = useChatStore()
   const { getProfile } = useProfileStore()
@@ -55,8 +57,10 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
   const [forwardContent, setForwardContent] = useState<string | null>(null)
   const [forwardToast, setForwardToast] = useState(false)
   const [isAtBottom, setIsAtBottom] = useState(true)
+  const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(null)
   const bottomRef = useRef<HTMLDivElement>(null)
   const firstUnreadRef = useRef<HTMLDivElement>(null)
+  const messageElRefs = useRef<Map<string, HTMLDivElement>>(new Map())
 
   const profile = useProfile(contactPubkey, nostrClient)
 
@@ -90,18 +94,32 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
     })
   }, [contactPubkey]) // eslint-disable-line
 
+  // Reset highlight al cambio di conversazione
+  useEffect(() => {
+    setHighlightedMessageId(null)
+  }, [contactPubkey])
+
   // Scroll istantaneo al caricamento iniziale:
-  // - al primo messaggio non letto se ce ne sono (con separatore visuale)
+  // - al messaggio target dalla ricerca (priorità massima)
+  // - al primo messaggio non letto se ce ne sono
   // - altrimenti all'ultimo messaggio
-  // Dipende anche da contactPubkey per gestire il cambio conversazione con cache hit.
   useEffect(() => {
     if (loading) return
-    if (firstUnreadRef.current) {
+    if (scrollToMessageId) {
+      const el = messageElRefs.current.get(scrollToMessageId)
+      if (el) {
+        el.scrollIntoView({ behavior: 'instant', block: 'center' })
+        setHighlightedMessageId(scrollToMessageId)
+        onScrollHandled?.()
+        const timer = setTimeout(() => setHighlightedMessageId(null), 1800)
+        return () => clearTimeout(timer)
+      }
+    } else if (firstUnreadRef.current) {
       firstUnreadRef.current.scrollIntoView({ behavior: 'instant', block: 'start' })
     } else {
       bottomRef.current?.scrollIntoView({ behavior: 'instant' })
     }
-  }, [loading, contactPubkey]) // eslint-disable-line
+  }, [loading, contactPubkey, scrollToMessageId]) // eslint-disable-line
 
   // Scroll smooth ai nuovi messaggi e alla bolla ottimistica, solo se già in fondo
   useEffect(() => {
@@ -253,12 +271,24 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
       )
     }
     messageNodes.push(
-      <MessageBubble
+      <div
         key={msg.id}
-        message={msg}
-        onForward={handleForward}
-        onDelete={handleDeleteMessage}
-      />
+        ref={(el) => {
+          if (el) messageElRefs.current.set(msg.id, el)
+          else messageElRefs.current.delete(msg.id)
+        }}
+        className={`rounded-xl -mx-1 px-1 transition-colors duration-500 ${
+          highlightedMessageId === msg.id
+            ? 'bg-purple-100 dark:bg-purple-900/30'
+            : ''
+        }`}
+      >
+        <MessageBubble
+          message={msg}
+          onForward={handleForward}
+          onDelete={handleDeleteMessage}
+        />
+      </div>
     )
   }
 

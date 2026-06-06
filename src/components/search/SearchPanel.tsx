@@ -7,7 +7,7 @@ import { it } from 'date-fns/locale'
 import type { DecryptedMessage } from '../../types/nostr'
 
 interface Props {
-  onSelectResult: (contactPubkey: string) => void
+  onSelectResult: (contactPubkey: string, messageId?: string) => void
   onClose: () => void
 }
 
@@ -220,7 +220,7 @@ export function SearchPanel({ onSelectResult, onClose }: Props) {
                   {messages.map(msg => (
                     <button
                       key={msg.id}
-                      onClick={() => onSelectResult(contactPubkey)}
+                      onClick={() => onSelectResult(contactPubkey, msg.id)}
                       className="w-full flex flex-col px-4 py-2.5 hover:bg-purple-50 dark:hover:bg-purple-950/30 transition-colors border-l-2 border-transparent hover:border-purple-400 dark:hover:border-purple-600 text-left"
                     >
                       <p className="text-xs text-gray-700 dark:text-gray-300 leading-relaxed line-clamp-2">
