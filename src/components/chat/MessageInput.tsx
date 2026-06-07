@@ -24,7 +24,7 @@ interface Props {
 export function MessageInput({ onSend, onSendMedia, disabled, storageKey }: Props) {
   const { privateKey, loginMethod } = useAuthStore()
   const [text, setText] = useState(() =>
-    storageKey ? (localStorage.getItem(`draft:${storageKey}`) ?? '') : ''
+    storageKey ? (sessionStorage.getItem(`draft:${storageKey}`) ?? '') : ''
   )
   const [uploading, setUploading] = useState(false)
   const [uploadError, setUploadError] = useState<string | null>(null)
@@ -35,20 +35,21 @@ export function MessageInput({ onSend, onSendMedia, disabled, storageKey }: Prop
 
   // Restore draft when conversation changes
   useEffect(() => {
-    const draft = storageKey ? (localStorage.getItem(`draft:${storageKey}`) ?? '') : ''
+    const draft = storageKey ? (sessionStorage.getItem(`draft:${storageKey}`) ?? '') : ''
     setText(draft)
     if (textareaRef.current) {
       textareaRef.current.style.height = '42px'
     }
   }, [storageKey])
 
-  // Persist draft on change
+  // Persist draft on change — sessionStorage: dura solo la sessione del tab,
+  // non sopravvive alla chiusura del browser (nessuna bozza in chiaro persistente).
   useEffect(() => {
     if (!storageKey) return
     if (text) {
-      localStorage.setItem(`draft:${storageKey}`, text)
+      sessionStorage.setItem(`draft:${storageKey}`, text)
     } else {
-      localStorage.removeItem(`draft:${storageKey}`)
+      sessionStorage.removeItem(`draft:${storageKey}`)
     }
   }, [text, storageKey])
 
@@ -57,7 +58,7 @@ export function MessageInput({ onSend, onSendMedia, disabled, storageKey }: Prop
     if (!t) return
     onSend(t)
     setText('')
-    if (storageKey) localStorage.removeItem(`draft:${storageKey}`)
+    if (storageKey) sessionStorage.removeItem(`draft:${storageKey}`)
     if (textareaRef.current) {
       textareaRef.current.style.height = '42px'
     }

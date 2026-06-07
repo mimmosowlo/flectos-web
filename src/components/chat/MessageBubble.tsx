@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { format } from 'date-fns'
 import { it } from 'date-fns/locale'
 import ReactMarkdown from 'react-markdown'
@@ -11,6 +11,14 @@ interface Props {
   onDelete?: (id: string) => void
 }
 
+function isSafeUrl(url: unknown): url is string {
+  if (typeof url !== 'string') return false
+  try {
+    const { protocol } = new URL(url)
+    return protocol === 'https:' || protocol === 'http:'
+  } catch { return false }
+}
+
 function fileNameFromUrl(url: string): string {
   try {
     const parts = new URL(url).pathname.split('/')
@@ -19,6 +27,40 @@ function fileNameFromUrl(url: string): string {
   } catch {
     return 'file'
   }
+}
+
+// Immagine inline da Markdown: non caricata automaticamente per evitare
+// IP leak tramite tracking pixel inviati da mittenti malevoli.
+// L'utente decide esplicitamente se caricare ogni immagine.
+function InlineImage({ src, alt }: { src?: string; alt?: string }) {
+  const [loaded, setLoaded] = useState(false)
+
+  if (!src || !isSafeUrl(src)) {
+    return (
+      <span className="inline-flex items-center gap-1 text-xs italic text-gray-400 dark:text-gray-600">
+        📷 [immagine rimossa]
+      </span>
+    )
+  }
+  if (!loaded) {
+    return (
+      <button
+        onClick={() => setLoaded(true)}
+        className="inline-flex items-center gap-1 text-xs text-purple-500 dark:text-purple-400 underline underline-offset-2 hover:text-purple-700 dark:hover:text-purple-300 transition-colors"
+        title={src}
+      >
+        📷 Carica immagine
+      </button>
+    )
+  }
+  return (
+    <img
+      src={src}
+      alt={alt || ''}
+      referrerPolicy="no-referrer"
+      className="rounded max-w-full my-1"
+    />
+  )
 }
 
 export function MessageBubble({ message, onForward, onDelete }: Props) {
@@ -56,6 +98,12 @@ export function MessageBubble({ message, onForward, onDelete }: Props) {
     openMenu(e.clientX, e.clientY)
   }
 
+  const handleOptionsButton = (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.stopPropagation()
+    const rect = e.currentTarget.getBoundingClientRect()
+    openMenu(rect.left, rect.bottom + 4)
+  }
+
   const handleTouchStart = (e: React.TouchEvent) => {
     const touch = e.touches[0]
     longPressTimer.current = setTimeout(() => {
@@ -91,15 +139,91 @@ export function MessageBubble({ message, onForward, onDelete }: Props) {
   const menuItemCount = (content ? 1 : 0) + (hasForward ? 1 : 0) + (hasDelete ? 1 : 0)
   const menuHeight = menuItemCount * 44 + 16
 
+  // Valida mediaUrl prima di renderizzare elementi media
+  const safeMediaUrl = isSafeUrl(mediaUrl) ? mediaUrl : null
+
+  // components deve essere stabile (useMemo) per evitare che ReactMarkdown
+  // smontimRemontare InlineImage ad ogni re-render, perdendone lo state `loaded`.
+  const markdownComponents = useMemo(() => ({
+    img: (props: { src?: string; alt?: string }) => <InlineImage src={props.src} alt={props.alt} />,
+    a: ({ href, children }: { href?: string; children?: React.ReactNode }) => (
+      <a
+        href={href}
+        target="_blank"
+        rel="noopener noreferrer"
+        className={isOwn ? 'underline text-purple-200 hover:text-white' : 'underline text-purple-600 dark:text-purple-400 hover:text-purple-800'}
+      >
+        {children}
+      </a>
+    ),
+    code: ({ inline, children, ...props }: { inline?: boolean; children?: React.ReactNode }) =>
+      inline ? (
+        <code
+          className={`px-1 py-0.5 rounded text-xs font-mono ${
+            isOwn ? 'bg-purple-700/50 text-purple-100' : 'bg-gray-100 dark:bg-amoled-muted text-gray-800 dark:text-gray-200'
+          }`}
+          {...props}
+        >
+          {children}
+        </code>
+      ) : (
+        <code
+          className={`block px-3 py-2 rounded-lg text-xs font-mono my-1 overflow-x-auto ${
+            isOwn ? 'bg-purple-700/50 text-purple-100' : 'bg-gray-100 dark:bg-amoled-muted text-gray-800 dark:text-gray-200'
+          }`}
+          {...props}
+        >
+          {children}
+        </code>
+      ),
+    p: ({ children }: { children?: React.ReactNode }) => (
+      <p className="mb-1 last:mb-0 whitespace-pre-wrap">{children}</p>
+    ),
+    strong: ({ children }: { children?: React.ReactNode }) => <strong className="font-semibold">{children}</strong>,
+    em: ({ children }: { children?: React.ReactNode }) => <em className="italic">{children}</em>,
+    del: ({ children }: { children?: React.ReactNode }) => <del className="line-through opacity-70">{children}</del>,
+    h1: ({ children }: { children?: React.ReactNode }) => <p className="font-bold text-base mb-1">{children}</p>,
+    h2: ({ children }: { children?: React.ReactNode }) => <p className="font-bold text-sm mb-1">{children}</p>,
+    h3: ({ children }: { children?: React.ReactNode }) => <p className="font-semibold text-sm mb-0.5">{children}</p>,
+    ul: ({ children }: { children?: React.ReactNode }) => <ul className="list-disc list-inside my-1 space-y-0.5">{children}</ul>,
+    ol: ({ children }: { children?: React.ReactNode }) => <ol className="list-decimal list-inside my-1 space-y-0.5">{children}</ol>,
+    li: ({ children }: { children?: React.ReactNode }) => <li className="text-sm">{children}</li>,
+    blockquote: ({ children }: { children?: React.ReactNode }) => (
+      <blockquote
+        className={`border-l-2 pl-3 my-1 italic opacity-80 ${
+          isOwn ? 'border-purple-300' : 'border-gray-300 dark:border-gray-600'
+        }`}
+      >
+        {children}
+      </blockquote>
+    ),
+    hr: () => (
+      <hr className={`my-2 border-t ${isOwn ? 'border-purple-400/40' : 'border-gray-200 dark:border-amoled-border'}`} />
+    ),
+  }), [isOwn])
+
   return (
     <>
       <div
-        className={`flex ${isOwn ? 'justify-end' : 'justify-start'}`}
+        className={`flex ${isOwn ? 'justify-end' : 'justify-start'} group`}
         onContextMenu={handleContextMenu}
         onTouchStart={handleTouchStart}
         onTouchEnd={handleTouchEnd}
         onTouchMove={handleTouchEnd}
       >
+        {/* Bottone opzioni — lato sinistro per i messaggi propri */}
+        {isOwn && (
+          <button
+            onClick={handleOptionsButton}
+            className="self-center mr-1 w-6 h-6 rounded-md flex items-center justify-center text-gray-400 dark:text-gray-600 opacity-0 group-hover:opacity-100 focus:opacity-100 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-all shrink-0"
+            aria-label="Opzioni messaggio"
+            aria-haspopup="true"
+            aria-expanded={!!menuPos}
+          >
+            ⋯
+          </button>
+        )}
+
         <div
           className={`max-w-[75%] rounded-2xl px-4 py-2 shadow-sm select-none ${
             isOwn
@@ -107,36 +231,37 @@ export function MessageBubble({ message, onForward, onDelete }: Props) {
               : 'bg-white dark:bg-amoled-elevated text-gray-900 dark:text-gray-100 rounded-bl-sm border border-gray-100 dark:border-amoled-border'
           }`}
         >
-          {/* Immagine */}
-          {mediaUrl && mediaType === 'image' && (
-            <a href={mediaUrl} target="_blank" rel="noopener noreferrer">
+          {/* Immagine media (da upload NIP-96) */}
+          {safeMediaUrl && mediaType === 'image' && (
+            <a href={safeMediaUrl} target="_blank" rel="noopener noreferrer">
               <img
-                src={mediaUrl}
+                src={safeMediaUrl}
                 alt="immagine"
+                referrerPolicy="no-referrer"
                 className="rounded-lg mb-2 max-w-full cursor-pointer hover:opacity-90 transition-opacity"
               />
             </a>
           )}
 
           {/* Audio */}
-          {mediaUrl && mediaType === 'audio' && (
-            <audio controls src={mediaUrl} className="mb-2 w-full" style={{ minWidth: '200px' }} />
+          {safeMediaUrl && mediaType === 'audio' && (
+            <audio controls src={safeMediaUrl} className="mb-2 w-full" style={{ minWidth: '200px' }} />
           )}
 
           {/* Video */}
-          {mediaUrl && mediaType === 'video' && (
+          {safeMediaUrl && mediaType === 'video' && (
             <video
               controls
-              src={mediaUrl}
+              src={safeMediaUrl}
               className="rounded-lg mb-2 max-w-full"
               style={{ maxHeight: '300px' }}
             />
           )}
 
           {/* File generico */}
-          {mediaUrl && mediaType === 'file' && (
+          {safeMediaUrl && mediaType === 'file' && (
             <a
-              href={mediaUrl}
+              href={safeMediaUrl}
               target="_blank"
               rel="noopener noreferrer"
               className={`flex items-center gap-2 mb-2 px-3 py-2 rounded-xl text-sm font-medium transition-colors ${
@@ -146,9 +271,16 @@ export function MessageBubble({ message, onForward, onDelete }: Props) {
               }`}
             >
               <span className="text-lg shrink-0">📎</span>
-              <span className="truncate">{fileNameFromUrl(mediaUrl)}</span>
+              <span className="truncate">{fileNameFromUrl(safeMediaUrl)}</span>
               <span className="shrink-0 text-xs opacity-70">↓</span>
             </a>
+          )}
+
+          {/* URL non valido */}
+          {mediaUrl && !safeMediaUrl && (
+            <span className="block text-xs italic text-gray-400 dark:text-gray-600 mb-2">
+              [media rimosso: URL non valido]
+            </span>
           )}
 
           {/* Testo con Markdown */}
@@ -156,66 +288,7 @@ export function MessageBubble({ message, onForward, onDelete }: Props) {
             <div className={`text-sm leading-relaxed break-words bubble-md ${isOwn ? 'bubble-md-sent' : 'bubble-md-received'}`}>
               <ReactMarkdown
                 remarkPlugins={[remarkGfm]}
-                components={{
-                  a: ({ href, children }) => (
-                    <a
-                      href={href}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className={isOwn ? 'underline text-purple-200 hover:text-white' : 'underline text-purple-600 dark:text-purple-400 hover:text-purple-800'}
-                    >
-                      {children}
-                    </a>
-                  ),
-                  code: ({ inline, children, ...props }: { inline?: boolean; children?: React.ReactNode }) =>
-                    inline ? (
-                      <code
-                        className={`px-1 py-0.5 rounded text-xs font-mono ${
-                          isOwn
-                            ? 'bg-purple-700/50 text-purple-100'
-                            : 'bg-gray-100 dark:bg-amoled-muted text-gray-800 dark:text-gray-200'
-                        }`}
-                        {...props}
-                      >
-                        {children}
-                      </code>
-                    ) : (
-                      <code
-                        className={`block px-3 py-2 rounded-lg text-xs font-mono my-1 overflow-x-auto ${
-                          isOwn
-                            ? 'bg-purple-700/50 text-purple-100'
-                            : 'bg-gray-100 dark:bg-amoled-muted text-gray-800 dark:text-gray-200'
-                        }`}
-                        {...props}
-                      >
-                        {children}
-                      </code>
-                    ),
-                  p: ({ children }) => (
-                    <p className="mb-1 last:mb-0 whitespace-pre-wrap">{children}</p>
-                  ),
-                  strong: ({ children }) => <strong className="font-semibold">{children}</strong>,
-                  em: ({ children }) => <em className="italic">{children}</em>,
-                  del: ({ children }) => <del className="line-through opacity-70">{children}</del>,
-                  h1: ({ children }) => <p className="font-bold text-base mb-1">{children}</p>,
-                  h2: ({ children }) => <p className="font-bold text-sm mb-1">{children}</p>,
-                  h3: ({ children }) => <p className="font-semibold text-sm mb-0.5">{children}</p>,
-                  ul: ({ children }) => <ul className="list-disc list-inside my-1 space-y-0.5">{children}</ul>,
-                  ol: ({ children }) => <ol className="list-decimal list-inside my-1 space-y-0.5">{children}</ol>,
-                  li: ({ children }) => <li className="text-sm">{children}</li>,
-                  blockquote: ({ children }) => (
-                    <blockquote
-                      className={`border-l-2 pl-3 my-1 italic opacity-80 ${
-                        isOwn ? 'border-purple-300' : 'border-gray-300 dark:border-gray-600'
-                      }`}
-                    >
-                      {children}
-                    </blockquote>
-                  ),
-                  hr: () => (
-                    <hr className={`my-2 border-t ${isOwn ? 'border-purple-400/40' : 'border-gray-200 dark:border-amoled-border'}`} />
-                  ),
-                }}
+                components={markdownComponents}
               >
                 {content}
               </ReactMarkdown>
@@ -229,6 +302,19 @@ export function MessageBubble({ message, onForward, onDelete }: Props) {
             {time}
           </p>
         </div>
+
+        {/* Bottone opzioni — lato destro per i messaggi altrui */}
+        {!isOwn && (
+          <button
+            onClick={handleOptionsButton}
+            className="self-center ml-1 w-6 h-6 rounded-md flex items-center justify-center text-gray-400 dark:text-gray-600 opacity-0 group-hover:opacity-100 focus:opacity-100 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-all shrink-0"
+            aria-label="Opzioni messaggio"
+            aria-haspopup="true"
+            aria-expanded={!!menuPos}
+          >
+            ⋯
+          </button>
+        )}
       </div>
 
       {/* Context menu */}

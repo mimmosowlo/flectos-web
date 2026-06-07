@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
 import { storeKeyBytes, zeroizeKeyBytes } from '../lib/crypto/keys'
+import { deleteAllMessages } from '../lib/db/database'
 
 export type LoginMethod = 'generated' | 'nsec' | 'nip07'
 
@@ -38,10 +39,11 @@ export const useAuthStore = create<AuthStore>()(
       },
 
       logout: () => {
-        // Zerizza i byte della chiave prima di rilasciare il riferimento.
-        // Le stringhe JS sono immutabili e non azzerabili, ma il Uint8Array
-        // a livello di modulo in keys.ts può essere sovrascritto.
         zeroizeKeyBytes()
+        // Cancella i messaggi decifrati da IndexedDB in background (fire-and-forget).
+        // L'utente è già disconnesso (isAuthenticated=false) prima che la Promise
+        // si risolva, ma la transazione IndexedDB è garantita dal browser.
+        deleteAllMessages().catch(() => {})
         set({
           publicKey: '',
           privateKey: null,

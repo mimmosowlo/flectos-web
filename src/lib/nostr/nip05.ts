@@ -40,6 +40,44 @@ export function parseNip05(nip05: string): Nip05ParseResult | null {
 }
 
 /**
+ * Risolve un identificativo NIP-05 nella corrispondente pubkey hex.
+ * Restituisce la pubkey (lowercase hex 64 char) o null se non trovata/errore.
+ */
+export async function lookupNip05(nip05: string): Promise<string | null> {
+  const parsed = parseNip05(nip05)
+  if (!parsed) return null
+
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), NIP05_TIMEOUT_MS)
+
+  try {
+    const url = `https://${parsed.domain}/.well-known/nostr.json?name=${encodeURIComponent(parsed.name)}`
+    const res = await fetch(url, {
+      signal: controller.signal,
+      headers: { Accept: 'application/json' },
+      redirect: 'error'
+    })
+    if (!res.ok) return null
+
+    const text = await res.text()
+    if (text.length > NIP05_MAX_BYTES) return null
+
+    const data = JSON.parse(text)
+    const names = data?.names
+    if (!names || typeof names !== 'object') return null
+
+    const pubkey = names[parsed.name]
+    if (typeof pubkey !== 'string') return null
+    if (!/^[0-9a-f]{64}$/i.test(pubkey)) return null
+    return pubkey.toLowerCase()
+  } catch {
+    return null
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/**
  * Verifica un identificativo NIP-05 contro la pubkey hex dichiarata.
  *
  * Ritorna true solo se:

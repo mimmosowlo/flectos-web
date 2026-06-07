@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
 import { useAuthStore } from '../../store/authStore'
+import { useThemeStore } from '../../store/themeStore'
 import { nip19 } from 'nostr-tools'
 import { exportToNsec } from '../../lib/crypto/keys'
 import QRCode from 'qrcode'
@@ -10,6 +11,7 @@ interface Props {
 
 export function IdentityPanel({ onClose }: Props) {
   const { publicKey, privateKey, loginMethod, logout } = useAuthStore()
+  const theme = useThemeStore((s) => s.theme)
   const [copied, setCopied] = useState<'npub' | 'nsec' | null>(null)
   const [showNsec, setShowNsec] = useState(false)
   const [confirmLogout, setConfirmLogout] = useState(false)
@@ -18,18 +20,20 @@ export function IdentityPanel({ onClose }: Props) {
   const npub = publicKey ? nip19.npubEncode(publicKey) : ''
   const nsec = privateKey ? exportToNsec(privateKey) : null
 
-  // Genera il QR code sul canvas quando npub è disponibile
+  // Genera il QR code: codifica "nostr:npub1…" per compatibilità con client Nostr.
+  // I colori si adattano al tema per evitare il box bianco su sfondo scuro.
   useEffect(() => {
     if (!npub || !canvasRef.current) return
-    QRCode.toCanvas(canvasRef.current, npub, {
+    const isDark = theme === 'dark'
+    QRCode.toCanvas(canvasRef.current, `nostr:${npub}`, {
       width: 200,
       margin: 2,
       color: {
-        dark: '#000000',
-        light: '#ffffff',
+        dark: isDark ? '#e2e8f0' : '#000000',
+        light: isDark ? '#18181b' : '#ffffff',
       },
     })
-  }, [npub])
+  }, [npub, theme])
 
   const copy = async (text: string, type: 'npub' | 'nsec') => {
     await navigator.clipboard.writeText(text)
@@ -73,9 +77,9 @@ export function IdentityPanel({ onClose }: Props) {
         {npub && (
           <div className="flex flex-col items-center gap-2">
             <p className="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wide">
-              Scansiona per inviarti un messaggio
+              Scansiona con un client Nostr per scriverti
             </p>
-            <div className="rounded-xl overflow-hidden border border-gray-200 dark:border-amoled-border p-2 bg-white">
+            <div className="rounded-xl overflow-hidden border border-gray-200 dark:border-amoled-border p-2 bg-white dark:bg-zinc-900">
               <canvas ref={canvasRef} />
             </div>
             <button

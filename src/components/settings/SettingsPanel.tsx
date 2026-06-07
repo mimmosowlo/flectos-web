@@ -1,18 +1,49 @@
 import { RelayManager } from './RelayManager'
 import { useNotificationStore } from '../../store/notificationStore'
+import { useSettingsStore } from '../../store/settingsStore'
 import { useNotifications } from '../../hooks/useNotifications'
 
 interface SettingsPanelProps {
   onClose: () => void
 }
 
+interface ToggleRowProps {
+  label: string
+  description?: string
+  checked: boolean
+  onChange: (v: boolean) => void
+}
+
+function ToggleRow({ label, description, checked, onChange }: ToggleRowProps) {
+  return (
+    <label className="flex items-center justify-between cursor-pointer select-none gap-4">
+      <div className="min-w-0">
+        <span className="text-sm text-gray-700 dark:text-gray-300">{label}</span>
+        {description && (
+          <p className="text-xs text-gray-400 dark:text-gray-600 mt-0.5">{description}</p>
+        )}
+      </div>
+      <div
+        onClick={() => onChange(!checked)}
+        className={`w-10 h-5 rounded-full transition-colors relative cursor-pointer shrink-0 ${
+          checked ? 'bg-purple-600' : 'bg-gray-300 dark:bg-gray-600'
+        }`}
+      >
+        <div className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform ${
+          checked ? 'translate-x-5' : 'translate-x-0.5'
+        }`} />
+      </div>
+    </label>
+  )
+}
+
 export function SettingsPanel({ onClose }: SettingsPanelProps) {
   const { enabled, setEnabled, showPreview, setShowPreview } = useNotificationStore()
   const { permissionStatus, requestPermission, canNotify } = useNotifications()
+  const { showExternalAvatars, setShowExternalAvatars, showConversationPreview, setShowConversationPreview } = useSettingsStore()
 
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-4 bg-black/40 dark:bg-black/70">
-      {/* overflow-hidden taglia qualsiasi overflow dei figli */}
       <div className="w-full max-w-md bg-white dark:bg-amoled-surface dark:border dark:border-amoled-border rounded-2xl shadow-xl dark:shadow-none flex flex-col max-h-[90vh] overflow-hidden">
 
         {/* Header */}
@@ -26,7 +57,6 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
           </button>
         </div>
 
-        {/* overflow-x-hidden taglia overflow orizzontale dei figli; min-h-0 abilita scroll verticale */}
         <div className="flex-1 overflow-y-auto overflow-x-hidden min-h-0 p-5 space-y-6">
 
           {/* Sezione Relay */}
@@ -37,7 +67,7 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
             <RelayManager />
           </div>
 
-          {/* Sezione Notifiche — Sessione 27 */}
+          {/* Sezione Notifiche */}
           <div className="border-t border-gray-100 dark:border-amoled-border pt-5">
             <h3 className="text-xs font-semibold text-gray-400 dark:text-gray-600 uppercase tracking-wider mb-3">
               🔔 Notifiche
@@ -66,47 +96,44 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
 
             {canNotify && (
               <div className="space-y-3">
-                <label className="flex items-center justify-between cursor-pointer select-none gap-4">
-                  <span className="text-sm text-gray-700 dark:text-gray-300">
-                    Abilita notifiche messaggi
-                  </span>
-                  <div
-                    onClick={() => setEnabled(!enabled)}
-                    className={`w-10 h-5 rounded-full transition-colors relative cursor-pointer shrink-0 ${
-                      enabled ? 'bg-purple-600' : 'bg-gray-300 dark:bg-gray-600'
-                    }`}
-                  >
-                    <div className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform ${
-                      enabled ? 'translate-x-5' : 'translate-x-0.5'
-                    }`} />
-                  </div>
-                </label>
-
-                {/* Fix SEC-9: opzione per nascondere il testo nelle notifiche */}
+                <ToggleRow
+                  label="Abilita notifiche messaggi"
+                  checked={enabled}
+                  onChange={setEnabled}
+                />
                 {enabled && (
-                  <label className="flex items-center justify-between cursor-pointer select-none gap-4">
-                    <div className="min-w-0">
-                      <span className="text-sm text-gray-700 dark:text-gray-300">
-                        Mostra anteprima messaggio
-                      </span>
-                      <p className="text-xs text-gray-400 dark:text-gray-600 mt-0.5">
-                        Se disabilitato, mostra solo "Nuovo messaggio"
-                      </p>
-                    </div>
-                    <div
-                      onClick={() => setShowPreview(!showPreview)}
-                      className={`w-10 h-5 rounded-full transition-colors relative cursor-pointer shrink-0 ${
-                        showPreview ? 'bg-purple-600' : 'bg-gray-300 dark:bg-gray-600'
-                      }`}
-                    >
-                      <div className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform ${
-                        showPreview ? 'translate-x-5' : 'translate-x-0.5'
-                      }`} />
-                    </div>
-                  </label>
+                  <ToggleRow
+                    label="Mostra anteprima messaggio"
+                    description="Se disabilitato, mostra solo «Nuovo messaggio»"
+                    checked={showPreview}
+                    onChange={setShowPreview}
+                  />
                 )}
               </div>
             )}
+          </div>
+
+          {/* Sezione Privacy */}
+          <div className="border-t border-gray-100 dark:border-amoled-border pt-5">
+            <h3 className="text-xs font-semibold text-gray-400 dark:text-gray-600 uppercase tracking-wider mb-3">
+              🔒 Privacy
+            </h3>
+            <div className="space-y-4">
+              <ToggleRow
+                label="Mostra anteprima nella lista chat"
+                description="Se disabilitato, l'ultimo messaggio appare come •••"
+                checked={showConversationPreview}
+                onChange={setShowConversationPreview}
+              />
+              <div className="border-t border-gray-100 dark:border-amoled-border pt-4">
+                <ToggleRow
+                  label="Carica avatar da URL esterne"
+                  description="Disabilitato per default: gli avatar remoti possono rivelare il tuo IP al server che li ospita"
+                  checked={showExternalAvatars}
+                  onChange={setShowExternalAvatars}
+                />
+              </div>
+            </div>
           </div>
 
         </div>
