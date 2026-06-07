@@ -218,6 +218,32 @@ export function ChatLayout() {
     }
   }, [relays, publicKey, privateKey, loginMethod]) // eslint-disable-line
 
+  // BUG-RECONNECT FIX: riconnessione periodica mentre la tab è visibile.
+  // nostr-tools SimplePool NON ri-invia le REQ quando un WebSocket si riconnette:
+  // se la connessione cade (glitch di rete, browser power-saving), la subscription
+  // diventa "fantasma" — nessun errore, zero messaggi — finché non si fa logout+login.
+  // Ogni 5 minuti (con tab visibile) chiudiamo la sub corrente e la riapriamo con
+  // since = now - 48h (finestra NIP-59) per recuperare i messaggi persi.
+  // existsById scarta i vecchi già in DB, _isDuplicateLive scarta i duplicati in-memory.
+  useEffect(() => {
+    const RECONNECT_MS = 5 * 60 * 1000
+    const id = setInterval(() => {
+      if (!clientRef.current || !publicKey) return
+      if (loginMethod !== 'nip07' && !privateKey) return
+      if (document.visibilityState !== 'visible') return // gestito da visibilitychange
+
+      console.debug('[ChatLayout] reconnect periodico — riapertura subscription')
+      subRef.current?.close()
+      subRef.current = null
+      const since = Math.floor(Date.now() / 1000) - 48 * 3600
+      clientRef.current
+        .subscribeToMessages(publicKey, onEventStable, since)
+        .then(sub => { subRef.current = sub })
+        .catch(err => console.warn('[ChatLayout] reconnect periodico fallito:', err))
+    }, RECONNECT_MS)
+    return () => clearInterval(id)
+  }, [publicKey, privateKey, loginMethod, onEventStable]) // eslint-disable-line
+
   // S35: Foreground recovery — riapre la subscription quando la pagina
   // torna visibile dopo essere stata in background.
   // I browser possono sospendere/chiudere i WebSocket inattivi in background.
@@ -237,10 +263,10 @@ export function ChatLayout() {
       subRef.current = null
       cancelledReopen = false
 
-      // Per la recovery in foreground usiamo un since recente (30 min fa):
-      // vogliamo solo recuperare i messaggi arrivati mentre eravamo in background,
-      // non ri-scaricare tutta la storia (già in IndexedDB).
-      const sinceRecovery = Math.floor(Date.now() / 1000) - 30 * 60
+      // Per la recovery usiamo since = now - 48h: NIP-59 randomizza il created_at
+      // del Gift Wrap fino a 48h nel passato, quindi con only 30min si perdevano
+      // messaggi il cui timestamp casuale era più vecchio di 30 minuti.
+      const sinceRecovery = Math.floor(Date.now() / 1000) - 48 * 3600
       clientRef.current.subscribeToMessages(publicKey, onEventStable, sinceRecovery).then((sub) => {
         if (cancelledReopen) { sub.close(); return }
         subRef.current = sub

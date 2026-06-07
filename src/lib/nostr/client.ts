@@ -179,10 +179,22 @@ export class NostrClient {
     // recuperavano solo al reload via querySync). Pre-creando le connessioni e
     // registrando _onauth prima della REQ, l'handler è pronto quando arriva il
     // challenge. ensureRelay riusa la connessione: subscribeMany non ne apre doppioni.
+    //
+    // BUG-TIMEOUT FIX: ensureRelay senza timeout blocca Promise.all indefinitamente
+    // se un relay è irraggiungibile (black-hole TCP). Con Promise.race + 15s timeout
+    // ogni relay fallisce velocemente e la subscription si apre comunque sugli altri.
+    const ensureWithTimeout = (url: string) =>
+      Promise.race([
+        this.pool.ensureRelay(url),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error(`ensureRelay timeout: ${url}`)), 15_000)
+        )
+      ])
+
     if (this._canAuth()) {
       await Promise.all(subRelays.map(async (url) => {
         try {
-          const relay = await this.pool.ensureRelay(url)
+          const relay = await ensureWithTimeout(url)
           this._registerAuth(relay, pubkey, onEvent, since)
         } catch (e) {
           console.warn('[NostrClient] ensureRelay/pre-AUTH fallito per', url, e)
