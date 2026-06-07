@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useChatStore } from '../../store/chatStore'
 import { useProfileStore } from '../../store/profileStore'
 import { useNicknameStore } from '../../store/nicknameStore'
+import { useSettingsStore } from '../../store/settingsStore'
 import { deleteMessagesByConversation } from '../../lib/db/database'
 import { fetchAndStoreProfile } from '../../lib/nostr/profile'
 import { nip19 } from 'nostr-tools'
@@ -26,8 +27,10 @@ export function ConversationList({ onSelect, nostrClient, onNewChat }: Props) {
   const { conversations, activeConversation, deleteConversation } = useChatStore()
   const { getProfile, isStale } = useProfileStore()
   const { getNickname } = useNicknameStore()
+  const { showConversationPreview } = useSettingsStore()
   const [ctxMenu, setCtxMenu] = useState<CtxMenu | null>(null)
   const [confirmDeleteFor, setConfirmDeleteFor] = useState<string | null>(null)
+  const [search, setSearch] = useState('')
   const menuRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -52,10 +55,20 @@ export function ConversationList({ onSelect, nostrClient, onNewChat }: Props) {
     return () => document.removeEventListener('mousedown', handler)
   }, [ctxMenu])
 
+  const openCtxMenu = (x: number, y: number, pubkey: string) => {
+    setCtxMenu({ x, y, pubkey })
+    setConfirmDeleteFor(null)
+  }
+
   const handleContextMenu = (e: React.MouseEvent, pubkey: string) => {
     e.preventDefault()
-    setCtxMenu({ x: e.clientX, y: e.clientY, pubkey })
-    setConfirmDeleteFor(null)
+    openCtxMenu(e.clientX, e.clientY, pubkey)
+  }
+
+  const handleOptionsButton = (e: React.MouseEvent<HTMLButtonElement>, pubkey: string) => {
+    e.stopPropagation()
+    const rect = e.currentTarget.getBoundingClientRect()
+    openCtxMenu(rect.left, rect.bottom + 4, pubkey)
   }
 
   const handleDeleteConversation = async (pubkey: string) => {
@@ -64,6 +77,17 @@ export function ConversationList({ onSelect, nostrClient, onNewChat }: Props) {
     await deleteMessagesByConversation(pubkey)
     deleteConversation(pubkey)
   }
+
+  const q = search.trim().toLowerCase()
+  const filtered = q
+    ? conversations.filter(conv => {
+        const profile = getProfile(conv.contactPubkey)
+        const nickname = getNickname(conv.contactPubkey)
+        const name = (nickname || profile?.display_name || profile?.name || '').toLowerCase()
+        const npub = nip19.npubEncode(conv.contactPubkey).toLowerCase()
+        return name.includes(q) || npub.includes(q)
+      })
+    : conversations
 
   if (conversations.length === 0) {
     return (
@@ -89,8 +113,36 @@ export function ConversationList({ onSelect, nostrClient, onNewChat }: Props) {
 
   return (
     <>
+      {/* Barra di ricerca — visibile solo con almeno una conversazione */}
+      <div className="px-3 py-2 border-b border-gray-100 dark:border-amoled-border shrink-0">
+        <div className="relative">
+          <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 dark:text-gray-600 text-xs pointer-events-none">🔍</span>
+          <input
+            type="text"
+            placeholder="Cerca conversazione…"
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+            className="w-full pl-8 pr-3 py-1.5 rounded-lg text-xs bg-gray-100 dark:bg-amoled-elevated border-0 text-gray-800 dark:text-gray-200 placeholder:text-gray-400 dark:placeholder:text-gray-600 focus:outline-none focus:ring-2 focus:ring-primary"
+          />
+          {search && (
+            <button
+              onClick={() => setSearch('')}
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 text-xs"
+              aria-label="Cancella ricerca"
+            >
+              ✕
+            </button>
+          )}
+        </div>
+      </div>
+
       <ul className="overflow-y-auto flex-1 min-h-0">
-        {conversations.map((conv) => {
+        {filtered.length === 0 && (
+          <li className="px-4 py-8 text-center text-xs text-gray-400 dark:text-gray-600">
+            Nessuna conversazione trovata per "{search}"
+          </li>
+        )}
+        {filtered.map((conv) => {
           const profile = getProfile(conv.contactPubkey)
           const nickname = getNickname(conv.contactPubkey)
           const displayName =
@@ -100,17 +152,20 @@ export function ConversationList({ onSelect, nostrClient, onNewChat }: Props) {
             nip19.npubEncode(conv.contactPubkey).slice(0, 12) + '…'
           const isActive = activeConversation === conv.contactPubkey
           const hasUnread = conv.unreadCount > 0
-          const lastText = conv.lastMessage?.content ?? ''
+          const lastText = showConversationPreview ? (conv.lastMessage?.content ?? '') : ''
+          const lastMediaLabel = showConversationPreview && !conv.lastMessage?.content && conv.lastMessage?.mediaType
+            ? `[${conv.lastMessage.mediaType}]`
+            : ''
           const lastTime = conv.lastMessage
             ? formatDistanceToNow(conv.lastMessage.createdAt * 1000, { addSuffix: true, locale: it })
             : ''
 
           return (
-            <li key={conv.contactPubkey}>
+            <li key={conv.contactPubkey} className="relative group">
               <button
                 onClick={() => onSelect(conv.contactPubkey)}
                 onContextMenu={(e) => handleContextMenu(e, conv.contactPubkey)}
-                className={`w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-gray-50 dark:hover:bg-amoled-elevated transition-colors border-b border-gray-50 dark:border-amoled-border ${
+                className={`w-full flex items-center gap-3 px-4 py-3 pr-10 text-left hover:bg-gray-50 dark:hover:bg-amoled-elevated transition-colors border-b border-gray-50 dark:border-amoled-border ${
                   isActive ? 'bg-purple-50 dark:bg-purple-950/30 border-l-2 border-l-purple-600' : ''
                 }`}
               >
@@ -134,7 +189,9 @@ export function ConversationList({ onSelect, nostrClient, onNewChat }: Props) {
                   </div>
                   <div className="flex items-center justify-between gap-2 mt-0.5">
                     <p className={`text-xs truncate ${hasUnread ? 'text-gray-800 dark:text-gray-200 font-medium' : 'text-gray-500 dark:text-gray-400'}`}>
-                      {lastText || (conv.lastMessage?.mediaType ? `[${conv.lastMessage.mediaType}]` : '')}
+                      {showConversationPreview
+                        ? (lastText || lastMediaLabel || (conv.lastMessage ? '…' : ''))
+                        : (conv.lastMessage ? '•••' : '')}
                     </p>
                     {hasUnread && (
                       <span className="relative shrink-0 inline-flex items-center justify-center">
@@ -146,6 +203,17 @@ export function ConversationList({ onSelect, nostrClient, onNewChat }: Props) {
                     )}
                   </div>
                 </div>
+              </button>
+
+              {/* Bottone opzioni — accessibile da tastiera e hover */}
+              <button
+                onClick={(e) => handleOptionsButton(e, conv.contactPubkey)}
+                className="absolute right-2 top-1/2 -translate-y-1/2 w-6 h-6 rounded-md flex items-center justify-center text-gray-400 dark:text-gray-600 opacity-0 group-hover:opacity-100 focus:opacity-100 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-all"
+                aria-label={`Opzioni conversazione con ${displayName}`}
+                aria-haspopup="true"
+                aria-expanded={ctxMenu?.pubkey === conv.contactPubkey}
+              >
+                ⋯
               </button>
             </li>
           )

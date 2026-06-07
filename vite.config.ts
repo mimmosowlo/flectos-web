@@ -13,6 +13,23 @@ export default defineConfig(({ command }) => ({
       'X-Frame-Options': 'DENY',
       'X-Content-Type-Options': 'nosniff',
       'Referrer-Policy': 'no-referrer',
+      // In produzione questi header vanno replicati a livello server (nginx/Caddy/Cloudflare).
+      // img-src: https: per avatar NIP-01 e media NIP-96; data:/blob: per QR e preview locali.
+      // media-src: https: per audio/video NIP-96; blob: per la VoiceRecorder.
+      // connect-src: wss: per i relay Nostr; https: per NIP-05 e NIP-96 upload.
+      // worker-src blob: richiesto da Workbox per registrare il service worker da bundle Vite.
+      'Content-Security-Policy': [
+        "default-src 'self'",
+        "connect-src 'self' wss: https:",
+        "img-src 'self' data: blob: https:",
+        "media-src 'self' https: blob:",
+        "script-src 'self'",
+        "style-src 'self' 'unsafe-inline'",
+        "font-src 'self'",
+        "worker-src 'self' blob:",
+        "manifest-src 'self'",
+        "frame-ancestors 'none'",
+      ].join('; '),
     },
   },
   plugins: [

@@ -52,19 +52,22 @@ export async function deleteMessagesByConversation(contactPubkey: string): Promi
   await db.messages.where('conversationId').equals(contactPubkey).delete()
 }
 
-// FIX S32: sort in JS invece di orderBy(...).reverse() di Dexie —
-// il comportamento di .reverse() su index scan varia tra browser/versioni.
-// Ordiniamo esplicitamente per createdAt desc e prendiamo il primo per conversazione.
+export async function deleteAllMessages(): Promise<void> {
+  await db.messages.clear()
+}
+
+// Recupera l'ultimo messaggio per ogni conversazione usando N query indicizzate
+// su conversationId invece di un full table scan. Evita di caricare in memoria
+// tutti i messaggi quando le conversazioni sono poche ma i messaggi sono molti.
 export async function getLatestMessagePerConversation(): Promise<DecryptedMessage[]> {
-  const all = await db.messages.toArray()
-  all.sort((a, b) => b.createdAt - a.createdAt)
-  const seen = new Set<string>()
-  const result: DecryptedMessage[] = []
-  for (const msg of all) {
-    if (!seen.has(msg.conversationId)) {
-      seen.add(msg.conversationId)
-      result.push(msg)
-    }
-  }
-  return result
+  const conversationIds = (await db.messages.orderBy('conversationId').uniqueKeys()) as string[]
+  const latestMessages = await Promise.all(
+    conversationIds.map(id =>
+      db.messages
+        .where('conversationId').equals(id)
+        .sortBy('createdAt')
+        .then(msgs => msgs[msgs.length - 1])
+    )
+  )
+  return latestMessages.filter((m): m is DecryptedMessage => m !== undefined)
 }

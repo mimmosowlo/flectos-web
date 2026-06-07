@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { nip19 } from 'nostr-tools'
+import { useSettingsStore } from '../../store/settingsStore'
 
 interface Props {
   pubkey: string
@@ -16,6 +17,7 @@ const SIZE_CLASSES = {
 
 export function Avatar({ pubkey, picture, name, size = 'md' }: Props) {
   const [imgError, setImgError] = useState(false)
+  const showExternalAvatars = useSettingsStore((s) => s.showExternalAvatars)
 
   const initials = name
     ? name.slice(0, 2).toUpperCase()
@@ -23,7 +25,7 @@ export function Avatar({ pubkey, picture, name, size = 'md' }: Props) {
 
   const sizeClass = SIZE_CLASSES[size]
 
-  if (picture && !imgError) {
+  if (picture && !imgError && showExternalAvatars) {
     return (
       <img
         src={picture}
