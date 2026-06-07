@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useChatStore } from '../../store/chatStore'
 import { useAuthStore } from '../../store/authStore'
 import { useProfileStore } from '../../store/profileStore'
@@ -57,6 +57,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
   const [forwardContent, setForwardContent] = useState<string | null>(null)
   const [forwardToast, setForwardToast] = useState(false)
   const [isAtBottom, setIsAtBottom] = useState(true)
+  const [unreadBelow, setUnreadBelow] = useState(initialUnreadCount)
   const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(null)
   const bottomRef = useRef<HTMLDivElement>(null)
   const firstUnreadRef = useRef<HTMLDivElement>(null)
@@ -80,7 +81,8 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
     setEditingNickname(false)
     setSendError(null)
     setIsAtBottom(true)
-  }, [contactPubkey])
+    setUnreadBelow(initialUnreadCount)
+  }, [contactPubkey]) // eslint-disable-line
 
   useEffect(() => {
     if ((messages[contactPubkey]?.length ?? 0) > 0) {
@@ -103,7 +105,8 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
   // - al messaggio target dalla ricerca (priorità massima)
   // - al primo messaggio non letto se ce ne sono
   // - altrimenti all'ultimo messaggio
-  useEffect(() => {
+  // useLayoutEffect evita il flash visivo: lo scroll avviene prima del primo paint.
+  useLayoutEffect(() => {
     if (loading) return
     if (scrollToMessageId) {
       const el = messageElRefs.current.get(scrollToMessageId)
@@ -131,7 +134,9 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
 
   const handleScroll = (e: React.UIEvent<HTMLDivElement>) => {
     const el = e.currentTarget
-    setIsAtBottom(el.scrollHeight - el.scrollTop - el.clientHeight < 80)
+    const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80
+    setIsAtBottom(atBottom)
+    if (atBottom) setUnreadBelow(0)
   }
 
   const persistAndDispatch = async (msg: DecryptedMessage) => {
@@ -409,10 +414,16 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
         {!isAtBottom && (
           <button
             onClick={() => bottomRef.current?.scrollIntoView({ behavior: 'smooth' })}
-            className="absolute bottom-4 right-4 z-10 w-9 h-9 rounded-full bg-white dark:bg-amoled-elevated shadow-md border border-gray-200 dark:border-amoled-border flex items-center justify-center text-gray-500 dark:text-gray-400 hover:text-purple-600 dark:hover:text-purple-400 transition-colors"
-            title="Vai all'ultimo messaggio"
+            className="absolute bottom-4 right-4 z-10 w-9 h-9 rounded-full bg-white dark:bg-amoled-elevated shadow-md border border-gray-200 dark:border-amoled-border flex items-center justify-center text-gray-500 dark:text-gray-400 hover:text-purple-600 dark:hover:text-purple-400 transition-colors relative"
+            title={unreadBelow > 0 ? `${unreadBelow} messaggi non letti` : "Vai all'ultimo messaggio"}
+            aria-label={unreadBelow > 0 ? `${unreadBelow} messaggi non letti, vai all'ultimo` : "Vai all'ultimo messaggio"}
           >
             ↓
+            {unreadBelow > 0 && (
+              <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-purple-600 text-white text-[10px] font-bold flex items-center justify-center leading-none shadow-sm pointer-events-none">
+                {unreadBelow > 99 ? '99+' : unreadBelow}
+              </span>
+            )}
           </button>
         )}
       </div>
