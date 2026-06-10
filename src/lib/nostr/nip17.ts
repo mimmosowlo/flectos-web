@@ -55,16 +55,23 @@ async function createGiftWrapTo(
 export async function createGiftWraps(
   content: string,
   senderPrivkeyHex: string,
-  recipientPubkeyHex: string
-): Promise<{ toRecipient: Event; toSelf: Event }> {
+  recipientPubkeyHex: string,
+  replyToId?: string
+): Promise<{ toRecipient: Event; toSelf: Event; rumorId: string }> {
   const senderPrivkey = hexToBytes(senderPrivkeyHex)
   const senderPubkey = getPublicKey(senderPrivkey)
+
+  const tags: string[][] = [['p', recipientPubkeyHex]]
+  if (replyToId) {
+    // NIP-17: ["e", "<kind-14-id>", "<relay-url>", "reply"] nel rumor kind:14
+    tags.push(['e', replyToId, '', 'reply'])
+  }
 
   const rumorBase = {
     kind: 14,
     content,
     created_at: Math.floor(Date.now() / 1000),
-    tags: [['p', recipientPubkeyHex]],
+    tags,
     pubkey: senderPubkey
   }
   const rumor = { ...rumorBase, id: getEventHash(rumorBase) }
@@ -75,7 +82,7 @@ export async function createGiftWraps(
     createGiftWrapTo(rumorJson, senderPrivkey, senderPubkey, [['intended', recipientPubkeyHex]])
   ])
 
-  return { toRecipient, toSelf }
+  return { toRecipient, toSelf, rumorId: rumor.id }
 }
 
 // Retrocompatibilità
@@ -92,7 +99,7 @@ export async function createGiftWrap(
 export function unwrapGiftWrap(
   event: Event,
   recipientPrivkeyHex: string
-): { content: string; senderPubkey: string; createdAt: number } {
+): { content: string; senderPubkey: string; createdAt: number; rumorId: string; replyToId?: string } {
   const recipientPrivkey = hexToBytes(recipientPrivkeyHex)
   const wrapConvKey = getConversationKey(recipientPrivkey, event.pubkey)
   const sealJson = decrypt(event.content, wrapConvKey)
@@ -111,14 +118,25 @@ export function unwrapGiftWrap(
   if (rumor.pubkey !== seal.pubkey) throw new Error('Rumor pubkey ≠ Seal pubkey')
   if (rumor.id && rumor.id !== getEventHash(rumor)) throw new Error('Rumor hash non valido')
 
-  return { content: rumor.content, senderPubkey: seal.pubkey, createdAt: rumor.created_at }
+  // NIP-17: estrae il tag ["e", id, relay, "reply"] se presente
+  const replyTag = (rumor.tags as string[][] | undefined)
+    ?.find(t => t[0] === 'e')
+  const replyToId = replyTag?.[1]
+
+  return {
+    content: rumor.content,
+    senderPubkey: seal.pubkey,
+    createdAt: rumor.created_at,
+    rumorId: rumor.id ?? '',
+    replyToId
+  }
 }
 
 // Unwrap con NIP-07 (loginMethod: "nip07") — usa window.nostr.nip44.decrypt
 // Il Gift Wrap è cifrato con chiave effimera → dobbiamo delegare la decrittazione all'estensione
 export async function unwrapGiftWrapNip07(
   event: Event
-): Promise<{ content: string; senderPubkey: string; createdAt: number }> {
+): Promise<{ content: string; senderPubkey: string; createdAt: number; rumorId: string; replyToId?: string }> {
   if (!window.nostr?.nip44) {
     throw new Error('Estensione NIP-07 non supporta NIP-44')
   }
@@ -139,7 +157,18 @@ export async function unwrapGiftWrapNip07(
   if (rumor.pubkey !== seal.pubkey) throw new Error('Rumor pubkey ≠ Seal pubkey')
   if (rumor.id && rumor.id !== getEventHash(rumor)) throw new Error('Rumor hash non valido')
 
-  return { content: rumor.content, senderPubkey: seal.pubkey, createdAt: rumor.created_at }
+  // NIP-17: estrae il tag ["e", id, relay, "reply"] se presente
+  const replyTag = (rumor.tags as string[][] | undefined)
+    ?.find((t: string[]) => t[0] === 'e')
+  const replyToId = replyTag?.[1]
+
+  return {
+    content: rumor.content,
+    senderPubkey: seal.pubkey,
+    createdAt: rumor.created_at,
+    rumorId: rumor.id ?? '',
+    replyToId
+  }
 }
 
 // Crea DUE Gift Wrap con NIP-07 (firma delegata all'estensione)
@@ -148,18 +177,24 @@ export async function unwrapGiftWrapNip07(
 export async function createGiftWrapsNip07(
   content: string,
   senderPubkey: string,
-  recipientPubkeyHex: string
-): Promise<{ toRecipient: Event; toSelf: Event }> {
+  recipientPubkeyHex: string,
+  replyToId?: string
+): Promise<{ toRecipient: Event; toSelf: Event; rumorId: string }> {
   if (!window.nostr?.nip44) {
     throw new Error('Estensione NIP-07 non supporta NIP-44 — aggiorna Alby o usa login con nsec')
   }
 
   // Rumor (kind:14) — costruito client-side, firmato con window.nostr.signEvent
+  const tags: string[][] = [['p', recipientPubkeyHex]]
+  if (replyToId) {
+    tags.push(['e', replyToId, '', 'reply'])
+  }
+
   const rumorBase = {
     kind: 14,
     content,
     created_at: Math.floor(Date.now() / 1000),
-    tags: [['p', recipientPubkeyHex]],
+    tags,
     pubkey: senderPubkey
   }
   const rumor = { ...rumorBase, id: getEventHash(rumorBase) }
@@ -201,7 +236,7 @@ export async function createGiftWrapsNip07(
     createWrapNip07(senderPubkey, [['intended', recipientPubkeyHex]])
   ])
 
-  return { toRecipient, toSelf }
+  return { toRecipient, toSelf, rumorId: rumor.id }
 }
 
 // Entry point unificato invio: sceglie il metodo in base a loginMethod
@@ -210,13 +245,14 @@ export async function createGiftWrapsAny(
   privateKey: string | null,
   senderPubkey: string,
   recipientPubkeyHex: string,
-  loginMethod: 'generated' | 'nsec' | 'nip07'
-): Promise<{ toRecipient: Event; toSelf: Event }> {
+  loginMethod: 'generated' | 'nsec' | 'nip07',
+  replyToId?: string
+): Promise<{ toRecipient: Event; toSelf: Event; rumorId: string }> {
   if (loginMethod === 'nip07') {
-    return createGiftWrapsNip07(content, senderPubkey, recipientPubkeyHex)
+    return createGiftWrapsNip07(content, senderPubkey, recipientPubkeyHex, replyToId)
   }
   if (!privateKey) throw new Error('privateKey null con loginMethod non-nip07')
-  return createGiftWraps(content, privateKey, recipientPubkeyHex)
+  return createGiftWraps(content, privateKey, recipientPubkeyHex, replyToId)
 }
 
 // Entry point unificato: sceglie automaticamente il metodo in base al loginMethod
@@ -224,7 +260,7 @@ export async function unwrapGiftWrapAny(
   event: Event,
   privateKey: string | null,
   loginMethod: 'generated' | 'nsec' | 'nip07'
-): Promise<{ content: string; senderPubkey: string; createdAt: number }> {
+): Promise<{ content: string; senderPubkey: string; createdAt: number; rumorId: string; replyToId?: string }> {
   if (loginMethod === 'nip07') {
     return unwrapGiftWrapNip07(event)
   }

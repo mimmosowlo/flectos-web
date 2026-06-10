@@ -9,6 +9,10 @@ export class NostrDB extends Dexie {
     this.version(1).stores({
       messages: 'id, conversationId, senderPubkey, createdAt'
     })
+    // v2: aggiunge indice su rumorId per lookup efficiente delle reply
+    this.version(2).stores({
+      messages: 'id, conversationId, senderPubkey, createdAt, rumorId'
+    })
   }
 }
 
@@ -42,6 +46,10 @@ export async function searchMessages(query: string): Promise<DecryptedMessage[]>
 
 export async function existsById(id: string): Promise<boolean> {
   return (await db.messages.get(id)) !== undefined
+}
+
+export async function getMessageByRumorId(rumorId: string): Promise<DecryptedMessage | undefined> {
+  return db.messages.where('rumorId').equals(rumorId).first()
 }
 
 export async function deleteMessageById(id: string): Promise<void> {

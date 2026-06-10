@@ -7,8 +7,10 @@ import type { DecryptedMessage } from '../../types/nostr'
 
 interface Props {
   message: DecryptedMessage
+  replyToSenderLabel?: string
   onForward?: (content: string) => void
   onDelete?: (id: string) => void
+  onReply?: (message: DecryptedMessage) => void
 }
 
 function isSafeUrl(url: unknown): url is string {
@@ -63,7 +65,7 @@ function InlineImage({ src, alt }: { src?: string; alt?: string }) {
   )
 }
 
-export function MessageBubble({ message, onForward, onDelete }: Props) {
+export function MessageBubble({ message, replyToSenderLabel, onForward, onDelete, onReply }: Props) {
   const { content, createdAt, isOwn, mediaUrl, mediaType, id } = message
   const time = format(createdAt * 1000, 'HH:mm', { locale: it })
 
@@ -129,14 +131,20 @@ export function MessageBubble({ message, onForward, onDelete }: Props) {
     setMenuPos(null)
   }
 
+  const handleReply = () => {
+    onReply?.(message)
+    setMenuPos(null)
+  }
+
   const handleDelete = () => {
     setMenuPos(null)
     onDelete?.(id)
   }
 
   const hasForward = Boolean(onForward && content)
+  const hasReply = Boolean(onReply)
   const hasDelete = Boolean(onDelete)
-  const menuItemCount = (content ? 1 : 0) + (hasForward ? 1 : 0) + (hasDelete ? 1 : 0)
+  const menuItemCount = (content ? 1 : 0) + (hasReply ? 1 : 0) + (hasForward ? 1 : 0) + (hasDelete ? 1 : 0)
   const menuHeight = menuItemCount * 44 + 16
 
   // Valida mediaUrl prima di renderizzare elementi media
@@ -231,6 +239,25 @@ export function MessageBubble({ message, onForward, onDelete }: Props) {
               : 'bg-white dark:bg-amoled-elevated text-gray-900 dark:text-gray-100 rounded-bl-sm border border-gray-100 dark:border-amoled-border'
           }`}
         >
+          {/* Anteprima messaggio citato */}
+          {message.replyToContent && replyToSenderLabel && (
+            <div className={`flex gap-2 mb-2 rounded-lg p-2 ${
+              isOwn ? 'bg-purple-700/30' : 'bg-gray-100 dark:bg-amoled-muted'
+            }`}>
+              <div className={`w-0.5 rounded-full self-stretch shrink-0 ${
+                isOwn ? 'bg-purple-200' : 'bg-purple-500'
+              }`} />
+              <div className="min-w-0">
+                <p className={`text-xs font-semibold mb-0.5 ${
+                  isOwn ? 'text-purple-200' : 'text-purple-600 dark:text-purple-400'
+                }`}>{replyToSenderLabel}</p>
+                <p className={`text-xs truncate leading-snug ${
+                  isOwn ? 'text-purple-100/70' : 'text-gray-500 dark:text-gray-400'
+                }`}>{message.replyToContent}</p>
+              </div>
+            </div>
+          )}
+
           {/* Immagine media (da upload NIP-96) */}
           {safeMediaUrl && mediaType === 'image' && (
             <a href={safeMediaUrl} target="_blank" rel="noopener noreferrer">
@@ -334,6 +361,15 @@ export function MessageBubble({ message, onForward, onDelete }: Props) {
             >
               <span>📋</span>
               <span>Copia testo</span>
+            </button>
+          )}
+          {hasReply && (
+            <button
+              onClick={handleReply}
+              className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-amoled-muted transition-colors text-left"
+            >
+              <span>↩️</span>
+              <span>Rispondi</span>
             </button>
           )}
           {hasForward && (
