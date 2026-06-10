@@ -2,6 +2,7 @@ import { useState, useRef, useEffect } from 'react'
 import { VoiceRecorder } from './VoiceRecorder'
 import { uploadFileAny } from '../../lib/nostr/nip96'
 import { useAuthStore } from '../../store/authStore'
+import type { DecryptedMessage } from '../../types/nostr'
 
 const NIP96_SERVER = 'https://nostr.build/api/v2/upload/files'
 
@@ -19,9 +20,12 @@ interface Props {
   onSendMedia?: (url: string, mediaType: 'image' | 'audio' | 'video' | 'file') => void
   disabled?: boolean
   storageKey?: string
+  replyTo?: DecryptedMessage | null
+  replyToSenderLabel?: string | null
+  onCancelReply?: () => void
 }
 
-export function MessageInput({ onSend, onSendMedia, disabled, storageKey }: Props) {
+export function MessageInput({ onSend, onSendMedia, disabled, storageKey, replyTo, replyToSenderLabel, onCancelReply }: Props) {
   const { privateKey, loginMethod } = useAuthStore()
   const [text, setText] = useState(() =>
     storageKey ? (sessionStorage.getItem(`draft:${storageKey}`) ?? '') : ''
@@ -116,6 +120,24 @@ export function MessageInput({ onSend, onSendMedia, disabled, storageKey }: Prop
       className="px-4 py-3 bg-white dark:bg-amoled-surface border-t border-gray-200 dark:border-amoled-border flex flex-col gap-1 shrink-0"
       style={{ paddingBottom: 'calc(0.75rem + env(safe-area-inset-bottom, 0px))' }}
     >
+      {replyTo && replyToSenderLabel && (
+        <div className="flex items-center gap-2 px-1 pb-1">
+          <div className="w-0.5 h-9 bg-primary rounded-full shrink-0" />
+          <div className="flex-1 min-w-0">
+            <p className="text-xs font-semibold text-primary leading-none mb-0.5">{replyToSenderLabel}</p>
+            <p className="text-xs text-gray-500 dark:text-gray-400 truncate leading-snug">
+              {replyTo.content.trim() || replyTo.mediaUrl || 'Allegato'}
+            </p>
+          </div>
+          <button
+            onClick={onCancelReply}
+            className="shrink-0 w-6 h-6 flex items-center justify-center text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors text-sm"
+            aria-label="Annulla risposta"
+          >
+            ✕
+          </button>
+        </div>
+      )}
       {uploadError && (
         <div className="flex items-center justify-between gap-2 px-1">
           <p className="text-xs text-red-500 dark:text-red-400">{uploadError}</p>

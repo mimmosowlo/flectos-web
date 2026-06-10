@@ -20,6 +20,10 @@ export interface DecryptedMessage {
   mediaType?: 'image' | 'audio' | 'video' | 'file'
   createdAt: number        // unix timestamp
   isOwn: boolean
+  rumorId?: string         // id del kind:14 rumor — uguale per mittente e destinatario, usato per i tag "e" di reply
+  replyToId?: string       // rumorId del messaggio a cui si risponde (corrisponde al tag ["e", ...] NIP-17)
+  replyToContent?: string  // anteprima del messaggio citato (max 100 char)
+  replyToIsOwn?: boolean   // true se il messaggio citato è del mittente corrente
 }
 
 export interface Conversation {

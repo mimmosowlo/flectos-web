@@ -54,6 +54,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
   const [optimisticText, setOptimisticText] = useState<string | null>(null)
   const [editingNickname, setEditingNickname] = useState(false)
   const [nicknameInput, setNicknameInput] = useState('')
+  const [replyTo, setReplyTo] = useState<DecryptedMessage | null>(null)
   const [forwardContent, setForwardContent] = useState<string | null>(null)
   const [forwardToast, setForwardToast] = useState(false)
   const [isAtBottom, setIsAtBottom] = useState(true)
@@ -77,6 +78,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
   // Reset UI state locale al cambio di conversazione (il componente viene riusato,
   // non rimontato, quindi il modal di inoltro o il nick editor resterebbero aperti)
   useEffect(() => {
+    setReplyTo(null)
     setForwardContent(null)
     setEditingNickname(false)
     setSendError(null)
@@ -145,30 +147,38 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
     upsertConversation(msg)
   }
 
-  const sendToContact = async (text: string, targetPubkey: string) => {
+  const sendToContact = async (text: string, targetPubkey: string, replyToId?: string) => {
     if ((!privateKey && loginMethod !== 'nip07') || !nostrClient || !publicKey) return undefined
-    const { toRecipient, toSelf } = await createGiftWrapsAny(text, privateKey, publicKey, targetPubkey, loginMethod)
+    const { toRecipient, toSelf, rumorId } = await createGiftWrapsAny(text, privateKey, publicKey, targetPubkey, loginMethod, replyToId)
     await Promise.all([
       nostrClient.publish(toRecipient),
       nostrClient.publish(toSelf)
     ])
-    return toSelf
+    return { event: toSelf, rumorId }
   }
 
   const handleSend = async (text: string) => {
     if ((!privateKey && loginMethod !== 'nip07') || !nostrClient || !publicKey) return
     setSendError(null)
     setOptimisticText(text)
+    const currentReplyTo = replyTo
+    setReplyTo(null)
     try {
-      const toSelf = await sendToContact(text, contactPubkey)
-      if (!toSelf) return
+      const result = await sendToContact(text, contactPubkey, currentReplyTo?.rumorId)
+      if (!result) return
       await persistAndDispatch({
-        id: toSelf.id,
+        id: result.event.id,
         conversationId: contactPubkey,
         senderPubkey: publicKey,
         content: text,
         createdAt: Math.floor(Date.now() / 1000),
-        isOwn: true
+        isOwn: true,
+        rumorId: result.rumorId,
+        replyToId: currentReplyTo?.rumorId,
+        replyToContent: currentReplyTo
+          ? (currentReplyTo.content.trim() || currentReplyTo.mediaUrl || undefined)?.slice(0, 100)
+          : undefined,
+        replyToIsOwn: currentReplyTo?.isOwn
       })
     } catch (e) {
       setSendError('Invio fallito. Controlla la connessione e riprova.')
@@ -184,18 +194,26 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
   ) => {
     if ((!privateKey && loginMethod !== 'nip07') || !nostrClient || !publicKey) return
     setSendError(null)
+    const currentReplyTo = replyTo
+    setReplyTo(null)
     try {
-      const toSelf = await sendToContact(mediaUrl, contactPubkey)
-      if (!toSelf) return
+      const result = await sendToContact(mediaUrl, contactPubkey, currentReplyTo?.rumorId)
+      if (!result) return
       await persistAndDispatch({
-        id: toSelf.id,
+        id: result.event.id,
         conversationId: contactPubkey,
         senderPubkey: publicKey,
         content: '',
         mediaUrl,
         mediaType,
         createdAt: Math.floor(Date.now() / 1000),
-        isOwn: true
+        isOwn: true,
+        rumorId: result.rumorId,
+        replyToId: currentReplyTo?.rumorId,
+        replyToContent: currentReplyTo
+          ? (currentReplyTo.content.trim() || currentReplyTo.mediaUrl || undefined)?.slice(0, 100)
+          : undefined,
+        replyToIsOwn: currentReplyTo?.isOwn
       })
     } catch (e) {
       setSendError('Invio media fallito. Controlla la connessione e riprova.')
@@ -212,18 +230,23 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
     setForwardContent(content)
   }
 
+  const handleSetReplyTo = (message: DecryptedMessage) => {
+    setReplyTo(message)
+  }
+
   const handleSendForward = async (targetPubkey: string) => {
     if (!forwardContent || !nostrClient || !publicKey) return
     try {
-      const toSelf = await sendToContact(forwardContent, targetPubkey)
-      if (!toSelf) return
+      const result = await sendToContact(forwardContent, targetPubkey)
+      if (!result) return
       const msg: DecryptedMessage = {
-        id: toSelf.id,
+        id: result.event.id,
         conversationId: targetPubkey,
         senderPubkey: publicKey,
         content: forwardContent,
         createdAt: Math.floor(Date.now() / 1000),
-        isOwn: true
+        isOwn: true,
+        rumorId: result.rumorId
       }
       await saveMessage(msg)
       addMessage(msg)
@@ -235,6 +258,10 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
       console.error('Inoltro fallito:', e)
     }
   }
+
+  const replyToSenderLabel = replyTo
+    ? (replyTo.isOwn ? 'Tu' : effectiveName)
+    : null
 
   const saveNickname = () => {
     setNickname(contactPubkey, nicknameInput)
@@ -290,8 +317,14 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
       >
         <MessageBubble
           message={msg}
+          replyToSenderLabel={
+            msg.replyToContent != null && msg.replyToIsOwn != null
+              ? (msg.replyToIsOwn ? 'Tu' : effectiveName)
+              : undefined
+          }
           onForward={handleForward}
           onDelete={handleDeleteMessage}
+          onReply={handleSetReplyTo}
         />
       </div>
     )
@@ -452,6 +485,9 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
         onSendMedia={handleSendMedia}
         disabled={!privateKey && loginMethod !== 'nip07'}
         storageKey={contactPubkey}
+        replyTo={replyTo}
+        replyToSenderLabel={replyToSenderLabel}
+        onCancelReply={() => setReplyTo(null)}
       />
 
       {/* Modale inoltro */}

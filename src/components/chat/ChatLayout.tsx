@@ -7,7 +7,7 @@ import { useNotificationStore } from '../../store/notificationStore'
 import { NostrClient } from '../../lib/nostr/client'
 import { unwrapGiftWrapAny } from '../../lib/nostr/nip17'
 import { RelayMonitor } from '../../lib/nostr/relayMonitor'
-import { saveMessage, getLatestMessagePerConversation, existsById } from '../../lib/db/database'
+import { saveMessage, getLatestMessagePerConversation, existsById, getMessageByRumorId } from '../../lib/db/database'
 import { showMessageNotification, shortPubkey } from '../../lib/notifications/notificationManager'
 import { ConversationList } from './ConversationList'
 import { ChatWindow } from './ChatWindow'
@@ -98,7 +98,7 @@ export function ChatLayout() {
       if (await existsById(event.id)) return
 
       console.debug('[onEvent] tentativo unwrap — event.id:', event.id.slice(0, 8))
-      const { content, senderPubkey, createdAt } = await unwrapGiftWrapAny(event, privateKey, loginMethod ?? 'generated')
+      const { content, senderPubkey, createdAt, rumorId, replyToId } = await unwrapGiftWrapAny(event, privateKey, loginMethod ?? 'generated')
       console.debug('[onEvent] unwrap ok — sender:', senderPubkey.slice(0, 8), 'content:', content.slice(0, 20))
 
       const isOwn = senderPubkey === publicKey
@@ -106,13 +106,30 @@ export function ChatLayout() {
         ? (event.tags.find(t => t[0] === 'intended')?.[1] ?? senderPubkey)
         : senderPubkey
 
+      // Risolve il contenuto del messaggio citato cercando prima in store, poi in DB
+      let replyToContent: string | undefined
+      let replyToIsOwn: boolean | undefined
+      if (replyToId) {
+        const storeMsgs = useChatStore.getState().messages[conversationId] ?? []
+        const cited = storeMsgs.find(m => m.rumorId === replyToId)
+          ?? await getMessageByRumorId(replyToId)
+        if (cited) {
+          replyToContent = (cited.content.trim() || cited.mediaUrl || undefined)?.slice(0, 100)
+          replyToIsOwn = cited.isOwn
+        }
+      }
+
       const msg: DecryptedMessage = {
         id: event.id,
         conversationId,
         senderPubkey,
         content,
         createdAt,
-        isOwn
+        isOwn,
+        rumorId: rumorId || undefined,
+        replyToId,
+        replyToContent,
+        replyToIsOwn
       }
       await saveMessage(msg)
       addMessage(msg)
