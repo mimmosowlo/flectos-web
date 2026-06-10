@@ -7,7 +7,7 @@ import { useNotificationStore } from '../../store/notificationStore'
 import { NostrClient } from '../../lib/nostr/client'
 import { unwrapGiftWrapAny } from '../../lib/nostr/nip17'
 import { RelayMonitor } from '../../lib/nostr/relayMonitor'
-import { saveMessage, getLatestMessagePerConversation, existsById, getMessageByRumorId } from '../../lib/db/database'
+import { saveMessage, getLatestMessagePerConversation, getMessageById, getMessageByRumorId } from '../../lib/db/database'
 import { showMessageNotification, shortPubkey } from '../../lib/notifications/notificationManager'
 import { ConversationList } from './ConversationList'
 import { ChatWindow } from './ChatWindow'
@@ -93,9 +93,11 @@ export function ChatLayout() {
       return
     }
     try {
-      // Scarta eventi già in IndexedDB prima di qualsiasi decrypt — evita di
-      // ricifrare tutta la storia ad ogni connessione dopo il re-fetch senza since.
-      if (await existsById(event.id)) return
+      // Salta solo se il messaggio è già in IndexedDB E ha già il rumorId.
+      // Se rumorId è assente (messaggio salvato prima del fix), riprocessa
+      // per recuperare rumorId e replyToId. saveMessage usa put (upsert).
+      const cached = await getMessageById(event.id)
+      if (cached?.rumorId) return
 
       console.debug('[onEvent] tentativo unwrap — event.id:', event.id.slice(0, 8))
       const { content, senderPubkey, createdAt, rumorId, replyToId } = await unwrapGiftWrapAny(event, privateKey, loginMethod ?? 'generated')
