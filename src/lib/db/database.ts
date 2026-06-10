@@ -48,6 +48,10 @@ export async function existsById(id: string): Promise<boolean> {
   return (await db.messages.get(id)) !== undefined
 }
 
+export async function getMessageById(id: string): Promise<DecryptedMessage | undefined> {
+  return db.messages.get(id)
+}
+
 export async function getMessageByRumorId(rumorId: string): Promise<DecryptedMessage | undefined> {
   return db.messages.where('rumorId').equals(rumorId).first()
 }
