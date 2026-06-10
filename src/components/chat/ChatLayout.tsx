@@ -7,7 +7,7 @@ import { useNotificationStore } from '../../store/notificationStore'
 import { NostrClient } from '../../lib/nostr/client'
 import { unwrapGiftWrapAny } from '../../lib/nostr/nip17'
 import { RelayMonitor } from '../../lib/nostr/relayMonitor'
-import { saveMessage, getLatestMessagePerConversation, getMessageById, getMessageByRumorId } from '../../lib/db/database'
+import { saveMessage, getLatestMessagePerConversation, getMessageById, getMessageByRumorId, getPendingRepliesForRumorId } from '../../lib/db/database'
 import { showMessageNotification, shortPubkey } from '../../lib/notifications/notificationManager'
 import { ConversationList } from './ConversationList'
 import { ChatWindow } from './ChatWindow'
@@ -136,6 +136,21 @@ export function ChatLayout() {
       await saveMessage(msg)
       addMessage(msg)
       upsertConversation(msg)
+
+      // Aggiorna retroattivamente le risposte che citano questo messaggio ma
+      // erano arrivate prima di esso (timestamp casuali NIP-59 → ordine invertito).
+      if (msg.rumorId) {
+        const pendingReplies = await getPendingRepliesForRumorId(msg.rumorId)
+        for (const reply of pendingReplies) {
+          const updatedReply = {
+            ...reply,
+            replyToContent: (msg.content.trim() || msg.mediaUrl || undefined)?.slice(0, 100),
+            replyToIsOwn: msg.isOwn,
+          }
+          await saveMessage(updatedReply)
+          addMessage(updatedReply)
+        }
+      }
 
       // Sessione 27: notifica browser se finestra non in focus e messaggio non proprio
       if (notificationsEnabled && !isOwn && !document.hasFocus()) {
