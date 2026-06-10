@@ -56,6 +56,14 @@ export async function getMessageByRumorId(rumorId: string): Promise<DecryptedMes
   return db.messages.where('rumorId').equals(rumorId).first()
 }
 
+// Trova le risposte che citano rumorId ma non hanno ancora replyToContent
+// (caso: risposta arrivata prima del messaggio originale per via dei timestamp casuali NIP-59)
+export async function getPendingRepliesForRumorId(rumorId: string): Promise<DecryptedMessage[]> {
+  return db.messages
+    .filter(msg => msg.replyToId === rumorId && msg.replyToContent == null)
+    .toArray()
+}
+
 export async function deleteMessageById(id: string): Promise<void> {
   await db.messages.delete(id)
 }
