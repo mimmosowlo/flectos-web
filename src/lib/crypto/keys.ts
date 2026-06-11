@@ -1,13 +1,16 @@
 import { generateSecretKey, getPublicKey, nip19 } from 'nostr-tools'
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils'
 
-// Uint8Array a livello di modulo: a differenza di una stringa JS (immutabile),
-// un array tipizzato può essere azzerato byte per byte prima del rilascio.
 let _privateKeyBuf: Uint8Array | null = null
 
-export function storeKeyBytes(privkeyHex: string): void {
+// Chiave AES-GCM-256 derivata dalla privkey tramite HKDF.
+// Non estraibile (extractable: false) — il browser la tiene in KeyStore nativo.
+let _dbKey: CryptoKey | null = null
+
+export async function storeKeyBytes(privkeyHex: string): Promise<void> {
   if (_privateKeyBuf) _privateKeyBuf.fill(0)
   _privateKeyBuf = hexToBytes(privkeyHex)
+  _dbKey = await _deriveDbKey(_privateKeyBuf)
 }
 
 export function zeroizeKeyBytes(): void {
@@ -18,6 +21,37 @@ export function zeroizeKeyBytes(): void {
     _privateKeyBuf.fill(0)
     _privateKeyBuf = null
   }
+  // CryptoKey non estraibile: basta nullare il riferimento.
+  _dbKey = null
+}
+
+export function getPrivateKeyBytes(): Uint8Array | null {
+  return _privateKeyBuf
+}
+
+// Restituisce la chiave di cifratura DB se disponibile (login con chiave locale).
+// Null con login NIP-07: la privkey non è mai accessibile a JS, impossibile derivare.
+export function getDbKey(): CryptoKey | null {
+  return _dbKey
+}
+
+// HKDF(SHA-256, privkey, salt="flectos-db-v1", info="messages") → AES-GCM-256
+async function _deriveDbKey(keyMaterial: Uint8Array): Promise<CryptoKey> {
+  const baseKey = await crypto.subtle.importKey(
+    'raw', keyMaterial, { name: 'HKDF' }, false, ['deriveKey']
+  )
+  return crypto.subtle.deriveKey(
+    {
+      name: 'HKDF',
+      hash: 'SHA-256',
+      salt: new TextEncoder().encode('flectos-db-v1'),
+      info: new TextEncoder().encode('messages'),
+    },
+    baseKey,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['encrypt', 'decrypt']
+  )
 }
 
 export function generateKeyPair() {

@@ -14,8 +14,8 @@ export interface AuthState {
 interface AuthStore extends AuthState {
   isAuthenticated: boolean
   needsPrivateKey: boolean
-  setAuth: (state: AuthState) => void
-  restorePrivateKey: (privateKey: string) => void
+  setAuth: (state: AuthState) => Promise<void>
+  restorePrivateKey: (privateKey: string) => Promise<void>
   logout: () => void
 }
 
@@ -28,13 +28,13 @@ export const useAuthStore = create<AuthStore>()(
       isAuthenticated: false,
       needsPrivateKey: false,
 
-      setAuth: (state) => {
-        if (state.privateKey) storeKeyBytes(state.privateKey)
+      setAuth: async (state) => {
+        if (state.privateKey) await storeKeyBytes(state.privateKey)
         set({ ...state, isAuthenticated: true, needsPrivateKey: false })
       },
 
-      restorePrivateKey: (privateKey) => {
-        storeKeyBytes(privateKey)
+      restorePrivateKey: async (privateKey) => {
+        await storeKeyBytes(privateKey)
         set({ privateKey, needsPrivateKey: false })
       },
 
