@@ -1,5 +1,10 @@
 import Dexie, { type Table } from 'dexie'
 import type { DecryptedMessage } from '../../types/nostr'
+import { getDbKey } from '../crypto/keys'
+
+// Prefisso che distingue i campi cifrati AES-GCM da quelli legacy in chiaro.
+// Formato: "enc:" + base64(IV[12] || ciphertext)
+const ENC_PREFIX = 'enc:'
 
 export class NostrDB extends Dexie {
   messages!: Table<DecryptedMessage, string>
@@ -18,9 +23,88 @@ export class NostrDB extends Dexie {
 
 export const db = new NostrDB()
 
+// --- helpers base64 senza spread (evita stack overflow su array grandi) ---
+
+function _u8ToB64(buf: Uint8Array): string {
+  let s = ''
+  for (let i = 0; i < buf.length; i++) s += String.fromCharCode(buf[i])
+  return btoa(s)
+}
+
+function _b64ToU8(b64: string): Uint8Array {
+  const s = atob(b64)
+  const out = new Uint8Array(s.length)
+  for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i)
+  return out
+}
+
+// --- cifratura / decifratura di singoli campi stringa ---
+
+async function _encryptField(plaintext: string, key: CryptoKey): Promise<string> {
+  const iv = crypto.getRandomValues(new Uint8Array(12))
+  const encoded = new TextEncoder().encode(plaintext)
+  const ciphertext = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, encoded)
+  const packed = new Uint8Array(12 + ciphertext.byteLength)
+  packed.set(iv, 0)
+  packed.set(new Uint8Array(ciphertext), 12)
+  return ENC_PREFIX + _u8ToB64(packed)
+}
+
+async function _decryptField(stored: string, key: CryptoKey): Promise<string> {
+  // Backward compat: i messaggi già salvati in chiaro vengono restituiti invariati.
+  if (!stored.startsWith(ENC_PREFIX)) return stored
+  const packed = _b64ToU8(stored.slice(ENC_PREFIX.length))
+  const iv = packed.slice(0, 12)
+  const ciphertext = packed.slice(12)
+  const plaintext = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, ciphertext)
+  return new TextDecoder().decode(plaintext)
+}
+
+// --- cifratura / decifratura dell'intero record ---
+// Vengono cifrati i campi che contengono testo del messaggio: content, mediaUrl,
+// replyToContent. Gli indici strutturali (id, conversationId, senderPubkey,
+// createdAt, isOwn, rumorId, replyToId, replyToIsOwn) restano in chiaro perché
+// Dexie li usa per le query; non contengono testo privato.
+
+async function _encryptMessage(msg: DecryptedMessage, key: CryptoKey): Promise<DecryptedMessage> {
+  const out: DecryptedMessage = { ...msg }
+  out.content = await _encryptField(msg.content, key)
+  if (msg.mediaUrl != null) out.mediaUrl = await _encryptField(msg.mediaUrl, key)
+  if (msg.replyToContent != null) out.replyToContent = await _encryptField(msg.replyToContent, key)
+  return out
+}
+
+async function _decryptMessage(msg: DecryptedMessage, key: CryptoKey): Promise<DecryptedMessage> {
+  const out: DecryptedMessage = { ...msg }
+  out.content = await _decryptField(msg.content, key)
+  if (msg.mediaUrl != null) out.mediaUrl = await _decryptField(msg.mediaUrl, key)
+  if (msg.replyToContent != null) out.replyToContent = await _decryptField(msg.replyToContent, key)
+  return out
+}
+
+// Con NIP-07 _dbKey è null (privkey mai accessibile a JS): i messaggi vengono
+// salvati e letti in chiaro, comportamento identico alla versione precedente.
+async function _maybeEncrypt(msg: DecryptedMessage): Promise<DecryptedMessage> {
+  const key = getDbKey()
+  return key ? _encryptMessage(msg, key) : msg
+}
+
+async function _maybeDecrypt(msg: DecryptedMessage): Promise<DecryptedMessage> {
+  const key = getDbKey()
+  return key ? _decryptMessage(msg, key) : msg
+}
+
+async function _maybeDecryptAll(msgs: DecryptedMessage[]): Promise<DecryptedMessage[]> {
+  const key = getDbKey()
+  if (!key) return msgs
+  return Promise.all(msgs.map(m => _decryptMessage(m, key)))
+}
+
+// --- API pubblica ---
+
 export async function saveMessage(msg: DecryptedMessage): Promise<void> {
   try {
-    await db.messages.put(msg)
+    await db.messages.put(await _maybeEncrypt(msg))
   } catch (e) {
     const reason = e instanceof Error ? e.message : 'unknown'
     throw new Error(`saveMessage failed: ${reason}`)
@@ -30,18 +114,20 @@ export async function saveMessage(msg: DecryptedMessage): Promise<void> {
 export async function getMessagesByConversation(
   contactPubkey: string
 ): Promise<DecryptedMessage[]> {
-  return db.messages
+  const rows = await db.messages
     .where('conversationId')
     .equals(contactPubkey)
     .sortBy('createdAt')
+  return _maybeDecryptAll(rows)
 }
 
 export async function searchMessages(query: string): Promise<DecryptedMessage[]> {
   const q = query.toLowerCase().trim()
   if (!q) return []
-  return db.messages
-    .filter(msg => msg.content.toLowerCase().includes(q))
-    .toArray()
+  // Il contenuto è cifrato in DB: bisogna decriptare tutto prima di filtrare.
+  const all = await db.messages.toArray()
+  const decrypted = await _maybeDecryptAll(all)
+  return decrypted.filter(msg => msg.content.toLowerCase().includes(q))
 }
 
 export async function existsById(id: string): Promise<boolean> {
@@ -49,19 +135,24 @@ export async function existsById(id: string): Promise<boolean> {
 }
 
 export async function getMessageById(id: string): Promise<DecryptedMessage | undefined> {
-  return db.messages.get(id)
+  const row = await db.messages.get(id)
+  if (!row) return undefined
+  return _maybeDecrypt(row)
 }
 
 export async function getMessageByRumorId(rumorId: string): Promise<DecryptedMessage | undefined> {
-  return db.messages.where('rumorId').equals(rumorId).first()
+  const row = await db.messages.where('rumorId').equals(rumorId).first()
+  if (!row) return undefined
+  return _maybeDecrypt(row)
 }
 
 // Trova le risposte che citano rumorId ma non hanno ancora replyToContent
 // (caso: risposta arrivata prima del messaggio originale per via dei timestamp casuali NIP-59)
 export async function getPendingRepliesForRumorId(rumorId: string): Promise<DecryptedMessage[]> {
-  return db.messages
+  const rows = await db.messages
     .filter(msg => msg.replyToId === rumorId && msg.replyToContent == null)
     .toArray()
+  return _maybeDecryptAll(rows)
 }
 
 export async function deleteMessageById(id: string): Promise<void> {
@@ -81,7 +172,7 @@ export async function deleteAllMessages(): Promise<void> {
 // tutti i messaggi quando le conversazioni sono poche ma i messaggi sono molti.
 export async function getLatestMessagePerConversation(): Promise<DecryptedMessage[]> {
   const conversationIds = (await db.messages.orderBy('conversationId').uniqueKeys()) as string[]
-  const latestMessages = await Promise.all(
+  const latestRows = await Promise.all(
     conversationIds.map(id =>
       db.messages
         .where('conversationId').equals(id)
@@ -89,5 +180,6 @@ export async function getLatestMessagePerConversation(): Promise<DecryptedMessag
         .then(msgs => msgs[msgs.length - 1])
     )
   )
-  return latestMessages.filter((m): m is DecryptedMessage => m !== undefined)
+  const rows = latestRows.filter((m): m is DecryptedMessage => m !== undefined)
+  return _maybeDecryptAll(rows)
 }
