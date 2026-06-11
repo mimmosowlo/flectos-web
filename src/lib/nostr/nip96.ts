@@ -82,8 +82,7 @@ export async function uploadFileAny(
 function isValidFileUrl(url: unknown): url is string {
   if (typeof url !== 'string') return false
   try {
-    const { protocol } = new URL(url)
-    return protocol === 'https:' || protocol === 'http:'
+    return new URL(url).protocol === 'https:'
   } catch {
     return false
   }

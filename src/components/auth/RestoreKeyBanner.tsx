@@ -1,11 +1,10 @@
 import { useState } from 'react'
 import { useAuthStore } from '../../store/authStore'
-import { nip19 } from 'nostr-tools'
-import { hexToBytes } from '@noble/hashes/utils'
-import { getPublicKey } from '@noble/secp256k1'
+import { nip19, getPublicKey } from 'nostr-tools'
+import { hexToBytes, bytesToHex } from '@noble/hashes/utils'
 
 function derivePublicKey(privkeyHex: string): string {
-  return Buffer.from(getPublicKey(hexToBytes(privkeyHex))).toString('hex')
+  return getPublicKey(hexToBytes(privkeyHex))
 }
 
 export function RestoreKeyBanner() {
@@ -23,7 +22,7 @@ export function RestoreKeyBanner() {
         if (decoded.type !== 'nsec') throw new Error('Formato non valido')
         const bytes = decoded.data as Uint8Array
         if (bytes.length !== 32) throw new Error('Chiave corrotta (lunghezza errata)')
-        privkeyHex = Buffer.from(bytes).toString('hex')
+        privkeyHex = bytesToHex(bytes)
       } else if (/^[0-9a-fA-F]{64}$/.test(input)) {
         privkeyHex = input.toLowerCase()
       } else {
