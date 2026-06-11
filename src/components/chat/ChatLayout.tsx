@@ -36,7 +36,7 @@ export function ChatLayout() {
   const { publicKey, privateKey, loginMethod, needsPrivateKey } = useAuthStore()
   const relays = useRelayStore((s) => s.relays)
   const {
-    addMessage, setConversations, activeConversation, conversations,
+    addMessage, updateMessage, setConversations, activeConversation, conversations,
     setActiveConversation, clearActiveConversation, upsertConversation,
     markConversationRead
   } = useChatStore()
@@ -148,7 +148,7 @@ export function ChatLayout() {
             replyToIsOwn: msg.isOwn,
           }
           await saveMessage(updatedReply)
-          addMessage(updatedReply)
+          updateMessage(updatedReply)
         }
       }
 
