@@ -9,6 +9,7 @@ interface ChatStore {
   setActiveConversation: (pubkey: string) => void
   clearActiveConversation: () => void
   addMessage: (msg: DecryptedMessage) => void
+  updateMessage: (msg: DecryptedMessage) => void
   upsertConversation: (msg: DecryptedMessage) => void
   setConversations: (convs: Conversation[]) => void
   markConversationRead: (pubkey: string) => void
@@ -30,6 +31,13 @@ export const useChatStore = create<ChatStore>((set) => ({
     const existing = state.messages[key] ?? []
     if (existing.some(m => m.id === msg.id)) return state
     const updated = [...existing, msg].sort((a, b) => a.createdAt - b.createdAt)
+    return { messages: { ...state.messages, [key]: updated } }
+  }),
+
+  updateMessage: (msg) => set((state) => {
+    const key = msg.conversationId
+    const existing = state.messages[key] ?? []
+    const updated = existing.map(m => m.id === msg.id ? msg : m)
     return { messages: { ...state.messages, [key]: updated } }
   }),
 
