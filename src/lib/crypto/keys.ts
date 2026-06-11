@@ -37,8 +37,11 @@ export function getDbKey(): CryptoKey | null {
 
 // HKDF(SHA-256, privkey, salt="flectos-db-v1", info="messages") → AES-GCM-256
 async function _deriveDbKey(keyMaterial: Uint8Array): Promise<CryptoKey> {
+  // new Uint8Array(keyMaterial) crea una copia con ArrayBuffer plain — necessario
+  // perché hexToBytes restituisce Uint8Array<ArrayBufferLike> che TypeScript non
+  // accetta come BufferSource nelle API WebCrypto.
   const baseKey = await crypto.subtle.importKey(
-    'raw', keyMaterial, { name: 'HKDF' }, false, ['deriveKey']
+    'raw', new Uint8Array(keyMaterial), { name: 'HKDF' }, false, ['deriveKey']
   )
   return crypto.subtle.deriveKey(
     {
