@@ -10,6 +10,7 @@
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true,
     "skipLibCheck": true,
+    "incremental": true,
     "types": ["vite/client"]
   },
   "include": ["src"]
