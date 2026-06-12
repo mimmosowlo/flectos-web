@@ -52,6 +52,11 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
   const [loading, setLoading] = useState(true)
   const [sendError, setSendError] = useState<string | null>(null)
   const [optimisticText, setOptimisticText] = useState<string | null>(null)
+  // rumorId del messaggio in invio: appena compare in convMessages (da echo relay
+  // o da persistAndDispatch), la bolla ottimistica si nasconde. Questo evita il
+  // frame in cui spinner e messaggio reale coesistono, indipendentemente da quale
+  // path vince la gara.
+  const [optimisticRumorId, setOptimisticRumorId] = useState<string | null>(null)
   const [editingNickname, setEditingNickname] = useState(false)
   const [nicknameInput, setNicknameInput] = useState('')
   const [replyTo, setReplyTo] = useState<DecryptedMessage | null>(null)
@@ -164,22 +169,33 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
     const currentReplyTo = replyTo
     setReplyTo(null)
     try {
-      const result = await sendToContact(text, contactPubkey, currentReplyTo?.rumorId)
-      if (!result) return
-      // Azzera la bolla ottimistica PRIMA di addMessage: evita il frame in cui
-      // la spinner e il messaggio confermato coesistono. addMessage (Zustand /
-      // useSyncExternalStore) può emettere un re-render sincrono; se optimisticText
-      // è già null quando avviene, la bolla spinner non è mai visibile insieme
-      // al messaggio reale — né via persistAndDispatch né via echo del relay.
-      setOptimisticText(null)
+      // Fase 1 — crea i Gift Wrap (include la firma NIP-07 se necessario).
+      // A questo punto abbiamo già il rumorId: lo settiamo PRIMA di pubblicare,
+      // così il controllo di visibilità della bolla ottimistica è attivo nel
+      // momento esatto in cui il relay potrebbe echeggiare l'evento.
+      const wraps = await createGiftWrapsAny(
+        text, privateKey, publicKey, contactPubkey, loginMethod ?? 'generated',
+        currentReplyTo?.rumorId
+      )
+      setOptimisticRumorId(wraps.rumorId)
+
+      // Fase 2 — pubblica. Se il relay echeggia toSelf durante questa await,
+      // onEvent → addMessage → convMessages contiene già rumorId → la bolla
+      // ottimistica si nasconde automaticamente tramite il check nel JSX.
+      await Promise.all([
+        nostrClient.publish(wraps.toRecipient),
+        nostrClient.publish(wraps.toSelf),
+      ])
+
+      // Fase 3 — persiste e aggiunge allo store (se l'echo non l'ha già fatto).
       await persistAndDispatch({
-        id: result.event.id,
+        id: wraps.toSelf.id,
         conversationId: contactPubkey,
         senderPubkey: publicKey,
         content: text,
         createdAt: Math.floor(Date.now() / 1000),
         isOwn: true,
-        rumorId: result.rumorId,
+        rumorId: wraps.rumorId,
         replyToId: currentReplyTo?.rumorId,
         replyToContent: currentReplyTo
           ? (currentReplyTo.content.trim() || currentReplyTo.mediaUrl || undefined)?.slice(0, 100)
@@ -190,7 +206,8 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
       setSendError('Invio fallito. Controlla la connessione e riprova.')
       console.error('Invio fallito:', e)
     } finally {
-      setOptimisticText(null) // safety net: copre return anticipato e throw
+      setOptimisticText(null)
+      setOptimisticRumorId(null)
     }
   }
 
@@ -437,8 +454,12 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
           ) : (
             messageNodes
           )}
-          {/* Bolla ottimistica: mostrata durante l'invio in corso */}
+          {/* Bolla ottimistica: nascosta appena convMessages contiene il rumorId
+              atteso — sia che arrivi via echo relay sia via persistAndDispatch. */}
           {optimisticText && (
+            optimisticRumorId == null ||
+            !convMessages.some(m => m.rumorId === optimisticRumorId)
+          ) && (
             <div className="flex justify-end">
               <div className="max-w-[75%] rounded-2xl rounded-br-sm px-4 py-2 bg-primary/60 text-white flex items-center gap-2 select-none">
                 <span className="text-sm break-words">{optimisticText}</span>
