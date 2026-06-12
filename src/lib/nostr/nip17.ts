@@ -269,9 +269,13 @@ export async function unwrapGiftWrapAny(
 }
 
 // NIP-17 + NIP-59: solo nel passato (0 → -48h). Fix SEC-2: CSPRNG invece di Math.random()
+// Rejection sampling per eliminare il bias modulare: Uint32 max (4294967295) non è
+// divisibile per 172800 → i primi 65295 valori avrebbero probabilità leggermente maggiore
+// senza questo filtro (~0.002%). Il ciclo termina in ≤ 2 iterazioni in media.
 function randomTimestamp(): number {
   const now = Math.floor(Date.now() / 1000)
   const buf = new Uint32Array(1)
-  crypto.getRandomValues(buf)
+  const limit = 172800 * Math.floor(0xFFFFFFFF / 172800)
+  do { crypto.getRandomValues(buf) } while (buf[0] >= limit)
   return now - (buf[0] % 172800)
 }

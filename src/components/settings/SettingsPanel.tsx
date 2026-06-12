@@ -2,6 +2,7 @@ import { RelayManager } from './RelayManager'
 import { useNotificationStore } from '../../store/notificationStore'
 import { useSettingsStore } from '../../store/settingsStore'
 import { useNotifications } from '../../hooks/useNotifications'
+import { useAuthStore } from '../../store/authStore'
 
 interface SettingsPanelProps {
   onClose: () => void
@@ -41,6 +42,7 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
   const { enabled, setEnabled, showPreview, setShowPreview } = useNotificationStore()
   const { permissionStatus, requestPermission, canNotify } = useNotifications()
   const { showExternalAvatars, setShowExternalAvatars, showConversationPreview, setShowConversationPreview } = useSettingsStore()
+  const { loginMethod } = useAuthStore()
 
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-4 bg-black/40 dark:bg-black/70">
@@ -133,6 +135,13 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
                   onChange={setShowExternalAvatars}
                 />
               </div>
+              {loginMethod === 'nip07' && (
+                <div className="border-t border-gray-100 dark:border-amoled-border pt-4">
+                  <p className="text-xs text-amber-600 dark:text-amber-400 leading-relaxed">
+                    ⚠️ Con NIP-07 la chiave privata non è accessibile all'app: i messaggi vengono salvati <strong>in chiaro</strong> nel browser. Per cifratura locale usa il login con nsec.
+                  </p>
+                </div>
+              )}
             </div>
           </div>
 

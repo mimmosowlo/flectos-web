@@ -71,6 +71,9 @@ export function MessageBubble({ message, replyToSenderLabel, onForward, onDelete
 
   const [menuPos, setMenuPos] = useState<{ x: number; y: number } | null>(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
+  // I messaggi propri (isOwn) hanno mediaUrl che abbiamo caricato noi: consenso implicito.
+  // Per i messaggi ricevuti il caricamento automatico rivelerebbe IP + timestamp al mittente.
+  const [mediaConsented, setMediaConsented] = useState(message.isOwn)
   const menuRef = useRef<HTMLDivElement>(null)
   const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
@@ -260,29 +263,57 @@ export function MessageBubble({ message, replyToSenderLabel, onForward, onDelete
 
           {/* Immagine media (da upload NIP-96) */}
           {safeMediaUrl && mediaType === 'image' && (
-            <a href={safeMediaUrl} target="_blank" rel="noopener noreferrer">
-              <img
-                src={safeMediaUrl}
-                alt="immagine"
-                referrerPolicy="no-referrer"
-                className="rounded-lg mb-2 max-w-full cursor-pointer hover:opacity-90 transition-opacity"
-              />
-            </a>
+            mediaConsented ? (
+              <a href={safeMediaUrl} target="_blank" rel="noopener noreferrer">
+                <img
+                  src={safeMediaUrl}
+                  alt="immagine"
+                  referrerPolicy="no-referrer"
+                  className="rounded-lg mb-2 max-w-full cursor-pointer hover:opacity-90 transition-opacity"
+                />
+              </a>
+            ) : (
+              <button
+                onClick={() => setMediaConsented(true)}
+                className="inline-flex items-center gap-1 text-xs text-purple-500 dark:text-purple-400 underline underline-offset-2 hover:text-purple-700 dark:hover:text-purple-300 transition-colors mb-2"
+                title={safeMediaUrl}
+              >
+                📷 Carica immagine
+              </button>
+            )
           )}
 
           {/* Audio */}
           {safeMediaUrl && mediaType === 'audio' && (
-            <audio controls src={safeMediaUrl} className="mb-2 w-full" style={{ minWidth: '200px' }} />
+            mediaConsented ? (
+              <audio controls src={safeMediaUrl} className="mb-2 w-full" style={{ minWidth: '200px' }} />
+            ) : (
+              <button
+                onClick={() => setMediaConsented(true)}
+                className="inline-flex items-center gap-1 text-xs text-purple-500 dark:text-purple-400 underline underline-offset-2 hover:text-purple-700 dark:hover:text-purple-300 transition-colors mb-2"
+              >
+                🎵 Carica audio
+              </button>
+            )
           )}
 
           {/* Video */}
           {safeMediaUrl && mediaType === 'video' && (
-            <video
-              controls
-              src={safeMediaUrl}
-              className="rounded-lg mb-2 max-w-full"
-              style={{ maxHeight: '300px' }}
-            />
+            mediaConsented ? (
+              <video
+                controls
+                src={safeMediaUrl}
+                className="rounded-lg mb-2 max-w-full"
+                style={{ maxHeight: '300px' }}
+              />
+            ) : (
+              <button
+                onClick={() => setMediaConsented(true)}
+                className="inline-flex items-center gap-1 text-xs text-purple-500 dark:text-purple-400 underline underline-offset-2 hover:text-purple-700 dark:hover:text-purple-300 transition-colors mb-2"
+              >
+                🎬 Carica video
+              </button>
+            )
           )}
 
           {/* File generico */}
