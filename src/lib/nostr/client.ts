@@ -41,6 +41,25 @@ export class NostrClient {
   private _seenIds = new Set<string>()
   private static readonly MAX_SEEN_IDS = 50_000
 
+  // Token-bucket: max 50 eventi unici/s verso l'handler decrypt.
+  // Difende il main thread da relay che inviano burst di eventi unici a raffica.
+  private _bucket = { tokens: 50, lastRefill: Date.now() }
+  private static readonly BUCKET_RATE = 50   // token/s
+  private static readonly BUCKET_MAX  = 50
+
+  private _consumeToken(): boolean {
+    const now = Date.now()
+    const elapsed = now - this._bucket.lastRefill
+    this._bucket.tokens = Math.min(
+      NostrClient.BUCKET_MAX,
+      this._bucket.tokens + elapsed / 1000 * NostrClient.BUCKET_RATE
+    )
+    this._bucket.lastRefill = now
+    if (this._bucket.tokens < 1) return false
+    this._bucket.tokens--
+    return true
+  }
+
   private _isDuplicateLive(id: string): boolean {
     if (this._seenIds.has(id)) return true
     if (this._seenIds.size >= NostrClient.MAX_SEEN_IDS) {
@@ -213,6 +232,10 @@ export class NostrClient {
           if (this._isDuplicateLive(event.id)) {
             // Stesso evento già consegnato in questa sessione (da un altro
             // relay) → niente di nuovo, ma non è una perdita.
+            return
+          }
+          if (!this._consumeToken()) {
+            console.warn('[NostrClient] token-bucket esaurito — evento scartato:', event.id.slice(0, 8))
             return
           }
           console.debug('[NostrClient] evento ricevuto — id:', event.id.slice(0, 8), 'kind:', event.kind)

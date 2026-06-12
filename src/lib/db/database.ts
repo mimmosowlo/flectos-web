@@ -124,8 +124,10 @@ export async function getMessagesByConversation(
 export async function searchMessages(query: string): Promise<DecryptedMessage[]> {
   const q = query.toLowerCase().trim()
   if (!q) return []
-  // Il contenuto è cifrato in DB: bisogna decriptare tutto prima di filtrare.
-  const all = await db.messages.toArray()
+  // Il contenuto è cifrato in DB: impossibile filtrare prima del decrypt.
+  // Limite temporaneo a 500 messaggi (ordinati per data desc) per evitare
+  // bottleneck su DB grandi. Fix definitivo: indice full-text Dexie (schema v3).
+  const all = await db.messages.orderBy('createdAt').reverse().limit(500).toArray()
   const decrypted = await _maybeDecryptAll(all)
   return decrypted.filter(msg => msg.content.toLowerCase().includes(q))
 }
