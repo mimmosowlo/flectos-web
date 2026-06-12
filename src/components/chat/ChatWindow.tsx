@@ -166,6 +166,12 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
     try {
       const result = await sendToContact(text, contactPubkey, currentReplyTo?.rumorId)
       if (!result) return
+      // Azzera la bolla ottimistica PRIMA di addMessage: evita il frame in cui
+      // la spinner e il messaggio confermato coesistono. addMessage (Zustand /
+      // useSyncExternalStore) può emettere un re-render sincrono; se optimisticText
+      // è già null quando avviene, la bolla spinner non è mai visibile insieme
+      // al messaggio reale — né via persistAndDispatch né via echo del relay.
+      setOptimisticText(null)
       await persistAndDispatch({
         id: result.event.id,
         conversationId: contactPubkey,
@@ -184,7 +190,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
       setSendError('Invio fallito. Controlla la connessione e riprova.')
       console.error('Invio fallito:', e)
     } finally {
-      setOptimisticText(null)
+      setOptimisticText(null) // safety net: copre return anticipato e throw
     }
   }
 
