@@ -66,9 +66,7 @@ export function MessageInput({ onSend, onSendMedia, disabled, storageKey, replyT
     if (textareaRef.current) {
       textareaRef.current.style.height = '42px'
     }
-    if (window.innerWidth >= 768) {
-      textareaRef.current?.focus()
-    }
+    textareaRef.current?.focus()
   }
 
   const handleKeyDown = (e: React.KeyboardEvent) => {

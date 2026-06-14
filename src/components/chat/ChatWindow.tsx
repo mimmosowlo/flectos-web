@@ -134,7 +134,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
   // Scroll smooth ai nuovi messaggi e alla bolla ottimistica, solo se già in fondo
   useEffect(() => {
     if (loading) return
-    if (isAtBottom) {
+    if (optimisticText || isAtBottom) {
       bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
     }
   }, [convMessages.length, optimisticText]) // eslint-disable-line
