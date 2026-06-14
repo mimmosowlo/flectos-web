@@ -80,6 +80,19 @@ export default defineConfig(({ command }) => ({
       },
     }),
   ],
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          'vendor-react':    ['react', 'react-dom', 'react-router-dom'],
+          'vendor-nostr':    ['nostr-tools', '@noble/curves', '@noble/hashes'],
+          'vendor-db':       ['dexie', 'dexie-react-hooks'],
+          'vendor-markdown': ['react-markdown', 'remark-gfm'],
+          'vendor-utils':    ['date-fns', 'zustand', 'qrcode'],
+        },
+      },
+    },
+  },
   define: {
     global: 'globalThis', // richiesto da alcune dipendenze crypto
   },
