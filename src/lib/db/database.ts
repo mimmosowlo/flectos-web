@@ -124,12 +124,25 @@ export async function getMessagesByConversation(
 export async function searchMessages(query: string): Promise<DecryptedMessage[]> {
   const q = query.toLowerCase().trim()
   if (!q) return []
-  // Il contenuto è cifrato in DB: impossibile filtrare prima del decrypt.
-  // Limite temporaneo a 500 messaggi (ordinati per data desc) per evitare
-  // bottleneck su DB grandi. Fix definitivo: indice full-text Dexie (schema v3).
-  const all = await db.messages.orderBy('createdAt').reverse().limit(500).toArray()
-  const decrypted = await _maybeDecryptAll(all)
-  return decrypted.filter(msg => msg.content.toLowerCase().includes(q))
+  // Il contenuto è AES-GCM cifrato: impossibile filtrare prima del decrypt.
+  // Processiamo in batch da 200 con yield tra ogni batch per non bloccare il
+  // main thread. AES-GCM WebCrypto è hw-accelerato (~0.1ms/msg), quindi
+  // 5000 messaggi ≈ 300-600ms — accettabile con lo spinner già presente.
+  const all = await db.messages.orderBy('createdAt').reverse().toArray()
+  const key = getDbKey()
+  const results: DecryptedMessage[] = []
+  const BATCH = 200
+  for (let i = 0; i < all.length; i += BATCH) {
+    const batch = all.slice(i, i + BATCH)
+    const decrypted = key
+      ? await Promise.all(batch.map(m => _decryptMessage(m, key)))
+      : batch
+    for (const m of decrypted) {
+      if (m.content.toLowerCase().includes(q)) results.push(m)
+    }
+    if (i + BATCH < all.length) await new Promise<void>(r => setTimeout(r, 0))
+  }
+  return results
 }
 
 export async function existsById(id: string): Promise<boolean> {
