@@ -5,8 +5,11 @@ import { VitePWA } from 'vite-plugin-pwa'
 export default defineConfig(({ command }) => ({
   // Fix SEC-10: rimuove console.* e debugger dal bundle di produzione
   // per evitare il leak di URL relay, pubkey e challenge NIP-42 nelle DevTools.
-  esbuild: {
-    drop: command === 'build' ? (['console', 'debugger'] as const) : [],
+  // Vite 8: oxc sostituisce esbuild per i transform JS.
+  oxc: {
+    transform: {
+      drop: command === 'build' ? (['console', 'debugger'] as const) : [],
+    },
   },
   server: {
     headers: {
