@@ -1,7 +1,11 @@
+import { lazy, Suspense } from 'react'
 import { Routes, Route, Navigate } from 'react-router-dom'
 import { useAuthStore } from './store/authStore'
 import { LoginScreen } from './components/auth/LoginScreen'
-import { ChatLayout } from './components/chat/ChatLayout'
+
+const ChatLayout = lazy(() =>
+  import('./components/chat/ChatLayout').then(m => ({ default: m.ChatLayout }))
+)
 
 export default function App() {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated)
@@ -14,7 +18,19 @@ export default function App() {
       />
       <Route
         path="/*"
-        element={isAuthenticated ? <ChatLayout /> : <Navigate to="/login" replace />}
+        element={
+          isAuthenticated ? (
+            <Suspense fallback={
+              <div className="flex h-[100dvh] items-center justify-center bg-gray-50 dark:bg-amoled-bg">
+                <div className="w-8 h-8 rounded-full border-2 border-purple-500 border-t-transparent animate-spin" />
+              </div>
+            }>
+              <ChatLayout />
+            </Suspense>
+          ) : (
+            <Navigate to="/login" replace />
+          )
+        }
       />
     </Routes>
   )
