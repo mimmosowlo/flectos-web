@@ -1,5 +1,6 @@
 import { SimplePool } from 'nostr-tools'
-import type { Event, Filter, EventTemplate } from 'nostr-tools'
+import type { Event, Filter, EventTemplate, VerifiedEvent } from 'nostr-tools'
+import type { AbstractRelay } from 'nostr-tools/abstract-relay'
 import { useDebugStore } from '../../store/debugStore'
 import { getCryptoWorker } from '../crypto/workerClient'
 
@@ -129,42 +130,41 @@ export class NostrClient {
   // Registra l'handler NIP-42 su un relay GIÀ connesso.
   // Dopo l'AUTH, ri-fetcha gli storici su quel relay perché il relay
   // non li rimanda automaticamente dopo l'autenticazione.
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  private _registerAuth(relay: any, pubkey: string, onEvent: (event: Event) => void, since: number) {
+  private _registerAuth(relay: AbstractRelay, pubkey: string, onEvent: (event: Event) => void, since: number) {
     if (!this._canAuth()) return
-    const filter = {
-      kinds: [1059],
-      since,
-      '#p': [pubkey]
-    } as Filter
+    const filter: Filter = { kinds: [1059], since, '#p': [pubkey] }
 
-    relay._onauth = async (challenge: string) => {
-      useDebugStore.getState().markAuth(relay.url, 'requested') // Sessione 20
+    // nostr-tools 2.23.5: relay.onauth è il signer NIP-42 (EventTemplate → VerifiedEvent).
+    // Sostituisce relay._onauth + relay.auth() di 2.10.x.
+    relay.onauth = async (evt: EventTemplate): Promise<VerifiedEvent> => {
+      useDebugStore.getState().markAuth(relay.url, 'requested')
       try {
-        await relay.auth(async (evt: EventTemplate) => {
-          const signed = await this._signAuthEvent(evt)
-          console.debug('[NostrClient] AUTH firmata per', relay.url, 'challenge:', challenge.slice(0, 8))
-          return signed
-        })
-        useDebugStore.getState().markAuth(relay.url, 'ok') // Sessione 20
-        console.debug('[NostrClient] AUTH completata su', relay.url, '— re-fetch storici')
-        const events = await this.pool.querySync([relay.url], filter)
-        console.debug('[NostrClient] re-fetch post-AUTH:', events.length, 'eventi da', relay.url)
-        events.forEach((ev) => {
-          // Stesso filtro dedup del path subscribeMany: evita di richiamare
-          // existsById/decrypt per eventi già consegnati live da altri relay.
-          if (this._isDuplicateLive(ev.id)) return
-          useDebugStore.getState().addEvent({
-            id: ev.id,
-            receivedAt: Math.floor(Date.now() / 1000),
-            createdAt: ev.created_at,
-            relayHint: 'refetch'
-          })
-          onEvent(ev)
-        })
+        const signed = await this._signAuthEvent(evt) as VerifiedEvent
+        useDebugStore.getState().markAuth(relay.url, 'ok')
+        // onauth ritorna il signed event prima che il relay completi l'handshake AUTH:
+        // il querySync va schedulato dopo per trovare il relay già autenticato.
+        setTimeout(async () => {
+          try {
+            const events = await this.pool.querySync([relay.url], filter)
+            console.debug('[NostrClient] re-fetch post-AUTH:', events.length, 'eventi da', relay.url)
+            events.forEach((ev) => {
+              if (this._isDuplicateLive(ev.id)) return
+              useDebugStore.getState().addEvent({
+                id: ev.id,
+                receivedAt: Math.floor(Date.now() / 1000),
+                createdAt: ev.created_at,
+                relayHint: 'refetch'
+              })
+              onEvent(ev)
+            })
+          } catch (e) {
+            console.warn('[NostrClient] re-fetch post-AUTH fallito', relay.url, e)
+          }
+        }, 500)
+        return signed
       } catch (e) {
-        useDebugStore.getState().markAuth(relay.url, 'failed', String(e)) // Sessione 20
-        console.warn('[NostrClient] AUTH/re-fetch fallita su', relay.url, e)
+        useDebugStore.getState().markAuth(relay.url, 'failed', String(e))
+        throw e
       }
     }
   }
@@ -226,7 +226,7 @@ export class NostrClient {
 
     const sub = this.pool.subscribeMany(
       subRelays,
-      [filter],
+      filter,
       {
         onevent: (event) => {
           if (this._isDuplicateLive(event.id)) {
