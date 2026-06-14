@@ -86,12 +86,26 @@ export default defineConfig(({ command }) => ({
   build: {
     rollupOptions: {
       output: {
-        manualChunks: {
-          'vendor-react':    ['react', 'react-dom', 'react-router-dom'],
-          'vendor-nostr':    ['nostr-tools', '@noble/curves', '@noble/hashes'],
-          'vendor-db':       ['dexie', 'dexie-react-hooks'],
-          'vendor-markdown': ['react-markdown', 'remark-gfm'],
-          'vendor-utils':    ['date-fns', 'zustand', 'qrcode'],
+        // Rolldown (Vite 8) richiede manualChunks come funzione, non oggetto.
+        manualChunks: (id: string) => {
+          if (!id.includes('node_modules')) return
+          // Markdown prima di react per evitare che react-markdown venga catturato dal check react
+          if (id.includes('/react-markdown/') || id.includes('/remark-') || id.includes('/rehype-') ||
+              id.includes('/unified/') || id.includes('/micromark') || id.includes('/mdast-') ||
+              id.includes('/hast-') || id.includes('/vfile') || id.includes('/unist-') ||
+              id.includes('/bail/') || id.includes('/trough/') || id.includes('/zwitch/') ||
+              id.includes('/property-information/') || id.includes('/space-separated-tokens/') ||
+              id.includes('/comma-separated-tokens/') || id.includes('/character-entities'))
+            return 'vendor-markdown'
+          if (id.includes('/react-dom/') || id.includes('/react-router') ||
+              id.includes('/react/') || id.includes('/scheduler/'))
+            return 'vendor-react'
+          if (id.includes('/nostr-tools/') || id.includes('/@noble/'))
+            return 'vendor-nostr'
+          if (id.includes('/dexie'))
+            return 'vendor-db'
+          if (id.includes('/date-fns/') || id.includes('/zustand/') || id.includes('/qrcode/'))
+            return 'vendor-utils'
         },
       },
     },
