@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { format } from 'date-fns'
 import { it } from 'date-fns/locale'
-import ReactMarkdown from 'react-markdown'
-import remarkGfm from 'remark-gfm'
 import type { DecryptedMessage } from '../../types/nostr'
+
+const MarkdownMessage = lazy(() => import('./MarkdownMessage'))
 
 interface Props {
   message: DecryptedMessage
@@ -344,12 +344,9 @@ export function MessageBubble({ message, replyToSenderLabel, onForward, onDelete
           {/* Testo con Markdown */}
           {content && (
             <div className={`text-sm leading-relaxed break-words bubble-md ${isOwn ? 'bubble-md-sent' : 'bubble-md-received'}`}>
-              <ReactMarkdown
-                remarkPlugins={[remarkGfm]}
-                components={markdownComponents}
-              >
-                {content}
-              </ReactMarkdown>
+              <Suspense fallback={<p className="whitespace-pre-wrap">{content}</p>}>
+                <MarkdownMessage content={content} components={markdownComponents} />
+              </Suspense>
             </div>
           )}
 
