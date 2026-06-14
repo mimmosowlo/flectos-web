@@ -25,7 +25,6 @@ const DebugPanel = import.meta.env.DEV
 import { RestoreKeyBanner } from '../auth/RestoreKeyBanner'
 import { InstallBanner } from '../ui/InstallBanner'
 import { NotificationBanner } from '../ui/NotificationBanner'
-import { hexToBytes } from '@noble/hashes/utils'
 import { useNotifications } from '../../hooks/useNotifications'
 import { useProfileStore } from '../../store/profileStore'
 import logoSvg from '../../assets/logo.svg'
@@ -33,7 +32,7 @@ import type { Event } from 'nostr-tools'
 import type { DecryptedMessage } from '../../types/nostr'
 
 export function ChatLayout() {
-  const { publicKey, privateKey, loginMethod, needsPrivateKey } = useAuthStore()
+  const { publicKey, hasKey, loginMethod, needsPrivateKey } = useAuthStore()
   const relays = useRelayStore((s) => s.relays)
   const {
     addMessage, updateMessage, setConversations, activeConversation, conversations,
@@ -88,7 +87,7 @@ export function ChatLayout() {
 
   // Aggiorna il ref ad ogni render — vede sempre lo state corrente
   onEventRef.current = async (event: Event) => {
-    if (!privateKey && loginMethod !== 'nip07') {
+    if (!hasKey && loginMethod !== 'nip07') {
       console.warn('[onEvent] nessuna chiave disponibile — evento ignorato')
       return
     }
@@ -100,7 +99,7 @@ export function ChatLayout() {
       if (cached?.rumorId) return
 
       console.debug('[onEvent] tentativo unwrap — event.id:', event.id.slice(0, 8))
-      const { content, senderPubkey, createdAt, rumorId, replyToId } = await unwrapGiftWrapAny(event, privateKey, loginMethod ?? 'generated')
+      const { content, senderPubkey, createdAt, rumorId, replyToId } = await unwrapGiftWrapAny(event, loginMethod ?? 'generated')
       console.debug('[onEvent] unwrap ok — sender:', senderPubkey.slice(0, 8), 'content:', content.slice(0, 20))
 
       const isOwn = senderPubkey === publicKey
@@ -173,7 +172,7 @@ export function ChatLayout() {
 
     // BUG-25 FIX (S25): non aprire la subscription finché la chiave privata
     // non è disponibile per i login che la richiedono.
-    if (loginMethod !== 'nip07' && !privateKey) {
+    if (loginMethod !== 'nip07' && !hasKey) {
       console.debug('[ChatLayout] in attesa della chiave privata — subscription sospesa')
       return
     }
@@ -181,8 +180,8 @@ export function ChatLayout() {
     const client = new NostrClient(relays)
     clientRef.current = client
 
-    if (privateKey) {
-      client.setKeys(hexToBytes(privateKey), publicKey)
+    if (hasKey) {
+      client.setWorkerAuth()
     } else if (loginMethod === 'nip07') {
       client.enableNip07Auth()
     }
@@ -229,8 +228,8 @@ export function ChatLayout() {
       })
     })
 
-    if (privateKey) {
-      client.publishDmRelayList(privateKey).catch(err =>
+    if (hasKey) {
+      client.publishDmRelayList().catch(err =>
         console.warn('kind:10050 update failed:', err)
       )
     } else if (loginMethod === 'nip07') {
@@ -250,7 +249,7 @@ export function ChatLayout() {
       subRef.current = null
       monitorRef.current = null
     }
-  }, [relays, publicKey, privateKey, loginMethod]) // eslint-disable-line
+  }, [relays, publicKey, hasKey, loginMethod]) // eslint-disable-line
 
   // BUG-RECONNECT FIX: riconnessione periodica mentre la tab è visibile.
   // nostr-tools SimplePool NON ri-invia le REQ quando un WebSocket si riconnette:
@@ -263,7 +262,7 @@ export function ChatLayout() {
     const RECONNECT_MS = 5 * 60 * 1000
     const id = setInterval(() => {
       if (!clientRef.current || !publicKey) return
-      if (loginMethod !== 'nip07' && !privateKey) return
+      if (loginMethod !== 'nip07' && !hasKey) return
       if (document.visibilityState !== 'visible') return // gestito da visibilitychange
 
       console.debug('[ChatLayout] reconnect periodico — riapertura subscription')
@@ -276,7 +275,7 @@ export function ChatLayout() {
         .catch(err => console.warn('[ChatLayout] reconnect periodico fallito:', err))
     }, RECONNECT_MS)
     return () => clearInterval(id)
-  }, [publicKey, privateKey, loginMethod, onEventStable]) // eslint-disable-line
+  }, [publicKey, hasKey, loginMethod, onEventStable]) // eslint-disable-line
 
   // S35: Foreground recovery — riapre la subscription quando la pagina
   // torna visibile dopo essere stata in background.
@@ -290,7 +289,7 @@ export function ChatLayout() {
     const handleVisibilityChange = () => {
       if (document.visibilityState !== 'visible') return
       if (!clientRef.current || !publicKey) return
-      if (loginMethod !== 'nip07' && !privateKey) return
+      if (loginMethod !== 'nip07' && !hasKey) return
 
       console.debug('[ChatLayout] foreground recovery — riapertura subscription')
       subRef.current?.close()
@@ -315,7 +314,7 @@ export function ChatLayout() {
       cancelledReopen = true
       document.removeEventListener('visibilitychange', handleVisibilityChange)
     }
-  }, [publicKey, privateKey, loginMethod, onEventStable]) // eslint-disable-line
+  }, [publicKey, hasKey, loginMethod, onEventStable]) // eslint-disable-line
 
   const handleStartChat = (pubkey: string) => {
     setShowNewChat(false)

@@ -1,19 +1,28 @@
 import { useState } from 'react'
 import { useAuthStore } from '../../store/authStore'
 import { nip19 } from 'nostr-tools'
-import { exportToNsec } from '../../lib/crypto/keys'
+import { getCryptoWorker } from '../../lib/crypto/workerClient'
 
 interface Props {
   onClose: () => void
 }
 
 export function IdentityPanel({ onClose }: Props) {
-  const { publicKey, privateKey, loginMethod, logout } = useAuthStore()
+  const { publicKey, hasKey, loginMethod, logout } = useAuthStore()
   const [copied, setCopied] = useState<'npub' | 'nsec' | null>(null)
   const [showNsec, setShowNsec] = useState(false)
+  const [nsec, setNsec] = useState<string | null>(null)
 
   const npub = publicKey ? nip19.npubEncode(publicKey) : ''
-  const nsec = privateKey ? exportToNsec(privateKey) : null
+
+  const handleShowNsec = async () => {
+    if (!showNsec && hasKey && !nsec) {
+      try {
+        setNsec(await getCryptoWorker().exportNsec())
+      } catch { /* ignore */ }
+    }
+    setShowNsec(v => !v)
+  }
 
   const copy = async (text: string, type: 'npub' | 'nsec') => {
     await navigator.clipboard.writeText(text)
@@ -64,28 +73,30 @@ export function IdentityPanel({ onClose }: Props) {
         </div>
 
         {/* nsec — solo se disponibile */}
-        {nsec && (
+        {hasKey && (
           <div className="space-y-1">
             <label className="text-xs font-medium text-gray-500 uppercase tracking-wide">
               Chiave privata (nsec) — non condividere mai
             </label>
             <div className="flex gap-2">
               <code className="flex-1 bg-red-50 border border-red-200 rounded-lg px-3 py-2 text-xs break-all text-red-800">
-                {showNsec ? nsec : '••••••••••••••••••••••••••••••••'}
+                {showNsec && nsec ? nsec : '••••••••••••••••••••••••••••••••'}
               </code>
               <div className="flex flex-col gap-1">
                 <button
-                  onClick={() => setShowNsec(v => !v)}
+                  onClick={handleShowNsec}
                   className="shrink-0 px-3 py-1 bg-gray-100 text-gray-600 text-xs rounded-lg hover:bg-gray-200 transition-colors"
                 >
                   {showNsec ? 'Nascondi' : 'Mostra'}
                 </button>
-                <button
-                  onClick={() => copy(nsec, 'nsec')}
-                  className="shrink-0 px-3 py-1 bg-red-100 text-red-700 text-xs rounded-lg hover:bg-red-200 transition-colors"
-                >
-                  {copied === 'nsec' ? '✓' : 'Copia'}
-                </button>
+                {showNsec && nsec && (
+                  <button
+                    onClick={() => copy(nsec, 'nsec')}
+                    className="shrink-0 px-3 py-1 bg-red-100 text-red-700 text-xs rounded-lg hover:bg-red-200 transition-colors"
+                  >
+                    {copied === 'nsec' ? '✓' : 'Copia'}
+                  </button>
+                )}
               </div>
             </div>
             <p className="text-xs text-red-500">⚠️ Salva questa chiave: non è memorizzata sul dispositivo.</p>

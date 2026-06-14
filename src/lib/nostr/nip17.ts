@@ -1,8 +1,9 @@
-import { finalizeEvent, generateSecretKey, getPublicKey, getEventHash } from 'nostr-tools'
+import { finalizeEvent, generateSecretKey, getEventHash } from 'nostr-tools'
 import type { Event } from 'nostr-tools'
-import { getConversationKey, encrypt, decrypt } from 'nostr-tools/nip44'
+import { getConversationKey, encrypt } from 'nostr-tools/nip44'
 import { hexToBytes } from '@noble/hashes/utils'
 import { schnorr } from '@noble/curves/secp256k1'
+import { getCryptoWorker } from '../crypto/workerClient'
 
 // Fix SEC-1 (compat): verifica solo la firma Schnorr BIP340 sul seal.id dichiarato,
 // senza ricalcolare l'id localmente. verifyEvent() di nostr-tools ricalcola
@@ -18,23 +19,20 @@ function verifySealSchnorr(seal: Event): boolean {
   }
 }
 
-// Funzione interna — crea un singolo Gift Wrap verso recipientPubkeyHex
+// Funzione interna — crea un singolo Gift Wrap verso recipientPubkeyHex usando il Worker
 // extraTags: tag aggiuntivi da inserire nel kind:1059 (es. ["intended", destinatario] per self-wrap)
 async function createGiftWrapTo(
   rumorJson: string,
-  senderPrivkey: Uint8Array,
   recipientPubkeyHex: string,
   extraTags: string[][] = []
 ): Promise<Event> {
-  // Seal (kind:13)
-  const senderRecipientKey = getConversationKey(senderPrivkey, recipientPubkeyHex)
-  const sealContent = encrypt(rumorJson, senderRecipientKey)
-  const seal = finalizeEvent(
-    { kind: 13, content: sealContent, created_at: randomTimestamp(), tags: [] },
-    senderPrivkey
+  // Seal (kind:13) — cifra e firma tramite Worker (la privkey non lascia mai il Worker)
+  const sealContent = await getCryptoWorker().nip44Encrypt(rumorJson, recipientPubkeyHex)
+  const seal = await getCryptoWorker().signEvent(
+    { kind: 13, content: sealContent, created_at: randomTimestamp(), tags: [] }
   )
 
-  // Gift Wrap (kind:1059) — chiave effimera monouso
+  // Gift Wrap (kind:1059) — chiave effimera monouso (non è l'identità dell'utente)
   const ephemeralKey = generateSecretKey()
   const ephemeralConvKey = getConversationKey(ephemeralKey, recipientPubkeyHex)
   const wrapContent = encrypt(JSON.stringify(seal), ephemeralConvKey)
@@ -54,13 +52,10 @@ async function createGiftWrapTo(
 // toSelf      → cifrato per il mittente (self-copy), #p = mittente, tag "intended" = destinatario reale
 export async function createGiftWraps(
   content: string,
-  senderPrivkeyHex: string,
+  senderPubkey: string,
   recipientPubkeyHex: string,
   replyToId?: string
 ): Promise<{ toRecipient: Event; toSelf: Event; rumorId: string }> {
-  const senderPrivkey = hexToBytes(senderPrivkeyHex)
-  const senderPubkey = getPublicKey(senderPrivkey)
-
   const tags: string[][] = [['p', recipientPubkeyHex]]
   if (replyToId) {
     // NIP-17: ["e", "<kind-14-id>", "<relay-url>", "reply"] nel rumor kind:14
@@ -78,8 +73,8 @@ export async function createGiftWraps(
   const rumorJson = JSON.stringify(rumor)
 
   const [toRecipient, toSelf] = await Promise.all([
-    createGiftWrapTo(rumorJson, senderPrivkey, recipientPubkeyHex),
-    createGiftWrapTo(rumorJson, senderPrivkey, senderPubkey, [['intended', recipientPubkeyHex]])
+    createGiftWrapTo(rumorJson, recipientPubkeyHex),
+    createGiftWrapTo(rumorJson, senderPubkey, [['intended', recipientPubkeyHex]])
   ])
 
   return { toRecipient, toSelf, rumorId: rumor.id }
@@ -88,28 +83,26 @@ export async function createGiftWraps(
 // Retrocompatibilità
 export async function createGiftWrap(
   content: string,
-  senderPrivkeyHex: string,
+  senderPubkey: string,
   recipientPubkeyHex: string
 ): Promise<Event> {
-  const { toRecipient } = await createGiftWraps(content, senderPrivkeyHex, recipientPubkeyHex)
+  const { toRecipient } = await createGiftWraps(content, senderPubkey, recipientPubkeyHex)
   return toRecipient
 }
 
-// Unwrap con chiave privata locale (loginMethod: "generated" | "nsec")
-export function unwrapGiftWrap(
-  event: Event,
-  recipientPrivkeyHex: string
-): { content: string; senderPubkey: string; createdAt: number; rumorId: string; replyToId?: string } {
-  const recipientPrivkey = hexToBytes(recipientPrivkeyHex)
-  const wrapConvKey = getConversationKey(recipientPrivkey, event.pubkey)
-  const sealJson = decrypt(event.content, wrapConvKey)
+// Unwrap con Worker (loginMethod: "generated" | "nsec")
+export async function unwrapGiftWrap(
+  event: Event
+): Promise<{ content: string; senderPubkey: string; createdAt: number; rumorId: string; replyToId?: string }> {
+  // Outer layer: cifrato con chiave effimera → event.pubkey è la pubkey effimera
+  const sealJson = await getCryptoWorker().nip44Decrypt(event.content, event.pubkey)
   const seal: Event = JSON.parse(sealJson)
 
   // Fix SEC-1: verifica firma Schnorr del Seal prima di fidarsi del mittente
   if (!verifySealSchnorr(seal)) throw new Error('Firma Seal non valida')
 
-  const sealConvKey = getConversationKey(recipientPrivkey, seal.pubkey)
-  const rumorJson = decrypt(seal.content, sealConvKey)
+  // Inner layer: cifrato con seal.pubkey (pubkey reale del mittente)
+  const rumorJson = await getCryptoWorker().nip44Decrypt(seal.content, seal.pubkey)
   const rumor = JSON.parse(rumorJson)
 
   // Fix SEC-7: valida kind e coerenza pubkey; l'id è opzionale (rumor non firmato) —
@@ -242,7 +235,6 @@ export async function createGiftWrapsNip07(
 // Entry point unificato invio: sceglie il metodo in base a loginMethod
 export async function createGiftWrapsAny(
   content: string,
-  privateKey: string | null,
   senderPubkey: string,
   recipientPubkeyHex: string,
   loginMethod: 'generated' | 'nsec' | 'nip07',
@@ -251,21 +243,18 @@ export async function createGiftWrapsAny(
   if (loginMethod === 'nip07') {
     return createGiftWrapsNip07(content, senderPubkey, recipientPubkeyHex, replyToId)
   }
-  if (!privateKey) throw new Error('privateKey null con loginMethod non-nip07')
-  return createGiftWraps(content, privateKey, recipientPubkeyHex, replyToId)
+  return createGiftWraps(content, senderPubkey, recipientPubkeyHex, replyToId)
 }
 
 // Entry point unificato: sceglie automaticamente il metodo in base al loginMethod
 export async function unwrapGiftWrapAny(
   event: Event,
-  privateKey: string | null,
   loginMethod: 'generated' | 'nsec' | 'nip07'
 ): Promise<{ content: string; senderPubkey: string; createdAt: number; rumorId: string; replyToId?: string }> {
   if (loginMethod === 'nip07') {
     return unwrapGiftWrapNip07(event)
   }
-  if (!privateKey) throw new Error('privateKey null con loginMethod non-nip07')
-  return unwrapGiftWrap(event, privateKey)
+  return unwrapGiftWrap(event)
 }
 
 // NIP-17 + NIP-59: solo nel passato (0 → -48h). Fix SEC-2: CSPRNG invece di Math.random()

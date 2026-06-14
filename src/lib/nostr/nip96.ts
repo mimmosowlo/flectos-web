@@ -1,6 +1,6 @@
-import { finalizeEvent } from 'nostr-tools'
-import { hexToBytes, bytesToHex } from '@noble/hashes/utils'
+import { bytesToHex } from '@noble/hashes/utils'
 import { sha256 } from '@noble/hashes/sha256'
+import { getCryptoWorker } from '../crypto/workerClient'
 
 // NIP-98 richiede base64 STANDARD (non base64url).
 // L'evento ha solo campi hex/numeri/ASCII — btoa() non ha problemi di charset.
@@ -18,14 +18,12 @@ async function filePayloadHash(file: File): Promise<string> {
 export async function createNip98AuthEvent(
   url: string,
   method: string,
-  privkeyHex: string,
   payloadHash?: string
 ): Promise<object> {
   const tags: string[][] = [['u', url], ['method', method]]
   if (payloadHash) tags.push(['payload', payloadHash])
-  return finalizeEvent(
-    { kind: 27235, content: '', created_at: Math.floor(Date.now() / 1000), tags },
-    hexToBytes(privkeyHex)
+  return getCryptoWorker().signEvent(
+    { kind: 27235, content: '', created_at: Math.floor(Date.now() / 1000), tags }
   )
 }
 
@@ -47,11 +45,10 @@ export async function createNip98AuthEventNip07(
 
 export async function uploadFile(
   file: File,
-  serverUrl: string,
-  privkeyHex: string
+  serverUrl: string
 ): Promise<string> {
   const payloadHash = await filePayloadHash(file)
-  const authEvent = await createNip98AuthEvent(serverUrl, 'POST', privkeyHex, payloadHash)
+  const authEvent = await createNip98AuthEvent(serverUrl, 'POST', payloadHash)
   return _doUpload(file, serverUrl, authEvent)
 }
 
@@ -67,14 +64,12 @@ export async function uploadFileNip07(
 export async function uploadFileAny(
   file: File,
   serverUrl: string,
-  privateKey: string | null,
   loginMethod: 'generated' | 'nsec' | 'nip07'
 ): Promise<string> {
   if (loginMethod === 'nip07') {
     return uploadFileNip07(file, serverUrl)
   }
-  if (!privateKey) throw new Error('privateKey null con loginMethod non-nip07')
-  return uploadFile(file, serverUrl, privateKey)
+  return uploadFile(file, serverUrl)
 }
 
 // Verifica che l'URL restituito dal server NIP-96 sia HTTPS/HTTP — blocca

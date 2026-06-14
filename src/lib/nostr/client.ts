@@ -1,7 +1,7 @@
-import { SimplePool, finalizeEvent } from 'nostr-tools'
+import { SimplePool } from 'nostr-tools'
 import type { Event, Filter, EventTemplate } from 'nostr-tools'
-import { hexToBytes } from '@noble/hashes/utils'
 import { useDebugStore } from '../../store/debugStore'
+import { getCryptoWorker } from '../crypto/workerClient'
 
 // Sessione 19: set fisso di "big relay" della rete Nostr.
 // Usato SIA per pubblicare kind:10050 SIA per sottoscrivere kind:1059,
@@ -21,9 +21,9 @@ export class NostrClient {
   private pool: SimplePool
   private relays: string[]
 
-  // NIP-42: chiave privata per firma AUTH (kind:22242) con login a chiave importata.
-  // Con login NIP-07 resta null: la firma AUTH è delegata a window.nostr.signEvent.
-  private privkey: Uint8Array | null = null
+  // NIP-42: true quando il login usa la chiave locale (Worker).
+  // Con login NIP-07 resta false: la firma AUTH è delegata a window.nostr.signEvent.
+  private useWorkerAuth = false
 
   // Sessione 20 (BUG-20): true quando il login è NIP-07.
   // Necessario perché con NIP-07 privkey è null ma l'AUTH NIP-42 va
@@ -82,10 +82,10 @@ export class NostrClient {
     this.relays = relays
   }
 
-  // Imposta chiavi per rispondere ai challenge NIP-42 con chiave importata.
+  // Abilita AUTH NIP-42 con chiave locale (Worker).
   // Chiamare PRIMA di subscribeToMessages().
-  setKeys(privkey: Uint8Array, _pubkey: string) {
-    this.privkey = privkey
+  setWorkerAuth() {
+    this.useWorkerAuth = true
     this.useNip07Auth = false
   }
 
@@ -101,7 +101,7 @@ export class NostrClient {
 
   // True se è disponibile un qualsiasi metodo per firmare l'AUTH NIP-42.
   private _canAuth(): boolean {
-    return this.privkey !== null || this.useNip07Auth
+    return this.useWorkerAuth || this.useNip07Auth
   }
 
   // Sessione 19: unione tra relay utente e DISCOVERY_RELAYS, deduplicata.
@@ -114,8 +114,8 @@ export class NostrClient {
   // - login NIP-07 → window.nostr.signEvent (la chiave non lascia mai
   //   l'estensione, coerente con la policy di 🔐 Sicurezza & Privacy)
   private async _signAuthEvent(evt: EventTemplate): Promise<Event> {
-    if (this.privkey) {
-      return finalizeEvent(evt, this.privkey)
+    if (this.useWorkerAuth) {
+      return getCryptoWorker().signEvent(evt)
     }
     if (this.useNip07Auth) {
       if (!window.nostr?.signEvent) {
@@ -187,7 +187,7 @@ export class NostrClient {
     // Sessione 20 (BUG-20): registra nel pannello lo stato d'avvio.
     useDebugStore.getState().markSubStart(
       subRelays,
-      this.privkey ? 'privkey' : this.useNip07Auth ? 'nip07' : 'none'
+      this.useWorkerAuth ? 'worker' : this.useNip07Auth ? 'nip07' : 'none'
     )
 
     // S31 FIX TIMING AUTH: registra _onauth su ogni relay PRIMA di subscribeMany.
@@ -277,11 +277,10 @@ export class NostrClient {
     return this.pool.get(this._allRelays(), { kinds: [0], authors: [pubkey] })
   }
 
-  async publishDmRelayList(privkeyHex: string, retries = 3): Promise<void> {
+  async publishDmRelayList(retries = 3): Promise<void> {
     const tags = this.relays.map(url => ['relay', url])
-    const event = finalizeEvent(
-      { kind: 10050, content: '', created_at: Math.floor(Date.now() / 1000), tags },
-      hexToBytes(privkeyHex)
+    const event = await getCryptoWorker().signEvent(
+      { kind: 10050, content: '', created_at: Math.floor(Date.now() / 1000), tags }
     )
     const targets = this._allRelays()
     for (let attempt = 0; attempt < retries; attempt++) {

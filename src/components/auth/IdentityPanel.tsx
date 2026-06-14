@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react'
 import { useAuthStore } from '../../store/authStore'
 import { useThemeStore } from '../../store/themeStore'
 import { nip19 } from 'nostr-tools'
-import { exportToNsec } from '../../lib/crypto/keys'
+import { getCryptoWorker } from '../../lib/crypto/workerClient'
 import QRCode from 'qrcode'
 
 interface Props {
@@ -10,15 +10,15 @@ interface Props {
 }
 
 export function IdentityPanel({ onClose }: Props) {
-  const { publicKey, privateKey, loginMethod, logout } = useAuthStore()
+  const { publicKey, hasKey, loginMethod, logout } = useAuthStore()
   const theme = useThemeStore((s) => s.theme)
   const [copied, setCopied] = useState<'npub' | 'nsec' | null>(null)
   const [showNsec, setShowNsec] = useState(false)
+  const [nsec, setNsec] = useState<string | null>(null)
   const [confirmLogout, setConfirmLogout] = useState(false)
   const canvasRef = useRef<HTMLCanvasElement>(null)
 
   const npub = publicKey ? nip19.npubEncode(publicKey) : ''
-  const nsec = privateKey ? exportToNsec(privateKey) : null
 
   // Genera il QR code: codifica "nostr:npub1…" per compatibilità con client Nostr.
   // I colori si adattano al tema per evitare il box bianco su sfondo scuro.
@@ -34,6 +34,15 @@ export function IdentityPanel({ onClose }: Props) {
       },
     })
   }, [npub, theme])
+
+  const handleShowNsec = async () => {
+    if (!showNsec && hasKey && !nsec) {
+      try {
+        setNsec(await getCryptoWorker().exportNsec())
+      } catch { /* ignore */ }
+    }
+    setShowNsec(v => !v)
+  }
 
   const copy = async (text: string, type: 'npub' | 'nsec') => {
     await navigator.clipboard.writeText(text)
@@ -110,28 +119,30 @@ export function IdentityPanel({ onClose }: Props) {
         </div>
 
         {/* nsec — solo se disponibile */}
-        {nsec && (
+        {hasKey && (
           <div className="space-y-1">
             <label className="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wide">
               Chiave privata (nsec) — non condividere mai
             </label>
             <div className="flex gap-2">
               <code className="flex-1 bg-red-50 dark:bg-red-950/20 border border-red-200 dark:border-red-900/40 rounded-lg px-3 py-2 text-xs break-all text-red-800 dark:text-red-300">
-                {showNsec ? nsec : '••••••••••••••••••••••••••••••••'}
+                {showNsec && nsec ? nsec : '••••••••••••••••••••••••••••••••'}
               </code>
               <div className="flex flex-col gap-1">
                 <button
-                  onClick={() => setShowNsec(v => !v)}
+                  onClick={handleShowNsec}
                   className="shrink-0 px-3 py-1 bg-gray-100 dark:bg-amoled-elevated text-gray-600 dark:text-gray-300 text-xs rounded-lg hover:bg-gray-200 dark:hover:bg-amoled-muted transition-colors"
                 >
                   {showNsec ? 'Nascondi' : 'Mostra'}
                 </button>
-                <button
-                  onClick={() => copy(nsec, 'nsec')}
-                  className="shrink-0 px-3 py-1 bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-300 text-xs rounded-lg hover:bg-red-200 dark:hover:bg-red-900/50 transition-colors"
-                >
-                  {copied === 'nsec' ? '✓' : 'Copia'}
-                </button>
+                {showNsec && nsec && (
+                  <button
+                    onClick={() => copy(nsec, 'nsec')}
+                    className="shrink-0 px-3 py-1 bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-300 text-xs rounded-lg hover:bg-red-200 dark:hover:bg-red-900/50 transition-colors"
+                  >
+                    {copied === 'nsec' ? '✓' : 'Copia'}
+                  </button>
+                )}
               </div>
             </div>
             <p className="text-xs text-red-500">⚠️ Salva questa chiave: non è memorizzata sul dispositivo.</p>
