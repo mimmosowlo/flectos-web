@@ -2,9 +2,8 @@ import { useState, useRef, useEffect } from 'react'
 import { VoiceRecorder } from './VoiceRecorder'
 import { uploadFileAny } from '../../lib/nostr/nip96'
 import { useAuthStore } from '../../store/authStore'
+import { useSettingsStore } from '../../store/settingsStore'
 import type { DecryptedMessage } from '../../types/nostr'
-
-const NIP96_SERVER = 'https://nostr.build/api/v2/upload/files'
 
 const ACCEPTED_FILE_TYPES = 'image/*,video/*,audio/*,.pdf,.txt,.doc,.docx,.zip'
 
@@ -27,6 +26,7 @@ interface Props {
 
 export function MessageInput({ onSend, onSendMedia, disabled, storageKey, replyTo, replyToSenderLabel, onCancelReply }: Props) {
   const { privateKey, loginMethod } = useAuthStore()
+  const { uploadServer } = useSettingsStore()
   const [text, setText] = useState(() =>
     storageKey ? (sessionStorage.getItem(`draft:${storageKey}`) ?? '') : ''
   )
@@ -88,7 +88,7 @@ export function MessageInput({ onSend, onSendMedia, disabled, storageKey, replyT
     setUploading(true)
     setUploadError(null)
     try {
-      const url = await uploadFileAny(file, NIP96_SERVER, privateKey, loginMethod)
+      const url = await uploadFileAny(file, uploadServer, privateKey, loginMethod)
       const mediaType = getMediaType(file)
       if (onSendMedia) {
         onSendMedia(url, mediaType)

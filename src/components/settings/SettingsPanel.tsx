@@ -1,6 +1,7 @@
+import { useState } from 'react'
 import { RelayManager } from './RelayManager'
 import { useNotificationStore } from '../../store/notificationStore'
-import { useSettingsStore } from '../../store/settingsStore'
+import { useSettingsStore, DEFAULT_UPLOAD_SERVER } from '../../store/settingsStore'
 import { useNotifications } from '../../hooks/useNotifications'
 import { useAuthStore } from '../../store/authStore'
 
@@ -41,8 +42,9 @@ function ToggleRow({ label, description, checked, onChange }: ToggleRowProps) {
 export function SettingsPanel({ onClose }: SettingsPanelProps) {
   const { enabled, setEnabled, showPreview, setShowPreview } = useNotificationStore()
   const { permissionStatus, requestPermission, canNotify } = useNotifications()
-  const { showExternalAvatars, setShowExternalAvatars, showConversationPreview, setShowConversationPreview } = useSettingsStore()
+  const { showExternalAvatars, setShowExternalAvatars, showConversationPreview, setShowConversationPreview, uploadServer, setUploadServer, resetUploadServer } = useSettingsStore()
   const { loginMethod } = useAuthStore()
+  const [uploadServerInput, setUploadServerInput] = useState(uploadServer)
 
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-4 bg-black/40 dark:bg-black/70">
@@ -142,6 +144,52 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
                   </p>
                 </div>
               )}
+            </div>
+          </div>
+
+          {/* Sezione Media */}
+          <div className="border-t border-gray-100 dark:border-amoled-border pt-5">
+            <h3 className="text-xs font-semibold text-gray-400 dark:text-gray-600 uppercase tracking-wider mb-3">
+              📎 Media
+            </h3>
+            <div className="space-y-2">
+              <label className="text-sm text-gray-700 dark:text-gray-300 block">
+                Server upload NIP-96
+              </label>
+              <input
+                type="url"
+                value={uploadServerInput}
+                onChange={(e) => setUploadServerInput(e.target.value)}
+                placeholder={DEFAULT_UPLOAD_SERVER}
+                className="
+                  w-full rounded-xl border border-gray-200 dark:border-amoled-border
+                  px-3 py-2 text-sm
+                  bg-white dark:bg-amoled-elevated
+                  text-gray-900 dark:text-gray-100
+                  placeholder:text-gray-400 dark:placeholder:text-gray-600
+                  focus:outline-none focus:ring-2 focus:ring-primary
+                "
+              />
+              <div className="flex gap-2 pt-1">
+                <button
+                  onClick={() => {
+                    const trimmed = uploadServerInput.trim()
+                    if (trimmed) setUploadServer(trimmed)
+                  }}
+                  className="flex-1 py-1.5 rounded-xl bg-purple-700 hover:bg-purple-600 active:bg-purple-800 text-white text-sm font-medium transition-colors"
+                >
+                  Salva
+                </button>
+                <button
+                  onClick={() => {
+                    resetUploadServer()
+                    setUploadServerInput(DEFAULT_UPLOAD_SERVER)
+                  }}
+                  className="flex-1 py-1.5 rounded-xl border border-gray-200 dark:border-amoled-border text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-amoled-elevated text-sm transition-colors"
+                >
+                  Ripristina
+                </button>
+              </div>
             </div>
           </div>
 
