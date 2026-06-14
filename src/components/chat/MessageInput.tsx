@@ -25,7 +25,7 @@ interface Props {
 }
 
 export function MessageInput({ onSend, onSendMedia, disabled, storageKey, replyTo, replyToSenderLabel, onCancelReply }: Props) {
-  const { privateKey, loginMethod } = useAuthStore()
+  const { hasKey, loginMethod } = useAuthStore()
   const { uploadServer } = useSettingsStore()
   const [text, setText] = useState(() =>
     storageKey ? (sessionStorage.getItem(`draft:${storageKey}`) ?? '') : ''
@@ -35,7 +35,7 @@ export function MessageInput({ onSend, onSendMedia, disabled, storageKey, replyT
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
-  const canUpload = loginMethod === 'nip07' || !!privateKey
+  const canUpload = loginMethod === 'nip07' || hasKey
 
   // Restore draft when conversation changes
   useEffect(() => {
@@ -88,7 +88,7 @@ export function MessageInput({ onSend, onSendMedia, disabled, storageKey, replyT
     setUploading(true)
     setUploadError(null)
     try {
-      const url = await uploadFileAny(file, uploadServer, privateKey, loginMethod)
+      const url = await uploadFileAny(file, uploadServer, loginMethod)
       const mediaType = getMediaType(file)
       if (onSendMedia) {
         onSendMedia(url, mediaType)

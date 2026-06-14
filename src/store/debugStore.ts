@@ -32,7 +32,7 @@ export interface RelayAuthInfo {
 
 // Sessione 20 (BUG-20): come l'AUTH NIP-42 può essere firmata.
 // 'none' = nessun metodo → i relay con NIP-42 non serviranno i kind:1059.
-export type AuthMethod = 'privkey' | 'nip07' | 'none'
+export type AuthMethod = 'privkey' | 'worker' | 'nip07' | 'none'
 
 interface DebugStore {
   enabled: boolean

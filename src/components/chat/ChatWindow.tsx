@@ -45,7 +45,7 @@ function DateSeparator({ timestamp }: { timestamp: number }) {
 }
 
 export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCount = 0, scrollToMessageId, onScrollHandled }: Props) {
-  const { publicKey, privateKey, loginMethod } = useAuthStore()
+  const { publicKey, hasKey, loginMethod } = useAuthStore()
   const { messages, addMessage, upsertConversation, removeMessage, conversations } = useChatStore()
   const { getProfile } = useProfileStore()
   const { getNickname, setNickname } = useNicknameStore()
@@ -153,8 +153,8 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
   }
 
   const sendToContact = async (text: string, targetPubkey: string, replyToId?: string) => {
-    if ((!privateKey && loginMethod !== 'nip07') || !nostrClient || !publicKey) return undefined
-    const { toRecipient, toSelf, rumorId } = await createGiftWrapsAny(text, privateKey, publicKey, targetPubkey, loginMethod, replyToId)
+    if ((!hasKey && loginMethod !== 'nip07') || !nostrClient || !publicKey) return undefined
+    const { toRecipient, toSelf, rumorId } = await createGiftWrapsAny(text, publicKey, targetPubkey, loginMethod, replyToId)
     await Promise.all([
       nostrClient.publish(toRecipient),
       nostrClient.publish(toSelf)
@@ -163,7 +163,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
   }
 
   const handleSend = async (text: string) => {
-    if ((!privateKey && loginMethod !== 'nip07') || !nostrClient || !publicKey) return
+    if ((!hasKey && loginMethod !== 'nip07') || !nostrClient || !publicKey) return
     setSendError(null)
     setOptimisticText(text)
     const currentReplyTo = replyTo
@@ -174,7 +174,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
       // così il controllo di visibilità della bolla ottimistica è attivo nel
       // momento esatto in cui il relay potrebbe echeggiare l'evento.
       const wraps = await createGiftWrapsAny(
-        text, privateKey, publicKey, contactPubkey, loginMethod ?? 'generated',
+        text, publicKey, contactPubkey, loginMethod ?? 'generated',
         currentReplyTo?.rumorId
       )
       setOptimisticRumorId(wraps.rumorId)
@@ -215,7 +215,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
     mediaUrl: string,
     mediaType: 'image' | 'audio' | 'video' | 'file'
   ) => {
-    if ((!privateKey && loginMethod !== 'nip07') || !nostrClient || !publicKey) return
+    if ((!hasKey && loginMethod !== 'nip07') || !nostrClient || !publicKey) return
     setSendError(null)
     const currentReplyTo = replyTo
     setReplyTo(null)
@@ -510,7 +510,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
       <MessageInput
         onSend={handleSend}
         onSendMedia={handleSendMedia}
-        disabled={!privateKey && loginMethod !== 'nip07'}
+        disabled={!hasKey && loginMethod !== 'nip07'}
         storageKey={contactPubkey}
         replyTo={replyTo}
         replyToSenderLabel={replyToSenderLabel}
