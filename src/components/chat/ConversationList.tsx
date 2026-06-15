@@ -35,15 +35,24 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
   const [confirmDeleteFor, setConfirmDeleteFor] = useState<string | null>(null)
   const [search, setSearch] = useState('')
   const menuRef = useRef<HTMLDivElement>(null)
+  // mountedRef: signal che si cancella solo all'unmount del componente, non ad ogni
+  // cambio di `conversations`. Il pattern precedente (signal.cancelled = true nel
+  // cleanup dell'effect) causava la cancellazione dei fetch profilo ad ogni messaggio
+  // live in arrivo, impedendo che store.setProfile venisse mai chiamato in chat attive.
+  const mountedRef = useRef(true)
+  useEffect(() => {
+    mountedRef.current = true
+    return () => { mountedRef.current = false }
+  }, [])
 
   useEffect(() => {
     if (!nostrClient) return
-    const signal = { cancelled: false }
+    const signal = { get cancelled() { return !mountedRef.current } }
     conversations.forEach(conv => {
       if (!isStale(conv.contactPubkey)) return
       fetchAndStoreProfile(nostrClient, conv.contactPubkey, signal)
+        .catch(err => console.warn('[ConversationList] fetchProfile errore:', err))
     })
-    return () => { signal.cancelled = true }
   }, [conversations, nostrClient]) // eslint-disable-line
 
   useEffect(() => {
