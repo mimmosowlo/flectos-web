@@ -260,11 +260,15 @@ export function ChatLayout() {
     // di recuperare il massimo possibile se invece è stata svuotata.
     let cancelled = false
     getLatestMessagePerConversation().then(msgs => {
-      const convs = msgs.map(m => ({
-        contactPubkey: m.conversationId,
-        lastMessage: m,
-        unreadCount: 0
-      }))
+      // Filtra i messaggi di gruppo (conversationId = UUID, non pubkey valida)
+      // altrimenti nip19.npubEncode() lancia un'eccezione nel rendering.
+      const convs = msgs
+        .filter(m => !m.groupId)
+        .map(m => ({
+          contactPubkey: m.conversationId,
+          lastMessage: m,
+          unreadCount: 0
+        }))
       setConversations(convs)
 
       if (cancelled) return
@@ -282,7 +286,6 @@ export function ChatLayout() {
     // Carica gruppi da DB e apre subscription kind:1060
     getAllGroups().then(async groups => {
       if (cancelled || groups.length === 0) return
-      // Ricostruisce il groupStore con dati da DB
       for (const g of groups) {
         const members = await getMembersForGroup(g.groupId)
         addGroup({ ...g, members })
@@ -292,7 +295,7 @@ export function ChatLayout() {
       const groupIds = groups.map(g => g.groupId)
       const groupSub = client.subscribeToGroupMessages(groupIds, onEventStable, 0)
       if (!cancelled && groupSub) groupSubRef.current = groupSub
-    })
+    }).catch(err => console.warn('[ChatLayout] group load failed:', err))
 
     if (hasKey) {
       client.publishDmRelayList().catch(err =>
