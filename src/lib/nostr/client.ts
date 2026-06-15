@@ -289,9 +289,60 @@ export class NostrClient {
     'wss://relay.damus.io',
   ]
 
+  // Limite alla fusione PROFILE_RELAYS + NIP-65 user relays: oltre questo
+  // numero il fan-out costa più di quanto rende (connessioni nuove × timeout).
+  private static readonly MAX_PROFILE_FANOUT = 8
+
+  // Cache NIP-65 (kind:10002) in-memory. Solo "read" relay: sono quelli su
+  // cui il pubkey si aspetta di ricevere eventi, quindi anche dove pubblica
+  // il proprio kind:0 (la maggior parte dei client lo pubblica su tutti i
+  // propri relay). TTL 24h: kind:10002 cambia raramente.
+  private static readonly NIP65_TTL_MS = 24 * 60 * 60 * 1000
+  private readonly nip65Cache = new Map<string, { relays: string[], fetchedAt: number }>()
+
+  // Set di relay aperti dal profilePool — serve per chiuderli tutti in close()
+  // (PROFILE_RELAYS fissi + NIP-65 dinamici).
+  private readonly profileRelaysOpened = new Set<string>(NostrClient.PROFILE_RELAYS)
+
+  private async fetchUserReadRelays(pubkey: string): Promise<string[]> {
+    const cached = this.nip65Cache.get(pubkey)
+    if (cached && Date.now() - cached.fetchedAt < NostrClient.NIP65_TTL_MS) {
+      return cached.relays
+    }
+    const event = await Promise.race([
+      this.profilePool.get(NostrClient.PROFILE_RELAYS, { kinds: [10002], authors: [pubkey] }),
+      new Promise<null>(resolve => setTimeout(() => resolve(null), 2_000))
+    ])
+    const relays: string[] = []
+    if (event) {
+      for (const tag of event.tags) {
+        if (tag[0] !== 'r' || typeof tag[1] !== 'string') continue
+        // tag = ['r', url] (entrambi read/write) oppure ['r', url, 'read'|'write']
+        const marker = tag[2]
+        if (marker && marker !== 'read') continue
+        try {
+          const url = new URL(tag[1])
+          if (url.protocol === 'wss:' && url.hostname.length > 0) relays.push(tag[1])
+        } catch { /* URL malformati ignorati */ }
+        if (relays.length >= 6) break
+      }
+    }
+    this.nip65Cache.set(pubkey, { relays, fetchedAt: Date.now() })
+    return relays
+  }
+
   async fetchProfile(pubkey: string): Promise<Event | null> {
+    // Step 1: scopri i relay "read" del pubkey via NIP-65 (kind:10002).
+    // Se manca o timeout, procediamo coi soli PROFILE_RELAYS fissi.
+    const userReadRelays = await this.fetchUserReadRelays(pubkey).catch(() => [])
+
+    // Step 2: fonde con PROFILE_RELAYS, dedup, cap al fan-out massimo.
+    const merged = [...new Set([...NostrClient.PROFILE_RELAYS, ...userReadRelays])]
+      .slice(0, NostrClient.MAX_PROFILE_FANOUT)
+    for (const url of merged) this.profileRelaysOpened.add(url)
+
     return Promise.race([
-      this.profilePool.get(NostrClient.PROFILE_RELAYS, { kinds: [0], authors: [pubkey] }),
+      this.profilePool.get(merged, { kinds: [0], authors: [pubkey] }),
       new Promise<null>(resolve => setTimeout(() => resolve(null), 5_000))
     ])
   }
@@ -397,6 +448,6 @@ export class NostrClient {
 
   close() {
     this.pool.close(this._allRelays())
-    this.profilePool.close(NostrClient.PROFILE_RELAYS)
+    this.profilePool.close([...this.profileRelaysOpened])
   }
 }
