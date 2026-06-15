@@ -37,9 +37,7 @@ async function doFetch(
   pubkey: string,
   signal?: { cancelled: boolean }
 ): Promise<void> {
-  console.debug('[profile] fetch start', pubkey.slice(0, 8))
   const event = await client.fetchProfile(pubkey)
-  console.debug('[profile] fetch result', pubkey.slice(0, 8), event ? `ok name="${JSON.parse(event.content).name}"` : 'null (no kind:0)')
   if (signal?.cancelled) return
 
   const now = Math.floor(Date.now() / 1000)

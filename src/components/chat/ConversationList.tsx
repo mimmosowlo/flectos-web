@@ -46,13 +46,10 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
   }, [])
 
   useEffect(() => {
-    console.debug('[profile] ConversationList effect — conversations:', conversations.length, 'client:', !!nostrClient)
     if (!nostrClient) return
     const signal = { get cancelled() { return !mountedRef.current } }
     conversations.forEach(conv => {
-      const stale = isStale(conv.contactPubkey)
-      console.debug('[profile] conv', conv.contactPubkey.slice(0, 8), 'isStale:', stale)
-      if (!stale) return
+      if (!isStale(conv.contactPubkey)) return
       fetchAndStoreProfile(nostrClient, conv.contactPubkey, signal)
         .catch(err => console.warn('[ConversationList] fetchProfile errore:', err))
     })
