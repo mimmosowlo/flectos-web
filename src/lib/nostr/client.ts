@@ -274,7 +274,13 @@ export class NostrClient {
   // e gli altri big-relay hanno la copertura profili più ampia, mentre l'utente
   // potrebbe avere solo relay DM-friendly. pool.get ritorna il primo evento ricevuto.
   async fetchProfile(pubkey: string): Promise<Event | null> {
-    return this.pool.get(this._allRelays(), { kinds: [0], authors: [pubkey] })
+    // pool.get() può bloccarsi indefinitamente se un relay in _allRelays() ha già
+    // una connectionPromise pendente senza timeout (avviata da subscribeToMessages).
+    // Il timeout esterno garantisce la risoluzione entro 8 secondi in ogni caso.
+    return Promise.race([
+      this.pool.get(this._allRelays(), { kinds: [0], authors: [pubkey] }),
+      new Promise<null>(resolve => setTimeout(() => resolve(null), 8_000))
+    ])
   }
 
   async publishDmRelayList(retries = 3): Promise<void> {
