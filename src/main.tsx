@@ -1,3 +1,7 @@
+// DEVE restare il primo import: ridefinisce console.debug/log a noop in PROD
+// prima che qualunque altro modulo venga valutato. Vedi src/lib/silenceConsole.ts.
+import './lib/silenceConsole'
+
 import React from 'react'
 import ReactDOM from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'

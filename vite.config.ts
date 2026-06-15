@@ -2,15 +2,10 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
 
-export default defineConfig(({ command }) => ({
-  // Fix SEC-10: rimuove console.* e debugger dal bundle di produzione
-  // per evitare il leak di URL relay, pubkey e challenge NIP-42 nelle DevTools.
-  // Vite 8: oxc sostituisce esbuild per i transform JS.
-  oxc: {
-    transform: {
-      drop: command === 'build' ? (['console', 'debugger'] as const) : [],
-    },
-  },
+export default defineConfig(() => ({
+  // SEC-10: la soppressione di console.debug/log avviene runtime nel main.tsx
+  // (monkey-patch in import.meta.env.PROD). Vite 8/oxc al momento non offre
+  // un equivalente affidabile di esbuild.pure / oxc.drop per console.*.
   server: {
     headers: {
       'X-Frame-Options': 'DENY',
