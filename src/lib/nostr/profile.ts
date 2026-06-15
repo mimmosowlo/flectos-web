@@ -2,6 +2,13 @@ import { useProfileStore } from '../../store/profileStore'
 import { verifyNip05 } from './nip05'
 import type { NostrClient } from './client'
 
+// Dedup in-flight: ConversationList re-esegue l'effect ad ogni messaggio
+// in arrivo (cambio di `conversations`), generando N fetch concorrenti per
+// lo stesso pubkey. Nei log si vedevano 8-10 [profile] fetch start per
+// pubkey. Una sola promise per pubkey è sufficiente: tutte le chiamate
+// concorrenti aspettano lo stesso risultato.
+const inFlight = new Map<string, Promise<void>>()
+
 /**
  * Fetcha kind:0 per `pubkey` da tutti i relay e popola il `profileStore`.
  * Avvia in background la verifica NIP-05 se il profilo dichiara un nip05.
@@ -12,6 +19,20 @@ import type { NostrClient } from './client'
  * una valida l'HTTPS sulla picture).
  */
 export async function fetchAndStoreProfile(
+  client: NostrClient,
+  pubkey: string,
+  signal?: { cancelled: boolean }
+): Promise<void> {
+  const pending = inFlight.get(pubkey)
+  if (pending) return pending
+  const task = doFetch(client, pubkey, signal).finally(() => {
+    inFlight.delete(pubkey)
+  })
+  inFlight.set(pubkey, task)
+  return task
+}
+
+async function doFetch(
   client: NostrClient,
   pubkey: string,
   signal?: { cancelled: boolean }

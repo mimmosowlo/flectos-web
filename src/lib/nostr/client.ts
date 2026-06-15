@@ -279,7 +279,11 @@ export class NostrClient {
   // potrebbe avere solo relay DM-friendly. pool.get ritorna il primo evento ricevuto.
   // Relay dedicati al fetch kind:0: aggregano profili da tutta la rete e rispondono
   // in < 1s, evitando la race con le connectionPromise pendenti di subscribeToMessages.
+  // purplepag.es: aggregatore specializzato in kind:0 — copre profili che
+  // big-relay generici non hanno. Mitiga anche i fail di relay.nostr.band
+  // dal browser utente (visti nei log).
   private static readonly PROFILE_RELAYS = [
+    'wss://purplepag.es',
     'wss://relay.nostr.band',
     'wss://relay.primal.net',
     'wss://relay.damus.io',
