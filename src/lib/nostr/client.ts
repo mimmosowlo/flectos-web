@@ -14,7 +14,6 @@ const DISCOVERY_RELAYS = [
   'wss://nos.lol',
   'wss://relay.nostr.band',
   'wss://relay.primal.net',
-  'wss://nostr.wine',
   'wss://relay.snort.social'
 ]
 
@@ -273,13 +272,18 @@ export class NostrClient {
   // Fetch del kind:0 su tutti i relay (utente + discovery): relay.nostr.band
   // e gli altri big-relay hanno la copertura profili più ampia, mentre l'utente
   // potrebbe avere solo relay DM-friendly. pool.get ritorna il primo evento ricevuto.
+  // Relay dedicati al fetch kind:0: aggregano profili da tutta la rete e rispondono
+  // in < 1s, evitando la race con le connectionPromise pendenti di subscribeToMessages.
+  private static readonly PROFILE_RELAYS = [
+    'wss://relay.nostr.band',
+    'wss://relay.primal.net',
+    'wss://relay.damus.io',
+  ]
+
   async fetchProfile(pubkey: string): Promise<Event | null> {
-    // pool.get() può bloccarsi indefinitamente se un relay in _allRelays() ha già
-    // una connectionPromise pendente senza timeout (avviata da subscribeToMessages).
-    // Il timeout esterno garantisce la risoluzione entro 8 secondi in ogni caso.
     return Promise.race([
-      this.pool.get(this._allRelays(), { kinds: [0], authors: [pubkey] }),
-      new Promise<null>(resolve => setTimeout(() => resolve(null), 8_000))
+      this.pool.get(NostrClient.PROFILE_RELAYS, { kinds: [0], authors: [pubkey] }),
+      new Promise<null>(resolve => setTimeout(() => resolve(null), 5_000))
     ])
   }
 
