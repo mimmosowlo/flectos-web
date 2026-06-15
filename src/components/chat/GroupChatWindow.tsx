@@ -1,0 +1,240 @@
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useGroupStore } from '../../store/groupStore'
+import { useAuthStore } from '../../store/authStore'
+import { useProfileStore } from '../../store/profileStore'
+import { MessageBubble } from './MessageBubble'
+import { MessageInput } from './MessageInput'
+import { Avatar } from '../ui/Avatar'
+import { GroupInfoPanel } from './GroupInfoPanel'
+import { format, isSameDay } from 'date-fns'
+import { it } from 'date-fns/locale'
+import { createGroupGiftWraps, buildAndPublishGroupEvent } from '../../lib/nostr/nip17Group'
+import { getMessagesByConversation, saveMessage, getCurrentGroupKey } from '../../lib/db/database'
+import type { NostrClient } from '../../lib/nostr/client'
+import type { DecryptedMessage } from '../../types/nostr'
+import type { LoginMethod } from '../../lib/nostr/nip17Group'
+
+interface Props {
+  groupId: string
+  nostrClient: NostrClient | null
+  onBack?: () => void
+  loginMethod: LoginMethod
+}
+
+function DateSep({ timestamp }: { timestamp: number }) {
+  const date = new Date(timestamp * 1000)
+  const today = new Date()
+  const yesterday = new Date(today); yesterday.setDate(today.getDate() - 1)
+  let label = format(date, 'EEEE d MMMM yyyy', { locale: it })
+  if (isSameDay(date, today)) label = 'Oggi'
+  else if (isSameDay(date, yesterday)) label = 'Ieri'
+  return (
+    <div className="flex items-center gap-3 my-3">
+      <div className="flex-1 h-px bg-gray-200 dark:bg-amoled-border" />
+      <span className="text-[11px] font-medium text-gray-400 dark:text-gray-600 capitalize">{label}</span>
+      <div className="flex-1 h-px bg-gray-200 dark:bg-amoled-border" />
+    </div>
+  )
+}
+
+export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: Props) {
+  const { publicKey } = useAuthStore()
+  const { groups, groupMessages, setGroupMessages, addGroupMessage, upsertGroupConversation, groupKeys } = useGroupStore()
+  const { getProfile } = useProfileStore()
+  const [loading, setLoading] = useState(true)
+  const [sendError, setSendError] = useState<string | null>(null)
+  const [optimisticText, setOptimisticText] = useState<string | null>(null)
+  const [optimisticRumorId, setOptimisticRumorId] = useState<string | null>(null)
+  const [showInfo, setShowInfo] = useState(false)
+  const bottomRef = useRef<HTMLDivElement>(null)
+  const [isAtBottom, setIsAtBottom] = useState(true)
+
+  const group = groups.find(g => g.groupId === groupId)
+  const msgs = groupMessages[groupId] ?? []
+  const groupKey = groupKeys[groupId]
+
+  // Carica messaggi da DB
+  useEffect(() => {
+    setLoading(true)
+    getMessagesByConversation(groupId).then(rows => {
+      setGroupMessages(groupId, rows)
+      setLoading(false)
+    })
+  }, [groupId]) // eslint-disable-line
+
+  // Scroll al fondo quando arrivano nuovi messaggi
+  useLayoutEffect(() => {
+    if (isAtBottom) bottomRef.current?.scrollIntoView({ behavior: 'auto' })
+  }, [msgs.length, isAtBottom])
+
+  const handleScroll = (e: React.UIEvent<HTMLDivElement>) => {
+    const el = e.currentTarget
+    setIsAtBottom(el.scrollHeight - el.scrollTop - el.clientHeight < 60)
+  }
+
+  const handleSend = async (content: string) => {
+    if (!publicKey || !group) return
+    setSendError(null)
+    setOptimisticText(content)
+
+    try {
+      if (group.groupType === 'small') {
+        const memberPubkeys = group.members.map(m => m.pubkey)
+        const { wraps, rumorId } = await createGroupGiftWraps(
+          content, groupId, memberPubkeys, publicKey, loginMethod
+        )
+        setOptimisticRumorId(rumorId)
+        await Promise.all(wraps.map(w => nostrClient?.publish(w)))
+        const msg: DecryptedMessage = {
+          id: wraps[0]?.id ?? crypto.randomUUID(),
+          conversationId: groupId,
+          groupId,
+          senderPubkey: publicKey,
+          content,
+          createdAt: Math.floor(Date.now() / 1000),
+          isOwn: true,
+          rumorId
+        }
+        await saveMessage(msg)
+        addGroupMessage(msg)
+        upsertGroupConversation(msg)
+      } else {
+        // Tipo B: kind:1060
+        const key = groupKey ?? await getCurrentGroupKey(groupId)
+        if (!key) throw new Error('Nessuna group key disponibile')
+        const event = await buildAndPublishGroupEvent(content, groupId, key.keyHex, loginMethod)
+        await nostrClient?.publish(event as any) // eslint-disable-line
+        const msg: DecryptedMessage = {
+          id: event.id ?? crypto.randomUUID(),
+          conversationId: groupId,
+          groupId,
+          senderPubkey: publicKey,
+          content,
+          createdAt: Math.floor(Date.now() / 1000),
+          isOwn: true
+        }
+        await saveMessage(msg)
+        addGroupMessage(msg)
+        upsertGroupConversation(msg)
+      }
+      setOptimisticText(null)
+      setOptimisticRumorId(null)
+    } catch (e) {
+      setSendError(e instanceof Error ? e.message : 'Invio fallito')
+      setOptimisticText(null)
+    }
+  }
+
+  if (!group) {
+    return (
+      <div className="flex-1 flex items-center justify-center text-gray-400 dark:text-gray-600">
+        Gruppo non trovato
+      </div>
+    )
+  }
+
+  return (
+    <div className="flex-1 flex flex-col min-h-0 bg-white dark:bg-amoled-bg">
+
+      {/* Header */}
+      <div className="flex items-center gap-3 px-4 py-3 border-b border-gray-200 dark:border-amoled-border bg-white dark:bg-amoled-surface shrink-0">
+        {onBack && (
+          <button onClick={onBack} className="w-8 h-8 flex items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors md:hidden">
+            ←
+          </button>
+        )}
+        {group.picture ? (
+          <img src={group.picture} alt={group.name} className="w-9 h-9 rounded-full object-cover shrink-0" />
+        ) : (
+          <div className="w-9 h-9 rounded-full bg-purple-600 flex items-center justify-center shrink-0">
+            <span className="text-white text-sm font-bold">{group.name.charAt(0).toUpperCase()}</span>
+          </div>
+        )}
+        <div className="flex-1 min-w-0">
+          <p className="font-semibold text-gray-900 dark:text-gray-100 text-sm truncate">{group.name}</p>
+          <p className="text-xs text-gray-400 dark:text-gray-500">
+            {group.members.length} membri · {group.groupType === 'small' ? 'NIP-17' : 'Chiave simmetrica'}
+          </p>
+        </div>
+        <button
+          onClick={() => setShowInfo(true)}
+          className="w-8 h-8 flex items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors"
+          title="Info gruppo"
+        >
+          ℹ️
+        </button>
+      </div>
+
+      {/* Messaggi */}
+      <div
+        className="flex-1 overflow-y-auto px-4 py-3 space-y-0.5 min-h-0"
+        onScroll={handleScroll}
+      >
+        {loading ? (
+          <div className="flex justify-center py-8">
+            <span className="w-5 h-5 border-2 border-purple-400 border-t-transparent rounded-full animate-spin" />
+          </div>
+        ) : (
+          <>
+            {msgs.map((msg, i) => {
+              const prev = msgs[i - 1]
+              const showDate = !prev || !isSameDay(new Date(msg.createdAt * 1000), new Date(prev.createdAt * 1000))
+              const senderProfile = msg.isOwn ? null : getProfile(msg.senderPubkey)
+              const senderName = msg.isOwn ? null :
+                senderProfile?.display_name || senderProfile?.name ||
+                msg.senderPubkey.slice(0, 8) + '…'
+              return (
+                <div key={msg.id}>
+                  {showDate && <DateSep timestamp={msg.createdAt} />}
+                  {/* Nome mittente per messaggi altrui */}
+                  {senderName && (
+                    <p className="text-[10px] text-purple-500 dark:text-purple-400 font-medium ml-12 mb-0.5">
+                      {senderName}
+                    </p>
+                  )}
+                  <div className={`flex items-end gap-2 ${msg.isOwn ? 'justify-end' : 'justify-start'}`}>
+                    {!msg.isOwn && (
+                      <Avatar
+                        pubkey={msg.senderPubkey}
+                        picture={senderProfile?.picture}
+                        name={senderProfile?.display_name ?? senderProfile?.name}
+                        size="sm"
+                      />
+                    )}
+                    <MessageBubble
+                      message={msg}
+                      onReply={() => {}}
+                      onDelete={() => {}}
+                      onForward={() => {}}
+                    />
+                  </div>
+                </div>
+              )
+            })}
+            {/* Bolla ottimistica */}
+            {optimisticText && !msgs.some(m => m.rumorId === optimisticRumorId) && (
+              <div className="flex justify-end">
+                <div className="max-w-[70%] px-4 py-2 rounded-2xl bg-purple-500 text-white text-sm opacity-60 animate-pulse">
+                  {optimisticText}
+                </div>
+              </div>
+            )}
+            <div ref={bottomRef} />
+          </>
+        )}
+      </div>
+
+      {sendError && (
+        <div className="px-4 py-1.5 bg-red-50 dark:bg-red-950/30 border-t border-red-100 dark:border-red-900/30 shrink-0">
+          <p className="text-xs text-red-600 dark:text-red-400">{sendError}</p>
+        </div>
+      )}
+
+      <MessageInput onSend={handleSend} />
+
+      {showInfo && (
+        <GroupInfoPanel groupId={groupId} onClose={() => setShowInfo(false)} />
+      )}
+    </div>
+  )
+}

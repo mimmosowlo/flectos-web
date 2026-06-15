@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useChatStore } from '../../store/chatStore'
+import { useGroupStore } from '../../store/groupStore'
 import { useProfileStore } from '../../store/profileStore'
 import { useNicknameStore } from '../../store/nicknameStore'
 import { useSettingsStore } from '../../store/settingsStore'
@@ -13,6 +14,7 @@ import type { NostrClient } from '../../lib/nostr/client'
 
 interface Props {
   onSelect: (pubkey: string) => void
+  onSelectGroup?: (groupId: string) => void
   nostrClient: NostrClient | null
   onNewChat?: () => void
 }
@@ -23,8 +25,9 @@ interface CtxMenu {
   pubkey: string
 }
 
-export function ConversationList({ onSelect, nostrClient, onNewChat }: Props) {
+export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewChat }: Props) {
   const { conversations, activeConversation, deleteConversation } = useChatStore()
+  const { groups, activeGroup } = useGroupStore()
   const { getProfile, isStale } = useProfileStore()
   const { getNickname } = useNicknameStore()
   const { showConversationPreview } = useSettingsStore()
@@ -89,7 +92,7 @@ export function ConversationList({ onSelect, nostrClient, onNewChat }: Props) {
       })
     : conversations
 
-  if (conversations.length === 0) {
+  if (conversations.length === 0 && groups.length === 0) {
     return (
       <div className="flex flex-col items-center justify-center h-full text-center px-6 py-12 gap-4">
         <div className="text-4xl">📭</div>
@@ -137,7 +140,73 @@ export function ConversationList({ onSelect, nostrClient, onNewChat }: Props) {
       </div>
 
       <ul className="overflow-y-auto flex-1 min-h-0">
-        {filtered.length === 0 && (
+        {/* Sezione gruppi */}
+        {groups.length > 0 && (
+          <>
+            <li className="px-4 py-1.5 text-[10px] font-semibold text-gray-400 dark:text-gray-600 uppercase tracking-wider bg-gray-50 dark:bg-amoled-elevated border-b border-gray-100 dark:border-amoled-border">
+              Gruppi
+            </li>
+            {groups.map(group => {
+              const isActive = activeGroup === group.groupId
+              const hasUnread = group.unreadCount > 0
+              const lastTime = group.lastMessageAt > 0
+                ? formatDistanceToNow(group.lastMessageAt * 1000, { addSuffix: true, locale: it })
+                : ''
+              return (
+                <li key={group.groupId} className="relative">
+                  <button
+                    onClick={() => onSelectGroup?.(group.groupId)}
+                    className={`w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-gray-50 dark:hover:bg-amoled-elevated transition-colors border-b border-gray-50 dark:border-amoled-border ${
+                      isActive ? 'bg-purple-50 dark:bg-purple-950/30 border-l-2 border-l-purple-600' : ''
+                    }`}
+                  >
+                    {/* Avatar gruppo: foto o prima lettera */}
+                    {group.picture ? (
+                      <img src={group.picture} alt={group.name} className="w-10 h-10 rounded-full object-cover shrink-0" />
+                    ) : (
+                      <div className="w-10 h-10 rounded-full bg-purple-600 flex items-center justify-center shrink-0">
+                        <span className="text-white text-sm font-bold">{group.name.charAt(0).toUpperCase()}</span>
+                      </div>
+                    )}
+                    <div className="flex-1 min-w-0">
+                      <div className="flex justify-between items-baseline">
+                        <span className={`text-sm truncate ${hasUnread ? 'font-semibold' : 'font-medium'} text-gray-900 dark:text-gray-100`}>
+                          {group.name}
+                          <span className="ml-1 text-[10px] text-purple-400 font-normal">
+                            {group.groupType === 'small' ? '👥' : '🔑'}
+                          </span>
+                        </span>
+                        <span className={`text-xs shrink-0 ml-2 ${hasUnread ? 'text-purple-600 dark:text-purple-400 font-medium' : 'text-gray-400'}`}>
+                          {lastTime}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 mt-0.5">
+                        <p className="text-xs text-gray-500 dark:text-gray-400 truncate">
+                          {group.members.length} membri · {group.access === 'open' ? 'aperto' : 'chiuso'}
+                        </p>
+                        {hasUnread && (
+                          <span className="relative shrink-0 inline-flex items-center justify-center">
+                            <span className="animate-ping absolute w-full h-full rounded-full bg-purple-400 opacity-40" />
+                            <span className="relative min-w-[18px] h-[18px] px-1 rounded-full bg-purple-600 text-white text-[10px] font-bold flex items-center justify-center leading-none">
+                              {group.unreadCount > 99 ? '99+' : group.unreadCount}
+                            </span>
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </button>
+                </li>
+              )
+            })}
+            {conversations.length > 0 && (
+              <li className="px-4 py-1.5 text-[10px] font-semibold text-gray-400 dark:text-gray-600 uppercase tracking-wider bg-gray-50 dark:bg-amoled-elevated border-b border-gray-100 dark:border-amoled-border">
+                Chat private
+              </li>
+            )}
+          </>
+        )}
+
+        {filtered.length === 0 && groups.length === 0 && (
           <li className="px-4 py-8 text-center text-xs text-gray-400 dark:text-gray-600">
             Nessuna conversazione trovata per "{search}"
           </li>

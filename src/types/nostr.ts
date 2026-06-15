@@ -13,7 +13,7 @@ export interface AuthState {
 
 export interface DecryptedMessage {
   id: string
-  conversationId: string   // pubkey del contatto
+  conversationId: string   // pubkey del contatto (DM) oppure groupId (gruppo)
   senderPubkey: string
   content: string
   mediaUrl?: string
@@ -24,6 +24,7 @@ export interface DecryptedMessage {
   replyToId?: string       // rumorId del messaggio a cui si risponde (corrisponde al tag ["e", ...] NIP-17)
   replyToContent?: string  // anteprima del messaggio citato (max 100 char)
   replyToIsOwn?: boolean   // true se il messaggio citato è del mittente corrente
+  groupId?: string         // undefined per DM, valorizzato per messaggi di gruppo
 }
 
 export interface Conversation {
@@ -32,7 +33,38 @@ export interface Conversation {
   unreadCount: number
 }
 
-// NIP-01 kind:0 — profilo utente
+// --- Tipi per i gruppi ---
+
+export type GroupType = 'small' | 'large'
+export type GroupAccess = 'closed' | 'open'
+export type GroupRole = 'admin' | 'member'
+
+export interface GroupMember {
+  pubkey: string
+  role: GroupRole
+}
+
+export interface Group {
+  groupId: string
+  name: string
+  picture?: string
+  groupType: GroupType
+  access: GroupAccess
+  myRole: GroupRole
+  members: GroupMember[]   // caricati separatamente dalla tabella group_members
+  keyVersion?: number      // solo Tipo B
+  createdAt: number
+  lastMessageAt: number
+  unreadCount: number
+}
+
+export interface GroupKey {
+  groupId: string
+  keyVersion: number
+  keyHex: string           // 32 byte hex
+}
+
+// --- NIP-01 kind:0 — profilo utente
 export interface NostrProfile {
   pubkey: string
   name?: string

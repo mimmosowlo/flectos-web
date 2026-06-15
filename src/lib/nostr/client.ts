@@ -338,6 +338,39 @@ export class NostrClient {
     }
   }
 
+  // Subscription per messaggi di gruppo Tipo B (kind:1060) e metadata (39100/39101).
+  // I messaggi di gruppo Tipo A (kind:1059) arrivano già via subscribeToMessages e
+  // vengono differenziati dopo l'unwrap dalla presenza del tag ["g", groupId].
+  subscribeToGroupMessages(
+    groupIds: string[],
+    onEvent: (event: Event) => void,
+    since: number
+  ) {
+    if (groupIds.length === 0) return null
+    const filter: Filter = {
+      kinds: [1060, 39100, 39101],
+      since,
+      '#g': groupIds
+    }
+    return this.pool.subscribeMany(
+      this._allRelays(),
+      filter,
+      {
+        onevent: (event) => {
+          if (this._isDuplicateLive(event.id)) return
+          if (!this._consumeToken()) return
+          onEvent(event)
+        }
+      }
+    )
+  }
+
+  // Pubblica un evento di gruppo (kind:1060 Tipo B, 39100, 39101).
+  // Alias di publish() — stesso comportamento ma semantica chiara.
+  async publishGroupEvent(event: Event): Promise<void> {
+    return this.publish(event)
+  }
+
   updateRelays(relays: string[]) {
     this.pool.close(this._allRelays())
     this.relays = relays

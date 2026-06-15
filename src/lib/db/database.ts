@@ -1,13 +1,26 @@
 import Dexie, { type Table } from 'dexie'
-import type { DecryptedMessage } from '../../types/nostr'
+import type { DecryptedMessage, Group, GroupKey, GroupRole } from '../../types/nostr'
 import { getDbKey } from '../crypto/keys'
 
 // Prefisso che distingue i campi cifrati AES-GCM da quelli legacy in chiaro.
 // Formato: "enc:" + base64(IV[12] || ciphertext)
 const ENC_PREFIX = 'enc:'
 
+// Tipi DB per le tabelle di gruppo (senza il campo members che è in tabella separata)
+type GroupRecord = Omit<Group, 'members'>
+interface GroupMemberRecord {
+  groupId: string
+  pubkey: string
+  role: GroupRole
+  addedAt: number
+}
+type GroupKeyRecord = GroupKey
+
 export class NostrDB extends Dexie {
   messages!: Table<DecryptedMessage, string>
+  groups!: Table<GroupRecord, string>
+  groupMembers!: Table<GroupMemberRecord, [string, string]>
+  groupKeys!: Table<GroupKeyRecord, [string, number]>
 
   constructor() {
     super('nostr-chat-v1')
@@ -17,6 +30,13 @@ export class NostrDB extends Dexie {
     // v2: aggiunge indice su rumorId per lookup efficiente delle reply
     this.version(2).stores({
       messages: 'id, conversationId, senderPubkey, createdAt, rumorId'
+    })
+    // v3: aggiunge tabelle di gruppo e indice groupId su messages
+    this.version(3).stores({
+      messages: 'id, conversationId, senderPubkey, createdAt, rumorId, groupId',
+      groups: 'groupId, lastMessageAt',
+      groupMembers: '[groupId+pubkey], groupId',
+      groupKeys: '[groupId+keyVersion], groupId'
     })
   }
 }
@@ -197,4 +217,78 @@ export async function getLatestMessagePerConversation(): Promise<DecryptedMessag
   )
   const rows = latestRows.filter((m): m is DecryptedMessage => m !== undefined)
   return _maybeDecryptAll(rows)
+}
+
+// --- API gruppi ---
+
+export async function upsertGroup(group: GroupRecord): Promise<void> {
+  await db.groups.put(group)
+}
+
+export async function getGroupById(groupId: string): Promise<GroupRecord | undefined> {
+  return db.groups.get(groupId)
+}
+
+export async function getAllGroups(): Promise<GroupRecord[]> {
+  return db.groups.orderBy('lastMessageAt').reverse().toArray()
+}
+
+export async function deleteGroup(groupId: string): Promise<void> {
+  await db.transaction('rw', db.groups, db.groupMembers, db.groupKeys, db.messages, async () => {
+    await db.groups.delete(groupId)
+    await db.groupMembers.where('groupId').equals(groupId).delete()
+    await db.groupKeys.where('groupId').equals(groupId).delete()
+    await db.messages.where('groupId').equals(groupId).delete()
+  })
+}
+
+export async function updateGroupLastMessage(groupId: string, ts: number): Promise<void> {
+  await db.groups.where('groupId').equals(groupId).modify({ lastMessageAt: ts })
+}
+
+export async function incrementGroupUnread(groupId: string): Promise<void> {
+  await db.groups.where('groupId').equals(groupId).modify(g => { g.unreadCount++ })
+}
+
+export async function clearGroupUnread(groupId: string): Promise<void> {
+  await db.groups.where('groupId').equals(groupId).modify({ unreadCount: 0 })
+}
+
+// --- API membri di gruppo ---
+
+export async function getMembersForGroup(groupId: string): Promise<GroupMemberRecord[]> {
+  return db.groupMembers.where('groupId').equals(groupId).toArray()
+}
+
+export async function upsertGroupMember(member: GroupMemberRecord): Promise<void> {
+  await db.groupMembers.put(member)
+}
+
+export async function upsertGroupMembers(members: GroupMemberRecord[]): Promise<void> {
+  await db.groupMembers.bulkPut(members)
+}
+
+export async function removeGroupMember(groupId: string, pubkey: string): Promise<void> {
+  await db.groupMembers.delete([groupId, pubkey])
+}
+
+export async function removeAllGroupMembers(groupId: string): Promise<void> {
+  await db.groupMembers.where('groupId').equals(groupId).delete()
+}
+
+// --- API chiavi di gruppo ---
+
+export async function getCurrentGroupKey(groupId: string): Promise<GroupKeyRecord | undefined> {
+  return db.groupKeys
+    .where('groupId').equals(groupId)
+    .sortBy('keyVersion')
+    .then(keys => keys[keys.length - 1])
+}
+
+export async function getGroupKey(groupId: string, keyVersion: number): Promise<GroupKeyRecord | undefined> {
+  return db.groupKeys.get([groupId, keyVersion])
+}
+
+export async function upsertGroupKey(key: GroupKeyRecord): Promise<void> {
+  await db.groupKeys.put(key)
 }

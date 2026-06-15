@@ -1,0 +1,109 @@
+import { create } from 'zustand'
+import type { Group, GroupKey, DecryptedMessage } from '../types/nostr'
+
+interface GroupStore {
+  groups: Group[]
+  activeGroup: string | null
+  groupMessages: Record<string, DecryptedMessage[]>
+  groupKeys: Record<string, GroupKey>   // groupId → chiave corrente (Tipo B)
+
+  setGroups: (groups: Group[]) => void
+  setActiveGroup: (groupId: string | null) => void
+  addGroup: (group: Group) => void
+  updateGroup: (update: Partial<Group> & { groupId: string }) => void
+  deleteGroup: (groupId: string) => void
+
+  setGroupMessages: (groupId: string, msgs: DecryptedMessage[]) => void
+  addGroupMessage: (msg: DecryptedMessage) => void
+  updateGroupMessage: (msg: DecryptedMessage) => void
+
+  // Aggiorna contatori e lastMessageAt nel record del gruppo
+  upsertGroupConversation: (msg: DecryptedMessage) => void
+  markGroupRead: (groupId: string) => void
+
+  setGroupKey: (key: GroupKey) => void
+  getGroupKey: (groupId: string) => GroupKey | undefined
+}
+
+export const useGroupStore = create<GroupStore>((set, get) => ({
+  groups: [],
+  activeGroup: null,
+  groupMessages: {},
+  groupKeys: {},
+
+  setGroups: (groups) => set({ groups }),
+
+  setActiveGroup: (groupId) => set({ activeGroup: groupId }),
+
+  addGroup: (group) => set((state) => {
+    if (state.groups.some(g => g.groupId === group.groupId)) return state
+    return { groups: [...state.groups, group].sort((a, b) => b.lastMessageAt - a.lastMessageAt) }
+  }),
+
+  updateGroup: (update) => set((state) => ({
+    groups: state.groups
+      .map(g => g.groupId === update.groupId ? { ...g, ...update } : g)
+      .sort((a, b) => b.lastMessageAt - a.lastMessageAt)
+  })),
+
+  deleteGroup: (groupId) => set((state) => {
+    const { [groupId]: _, ...restMessages } = state.groupMessages
+    const { [groupId]: __, ...restKeys } = state.groupKeys
+    return {
+      groups: state.groups.filter(g => g.groupId !== groupId),
+      groupMessages: restMessages,
+      groupKeys: restKeys,
+      activeGroup: state.activeGroup === groupId ? null : state.activeGroup
+    }
+  }),
+
+  setGroupMessages: (groupId, msgs) => set((state) => ({
+    groupMessages: { ...state.groupMessages, [groupId]: msgs }
+  })),
+
+  addGroupMessage: (msg) => set((state) => {
+    const groupId = msg.groupId ?? msg.conversationId
+    const existing = state.groupMessages[groupId] ?? []
+    if (existing.some(m => m.id === msg.id)) return state
+    const updated = [...existing, msg].sort((a, b) => a.createdAt - b.createdAt)
+    return { groupMessages: { ...state.groupMessages, [groupId]: updated } }
+  }),
+
+  updateGroupMessage: (msg) => set((state) => {
+    const groupId = msg.groupId ?? msg.conversationId
+    const existing = state.groupMessages[groupId] ?? []
+    const updated = existing.map(m => m.id === msg.id ? msg : m)
+    return { groupMessages: { ...state.groupMessages, [groupId]: updated } }
+  }),
+
+  upsertGroupConversation: (msg) => set((state) => {
+    const groupId = msg.groupId ?? msg.conversationId
+    const existing = state.groups.find(g => g.groupId === groupId)
+    if (!existing) return state
+    const isActive = state.activeGroup === groupId
+    const newLastAt = Math.max(existing.lastMessageAt, msg.createdAt)
+    const newUnread = (!msg.isOwn && !isActive)
+      ? existing.unreadCount + 1
+      : existing.unreadCount
+    const updated = { ...existing, lastMessageAt: newLastAt, unreadCount: newUnread }
+    return {
+      groups: state.groups
+        .map(g => g.groupId === groupId ? updated : g)
+        .sort((a, b) => b.lastMessageAt - a.lastMessageAt)
+    }
+  }),
+
+  markGroupRead: (groupId) => set((state) => ({
+    groups: state.groups.map(g =>
+      g.groupId === groupId ? { ...g, unreadCount: 0 } : g
+    )
+  })),
+
+  setGroupKey: (key) => set((state) => {
+    const existing = state.groupKeys[key.groupId]
+    if (existing && existing.keyVersion >= key.keyVersion) return state
+    return { groupKeys: { ...state.groupKeys, [key.groupId]: key } }
+  }),
+
+  getGroupKey: (groupId) => get().groupKeys[groupId],
+}))
