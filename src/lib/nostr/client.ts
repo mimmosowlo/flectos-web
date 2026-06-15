@@ -77,6 +77,11 @@ export class NostrClient {
     return false
   }
 
+  // Pool separato per fetchProfile: non condivide le connectionPromise di
+  // subscribeToMessages (avviate senza timeout interno), quindi il timeout
+  // maxWaitForConnection=3s di SimplePool si applica correttamente.
+  private readonly profilePool = new SimplePool()
+
   constructor(relays: string[]) {
     this.pool = new SimplePool()
     this.relays = relays
@@ -282,7 +287,7 @@ export class NostrClient {
 
   async fetchProfile(pubkey: string): Promise<Event | null> {
     return Promise.race([
-      this.pool.get(NostrClient.PROFILE_RELAYS, { kinds: [0], authors: [pubkey] }),
+      this.profilePool.get(NostrClient.PROFILE_RELAYS, { kinds: [0], authors: [pubkey] }),
       new Promise<null>(resolve => setTimeout(() => resolve(null), 5_000))
     ])
   }
@@ -388,5 +393,6 @@ export class NostrClient {
 
   close() {
     this.pool.close(this._allRelays())
+    this.profilePool.close(NostrClient.PROFILE_RELAYS)
   }
 }
