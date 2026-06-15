@@ -12,19 +12,22 @@ function isValidRelayUrl(url: string): boolean {
   }
 }
 
-// Sessione 15d: relay ordinati per compatibilità NIP-17 (kind:1059 senza AUTH)
-// relay.nostr.band  → non richiede AUTH per kind:1059, ottimo per DM
-// nos.lol           → non richiede AUTH, stabile e diffuso
-// relay.primal.net  → non richiede AUTH, buona copertura
-// relay.damus.io    → richiede AUTH ma molto usato nell'ecosistema
-// nostr.wine        → non richiede AUTH, affidabile
+// Relay default per NIP-17 (kind:1059) — selezionati per non richiedere AUTH
+// e per copertura ampia. `nostr.wine` rimosso: AUTH challenge instabili e
+// re-fetch post-AUTH 0 eventi nei log → causa rumore senza valore aggiunto.
 const DEFAULT_RELAYS = [
   'wss://relay.nostr.band',
   'wss://nos.lol',
   'wss://relay.primal.net',
   'wss://relay.damus.io',
-  'wss://nostr.wine'
+  'wss://relay.snort.social'
 ]
+
+// Relay che, se trovati negli store persistiti precedenti a questa versione,
+// vanno rimossi una tantum (fonti di errori AUTH/timeout senza beneficio).
+const DEPRECATED_RELAYS = new Set<string>([
+  'wss://nostr.wine'
+])
 
 interface RelayStore {
   relays: string[]
@@ -49,7 +52,9 @@ export const useRelayStore = create<RelayStore>()(persist(
     // un'estensione avrebbe potuto scrivere URL malevoli prima del caricamento.
     onRehydrateStorage: () => (state) => {
       if (!state) return
-      state.relays = state.relays.filter(isValidRelayUrl)
+      state.relays = state.relays
+        .filter(isValidRelayUrl)
+        .filter(url => !DEPRECATED_RELAYS.has(url))
       if (state.relays.length === 0) state.relays = [...DEFAULT_RELAYS]
     }
   }
