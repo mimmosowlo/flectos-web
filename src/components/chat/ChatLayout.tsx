@@ -2,15 +2,22 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { useAuthStore } from '../../store/authStore'
 import { useRelayStore } from '../../store/relayStore'
 import { useChatStore } from '../../store/chatStore'
+import { useGroupStore } from '../../store/groupStore'
 import { useRelayStatusStore } from '../../store/relayStatusStore'
 import { useNotificationStore } from '../../store/notificationStore'
 import { NostrClient } from '../../lib/nostr/client'
 import { unwrapGiftWrapAny } from '../../lib/nostr/nip17'
+import { decryptGroupMessage } from '../../lib/nostr/nip17Group'
 import { RelayMonitor } from '../../lib/nostr/relayMonitor'
-import { saveMessage, getLatestMessagePerConversation, getMessageById, getMessageByRumorId, getPendingRepliesForRumorId } from '../../lib/db/database'
+import {
+  saveMessage, getLatestMessagePerConversation, getMessageById,
+  getMessageByRumorId, getPendingRepliesForRumorId,
+  getAllGroups, getMembersForGroup, getCurrentGroupKey
+} from '../../lib/db/database'
 import { showMessageNotification, shortPubkey } from '../../lib/notifications/notificationManager'
 import { ConversationList } from './ConversationList'
 import { ChatWindow } from './ChatWindow'
+import { GroupChatWindow } from './GroupChatWindow'
 import { NewChatModal } from './NewChatModal'
 import { IdentityPanel } from '../auth/IdentityPanel'
 import { SettingsPanel } from '../settings/SettingsPanel'
@@ -39,12 +46,17 @@ export function ChatLayout() {
     setActiveConversation, clearActiveConversation, upsertConversation,
     markConversationRead
   } = useChatStore()
+  const {
+    activeGroup, setActiveGroup, addGroup, addGroupMessage,
+    upsertGroupConversation, markGroupRead, setGroupKey
+  } = useGroupStore()
   const { setStatus, clearAll } = useRelayStatusStore()
   const { enabled: notificationsEnabled } = useNotificationStore()
   useNotifications() // sincronizza permissionStatus da Notification.permission ad ogni mount
 
   const clientRef = useRef<NostrClient | null>(null)
   const subRef = useRef<{ close: () => void } | null>(null)
+  const groupSubRef = useRef<{ close: () => void } | null>(null)
   const monitorRef = useRef<RelayMonitor | null>(null)
 
   // S31 FIX RICEZIONE LIVE: onEvent come ref stabile invece di useCallback.
@@ -92,22 +104,70 @@ export function ChatLayout() {
       return
     }
     try {
-      // Salta solo se il messaggio è già in IndexedDB E ha già il rumorId.
-      // Se rumorId è assente (messaggio salvato prima del fix), riprocessa
-      // per recuperare rumorId e replyToId. saveMessage usa put (upsert).
+      // --- kind:1060 (messaggio gruppo Tipo B) ---
+      if (event.kind === 1060) {
+        const groupId = event.tags.find(t => t[0] === 'g')?.[1]
+        if (!groupId) return
+        const keyRecord = await getCurrentGroupKey(groupId)
+        if (!keyRecord) return
+        const cached = await getMessageById(event.id)
+        if (cached) return
+        try {
+          const content = decryptGroupMessage(event.content, keyRecord.keyHex)
+          const isOwn = event.pubkey === publicKey
+          const msg: DecryptedMessage = {
+            id: event.id,
+            conversationId: groupId,
+            groupId,
+            senderPubkey: event.pubkey,
+            content,
+            createdAt: event.created_at,
+            isOwn
+          }
+          await saveMessage(msg)
+          addGroupMessage(msg)
+          upsertGroupConversation(msg)
+        } catch {
+          console.debug('[onEvent] decrypt kind:1060 fallito', event.id.slice(0, 8))
+        }
+        return
+      }
+
+      // --- kind:1059 (DM o messaggio gruppo Tipo A) ---
       const cached = await getMessageById(event.id)
       if (cached?.rumorId) return
 
       console.debug('[onEvent] tentativo unwrap — event.id:', event.id.slice(0, 8))
-      const { content, senderPubkey, createdAt, rumorId, replyToId } = await unwrapGiftWrapAny(event, loginMethod ?? 'generated')
-      console.debug('[onEvent] unwrap ok — sender:', senderPubkey.slice(0, 8), 'content:', content.slice(0, 20))
+      const { content, senderPubkey, createdAt, rumorId, replyToId, groupId } =
+        await unwrapGiftWrapAny(event, loginMethod ?? 'generated')
+      console.debug('[onEvent] unwrap ok — sender:', senderPubkey.slice(0, 8), 'group:', groupId ?? 'DM')
 
+      // Messaggio di gruppo Tipo A
+      if (groupId) {
+        const isOwn = senderPubkey === publicKey
+        const msg: DecryptedMessage = {
+          id: event.id,
+          conversationId: groupId,
+          groupId,
+          senderPubkey,
+          content,
+          createdAt,
+          isOwn,
+          rumorId: rumorId || undefined,
+          replyToId
+        }
+        await saveMessage(msg)
+        addGroupMessage(msg)
+        upsertGroupConversation(msg)
+        return
+      }
+
+      // DM normale
       const isOwn = senderPubkey === publicKey
       const conversationId = isOwn
         ? (event.tags.find(t => t[0] === 'intended')?.[1] ?? senderPubkey)
         : senderPubkey
 
-      // Risolve il contenuto del messaggio citato cercando prima in store, poi in DB
       let replyToContent: string | undefined
       let replyToIsOwn: boolean | undefined
       if (replyToId) {
@@ -136,8 +196,6 @@ export function ChatLayout() {
       addMessage(msg)
       upsertConversation(msg)
 
-      // Aggiorna retroattivamente le risposte che citano questo messaggio ma
-      // erano arrivate prima di esso (timestamp casuali NIP-59 → ordine invertito).
       if (msg.rumorId) {
         const pendingReplies = await getPendingRepliesForRumorId(msg.rumorId)
         for (const reply of pendingReplies) {
@@ -151,7 +209,6 @@ export function ChatLayout() {
         }
       }
 
-      // Sessione 27: notifica browser se finestra non in focus e messaggio non proprio
       if (notificationsEnabled && !isOwn && !document.hasFocus()) {
         const profile = useProfileStore.getState().getProfile(senderPubkey)
         const displayName = profile?.display_name || profile?.name || shortPubkey(senderPubkey)
@@ -163,7 +220,7 @@ export function ChatLayout() {
         })
       }
     } catch (e) {
-      console.debug('[onEvent] unwrap fallito (evento non per noi o corrotto):', e)
+      console.debug('[onEvent] unwrap/decrypt fallito:', e)
     }
   }
 
@@ -212,20 +269,29 @@ export function ChatLayout() {
 
       if (cancelled) return
 
-      // since = 0: il relay consegna tutta la storia disponibile. Gli eventi già
-      // in IndexedDB vengono scartati in onEvent (existsById) prima del decrypt,
-      // quindi il re-fetch non causa duplicati né lavoro inutile.
       console.debug('[ChatLayout] apertura subscription senza since — recupero storia completa')
 
       client.subscribeToMessages(publicKey, onEventStable, 0).then((sub) => {
-        if (cancelled) {
-          sub.close()
-          return
-        }
+        if (cancelled) { sub.close(); return }
         subRef.current = sub
       }).catch((err) => {
         console.warn('[ChatLayout] apertura subscription fallita:', err)
       })
+    })
+
+    // Carica gruppi da DB e apre subscription kind:1060
+    getAllGroups().then(async groups => {
+      if (cancelled || groups.length === 0) return
+      // Ricostruisce il groupStore con dati da DB
+      for (const g of groups) {
+        const members = await getMembersForGroup(g.groupId)
+        addGroup({ ...g, members })
+        const key = await getCurrentGroupKey(g.groupId)
+        if (key) setGroupKey(key)
+      }
+      const groupIds = groups.map(g => g.groupId)
+      const groupSub = client.subscribeToGroupMessages(groupIds, onEventStable, 0)
+      if (!cancelled && groupSub) groupSubRef.current = groupSub
     })
 
     if (hasKey) {
@@ -242,11 +308,13 @@ export function ChatLayout() {
       console.debug('[ChatLayout] cleanup subscription per', publicKey.slice(0, 8))
       cancelled = true
       subRef.current?.close()
+      groupSubRef.current?.close()
       client.close()
       monitor.stopAll()
       clearAll()
       clientRef.current = null
       subRef.current = null
+      groupSubRef.current = null
       monitorRef.current = null
     }
   }, [relays, publicKey, hasKey, loginMethod]) // eslint-disable-line
@@ -319,6 +387,7 @@ export function ChatLayout() {
   const handleStartChat = (pubkey: string) => {
     setShowNewChat(false)
     setInitialUnreadCount(0)
+    setActiveGroup(null)
     setActiveConversation(pubkey)
     markConversationRead(pubkey)
     setShowSidebar(false)
@@ -327,14 +396,23 @@ export function ChatLayout() {
   const handleSelectConversation = (pubkey: string) => {
     const conv = conversations.find(c => c.contactPubkey === pubkey)
     setInitialUnreadCount(conv?.unreadCount ?? 0)
+    setActiveGroup(null)
     setActiveConversation(pubkey)
     markConversationRead(pubkey)
+    setShowSidebar(false)
+  }
+
+  const handleSelectGroup = (groupId: string) => {
+    clearActiveConversation()
+    setActiveGroup(groupId)
+    markGroupRead(groupId)
     setShowSidebar(false)
   }
 
   const handleBackToList = () => {
     setShowSidebar(true)
     clearActiveConversation()
+    setActiveGroup(null)
   }
 
   const handleSelectResult = (pubkey: string, messageId?: string) => {
@@ -425,7 +503,7 @@ export function ChatLayout() {
               onClose={() => setShowSearch(false)}
             />
           ) : (
-            <ConversationList onSelect={handleSelectConversation} nostrClient={clientRef.current} onNewChat={() => setShowNewChat(true)} />
+            <ConversationList onSelect={handleSelectConversation} onSelectGroup={handleSelectGroup} nostrClient={clientRef.current} onNewChat={() => setShowNewChat(true)} />
           )}
         </div>
       </aside>
@@ -437,7 +515,14 @@ export function ChatLayout() {
           ${showSidebar ? 'hidden md:flex' : 'flex'}
         `}
       >
-        {activeConversation ? (
+        {activeGroup ? (
+          <GroupChatWindow
+            groupId={activeGroup}
+            nostrClient={clientRef.current}
+            onBack={handleBackToList}
+            loginMethod={loginMethod ?? 'generated'}
+          />
+        ) : activeConversation ? (
           <ChatWindow
             contactPubkey={activeConversation}
             nostrClient={clientRef.current}
@@ -477,7 +562,12 @@ export function ChatLayout() {
       )}
 
       {showNewChat && (
-        <NewChatModal onClose={() => setShowNewChat(false)} onStart={handleStartChat} />
+        <NewChatModal
+          onClose={() => setShowNewChat(false)}
+          onStart={handleStartChat}
+          onGroupCreated={(groupId) => { setShowNewChat(false); handleSelectGroup(groupId) }}
+          nostrClient={clientRef.current}
+        />
       )}
       {showIdentity && (
         <IdentityPanel onClose={() => setShowIdentity(false)} />

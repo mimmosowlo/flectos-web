@@ -19,9 +19,10 @@ function verifySealSchnorr(seal: Event): boolean {
   }
 }
 
-// Funzione interna — crea un singolo Gift Wrap verso recipientPubkeyHex usando il Worker
-// extraTags: tag aggiuntivi da inserire nel kind:1059 (es. ["intended", destinatario] per self-wrap)
-async function createGiftWrapTo(
+// Crea un singolo Gift Wrap verso recipientPubkeyHex usando il Worker (login nsec/generated).
+// Esportato per l'uso in nip17Group.ts (messaggi di gruppo Tipo A multi-recipient).
+// extraTags: tag aggiuntivi da inserire nel kind:1059 (es. ["intended", ...] per self-wrap)
+export async function createSingleGiftWrapWorker(
   rumorJson: string,
   recipientPubkeyHex: string,
   extraTags: string[][] = []
@@ -73,8 +74,8 @@ export async function createGiftWraps(
   const rumorJson = JSON.stringify(rumor)
 
   const [toRecipient, toSelf] = await Promise.all([
-    createGiftWrapTo(rumorJson, recipientPubkeyHex),
-    createGiftWrapTo(rumorJson, senderPubkey, [['intended', recipientPubkeyHex]])
+    createSingleGiftWrapWorker(rumorJson, recipientPubkeyHex),
+    createSingleGiftWrapWorker(rumorJson, senderPubkey, [['intended', recipientPubkeyHex]])
   ])
 
   return { toRecipient, toSelf, rumorId: rumor.id }
@@ -93,7 +94,7 @@ export async function createGiftWrap(
 // Unwrap con Worker (loginMethod: "generated" | "nsec")
 export async function unwrapGiftWrap(
   event: Event
-): Promise<{ content: string; senderPubkey: string; createdAt: number; rumorId: string; replyToId?: string }> {
+): Promise<{ content: string; senderPubkey: string; createdAt: number; rumorId: string; replyToId?: string; groupId?: string }> {
   // Outer layer: cifrato con chiave effimera → event.pubkey è la pubkey effimera
   const sealJson = await getCryptoWorker().nip44Decrypt(event.content, event.pubkey)
   const seal: Event = JSON.parse(sealJson)
@@ -115,13 +116,16 @@ export async function unwrapGiftWrap(
   const replyTag = (rumor.tags as string[][] | undefined)
     ?.find(t => t[0] === 'e')
   const replyToId = replyTag?.[1]
+  const groupId = (rumor.tags as string[][] | undefined)
+    ?.find(t => t[0] === 'g')?.[1]
 
   return {
     content: rumor.content,
     senderPubkey: seal.pubkey,
     createdAt: rumor.created_at,
     rumorId: rumor.id ?? '',
-    replyToId
+    replyToId,
+    groupId
   }
 }
 
@@ -129,7 +133,7 @@ export async function unwrapGiftWrap(
 // Il Gift Wrap è cifrato con chiave effimera → dobbiamo delegare la decrittazione all'estensione
 export async function unwrapGiftWrapNip07(
   event: Event
-): Promise<{ content: string; senderPubkey: string; createdAt: number; rumorId: string; replyToId?: string }> {
+): Promise<{ content: string; senderPubkey: string; createdAt: number; rumorId: string; replyToId?: string; groupId?: string }> {
   if (!window.nostr?.nip44) {
     throw new Error('Estensione NIP-07 non supporta NIP-44')
   }
@@ -154,14 +158,49 @@ export async function unwrapGiftWrapNip07(
   const replyTag = (rumor.tags as string[][] | undefined)
     ?.find((t: string[]) => t[0] === 'e')
   const replyToId = replyTag?.[1]
+  const groupId = (rumor.tags as string[][] | undefined)
+    ?.find((t: string[]) => t[0] === 'g')?.[1]
 
   return {
     content: rumor.content,
     senderPubkey: seal.pubkey,
     createdAt: rumor.created_at,
     rumorId: rumor.id ?? '',
-    replyToId
+    replyToId,
+    groupId
   }
+}
+
+// Crea un singolo Gift Wrap via NIP-07 (login nip07).
+// Esportato per l'uso in nip17Group.ts (messaggi di gruppo Tipo A multi-recipient).
+export async function createSingleGiftWrapNip07(
+  rumorJson: string,
+  recipientPubkeyHex: string,
+  extraTags: string[][] = []
+): Promise<Event> {
+  if (!window.nostr?.nip44) {
+    throw new Error('Estensione NIP-07 non supporta NIP-44')
+  }
+  const sealContent = await window.nostr.nip44.encrypt(recipientPubkeyHex, rumorJson)
+  const sealTemplate = {
+    kind: 13,
+    content: sealContent,
+    created_at: randomTimestamp(),
+    tags: [] as string[][]
+  }
+  const seal = await window.nostr!.signEvent(sealTemplate) as Event
+  const ephemeralKey = generateSecretKey()
+  const ephemeralConvKey = getConversationKey(ephemeralKey, recipientPubkeyHex)
+  const wrapContent = encrypt(JSON.stringify(seal), ephemeralConvKey)
+  return finalizeEvent(
+    {
+      kind: 1059,
+      content: wrapContent,
+      created_at: randomTimestamp(),
+      tags: [['p', recipientPubkeyHex], ...extraTags]
+    },
+    ephemeralKey
+  )
 }
 
 // Crea DUE Gift Wrap con NIP-07 (firma delegata all'estensione)
@@ -177,11 +216,8 @@ export async function createGiftWrapsNip07(
     throw new Error('Estensione NIP-07 non supporta NIP-44 — aggiorna Alby o usa login con nsec')
   }
 
-  // Rumor (kind:14) — costruito client-side, firmato con window.nostr.signEvent
   const tags: string[][] = [['p', recipientPubkeyHex]]
-  if (replyToId) {
-    tags.push(['e', replyToId, '', 'reply'])
-  }
+  if (replyToId) tags.push(['e', replyToId, '', 'reply'])
 
   const rumorBase = {
     kind: 14,
@@ -193,40 +229,9 @@ export async function createGiftWrapsNip07(
   const rumor = { ...rumorBase, id: getEventHash(rumorBase) }
   const rumorJson = JSON.stringify(rumor)
 
-  // Helper interno: crea un singolo Gift Wrap via NIP-07
-  const createWrapNip07 = async (
-    recipientPubkey: string,
-    extraTags: string[][] = []
-  ): Promise<Event> => {
-    // Seal (kind:13): cifra il Rumor per recipientPubkey tramite NIP-07
-    const sealContent = await window.nostr!.nip44!.encrypt(recipientPubkey, rumorJson)
-    const sealTemplate = {
-      kind: 13,
-      content: sealContent,
-      created_at: randomTimestamp(),
-      tags: [] as string[][]
-    }
-    // Firma la Seal con l'estensione (la chiave privata non lascia mai l'estensione)
-    const seal = await window.nostr!.signEvent(sealTemplate) as Event
-
-    // Gift Wrap (kind:1059): chiave effimera locale — non coinvolge l'identità dell'utente
-    const ephemeralKey = generateSecretKey()
-    const ephemeralConvKey = getConversationKey(ephemeralKey, recipientPubkey)
-    const wrapContent = encrypt(JSON.stringify(seal), ephemeralConvKey)
-    return finalizeEvent(
-      {
-        kind: 1059,
-        content: wrapContent,
-        created_at: randomTimestamp(),
-        tags: [['p', recipientPubkey], ...extraTags]
-      },
-      ephemeralKey
-    )
-  }
-
   const [toRecipient, toSelf] = await Promise.all([
-    createWrapNip07(recipientPubkeyHex),
-    createWrapNip07(senderPubkey, [['intended', recipientPubkeyHex]])
+    createSingleGiftWrapNip07(rumorJson, recipientPubkeyHex),
+    createSingleGiftWrapNip07(rumorJson, senderPubkey, [['intended', recipientPubkeyHex]])
   ])
 
   return { toRecipient, toSelf, rumorId: rumor.id }
@@ -250,7 +255,7 @@ export async function createGiftWrapsAny(
 export async function unwrapGiftWrapAny(
   event: Event,
   loginMethod: 'generated' | 'nsec' | 'nip07'
-): Promise<{ content: string; senderPubkey: string; createdAt: number; rumorId: string; replyToId?: string }> {
+): Promise<{ content: string; senderPubkey: string; createdAt: number; rumorId: string; replyToId?: string; groupId?: string }> {
   if (loginMethod === 'nip07') {
     return unwrapGiftWrapNip07(event)
   }

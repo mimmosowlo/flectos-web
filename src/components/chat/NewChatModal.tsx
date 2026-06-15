@@ -1,13 +1,18 @@
 import { useState } from 'react'
 import { nip19 } from 'nostr-tools'
 import { lookupNip05 } from '../../lib/nostr/nip05'
+import { NewGroupModal } from './NewGroupModal'
+import type { NostrClient } from '../../lib/nostr/client'
 
 interface Props {
   onClose: () => void
   onStart: (pubkey: string) => void
+  onGroupCreated?: (groupId: string) => void
+  nostrClient?: NostrClient | null
 }
 
-export function NewChatModal({ onClose, onStart }: Props) {
+export function NewChatModal({ onClose, onStart, onGroupCreated, nostrClient }: Props) {
+  const [tab, setTab] = useState<'dm' | 'group'>('dm')
   const [input, setInput] = useState('')
   const [error, setError] = useState('')
   const [isLooking, setIsLooking] = useState(false)
@@ -16,7 +21,6 @@ export function NewChatModal({ onClose, onStart }: Props) {
     const val = input.trim()
     if (!val) return
 
-    // NIP-05: "local@domain" — né npub né hex puro
     const looksLikeNip05 = val.includes('@') && !val.startsWith('npub1') && !/^[0-9a-f]{64}$/i.test(val)
     if (looksLikeNip05) {
       setIsLooking(true)
@@ -36,7 +40,6 @@ export function NewChatModal({ onClose, onStart }: Props) {
       return
     }
 
-    // npub o hex
     try {
       let pubkey = val
       if (val.startsWith('npub1')) {
@@ -51,6 +54,38 @@ export function NewChatModal({ onClose, onStart }: Props) {
     }
   }
 
+  // Tab gruppo: mostra direttamente NewGroupModal (overlay separato)
+  if (tab === 'group') {
+    return (
+      <>
+        {/* Sfondo per tornare al tab DM senza chiudere il modal */}
+        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
+          <div className="bg-white dark:bg-amoled-surface rounded-2xl shadow-xl w-full max-w-sm p-5 space-y-3">
+            <div className="flex items-center gap-2">
+              <button onClick={() => setTab('dm')} className="text-gray-400 hover:text-gray-600 text-sm">←</button>
+              <div className="flex rounded-xl overflow-hidden border border-gray-200 dark:border-amoled-border text-xs font-medium flex-1">
+                <button
+                  onClick={() => setTab('dm')}
+                  className="flex-1 py-2 transition-colors text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-amoled-elevated"
+                >
+                  💬 Chat privata
+                </button>
+                <button className="flex-1 py-2 bg-purple-600 text-white">
+                  👥 Gruppo
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <NewGroupModal
+          onClose={onClose}
+          onCreated={onGroupCreated ?? (() => onClose())}
+          nostrClient={nostrClient ?? null}
+        />
+      </>
+    )
+  }
+
   return (
     <div
       className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4"
@@ -61,6 +96,23 @@ export function NewChatModal({ onClose, onStart }: Props) {
         onClick={(e) => e.stopPropagation()}
       >
         <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100">Nuova conversazione</h3>
+
+        {/* Tab DM / Gruppo */}
+        <div className="flex rounded-xl overflow-hidden border border-gray-200 dark:border-amoled-border text-xs font-medium">
+          <button
+            onClick={() => setTab('dm')}
+            className="flex-1 py-2 bg-purple-600 text-white"
+          >
+            💬 Chat privata
+          </button>
+          <button
+            onClick={() => setTab('group')}
+            className="flex-1 py-2 transition-colors text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-amoled-elevated"
+          >
+            👥 Gruppo
+          </button>
+        </div>
+
         <p className="text-sm text-gray-500 dark:text-gray-400">
           Incolla l'<strong>npub</strong>, la pubkey hex o l'identificativo <strong>NIP-05</strong> (es. <span className="font-mono">nome@dominio.it</span>) del destinatario.
         </p>
