@@ -86,7 +86,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
         setOptimisticRumorId(rumorId)
         await Promise.all(wraps.map(w => nostrClient?.publish(w)))
         const msg: DecryptedMessage = {
-          id: wraps[0]?.id ?? crypto.randomUUID(),
+          id: rumorId,
           conversationId: groupId,
           groupId,
           senderPubkey: publicKey,
@@ -233,7 +233,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
       <MessageInput onSend={handleSend} />
 
       {showInfo && (
-        <GroupInfoPanel groupId={groupId} onClose={() => setShowInfo(false)} />
+        <GroupInfoPanel groupId={groupId} onClose={() => setShowInfo(false)} nostrClient={nostrClient} />
       )}
     </div>
   )

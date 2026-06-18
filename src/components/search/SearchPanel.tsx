@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { searchMessages } from '../../lib/db/database'
 import { useProfileStore } from '../../store/profileStore'
+import { useGroupStore } from '../../store/groupStore'
 import { Avatar } from '../ui/Avatar'
 import { formatDistanceToNow } from 'date-fns'
 import { it } from 'date-fns/locale'
@@ -8,13 +9,17 @@ import type { DecryptedMessage } from '../../types/nostr'
 
 interface Props {
   onSelectResult: (contactPubkey: string, messageId?: string) => void
+  onSelectGroup?: (groupId: string) => void
   onClose: () => void
 }
 
 interface GroupedResult {
-  contactPubkey: string
+  key: string       // pubkey (DM) o groupId (gruppo)
+  isGroup: boolean
   messages: DecryptedMessage[]
 }
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 function highlight(text: string, query: string): React.ReactNode {
   if (!query.trim()) return text
@@ -34,13 +39,14 @@ function groupByConversation(messages: DecryptedMessage[]): GroupedResult[] {
     if (!map.has(key)) map.set(key, [])
     map.get(key)!.push(msg)
   }
-  return Array.from(map.entries()).map(([contactPubkey, messages]) => ({
-    contactPubkey,
+  return Array.from(map.entries()).map(([key, messages]) => ({
+    key,
+    isGroup: UUID_RE.test(key),
     messages
   }))
 }
 
-export function SearchPanel({ onSelectResult, onClose }: Props) {
+export function SearchPanel({ onSelectResult, onSelectGroup, onClose }: Props) {
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<DecryptedMessage[]>([])
   const [isSearching, setIsSearching] = useState(false)
@@ -48,6 +54,7 @@ export function SearchPanel({ onSelectResult, onClose }: Props) {
   const inputRef = useRef<HTMLInputElement>(null)
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const profiles = useProfileStore((s) => s.profiles)
+  const groups = useGroupStore((s) => s.groups)
 
   useEffect(() => {
     inputRef.current?.focus()
@@ -100,10 +107,15 @@ export function SearchPanel({ onSelectResult, onClose }: Props) {
 
   const grouped = groupByConversation(results)
 
-  const getDisplayName = (pubkey: string) => {
+  const getDmDisplayName = (pubkey: string) => {
     const p = profiles[pubkey]
     if (!p) return `${pubkey.slice(0, 8)}…${pubkey.slice(-4)}`
     return p.display_name || p.name || `${pubkey.slice(0, 8)}…${pubkey.slice(-4)}`
+  }
+
+  const getGroupDisplayName = (groupId: string) => {
+    const g = groups.find(gr => gr.groupId === groupId)
+    return g?.name ?? groupId.slice(0, 8) + '…'
   }
 
   return (
@@ -193,24 +205,38 @@ export function SearchPanel({ onSelectResult, onClose }: Props) {
               </span>
             </div>
 
-            {grouped.map(({ contactPubkey, messages }) => {
-              const profile = profiles[contactPubkey]
-              const displayName = getDisplayName(contactPubkey)
+            {grouped.map(({ key, isGroup, messages }) => {
+              const displayName = isGroup ? getGroupDisplayName(key) : getDmDisplayName(key)
+              const profile = isGroup ? undefined : profiles[key]
+              const group = isGroup ? groups.find(g => g.groupId === key) : undefined
 
               return (
-                <div key={contactPubkey} className="mb-1">
+                <div key={key} className="mb-1">
                   <button
-                    onClick={() => onSelectResult(contactPubkey)}
+                    onClick={() => isGroup ? onSelectGroup?.(key) : onSelectResult(key)}
                     className="w-full flex items-center gap-3 px-4 py-2 hover:bg-gray-50 dark:hover:bg-amoled-elevated transition-colors group"
                   >
-                    <Avatar
-                      pubkey={contactPubkey}
-                      picture={profile?.picture}
-                      name={profile?.name || profile?.display_name}
-                      size="sm"
-                    />
+                    {isGroup ? (
+                      group?.picture ? (
+                        <img src={group.picture} alt={displayName} className="w-7 h-7 rounded-full object-cover shrink-0" />
+                      ) : (
+                        <div className="w-7 h-7 rounded-full bg-purple-600 flex items-center justify-center shrink-0">
+                          <span className="text-white text-xs font-bold">{displayName.charAt(0).toUpperCase()}</span>
+                        </div>
+                      )
+                    ) : (
+                      <Avatar
+                        pubkey={key}
+                        picture={profile?.picture}
+                        name={profile?.name || profile?.display_name}
+                        size="sm"
+                      />
+                    )}
                     <span className="text-xs font-semibold text-gray-700 dark:text-gray-300 group-hover:text-purple-700 dark:group-hover:text-purple-400 transition-colors truncate">
                       {displayName}
+                      {isGroup && (
+                        <span className="ml-1.5 text-[10px] text-purple-400 font-normal">gruppo</span>
+                      )}
                     </span>
                     <span className="ml-auto text-xs text-gray-400 dark:text-gray-400 bg-gray-100 dark:bg-amoled-muted rounded-full px-2 py-0.5 shrink-0">
                       {messages.length}
@@ -220,7 +246,7 @@ export function SearchPanel({ onSelectResult, onClose }: Props) {
                   {messages.map(msg => (
                     <button
                       key={msg.id}
-                      onClick={() => onSelectResult(contactPubkey, msg.id)}
+                      onClick={() => isGroup ? onSelectGroup?.(key) : onSelectResult(key, msg.id)}
                       className="w-full flex flex-col px-4 py-2.5 hover:bg-purple-50 dark:hover:bg-purple-950/30 transition-colors border-l-2 border-transparent hover:border-purple-400 dark:hover:border-purple-600 text-left"
                     >
                       <p className="text-xs text-gray-700 dark:text-gray-300 leading-relaxed line-clamp-2">

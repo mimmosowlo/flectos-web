@@ -2,9 +2,7 @@ import { useState } from 'react'
 import { nip19 } from 'nostr-tools'
 import { useAuthStore } from '../../store/authStore'
 import { useGroupStore } from '../../store/groupStore'
-import { upsertGroup, upsertGroupMembers, upsertGroupKey } from '../../lib/db/database'
-import { generateGroupKey } from '../../lib/nostr/nip17Group'
-import { createGiftWrapsAny } from '../../lib/nostr/nip17'
+import { createGroup } from '../../lib/nostr/groupService'
 import type { NostrClient } from '../../lib/nostr/client'
 import type { GroupType, GroupAccess } from '../../types/nostr'
 
@@ -54,59 +52,18 @@ export function NewGroupModal({ onClose, onCreated, nostrClient }: Props) {
     setCreating(true)
     setCreateError('')
     try {
-      const groupId = crypto.randomUUID()
-      const now = Math.floor(Date.now() / 1000)
-      const allMembers = [...members, publicKey]
-
-      // Persiste il gruppo in DB e store
-      const group = {
-        groupId, name: name.trim(), groupType, access,
-        myRole: 'admin' as const,
-        createdAt: now, lastMessageAt: now, unreadCount: 0,
-        members: allMembers.map(pk => ({
-          pubkey: pk,
-          role: pk === publicKey ? 'admin' as const : 'member' as const
-        }))
-      }
-      await upsertGroup({ ...group })
-      await upsertGroupMembers(allMembers.map(pk => ({
-        groupId, pubkey: pk,
-        role: pk === publicKey ? 'admin' : 'member',
-        addedAt: now
-      })))
+      const { group, groupKey } = await createGroup({
+        name: name.trim(),
+        memberPubkeys: members,
+        groupType,
+        access,
+        publicKey,
+        loginMethod: loginMethod ?? 'generated',
+        nostrClient
+      })
       addGroup(group)
-
-      if (groupType === 'large') {
-        // Genera group key e distribuiscila via NIP-17 gift wrap
-        const keyHex = generateGroupKey()
-        const keyRecord = { groupId, keyVersion: 1, keyHex }
-        await upsertGroupKey(keyRecord)
-        setGroupKey(keyRecord)
-
-        if (nostrClient) {
-          const keyPayload = JSON.stringify({ type: 'group_key', groupId, keyHex, keyVersion: 1 })
-          for (const recipient of members) {
-            const { toRecipient, toSelf } = await createGiftWrapsAny(
-              keyPayload, publicKey, recipient, loginMethod ?? 'generated'
-            )
-            await nostrClient.publish(toRecipient)
-            await nostrClient.publish(toSelf)
-          }
-        }
-      } else {
-        // Tipo A: notifica invito via NIP-17 gift wrap
-        if (nostrClient) {
-          const payload = JSON.stringify({ type: 'group_invite', groupId, groupName: name.trim() })
-          for (const recipient of members) {
-            const { toRecipient } = await createGiftWrapsAny(
-              payload, publicKey, recipient, loginMethod ?? 'generated'
-            )
-            await nostrClient.publish(toRecipient)
-          }
-        }
-      }
-
-      onCreated(groupId)
+      if (groupKey) setGroupKey(groupKey)
+      onCreated(group.groupId)
     } catch (e) {
       setCreateError(e instanceof Error ? e.message : 'Creazione fallita')
     } finally {

@@ -1,0 +1,240 @@
+import type { Event, EventTemplate } from 'nostr-tools'
+import { createGiftWrapsAny } from './nip17'
+import { generateGroupKey, encryptGroupMessage, signEventTemplate } from './nip17Group'
+import {
+  upsertGroup, upsertGroupMembers, upsertGroupKey,
+  removeGroupMember, getMembersForGroup
+} from '../db/database'
+import type { NostrClient } from './client'
+import type { Group, GroupType, GroupAccess, GroupKey, GroupMember } from '../../types/nostr'
+import type { LoginMethod } from './nip17Group'
+
+export async function createGroup(params: {
+  name: string
+  picture?: string
+  memberPubkeys: string[]
+  groupType: GroupType
+  access: GroupAccess
+  publicKey: string
+  loginMethod: LoginMethod
+  nostrClient: NostrClient | null
+}): Promise<{ group: Group; groupKey: GroupKey | null }> {
+  const { name, picture, memberPubkeys, groupType, access, publicKey, loginMethod, nostrClient } = params
+  const groupId = crypto.randomUUID()
+  const now = Math.floor(Date.now() / 1000)
+  const allMemberPubkeys = [...memberPubkeys, publicKey]
+
+  const members: GroupMember[] = allMemberPubkeys.map(pk => ({
+    pubkey: pk,
+    role: (pk === publicKey ? 'admin' : 'member') as 'admin' | 'member'
+  }))
+
+  const group: Group = {
+    groupId,
+    name: name.trim(),
+    picture,
+    groupType,
+    access,
+    myRole: 'admin',
+    members,
+    createdAt: now,
+    lastMessageAt: now,
+    unreadCount: 0
+  }
+
+  // GroupRecord = Omit<Group, 'members'> — la tabella groupMembers è separata
+  const { members: _m, ...groupRecord } = group
+  await upsertGroup(groupRecord)
+  await upsertGroupMembers(
+    allMemberPubkeys.map(pk => ({
+      groupId,
+      pubkey: pk,
+      role: (pk === publicKey ? 'admin' : 'member') as 'admin' | 'member',
+      addedAt: now
+    }))
+  )
+
+  let groupKey: GroupKey | null = null
+
+  if (groupType === 'large') {
+    const keyHex = generateGroupKey()
+    groupKey = { groupId, keyVersion: 1, keyHex }
+    await upsertGroupKey(groupKey)
+
+    if (nostrClient) {
+      const keyPayload = JSON.stringify({
+        type: 'group_key', groupId, keyHex, keyVersion: 1, groupName: name.trim()
+      })
+      for (const recipient of memberPubkeys) {
+        const { toRecipient, toSelf } = await createGiftWrapsAny(keyPayload, publicKey, recipient, loginMethod)
+        await nostrClient.publish(toRecipient)
+        await nostrClient.publish(toSelf)
+      }
+      await _publishMetadata(group, groupKey, loginMethod, nostrClient)
+      await _publishMemberList(group, groupKey, loginMethod, nostrClient)
+    }
+  } else {
+    if (nostrClient) {
+      const invitePayload = JSON.stringify({
+        type: 'group_invite', groupId, groupName: name.trim()
+      })
+      for (const recipient of memberPubkeys) {
+        const { toRecipient } = await createGiftWrapsAny(invitePayload, publicKey, recipient, loginMethod)
+        await nostrClient.publish(toRecipient)
+      }
+    }
+  }
+
+  return { group, groupKey }
+}
+
+export async function addMember(params: {
+  group: Group
+  newPubkey: string
+  publicKey: string
+  loginMethod: LoginMethod
+  nostrClient: NostrClient | null
+  currentGroupKey?: GroupKey
+}): Promise<void> {
+  const { group, newPubkey, publicKey, loginMethod, nostrClient, currentGroupKey } = params
+  const now = Math.floor(Date.now() / 1000)
+  await upsertGroupMembers([{ groupId: group.groupId, pubkey: newPubkey, role: 'member', addedAt: now }])
+  if (!nostrClient) return
+
+  if (group.groupType === 'large' && currentGroupKey) {
+    const keyPayload = JSON.stringify({
+      type: 'group_key',
+      groupId: group.groupId,
+      keyHex: currentGroupKey.keyHex,
+      keyVersion: currentGroupKey.keyVersion,
+      groupName: group.name
+    })
+    const { toRecipient, toSelf } = await createGiftWrapsAny(keyPayload, publicKey, newPubkey, loginMethod)
+    await nostrClient.publish(toRecipient)
+    await nostrClient.publish(toSelf)
+    await _publishMemberList(group, currentGroupKey, loginMethod, nostrClient)
+  } else {
+    const invitePayload = JSON.stringify({
+      type: 'group_invite', groupId: group.groupId, groupName: group.name
+    })
+    const { toRecipient } = await createGiftWrapsAny(invitePayload, publicKey, newPubkey, loginMethod)
+    await nostrClient.publish(toRecipient)
+  }
+}
+
+export async function removeMember(params: {
+  group: Group
+  pubkeyToRemove: string
+  publicKey: string
+  loginMethod: LoginMethod
+  nostrClient: NostrClient | null
+}): Promise<GroupKey | null> {
+  const { group, pubkeyToRemove, publicKey, loginMethod, nostrClient } = params
+  await removeGroupMember(group.groupId, pubkeyToRemove)
+  if (group.groupType !== 'large' || !nostrClient) return null
+  return _rotateKey({ group, publicKey, loginMethod, nostrClient, excludePubkey: pubkeyToRemove })
+}
+
+export async function rotateGroupKey(params: {
+  group: Group
+  publicKey: string
+  loginMethod: LoginMethod
+  nostrClient: NostrClient | null
+}): Promise<GroupKey | null> {
+  const { group, publicKey, loginMethod, nostrClient } = params
+  if (group.groupType !== 'large' || !nostrClient) return null
+  return _rotateKey({ group, publicKey, loginMethod, nostrClient })
+}
+
+export function generateInviteLink(group: Group, groupKey?: GroupKey): string {
+  const adminPubkey = group.members.find(m => m.role === 'admin')?.pubkey
+  const namePart = `&name=${encodeURIComponent(group.name)}`
+  const adminPart = adminPubkey ? `&admin=${adminPubkey}` : ''
+  const base = `${window.location.origin}/group/join?id=${group.groupId}${namePart}${adminPart}`
+  if (group.access === 'open' && group.groupType === 'large' && groupKey?.keyHex) {
+    return `${base}&key=${groupKey.keyHex}`
+  }
+  return base
+}
+
+// --- Helpers privati ---
+
+async function _publishMemberList(
+  group: Group,
+  groupKey: GroupKey,
+  loginMethod: LoginMethod,
+  nostrClient: NostrClient
+): Promise<void> {
+  if (group.groupType !== 'large') return
+  const members = await getMembersForGroup(group.groupId)
+  const membersJson = JSON.stringify({
+    groupId: group.groupId,
+    keyVersion: groupKey.keyVersion,
+    members: members.map(m => ({ pubkey: m.pubkey, role: m.role }))
+  })
+  const template: EventTemplate = {
+    kind: 39101,
+    content: encryptGroupMessage(membersJson, groupKey.keyHex),
+    created_at: Math.floor(Date.now() / 1000),
+    tags: [['g', group.groupId], ['d', group.groupId]]
+  }
+  try {
+    const event = await signEventTemplate(template, loginMethod)
+    await nostrClient.publish(event as Event)
+  } catch { /* non critico */ }
+}
+
+async function _rotateKey(params: {
+  group: Group
+  publicKey: string
+  loginMethod: LoginMethod
+  nostrClient: NostrClient
+  excludePubkey?: string
+}): Promise<GroupKey> {
+  const { group, publicKey, loginMethod, nostrClient, excludePubkey } = params
+  const newKeyHex = generateGroupKey()
+  const version = (group.keyVersion ?? 1) + 1
+  const newGroupKey: GroupKey = { groupId: group.groupId, keyVersion: version, keyHex: newKeyHex }
+  await upsertGroupKey(newGroupKey)
+
+  const members = await getMembersForGroup(group.groupId)
+  const recipients = members.filter(m => m.pubkey !== publicKey && m.pubkey !== excludePubkey)
+
+  const keyPayload = JSON.stringify({
+    type: 'group_key',
+    groupId: group.groupId,
+    keyHex: newKeyHex,
+    keyVersion: version,
+    groupName: group.name
+  })
+  for (const member of recipients) {
+    const { toRecipient, toSelf } = await createGiftWrapsAny(keyPayload, publicKey, member.pubkey, loginMethod)
+    await nostrClient.publish(toRecipient)
+    await nostrClient.publish(toSelf)
+  }
+  await _publishMemberList(group, newGroupKey, loginMethod, nostrClient)
+  return newGroupKey
+}
+
+async function _publishMetadata(
+  group: Group,
+  groupKey: GroupKey,
+  loginMethod: LoginMethod,
+  nostrClient: NostrClient
+): Promise<void> {
+  const metadataJson = JSON.stringify({
+    groupId: group.groupId, name: group.name, picture: group.picture,
+    groupType: group.groupType, access: group.access,
+    keyVersion: groupKey.keyVersion, createdAt: group.createdAt
+  })
+  const template: EventTemplate = {
+    kind: 39100,
+    content: encryptGroupMessage(metadataJson, groupKey.keyHex),
+    created_at: Math.floor(Date.now() / 1000),
+    tags: [['g', group.groupId], ['d', group.groupId]]
+  }
+  try {
+    const event = await signEventTemplate(template, loginMethod)
+    await nostrClient.publish(event as Event)
+  } catch { /* non critico per la creazione del gruppo */ }
+}

@@ -1,11 +1,17 @@
 import { create } from 'zustand'
 import type { Group, GroupKey, DecryptedMessage } from '../types/nostr'
 
+interface JoinRequest {
+  pubkey: string
+  requestedAt: number
+}
+
 interface GroupStore {
   groups: Group[]
   activeGroup: string | null
   groupMessages: Record<string, DecryptedMessage[]>
   groupKeys: Record<string, GroupKey>   // groupId → chiave corrente (Tipo B)
+  joinRequests: Record<string, JoinRequest[]>  // groupId → richieste in attesa
 
   setGroups: (groups: Group[]) => void
   setActiveGroup: (groupId: string | null) => void
@@ -23,6 +29,9 @@ interface GroupStore {
 
   setGroupKey: (key: GroupKey) => void
   getGroupKey: (groupId: string) => GroupKey | undefined
+
+  addJoinRequest: (groupId: string, pubkey: string, requestedAt: number) => void
+  removeJoinRequest: (groupId: string, pubkey: string) => void
 }
 
 export const useGroupStore = create<GroupStore>((set, get) => ({
@@ -30,6 +39,7 @@ export const useGroupStore = create<GroupStore>((set, get) => ({
   activeGroup: null,
   groupMessages: {},
   groupKeys: {},
+  joinRequests: {},
 
   setGroups: (groups) => set({ groups }),
 
@@ -49,10 +59,12 @@ export const useGroupStore = create<GroupStore>((set, get) => ({
   deleteGroup: (groupId) => set((state) => {
     const { [groupId]: _, ...restMessages } = state.groupMessages
     const { [groupId]: __, ...restKeys } = state.groupKeys
+    const { [groupId]: ___, ...restJoin } = state.joinRequests
     return {
       groups: state.groups.filter(g => g.groupId !== groupId),
       groupMessages: restMessages,
       groupKeys: restKeys,
+      joinRequests: restJoin,
       activeGroup: state.activeGroup === groupId ? null : state.activeGroup
     }
   }),
@@ -106,4 +118,15 @@ export const useGroupStore = create<GroupStore>((set, get) => ({
   }),
 
   getGroupKey: (groupId) => get().groupKeys[groupId],
+
+  addJoinRequest: (groupId, pubkey, requestedAt) => set((state) => {
+    const existing = state.joinRequests[groupId] ?? []
+    if (existing.some(r => r.pubkey === pubkey)) return state
+    return { joinRequests: { ...state.joinRequests, [groupId]: [...existing, { pubkey, requestedAt }] } }
+  }),
+
+  removeJoinRequest: (groupId, pubkey) => set((state) => {
+    const existing = state.joinRequests[groupId] ?? []
+    return { joinRequests: { ...state.joinRequests, [groupId]: existing.filter(r => r.pubkey !== pubkey) } }
+  }),
 }))

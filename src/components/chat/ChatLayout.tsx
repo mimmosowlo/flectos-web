@@ -6,13 +6,14 @@ import { useGroupStore } from '../../store/groupStore'
 import { useRelayStatusStore } from '../../store/relayStatusStore'
 import { useNotificationStore } from '../../store/notificationStore'
 import { NostrClient } from '../../lib/nostr/client'
-import { unwrapGiftWrapAny } from '../../lib/nostr/nip17'
+import { unwrapGiftWrapAny, createGiftWrapsAny } from '../../lib/nostr/nip17'
 import { decryptGroupMessage } from '../../lib/nostr/nip17Group'
 import { RelayMonitor } from '../../lib/nostr/relayMonitor'
 import {
   saveMessage, getLatestMessagePerConversation, getMessageById,
   getMessageByRumorId, getPendingRepliesForRumorId,
-  getAllGroups, getMembersForGroup, getCurrentGroupKey
+  getAllGroups, getMembersForGroup, getCurrentGroupKey,
+  getGroupById, upsertGroup, upsertGroupMembers, upsertGroupKey
 } from '../../lib/db/database'
 import { showMessageNotification, shortPubkey } from '../../lib/notifications/notificationManager'
 import { ConversationList } from './ConversationList'
@@ -48,7 +49,8 @@ export function ChatLayout() {
   } = useChatStore()
   const {
     activeGroup, setActiveGroup, addGroup, addGroupMessage,
-    upsertGroupConversation, markGroupRead, setGroupKey
+    upsertGroupConversation, markGroupRead, setGroupKey,
+    addJoinRequest
   } = useGroupStore()
   const { setStatus, clearAll } = useRelayStatusStore()
   const { enabled: notificationsEnabled } = useNotificationStore()
@@ -85,6 +87,14 @@ export function ChatLayout() {
   useEffect(() => {
     const handler: EventListener = (e) => {
       const { conversationId } = (e as unknown as CustomEvent<{ conversationId: string }>).detail
+      // UUID → apre un gruppo (groupId è un UUID v4)
+      if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(conversationId)) {
+        clearActiveConversation()
+        setActiveGroup(conversationId)
+        markGroupRead(conversationId)
+        setShowSidebar(false)
+        return
+      }
       // Fix SEC-11: valida che conversationId sia una pubkey hex valida prima
       // di aggiornare lo stato — previene injection via CustomEvent da script esterni.
       if (!/^[0-9a-f]{64}$/.test(conversationId)) return
@@ -127,6 +137,17 @@ export function ChatLayout() {
           await saveMessage(msg)
           addGroupMessage(msg)
           upsertGroupConversation(msg)
+          if (notificationsEnabled && !isOwn && !document.hasFocus()) {
+            const grp = useGroupStore.getState().groups.find(g => g.groupId === groupId)
+            const profile = useProfileStore.getState().getProfile(event.pubkey)
+            const senderName = profile?.display_name || profile?.name || shortPubkey(event.pubkey)
+            showMessageNotification({
+              senderPubkey: event.pubkey,
+              displayName: grp?.name ?? groupId.slice(0, 8),
+              messagePreview: `${senderName}: ${content}`,
+              conversationId: groupId
+            })
+          }
         } catch {
           console.debug('[onEvent] decrypt kind:1060 fallito', event.id.slice(0, 8))
         }
@@ -144,6 +165,13 @@ export function ChatLayout() {
 
       // Messaggio di gruppo Tipo A
       if (groupId) {
+        // Dedup per rumorId: il mittente salva il messaggio con id=rumorId,
+        // quindi getMessageById(event.id) non lo trova. Controlliamo per rumorId
+        // per non riprocessare l'eco del self-wrap che arriva dal relay.
+        if (rumorId) {
+          const cachedByRumor = await getMessageByRumorId(rumorId)
+          if (cachedByRumor) return
+        }
         const isOwn = senderPubkey === publicKey
         const msg: DecryptedMessage = {
           id: event.id,
@@ -159,8 +187,100 @@ export function ChatLayout() {
         await saveMessage(msg)
         addGroupMessage(msg)
         upsertGroupConversation(msg)
+        if (notificationsEnabled && !isOwn && !document.hasFocus()) {
+          const grp = useGroupStore.getState().groups.find(g => g.groupId === groupId)
+          const profile = useProfileStore.getState().getProfile(senderPubkey)
+          const senderName = profile?.display_name || profile?.name || shortPubkey(senderPubkey)
+          showMessageNotification({
+            senderPubkey,
+            displayName: grp?.name ?? groupId.slice(0, 8),
+            messagePreview: `${senderName}: ${content}`,
+            conversationId: groupId
+          })
+        }
         return
       }
+
+      // Payload speciali distribuiti via DM NIP-17: group_key e group_invite.
+      // Questi non hanno tag ["g"] nel rumor, quindi groupId è undefined qui.
+      try {
+        const payload = JSON.parse(content)
+        if (
+          payload.type === 'group_key' &&
+          typeof payload.groupId === 'string' &&
+          typeof payload.keyHex === 'string' &&
+          typeof payload.keyVersion === 'number'
+        ) {
+          const keyRecord = { groupId: payload.groupId, keyVersion: payload.keyVersion, keyHex: payload.keyHex }
+          await upsertGroupKey(keyRecord)
+          setGroupKey(keyRecord)
+          const existing = await getGroupById(payload.groupId)
+          if (!existing && publicKey) {
+            const now = Math.floor(Date.now() / 1000)
+            const groupRecord = {
+              groupId: payload.groupId,
+              name: payload.groupName ?? payload.groupId.slice(0, 8),
+              groupType: 'large' as const,
+              access: 'closed' as const,
+              myRole: 'member' as const,
+              createdAt: now, lastMessageAt: now, unreadCount: 0
+            }
+            await upsertGroup(groupRecord)
+            await upsertGroupMembers([{ groupId: payload.groupId, pubkey: publicKey, role: 'member', addedAt: now }])
+            addGroup({ ...groupRecord, members: [{ pubkey: publicKey, role: 'member' }] })
+          }
+          return
+        }
+        if (
+          payload.type === 'group_invite' &&
+          typeof payload.groupId === 'string' &&
+          typeof payload.groupName === 'string'
+        ) {
+          const existing = await getGroupById(payload.groupId)
+          if (!existing && publicKey) {
+            const now = Math.floor(Date.now() / 1000)
+            const groupRecord = {
+              groupId: payload.groupId,
+              name: payload.groupName,
+              groupType: 'small' as const,
+              access: 'closed' as const,
+              myRole: 'member' as const,
+              createdAt: now, lastMessageAt: now, unreadCount: 0
+            }
+            await upsertGroup(groupRecord)
+            await upsertGroupMembers([
+              { groupId: payload.groupId, pubkey: senderPubkey, role: 'admin', addedAt: now },
+              { groupId: payload.groupId, pubkey: publicKey, role: 'member', addedAt: now }
+            ])
+            addGroup({
+              ...groupRecord,
+              members: [
+                { pubkey: senderPubkey, role: 'admin' },
+                { pubkey: publicKey, role: 'member' }
+              ]
+            })
+          }
+          return
+        }
+        if (
+          payload.type === 'join_request' &&
+          typeof payload.groupId === 'string'
+        ) {
+          const group = useGroupStore.getState().groups.find(g => g.groupId === payload.groupId)
+          if (group?.myRole === 'admin') {
+            addJoinRequest(payload.groupId, senderPubkey, createdAt)
+            if (notificationsEnabled && !document.hasFocus()) {
+              showMessageNotification({
+                senderPubkey,
+                displayName: group.name,
+                messagePreview: `Richiesta di accesso da ${shortPubkey(senderPubkey)}`,
+                conversationId: payload.groupId
+              })
+            }
+          }
+          return
+        }
+      } catch { /* non è JSON — cade nel path DM normale */ }
 
       // DM normale
       const isOwn = senderPubkey === publicKey
@@ -339,11 +459,18 @@ export function ChatLayout() {
       console.debug('[ChatLayout] reconnect periodico — riapertura subscription')
       subRef.current?.close()
       subRef.current = null
+      groupSubRef.current?.close()
+      groupSubRef.current = null
       const since = Math.floor(Date.now() / 1000) - 48 * 3600
       clientRef.current
         .subscribeToMessages(publicKey, onEventStable, since)
         .then(sub => { subRef.current = sub })
         .catch(err => console.warn('[ChatLayout] reconnect periodico fallito:', err))
+      const reconnectGroupIds = useGroupStore.getState().groups.map(g => g.groupId)
+      if (reconnectGroupIds.length > 0) {
+        const groupSub = clientRef.current.subscribeToGroupMessages(reconnectGroupIds, onEventStable, since)
+        if (groupSub) groupSubRef.current = groupSub
+      }
     }, RECONNECT_MS)
     return () => clearInterval(id)
   }, [publicKey, hasKey, loginMethod, onEventStable]) // eslint-disable-line
@@ -365,6 +492,8 @@ export function ChatLayout() {
       console.debug('[ChatLayout] foreground recovery — riapertura subscription')
       subRef.current?.close()
       subRef.current = null
+      groupSubRef.current?.close()
+      groupSubRef.current = null
       cancelledReopen = false
 
       // Per la recovery usiamo since = now - 48h: NIP-59 randomizza il created_at
@@ -378,6 +507,11 @@ export function ChatLayout() {
       }).catch((err) => {
         console.warn('[ChatLayout] foreground recovery fallita:', err)
       })
+      const recoveryGroupIds = useGroupStore.getState().groups.map(g => g.groupId)
+      if (recoveryGroupIds.length > 0) {
+        const recoveryGroupSub = clientRef.current.subscribeToGroupMessages(recoveryGroupIds, onEventStable, sinceRecovery)
+        if (!cancelledReopen && recoveryGroupSub) groupSubRef.current = recoveryGroupSub
+      }
     }
 
     document.addEventListener('visibilitychange', handleVisibilityChange)
@@ -386,6 +520,62 @@ export function ChatLayout() {
       document.removeEventListener('visibilitychange', handleVisibilityChange)
     }
   }, [publicKey, hasKey, loginMethod, onEventStable]) // eslint-disable-line
+
+  // Gestisce inviti da /group/join: apre un gruppo dopo navigazione o dopo login.
+  // Il clientRef.current è già settato dall'effect di subscription (definito prima).
+  useEffect(() => {
+    if (!publicKey || (loginMethod !== 'nip07' && !hasKey)) return
+
+    const pendingOpen = sessionStorage.getItem('pendingOpenGroup')
+    if (pendingOpen) {
+      sessionStorage.removeItem('pendingOpenGroup')
+      setActiveGroup(pendingOpen)
+      markGroupRead(pendingOpen)
+      setShowSidebar(false)
+    }
+
+    const pendingJoinRaw = sessionStorage.getItem('pendingGroupJoin')
+    if (!pendingJoinRaw) return
+    sessionStorage.removeItem('pendingGroupJoin')
+
+    ;(async () => {
+      try {
+        const { groupId, keyHex, adminPubkey, groupName } = JSON.parse(pendingJoinRaw) as {
+          groupId: string; keyHex: string | null; adminPubkey: string | null; groupName: string
+        }
+        if (keyHex && /^[0-9a-f]{64}$/.test(keyHex)) {
+          const existing = await getGroupById(groupId)
+          if (!existing) {
+            const now = Math.floor(Date.now() / 1000)
+            const groupRecord = {
+              groupId, name: groupName, groupType: 'large' as const,
+              access: 'open' as const, myRole: 'member' as const,
+              createdAt: now, lastMessageAt: now, unreadCount: 0
+            }
+            await upsertGroup(groupRecord)
+            await upsertGroupMembers([{ groupId, pubkey: publicKey, role: 'member', addedAt: now }])
+            const keyRecord = { groupId, keyVersion: 1, keyHex }
+            await upsertGroupKey(keyRecord)
+            addGroup({ ...groupRecord, members: [{ pubkey: publicKey, role: 'member' }] })
+            setGroupKey(keyRecord)
+          }
+          setActiveGroup(groupId)
+          markGroupRead(groupId)
+          setShowSidebar(false)
+          return
+        }
+        if (adminPubkey && /^[0-9a-f]{64}$/.test(adminPubkey) && clientRef.current) {
+          const payload = JSON.stringify({ type: 'join_request', groupId, groupName })
+          const { toRecipient } = await createGiftWrapsAny(
+            payload, publicKey, adminPubkey, loginMethod ?? 'generated'
+          )
+          await clientRef.current.publish(toRecipient)
+        }
+      } catch (e) {
+        console.warn('[ChatLayout] pendingGroupJoin fallito:', e)
+      }
+    })()
+  }, [publicKey, hasKey, loginMethod]) // eslint-disable-line
 
   const handleStartChat = (pubkey: string) => {
     setShowNewChat(false)
@@ -422,6 +612,14 @@ export function ChatLayout() {
     setInitialUnreadCount(0)
     setScrollToMessageId(messageId ?? null)
     setActiveConversation(pubkey)
+    setShowSearch(false)
+    setShowSidebar(false)
+  }
+
+  const handleSelectGroupResult = (groupId: string) => {
+    clearActiveConversation()
+    setActiveGroup(groupId)
+    markGroupRead(groupId)
     setShowSearch(false)
     setShowSidebar(false)
   }
@@ -503,6 +701,7 @@ export function ChatLayout() {
           {showSearch ? (
             <SearchPanel
               onSelectResult={handleSelectResult}
+              onSelectGroup={handleSelectGroupResult}
               onClose={() => setShowSearch(false)}
             />
           ) : (
