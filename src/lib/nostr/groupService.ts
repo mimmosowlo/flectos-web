@@ -82,6 +82,10 @@ export async function createGroup(params: {
         const { toRecipient } = await createGiftWrapsAny(invitePayload, publicKey, recipient, loginMethod)
         await nostrClient.publish(toRecipient)
       }
+      // Self-invite: altri dispositivi del creatore (es. Android) scoprono il gruppo
+      // processando questo gift wrap dalla propria inbox kind:1059.
+      const { toRecipient: selfWrap } = await createGiftWrapsAny(invitePayload, publicKey, publicKey, loginMethod)
+      await nostrClient.publish(selfWrap)
     }
   }
 

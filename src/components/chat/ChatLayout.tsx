@@ -379,38 +379,54 @@ export function ChatLayout() {
     // Questo evita di perdere messaggi storici se l'IndexedDB è integra e permette
     // di recuperare il massimo possibile se invece è stata svuotata.
     let cancelled = false
-    getLatestMessagePerConversation().then(msgs => {
-      // Filtra i messaggi di gruppo (conversationId = UUID, non pubkey valida)
-      // altrimenti nip19.npubEncode() lancia un'eccezione nel rendering.
-      const convs = msgs
-        .filter(m => !m.groupId)
-        .map(m => ({
-          contactPubkey: m.conversationId,
-          lastMessage: m,
-          unreadCount: 0
-        }))
-      setConversations(convs)
+    // .catch(() => []): su iOS Safari, orderBy().uniqueKeys() lancia
+    // "unable to open cursor" → promise non gestita che blocca la subscription.
+    // Con il fallback a [], la lista conversazioni parte vuota ma la sub apre.
+    getLatestMessagePerConversation()
+      .catch((): DecryptedMessage[] => [])
+      .then(msgs => {
+        // Filtra i messaggi di gruppo (conversationId = UUID, non pubkey valida)
+        // altrimenti nip19.npubEncode() lancia un'eccezione nel rendering.
+        const convs = msgs
+          .filter(m => !m.groupId)
+          .map(m => ({
+            contactPubkey: m.conversationId,
+            lastMessage: m,
+            unreadCount: 0
+          }))
+        setConversations(convs)
 
-      if (cancelled) return
+        if (cancelled) return
 
-      console.debug('[ChatLayout] apertura subscription senza since — recupero storia completa')
+        console.debug('[ChatLayout] apertura subscription senza since — recupero storia completa')
 
-      client.subscribeToMessages(publicKey, onEventStable, 0).then((sub) => {
-        if (cancelled) { sub.close(); return }
-        subRef.current = sub
-      }).catch((err) => {
-        console.warn('[ChatLayout] apertura subscription fallita:', err)
+        client.subscribeToMessages(publicKey, onEventStable, 0).then((sub) => {
+          if (cancelled) { sub.close(); return }
+          subRef.current = sub
+        }).catch((err) => {
+          console.warn('[ChatLayout] apertura subscription fallita:', err)
+        })
       })
-    })
 
-    // Carica gruppi da DB e apre subscription kind:1060
+    // Carica gruppi da DB e apre subscription kind:1060.
+    // I try-catch per-iterazione garantiscono che la sub apra anche su iOS Safari
+    // dove getMembersForGroup/getCurrentGroupKey possono lanciare "unable to open cursor"
+    // per via dei compound primary key su groupMembers/groupKeys.
     getAllGroups().then(async groups => {
       if (cancelled || groups.length === 0) return
       for (const g of groups) {
-        const members = await getMembersForGroup(g.groupId)
-        addGroup({ ...g, members })
-        const key = await getCurrentGroupKey(g.groupId)
-        if (key) setGroupKey(key)
+        try {
+          const members = await getMembersForGroup(g.groupId)
+          addGroup({ ...g, members })
+        } catch {
+          addGroup({ ...g, members: [] })
+        }
+        try {
+          const key = await getCurrentGroupKey(g.groupId)
+          if (key) setGroupKey(key)
+        } catch {
+          // key non disponibile — verrà recuperata al prossimo messaggio kind:1060
+        }
       }
       const groupIds = groups.map(g => g.groupId)
       const groupSub = client.subscribeToGroupMessages(groupIds, onEventStable, 0)

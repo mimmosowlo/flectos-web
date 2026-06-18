@@ -83,8 +83,6 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
         const { wraps, rumorId } = await createGroupGiftWraps(
           content, groupId, memberPubkeys, publicKey, loginMethod
         )
-        setOptimisticRumorId(rumorId)
-        await Promise.all(wraps.map(w => nostrClient?.publish(w)))
         const msg: DecryptedMessage = {
           id: rumorId,
           conversationId: groupId,
@@ -95,9 +93,13 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
           isOwn: true,
           rumorId
         }
+        // Salva in DB prima di pubblicare: quando il relay echeggia il gift wrap,
+        // getMessageByRumorId trova già il record e scarta il duplicato.
         await saveMessage(msg)
         addGroupMessage(msg)
         upsertGroupConversation(msg)
+        setOptimisticRumorId(rumorId)
+        await Promise.all(wraps.map(w => nostrClient?.publish(w)))
       } else {
         // Tipo B: kind:1060
         const key = groupKey ?? await getCurrentGroupKey(groupId)
