@@ -2,6 +2,7 @@ import { lazy, Suspense } from 'react'
 import { Routes, Route, Navigate } from 'react-router-dom'
 import { useAuthStore } from './store/authStore'
 import { LoginScreen } from './components/auth/LoginScreen'
+import { GroupJoinPage } from './components/group/GroupJoinPage'
 
 const ChatLayout = lazy(() =>
   import('./components/chat/ChatLayout').then(m => ({ default: m.ChatLayout }))
@@ -16,6 +17,7 @@ export default function App() {
         path="/login"
         element={isAuthenticated ? <Navigate to="/" replace /> : <LoginScreen />}
       />
+      <Route path="/group/join" element={<GroupJoinPage />} />
       <Route
         path="/*"
         element={

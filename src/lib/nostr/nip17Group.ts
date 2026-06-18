@@ -105,3 +105,16 @@ export async function buildAndPublishGroupEvent(
 export function decryptGroupEvent(event: Event, groupKeyHex: string): string {
   return decryptGroupMessage(event.content, groupKeyHex)
 }
+
+// ── Firma generica — usata da groupService per kind:39100/39101 ───────────────
+
+export async function signEventTemplate(
+  template: EventTemplate,
+  loginMethod: LoginMethod
+): Promise<Event> {
+  if (loginMethod === 'nip07') {
+    if (!window.nostr) throw new Error('Estensione NIP-07 non disponibile')
+    return window.nostr.signEvent(template) as Promise<Event>
+  }
+  return getCryptoWorker().signEvent(template)
+}
