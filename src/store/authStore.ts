@@ -2,8 +2,9 @@ import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
 import { storeKeyBytes, zeroizeKeyBytes } from '../lib/crypto/keys'
 import { deleteAllMessages } from '../lib/db/database'
+import { restoreBunkerSession, disconnectBunker } from '../lib/nostr/remoteSigner'
 
-export type LoginMethod = 'generated' | 'nsec' | 'nip07'
+export type LoginMethod = 'generated' | 'nsec' | 'nip07' | 'nip46'
 
 export interface AuthState {
   publicKey: string
@@ -44,6 +45,8 @@ export const useAuthStore = create<AuthStore>()(
 
       logout: () => {
         zeroizeKeyBytes().catch(() => {})
+        // Chiude e dimentica un'eventuale sessione NIP-46 (no-op se assente).
+        disconnectBunker()
         // Cancella i messaggi decifrati da IndexedDB in background (fire-and-forget).
         deleteAllMessages().catch(() => {})
         set({
@@ -67,11 +70,17 @@ export const useAuthStore = create<AuthStore>()(
       onRehydrateStorage: () => (state) => {
         if (!state || !state.publicKey) return
         state.isAuthenticated = true
-        if (state.loginMethod !== 'nip07') {
+        if (state.loginMethod === 'nip07') {
+          state.hasKey = false // NIP-07 non ha una key locale
+        } else if (state.loginMethod === 'nip46') {
+          state.hasKey = false // chiave nel signer remoto
+          // Riconnette il bunker dalla sessione persistita. Se manca (storage
+          // ripulita), il signer non sarà disponibile e i metodi falliranno con
+          // "Sessione NIP-46 non attiva" → l'utente riaccede.
+          restoreBunkerSession()
+        } else {
           state.needsPrivateKey = true
           state.hasKey = false
-        } else {
-          state.hasKey = false // NIP-07 non ha una key locale
         }
       },
     }

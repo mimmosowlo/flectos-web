@@ -3,8 +3,9 @@ import type { Event, EventTemplate } from 'nostr-tools'
 import { encrypt, decrypt } from 'nostr-tools/nip44'
 import { createSingleGiftWrapWorker, createSingleGiftWrapNip07 } from './nip17'
 import { getCryptoWorker } from '../crypto/workerClient'
+import { getSigner, isRemoteLogin } from './remoteSigner'
 
-export type LoginMethod = 'generated' | 'nsec' | 'nip07'
+export type LoginMethod = 'generated' | 'nsec' | 'nip07' | 'nip46'
 
 // ── Tipo A: piccoli gruppi (NIP-17 multi-recipient) ───────────────────────────
 
@@ -37,8 +38,8 @@ export async function createGroupGiftWraps(
   const rumor = { ...rumorBase, id: getEventHash(rumorBase) }
   const rumorJson = JSON.stringify(rumor)
 
-  const createWrap = loginMethod === 'nip07'
-    ? createSingleGiftWrapNip07
+  const createWrap = isRemoteLogin(loginMethod)
+    ? (rj: string, pk: string) => createSingleGiftWrapNip07(rj, pk, getSigner(loginMethod))
     : createSingleGiftWrapWorker
 
   const wraps = await Promise.all(memberPubkeys.map(pk => createWrap(rumorJson, pk)))
@@ -93,9 +94,8 @@ export async function buildAndPublishGroupEvent(
   loginMethod: LoginMethod
 ): Promise<Event> {
   const template = buildGroupEventTemplate(content, groupId, groupKeyHex)
-  if (loginMethod === 'nip07') {
-    if (!window.nostr) throw new Error('Estensione NIP-07 non disponibile')
-    return window.nostr.signEvent(template) as Promise<Event>
+  if (isRemoteLogin(loginMethod)) {
+    return getSigner(loginMethod).signEvent(template)
   }
   return getCryptoWorker().signEvent(template)
 }
@@ -112,9 +112,8 @@ export async function signEventTemplate(
   template: EventTemplate,
   loginMethod: LoginMethod
 ): Promise<Event> {
-  if (loginMethod === 'nip07') {
-    if (!window.nostr) throw new Error('Estensione NIP-07 non disponibile')
-    return window.nostr.signEvent(template) as Promise<Event>
+  if (isRemoteLogin(loginMethod)) {
+    return getSigner(loginMethod).signEvent(template)
   }
   return getCryptoWorker().signEvent(template)
 }

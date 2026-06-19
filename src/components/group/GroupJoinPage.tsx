@@ -6,6 +6,7 @@ import { useRelayStore } from '../../store/relayStore'
 import { upsertGroup, upsertGroupMembers, upsertGroupKey, getGroupById } from '../../lib/db/database'
 import { NostrClient } from '../../lib/nostr/client'
 import { createGiftWrapsAny } from '../../lib/nostr/nip17'
+import { getSigner, isRemoteLogin } from '../../lib/nostr/remoteSigner'
 import logoSvg from '../../assets/logo.svg'
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
@@ -106,7 +107,7 @@ export function GroupJoinPage() {
           )
           const client = new NostrClient(relays)
           if (hasKey) client.setWorkerAuth()
-          else if (loginMethod === 'nip07') client.enableNip07Auth()
+          else if (isRemoteLogin(loginMethod ?? 'generated')) client.enableRemoteAuth(getSigner(loginMethod ?? 'generated'))
           await client.publish(toRecipient)
           client.close()
           setPhase('done')

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import QRCode from 'qrcode'
 import { useAuthStore } from '../../store/authStore'
 import {
   generateKeyPair,
@@ -7,6 +8,7 @@ import {
   loginWithExtension,
   exportToNsec
 } from '../../lib/crypto/keys'
+import { connectBunker, startNostrConnect } from '../../lib/nostr/remoteSigner'
 import { ThemeToggle } from '../ui/ThemeToggle'
 
 // Schermata intermedia che forza il salvataggio della nsec prima dell'accesso.
@@ -107,8 +109,12 @@ export function LoginScreen() {
   const [nsecVisible, setNsecVisible] = useState(false)
   const [error, setError] = useState('')
   const [isLoading, setIsLoading] = useState(false)
-  const [tab, setTab] = useState<'new' | 'import' | 'extension'>('new')
+  const [tab, setTab] = useState<'new' | 'import' | 'extension' | 'remote'>('new')
   const [pendingAuth, setPendingAuth] = useState<{ publicKey: string; privateKey: string } | null>(null)
+  const [bunkerInput, setBunkerInput] = useState('')
+  const [nip46Uri, setNip46Uri] = useState<string | null>(null)
+  const [nip46Qr, setNip46Qr] = useState<string | null>(null)
+  const [nip46Waiting, setNip46Waiting] = useState(false)
 
   const handleGenerate = () => {
     const kp = generateKeyPair()
@@ -146,6 +152,41 @@ export function LoginScreen() {
     }
   }
 
+  // NIP-46 — flusso bunker:// (incolla l'URI/NIP-05 del signer).
+  const handleConnectBunker = async () => {
+    setIsLoading(true)
+    setError('')
+    try {
+      const pubkey = await connectBunker(bunkerInput)
+      setAuth({ publicKey: pubkey, privateKey: null, loginMethod: 'nip46' })
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : 'Connessione al signer fallita')
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
+  // NIP-46 — flusso nostrconnect:// (flectos genera l'URI, il signer si collega).
+  const handleNostrConnect = async () => {
+    setError('')
+    setNip46Waiting(true)
+    try {
+      const { uri, connected } = startNostrConnect()
+      setNip46Uri(uri)
+      try {
+        setNip46Qr(await QRCode.toDataURL(uri, { width: 240, margin: 1 }))
+      } catch { /* QR opzionale */ }
+      const pubkey = await connected
+      setAuth({ publicKey: pubkey, privateKey: null, loginMethod: 'nip46' })
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : 'Connessione nostrconnect fallita')
+      setNip46Uri(null)
+      setNip46Qr(null)
+    } finally {
+      setNip46Waiting(false)
+    }
+  }
+
   return (
     <div className="min-h-full flex items-center justify-center bg-surface dark:bg-amoled-bg p-4 relative">
 
@@ -172,17 +213,17 @@ export function LoginScreen() {
 
           {/* Tab selector */}
           <div className="flex rounded-lg bg-gray-100 dark:bg-amoled-elevated p-1 mb-6 text-sm font-medium">
-            {(['new', 'import', 'extension'] as const).map((t) => (
+            {(['new', 'import', 'extension', 'remote'] as const).map((t) => (
               <button
                 key={t}
                 onClick={() => { setTab(t); setError(''); setIsLoading(false) }}
-                className={`flex-1 py-1.5 rounded-md transition-all ${
+                className={`flex-1 py-1.5 px-1 rounded-md transition-all ${
                   tab === t
                     ? 'bg-white dark:bg-amoled-surface shadow text-primary dark:text-purple-400'
                     : 'text-gray-500 dark:text-gray-500 hover:text-gray-700 dark:hover:text-gray-300'
                 }`}
               >
-                {t === 'new' ? 'Nuova chiave' : t === 'import' ? 'Importa nsec' : 'Estensione'}
+                {t === 'new' ? 'Nuova' : t === 'import' ? 'nsec' : t === 'extension' ? 'Estensione' : 'Remoto'}
               </button>
             ))}
           </div>
@@ -260,6 +301,79 @@ export function LoginScreen() {
                   </span>
                 ) : 'Connetti estensione'}
               </button>
+            </div>
+          )}
+
+          {tab === 'remote' && (
+            <div className="space-y-4">
+              <p className="text-sm text-gray-600 dark:text-gray-400">
+                Firma da remoto con un signer NIP-46 (nsec.app, Amber, nsecbunker…). La chiave privata resta nel signer — ideale su iOS.
+              </p>
+
+              {/* Flusso bunker:// (incolla URI o NIP-05) */}
+              <div className="space-y-2">
+                <input
+                  type="text"
+                  placeholder="bunker://… oppure nome@dominio"
+                  value={bunkerInput}
+                  onChange={(e) => { setBunkerInput(e.target.value); setError('') }}
+                  onKeyDown={(e) => { if (e.key === 'Enter' && bunkerInput.trim()) handleConnectBunker() }}
+                  className="
+                    w-full px-4 py-3 rounded-xl text-sm
+                    border border-gray-200 dark:border-amoled-border
+                    bg-white dark:bg-amoled-elevated
+                    text-gray-900 dark:text-gray-100
+                    placeholder:text-gray-400 dark:placeholder:text-gray-600
+                    focus:outline-none focus:ring-2 focus:ring-primary
+                  "
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+                <button
+                  onClick={handleConnectBunker}
+                  disabled={!bunkerInput.trim() || isLoading}
+                  className="w-full py-3 bg-primary text-white rounded-xl font-medium hover:bg-primary-light transition-colors disabled:opacity-50"
+                >
+                  {isLoading ? 'Connessione…' : 'Connetti con bunker'}
+                </button>
+              </div>
+
+              <div className="text-center text-xs text-gray-400 dark:text-gray-600">oppure</div>
+
+              {/* Flusso nostrconnect:// (genera link/QR) */}
+              {!nip46Uri ? (
+                <button
+                  onClick={handleNostrConnect}
+                  disabled={nip46Waiting}
+                  className="w-full py-3 border border-primary text-primary dark:text-purple-400 rounded-xl font-medium hover:bg-primary/5 transition-colors disabled:opacity-50"
+                >
+                  Genera codice nostrconnect
+                </button>
+              ) : (
+                <div className="space-y-3 text-center">
+                  {nip46Qr && (
+                    <img src={nip46Qr} alt="QR nostrconnect" className="mx-auto rounded-lg bg-white p-2" />
+                  )}
+                  <div className="flex gap-2">
+                    <a
+                      href={nip46Uri}
+                      className="flex-1 py-2 bg-primary text-white rounded-lg text-sm font-medium hover:bg-primary-light transition-colors"
+                    >
+                      Apri nel signer
+                    </a>
+                    <button
+                      onClick={() => navigator.clipboard.writeText(nip46Uri)}
+                      className="flex-1 py-2 bg-gray-100 dark:bg-amoled-elevated text-gray-700 dark:text-gray-300 rounded-lg text-sm font-medium hover:bg-gray-200 dark:hover:bg-amoled-muted transition-colors"
+                    >
+                      Copia codice
+                    </button>
+                  </div>
+                  <p className="text-xs text-gray-500 dark:text-gray-400 flex items-center gap-2 justify-center">
+                    <span className="inline-block w-3 h-3 border-2 border-gray-400 border-t-transparent rounded-full animate-spin" />
+                    In attesa del signer…
+                  </p>
+                </div>
+              )}
             </div>
           )}
 
