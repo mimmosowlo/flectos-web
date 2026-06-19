@@ -3,10 +3,12 @@
 # e non arriva mai qui.
 
 # Un chunk con hash mancante (deploy precedente) NON deve cadere nel fallback
-# SPA: deve restituire 404, non 200+index.html. Un 404 diventa un clean
-# "vite:preloadError" (gestito e silenziato in main.tsx), mentre un 200 con
-# corpo HTML viene parsato come JS da Safari → "SyntaxError: Unexpected EOF".
-/assets/*  /assets/:splat  404
+# SPA: deve restituire 404, non 200+index.html. Un 404 è un load error pulito,
+# mentre un 200 con corpo HTML viene parsato come JS da Safari → "SyntaxError:
+# Unexpected EOF".
+# NB: la destinazione di un rewrite 404 deve essere un FILE REALE (404.html),
+# altrimenti Cloudflare scarta la regola e ricade nel catch-all sottostante.
+/assets/*  /404.html  404
 
 # Fallback SPA per le rotte client (/login, /group/join, deep link).
 /*  /index.html  200
