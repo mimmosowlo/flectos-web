@@ -36,43 +36,24 @@ export default defineConfig(() => ({
       registerType: 'autoUpdate',
       // Usiamo public/manifest.json statico — più controllo, zero duplicazione
       manifest: false,
-      workbox: {
-        // Pre-cache: shell dell'app + tutti gli asset statici
+      // injectManifest: il SW è scritto da noi in src/sw.ts e ha controllo totale
+      // del lifecycle (skipWaiting, clientsClaim, routing). generateSW forzava
+      // clientsClaim anche con clientsClaim:false, causando race condition su iOS 18
+      // (nuovo SW prendeva controllo delle pagine vecchie prima del reload → asset
+      // vecchi non in cache → server serviva HTML come JS → SyntaxError: Unexpected EOF).
+      strategies: 'injectManifest',
+      srcDir: 'src',
+      filename: 'sw.ts',
+      injectManifest: {
+        // Stessa lista di generateSW: pre-cача shell + tutti gli asset statici
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
-        // SPA fallback: path ASSOLUTO con leading slash (richiesto da Workbox)
-        navigateFallback: '/index.html',
-        // Escludi rotte interne Vite e API
-        navigateFallbackDenylist: [/^\/__.*$/, /\/api\//, /\.\w{2,6}$/],
-        // Pulizia cache SW vecchi al primo activate (evita SW "fantasma" post-deploy)
-        cleanupOutdatedCaches: true,
-        // Attiva immediatamente il nuovo SW senza aspettare reload utente
-        skipWaiting: true,
-        clientsClaim: true,
-        // Runtime cache per risorse esterne
-        runtimeCaching: [
-          {
-            // WebSocket relay Nostr — non cacheable, sempre network
-            urlPattern: /^wss?:\/\/.*/i,
-            handler: 'NetworkOnly',
-          },
-          {
-            // Fetch profili NIP-01 via HTTP (se usati)
-            urlPattern: /^https:\/\/.*\/profile/,
-            handler: 'NetworkFirst',
-            options: {
-              cacheName: 'nostr-profiles',
-              expiration: {
-                maxEntries: 200,
-                maxAgeSeconds: 60 * 60 * 24, // 24h
-              },
-            },
-          },
-        ],
+        // Non chiamiamo cleanupOutdatedCaches nel SW: le cache delle versioni precedenti
+        // sopravvivono deliberatamente. Il route /assets/ le interroga con caches.match()
+        // per servire chunk vecchi a pagine vecchie appena reclamate da clientsClaim().
       },
       // Asset extra da includere nel pre-cache manifest di Workbox
       includeAssets: ['icons/*.png', 'icons/*.svg', 'favicon.ico'],
-      // devOptions DISABILITATO: in produzione causa generazione SW di tipo 'module'
-      // incompatibile con Chrome mobile e Safari. Abilitare solo per test dev locali.
+      // devOptions DISABILITATO: abilitare solo per test dev locali.
       devOptions: {
         enabled: false,
       },
