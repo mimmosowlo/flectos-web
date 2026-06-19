@@ -4,3 +4,25 @@
   Referrer-Policy: no-referrer
   Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()
   Content-Security-Policy: default-src 'self'; connect-src 'self' wss: https:; img-src 'self' data: blob: https:; media-src 'self' https: blob:; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; worker-src 'self' blob:; manifest-src 'self'; frame-ancestors 'none'
+
+# Asset con hash nel nome (content-addressed): immutabili, cache a vita.
+# Cambiando il contenuto cambia l'hash → nessun rischio di servire roba vecchia.
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# index.html NON deve mai restare in cache HTTP: ogni navigazione deve
+# rivalidare, così l'HTML punta sempre agli hash di asset dell'ultimo deploy.
+# Questo è il fix universale (vale anche su WKWebView / browser in-app iOS,
+# dove il Service Worker non gira) per "SyntaxError: Unexpected EOF":
+# HTML stantio → chiede chunk con hash morto → server risponde 200+HTML →
+# Safari parsa l'HTML come JS → EOF inatteso.
+/
+  Cache-Control: public, max-age=0, must-revalidate
+/index.html
+  Cache-Control: public, max-age=0, must-revalidate
+
+# Service worker e manifest: sempre rivalidati, un SW stantio è un bug a sé.
+/sw.js
+  Cache-Control: public, max-age=0, must-revalidate
+/manifest.json
+  Cache-Control: public, max-age=0, must-revalidate
