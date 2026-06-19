@@ -54,10 +54,35 @@ function renderErrorScreen(title: string, detail: string): void {
   document.body.appendChild(wrapper)
 }
 
+// Recupero da errori transitori di caricamento di un chunk JS. Su iOS Safari
+// un chunk può arrivare TRONCATO (stream Brotli/HTTP-2 interrotto su rete
+// mobile) → il parser del modulo arriva a fine file e lancia
+// "SyntaxError: Unexpected EOF". È transitorio: un semplice reload ri-scarica
+// il chunk integro. Ricarichiamo UNA sola volta per finestra (guardia temporale
+// condivisa) per non entrare in loop se il problema è invece deterministico.
+const CHUNK_RELOAD_GUARD = 'flectos-chunk-reload'
+function tryChunkReloadOnce(): boolean {
+  const last = Number(sessionStorage.getItem(CHUNK_RELOAD_GUARD) || 0)
+  if (Date.now() - last < 10_000) return false
+  sessionStorage.setItem(CHUNK_RELOAD_GUARD, String(Date.now()))
+  location.reload()
+  return true
+}
+
 window.addEventListener('error', (e) => {
   // Safari/WebKit riporta filename=document.URL per errori in module script.
   // In quel caso il filename è fuorviante: mostriamo un avviso e usiamo lo stack.
   const isSafariDocUrlBug = e.filename === location.href || e.filename === location.origin + '/'
+
+  // Parse-error di un bundle (chunk troncato): SyntaxError o messaggio "EOF",
+  // oppure la firma Safari (filename=documento, nessun error object). Prima di
+  // mostrare la schermata morta proviamo a riprenderci con un reload una-tantum.
+  const looksLikeTruncatedChunk =
+    e.error instanceof SyntaxError ||
+    /unexpected eof|unexpected end of (script|input|file)/i.test(e.message || '') ||
+    (isSafariDocUrlBug && !e.error)
+  if (looksLikeTruncatedChunk && tryChunkReloadOnce()) return
+
   const where = isSafariDocUrlBug
     ? `(Safari riporta URL documento — la fonte reale potrebbe essere un bundle JS)\n${e.filename} : ${e.lineno}:${e.colno}`
     : `${e.filename} : ${e.lineno}:${e.colno}`
@@ -83,13 +108,8 @@ window.addEventListener('unhandledrejection', (e) => {
 // loop di reload se dopo il refresh il chunk continua a mancare.
 window.addEventListener('vite:preloadError', (e) => {
   e.preventDefault()
-  const RELOAD_GUARD = 'flectos-chunk-reload'
-  const last = Number(sessionStorage.getItem(RELOAD_GUARD) || 0)
-  // Se abbiamo già ricaricato negli ultimi 10s, il problema non è HTML stantio:
-  // non insistiamo (evitiamo il loop), il chunk resta semplicemente non renderizzato.
-  if (Date.now() - last < 10_000) return
-  sessionStorage.setItem(RELOAD_GUARD, String(Date.now()))
-  location.reload()
+  // Stessa guardia condivisa del parse-error: un solo reload per finestra.
+  tryChunkReloadOnce()
 })
 
 class ErrorBoundary extends React.Component<
