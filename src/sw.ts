@@ -31,8 +31,35 @@ self.addEventListener('activate', event => {
   // the reload completes, caches.match() finds them and returns valid JS
   // instead of letting the request fall through to the server (which would
   // return index.html → SyntaxError: Unexpected EOF on iOS PWA).
-  event.waitUntil(self.clients.claim())
+  event.waitUntil((async () => {
+    await self.clients.claim()
+    await purgePoisonedAssetEntries()
+  })())
 })
+
+// Bonifica una-tantum della Cache Storage avvelenata.
+// Nell'era pre-fix il server rispondeva 200+index.html (HTML) a richieste
+// /assets/*.js mancanti. Se quella risposta HTML è finita in una qualunque
+// cache, caches.match() la restituisce come se fosse uno script → l'utente
+// resta bloccato per sempre su "SyntaxError: Unexpected EOF", servito da cache
+// senza mai toccare la rete. Qui eliminiamo SOLO le voci /assets/*.{js,css,mjs}
+// il cui content-type è text/html: i chunk legittimi (application/javascript)
+// vengono conservati, quindi nessuna race con la logica "vecchi chunk per
+// vecchie pagine".
+async function purgePoisonedAssetEntries(): Promise<void> {
+  const cacheNames = await caches.keys()
+  for (const name of cacheNames) {
+    const cache = await caches.open(name)
+    const requests = await cache.keys()
+    for (const req of requests) {
+      const path = new URL(req.url).pathname
+      if (!/\/assets\/.*\.(js|css|mjs)$/.test(path)) continue
+      const res = await cache.match(req)
+      const ct = res?.headers.get('content-type') ?? ''
+      if (ct.includes('text/html')) await cache.delete(req)
+    }
+  }
+}
 
 // /assets/**: search ALL caches first (new precache + surviving old precache),
 // then network. Registered before the precache route so it runs first and
@@ -42,7 +69,13 @@ registerRoute(
   ({ url }: { url: URL }) => url.pathname.startsWith('/assets/'),
   async ({ request }: { request: Request }) => {
     const cached = await caches.match(request)
-    if (cached) return cached
+    // Guard anti-veleno: una voce in cache con content-type HTML è spazzatura
+    // dell'era pre-fix (URL di asset che un tempo rispondeva 200+index.html).
+    // Non va MAI servita come script — darebbe "SyntaxError: Unexpected EOF".
+    // La ignoriamo e andiamo in rete (che ora restituisce 404 sui chunk morti).
+    if (cached && !(cached.headers.get('content-type') ?? '').includes('text/html')) {
+      return cached
+    }
     return fetch(request)
   }
 )
