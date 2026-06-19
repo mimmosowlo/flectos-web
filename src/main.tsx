@@ -70,6 +70,17 @@ function tryChunkReloadOnce(): boolean {
 }
 
 window.addEventListener('error', (e) => {
+  // "Script error." con filename vuoto e nessun error object è la firma
+  // dell'errore CROSS-ORIGIN mascherato dal browser: arriva da uno script di
+  // origine diversa (estensioni Safari, content blocker, script iniettati).
+  // Con CSP script-src 'self' e moduli same-origin con crossorigin, un nostro
+  // errore NON verrebbe mai mascherato → questo è rumore esterno, non azionabile
+  // e non fatale. Non sequestriamo l'app con la schermata d'errore: logghiamo e basta.
+  if (!e.filename && !e.error && /^Script error\.?$/.test(e.message || '')) {
+    console.debug('[global error] ignorato errore cross-origin mascherato (estensione/3rd-party)')
+    return
+  }
+
   // Safari/WebKit riporta filename=document.URL per errori in module script.
   // In quel caso il filename è fuorviante: mostriamo un avviso e usiamo lo stack.
   const isSafariDocUrlBug = e.filename === location.href || e.filename === location.origin + '/'
@@ -93,9 +104,26 @@ window.addEventListener('error', (e) => {
 })
 
 window.addEventListener('unhandledrejection', (e) => {
+  const reason: unknown = e.reason
+  const message = reason instanceof Error ? reason.message : String(reason)
+
+  // Rejection benigne in un'app con tanto async (fetch annullati allo smontaggio,
+  // navigazioni interrotte): non sono fatali, non mostriamo la schermata.
+  const name = (reason as { name?: string })?.name
+  if (name === 'AbortError' || /aborted|the operation was aborted/i.test(message)) {
+    console.debug('[unhandledrejection] ignorata rejection benigna:', message)
+    return
+  }
+
+  // Chunk troncato anche via dynamic import() → reload una-tantum invece di morire.
+  if ((reason instanceof SyntaxError || /unexpected eof|unexpected end of (script|input|file)/i.test(message)) &&
+      tryChunkReloadOnce()) {
+    return
+  }
+
   renderErrorScreen(
     'Promise non gestita',
-    `${String(e.reason)}\n${e.reason?.stack ?? ''}\n\nUA: ${navigator.userAgent}`
+    `${message}\n${(reason as { stack?: string })?.stack ?? ''}\n\nUA: ${navigator.userAgent}`
   )
 })
 
