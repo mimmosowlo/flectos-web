@@ -42,7 +42,7 @@ export default defineConfig(() => ({
         // SPA fallback: path ASSOLUTO con leading slash (richiesto da Workbox)
         navigateFallback: '/index.html',
         // Escludi rotte interne Vite e API
-        navigateFallbackDenylist: [/^\/__.*$/, /\/api\//],
+        navigateFallbackDenylist: [/^\/__.*$/, /\/api\//, /\.\w{2,6}$/],
         // Pulizia cache SW vecchi al primo activate (evita SW "fantasma" post-deploy)
         cleanupOutdatedCaches: true,
         // Attiva immediatamente il nuovo SW senza aspettare reload utente
@@ -79,6 +79,7 @@ export default defineConfig(() => ({
     }),
   ],
   build: {
+    target: ['es2020', 'safari14'],
     rollupOptions: {
       output: {
         // Rolldown (Vite 8) richiede manualChunks come funzione, non oggetto.
