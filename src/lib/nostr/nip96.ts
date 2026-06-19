@@ -1,6 +1,8 @@
 import { bytesToHex } from '@noble/hashes/utils'
 import { sha256 } from '@noble/hashes/sha256'
 import { getCryptoWorker } from '../crypto/workerClient'
+import { getSigner, isRemoteLogin, type NostrSigner } from './remoteSigner'
+import type { LoginMethod } from '../../store/authStore'
 
 // NIP-98 richiede base64 STANDARD (non base64url).
 // L'evento ha solo campi hex/numeri/ASCII — btoa() non ha problemi di charset.
@@ -30,12 +32,12 @@ export async function createNip98AuthEvent(
 export async function createNip98AuthEventNip07(
   url: string,
   method: string,
+  signer: NostrSigner,
   payloadHash?: string
 ): Promise<object> {
-  if (!window.nostr?.signEvent) throw new Error('Estensione NIP-07 non disponibile o non supporta signEvent')
   const tags: string[][] = [['u', url], ['method', method]]
   if (payloadHash) tags.push(['payload', payloadHash])
-  return await window.nostr.signEvent({
+  return await signer.signEvent({
     kind: 27235,
     content: '',
     created_at: Math.floor(Date.now() / 1000),
@@ -54,20 +56,21 @@ export async function uploadFile(
 
 export async function uploadFileNip07(
   file: File,
-  serverUrl: string
+  serverUrl: string,
+  signer: NostrSigner
 ): Promise<string> {
   const payloadHash = await filePayloadHash(file)
-  const authEvent = await createNip98AuthEventNip07(serverUrl, 'POST', payloadHash)
+  const authEvent = await createNip98AuthEventNip07(serverUrl, 'POST', signer, payloadHash)
   return _doUpload(file, serverUrl, authEvent)
 }
 
 export async function uploadFileAny(
   file: File,
   serverUrl: string,
-  loginMethod: 'generated' | 'nsec' | 'nip07'
+  loginMethod: LoginMethod
 ): Promise<string> {
-  if (loginMethod === 'nip07') {
-    return uploadFileNip07(file, serverUrl)
+  if (isRemoteLogin(loginMethod)) {
+    return uploadFileNip07(file, serverUrl, getSigner(loginMethod))
   }
   return uploadFile(file, serverUrl)
 }

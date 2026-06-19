@@ -7,6 +7,7 @@ import { useRelayStatusStore } from '../../store/relayStatusStore'
 import { useNotificationStore } from '../../store/notificationStore'
 import { NostrClient } from '../../lib/nostr/client'
 import { unwrapGiftWrapAny, createGiftWrapsAny } from '../../lib/nostr/nip17'
+import { getSigner, isRemoteLogin } from '../../lib/nostr/remoteSigner'
 import { decryptGroupMessage } from '../../lib/nostr/nip17Group'
 import { RelayMonitor } from '../../lib/nostr/relayMonitor'
 import {
@@ -359,8 +360,8 @@ export function ChatLayout() {
 
     if (hasKey) {
       client.setWorkerAuth()
-    } else if (loginMethod === 'nip07') {
-      client.enableNip07Auth()
+    } else if (isRemoteLogin(loginMethod ?? 'generated')) {
+      client.enableRemoteAuth(getSigner(loginMethod ?? 'generated'))
     }
 
     const monitor = new RelayMonitor(setStatus)
@@ -437,9 +438,9 @@ export function ChatLayout() {
       client.publishDmRelayList().catch(err =>
         console.warn('kind:10050 update failed:', err)
       )
-    } else if (loginMethod === 'nip07') {
-      client.publishDmRelayListNip07().catch(err =>
-        console.warn('kind:10050 (NIP-07) update failed:', err)
+    } else if (isRemoteLogin(loginMethod ?? 'generated')) {
+      client.publishDmRelayListRemote().catch(err =>
+        console.warn('kind:10050 (signer remoto) update failed:', err)
       )
     }
 

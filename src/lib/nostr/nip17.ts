@@ -4,6 +4,8 @@ import { getConversationKey, encrypt } from 'nostr-tools/nip44'
 import { hexToBytes } from '@noble/hashes/utils'
 import { schnorr } from '@noble/curves/secp256k1'
 import { getCryptoWorker } from '../crypto/workerClient'
+import { getSigner, isRemoteLogin, type NostrSigner } from './remoteSigner'
+import type { LoginMethod } from '../../store/authStore'
 
 // Fix SEC-1 (compat): verifica solo la firma Schnorr BIP340 sul seal.id dichiarato,
 // senza ricalcolare l'id localmente. verifyEvent() di nostr-tools ricalcola
@@ -132,21 +134,18 @@ export async function unwrapGiftWrap(
 // Unwrap con NIP-07 (loginMethod: "nip07") — usa window.nostr.nip44.decrypt
 // Il Gift Wrap è cifrato con chiave effimera → dobbiamo delegare la decrittazione all'estensione
 export async function unwrapGiftWrapNip07(
-  event: Event
+  event: Event,
+  signer: NostrSigner
 ): Promise<{ content: string; senderPubkey: string; createdAt: number; rumorId: string; replyToId?: string; groupId?: string }> {
-  if (!window.nostr?.nip44) {
-    throw new Error('Estensione NIP-07 non supporta NIP-44')
-  }
-
   // Step 1: decifra il Gift Wrap (kind:1059) — chiave effimera come pubkey mittente
-  const sealJson = await window.nostr.nip44.decrypt(event.pubkey, event.content)
+  const sealJson = await signer.nip44.decrypt(event.pubkey, event.content)
   const seal: Event = JSON.parse(sealJson)
 
   // Fix SEC-1: verifica firma Schnorr del Seal prima di fidarsi del mittente
   if (!verifySealSchnorr(seal)) throw new Error('Firma Seal non valida')
 
   // Step 2: decifra il Seal (kind:13) — pubkey del mittente reale
-  const rumorJson = await window.nostr.nip44.decrypt(seal.pubkey, seal.content)
+  const rumorJson = await signer.nip44.decrypt(seal.pubkey, seal.content)
   const rumor = JSON.parse(rumorJson)
 
   // Fix SEC-7: valida kind e coerenza pubkey; id condizionale (vedi unwrapGiftWrap).
@@ -176,19 +175,17 @@ export async function unwrapGiftWrapNip07(
 export async function createSingleGiftWrapNip07(
   rumorJson: string,
   recipientPubkeyHex: string,
+  signer: NostrSigner,
   extraTags: string[][] = []
 ): Promise<Event> {
-  if (!window.nostr?.nip44) {
-    throw new Error('Estensione NIP-07 non supporta NIP-44')
-  }
-  const sealContent = await window.nostr.nip44.encrypt(recipientPubkeyHex, rumorJson)
+  const sealContent = await signer.nip44.encrypt(recipientPubkeyHex, rumorJson)
   const sealTemplate = {
     kind: 13,
     content: sealContent,
     created_at: randomTimestamp(),
     tags: [] as string[][]
   }
-  const seal = await window.nostr!.signEvent(sealTemplate) as Event
+  const seal = await signer.signEvent(sealTemplate) as Event
   const ephemeralKey = generateSecretKey()
   const ephemeralConvKey = getConversationKey(ephemeralKey, recipientPubkeyHex)
   const wrapContent = encrypt(JSON.stringify(seal), ephemeralConvKey)
@@ -210,12 +207,9 @@ export async function createGiftWrapsNip07(
   content: string,
   senderPubkey: string,
   recipientPubkeyHex: string,
+  signer: NostrSigner,
   replyToId?: string
 ): Promise<{ toRecipient: Event; toSelf: Event; rumorId: string }> {
-  if (!window.nostr?.nip44) {
-    throw new Error('Estensione NIP-07 non supporta NIP-44 — aggiorna Alby o usa login con nsec')
-  }
-
   const tags: string[][] = [['p', recipientPubkeyHex]]
   if (replyToId) tags.push(['e', replyToId, '', 'reply'])
 
@@ -230,8 +224,8 @@ export async function createGiftWrapsNip07(
   const rumorJson = JSON.stringify(rumor)
 
   const [toRecipient, toSelf] = await Promise.all([
-    createSingleGiftWrapNip07(rumorJson, recipientPubkeyHex),
-    createSingleGiftWrapNip07(rumorJson, senderPubkey, [['intended', recipientPubkeyHex]])
+    createSingleGiftWrapNip07(rumorJson, recipientPubkeyHex, signer),
+    createSingleGiftWrapNip07(rumorJson, senderPubkey, signer, [['intended', recipientPubkeyHex]])
   ])
 
   return { toRecipient, toSelf, rumorId: rumor.id }
@@ -242,11 +236,11 @@ export async function createGiftWrapsAny(
   content: string,
   senderPubkey: string,
   recipientPubkeyHex: string,
-  loginMethod: 'generated' | 'nsec' | 'nip07',
+  loginMethod: LoginMethod,
   replyToId?: string
 ): Promise<{ toRecipient: Event; toSelf: Event; rumorId: string }> {
-  if (loginMethod === 'nip07') {
-    return createGiftWrapsNip07(content, senderPubkey, recipientPubkeyHex, replyToId)
+  if (isRemoteLogin(loginMethod)) {
+    return createGiftWrapsNip07(content, senderPubkey, recipientPubkeyHex, getSigner(loginMethod), replyToId)
   }
   return createGiftWraps(content, senderPubkey, recipientPubkeyHex, replyToId)
 }
@@ -254,10 +248,10 @@ export async function createGiftWrapsAny(
 // Entry point unificato: sceglie automaticamente il metodo in base al loginMethod
 export async function unwrapGiftWrapAny(
   event: Event,
-  loginMethod: 'generated' | 'nsec' | 'nip07'
+  loginMethod: LoginMethod
 ): Promise<{ content: string; senderPubkey: string; createdAt: number; rumorId: string; replyToId?: string; groupId?: string }> {
-  if (loginMethod === 'nip07') {
-    return unwrapGiftWrapNip07(event)
+  if (isRemoteLogin(loginMethod)) {
+    return unwrapGiftWrapNip07(event, getSigner(loginMethod))
   }
   return unwrapGiftWrap(event)
 }

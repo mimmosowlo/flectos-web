@@ -3,6 +3,7 @@ import type { Event, Filter, EventTemplate, VerifiedEvent } from 'nostr-tools'
 import type { AbstractRelay } from 'nostr-tools/abstract-relay'
 import { useDebugStore } from '../../store/debugStore'
 import { getCryptoWorker } from '../crypto/workerClient'
+import type { NostrSigner } from './remoteSigner'
 
 // Sessione 19: set fisso di "big relay" della rete Nostr.
 // Usato SIA per pubblicare kind:10050 SIA per sottoscrivere kind:1059,
@@ -22,13 +23,13 @@ export class NostrClient {
   private relays: string[]
 
   // NIP-42: true quando il login usa la chiave locale (Worker).
-  // Con login NIP-07 resta false: la firma AUTH è delegata a window.nostr.signEvent.
+  // Con login remoto resta false: la firma AUTH è delegata al signer.
   private useWorkerAuth = false
 
-  // Sessione 20 (BUG-20): true quando il login è NIP-07.
-  // Necessario perché con NIP-07 privkey è null ma l'AUTH NIP-42 va
-  // comunque eseguito — altrimenti damus/snort non servono i kind:1059.
-  private useNip07Auth = false
+  // Sessione 20 (BUG-20): signer remoto (estensione NIP-07 o bunker NIP-46) per
+  // i login senza privkey locale. Necessario perché l'AUTH NIP-42 va comunque
+  // eseguito — altrimenti damus/snort non servono i kind:1059.
+  private remoteSigner: NostrSigner | null = null
 
   // Fix SEC-13 (rev): dedup in-memory degli event.id già visti in questa
   // sessione. Sostituisce il vecchio rate limit hard a 30 eventi/s che
@@ -91,22 +92,22 @@ export class NostrClient {
   // Chiamare PRIMA di subscribeToMessages().
   setWorkerAuth() {
     this.useWorkerAuth = true
-    this.useNip07Auth = false
+    this.remoteSigner = null
   }
 
-  // Sessione 20 (BUG-20): attiva l'AUTH NIP-42 via estensione NIP-07.
-  // Con login NIP-07 non esiste una privkey in chiaro: setKeys() non è
-  // chiamabile, quindi prima di questo fix _registerAuth veniva saltato
-  // del tutto e i relay con AUTH (damus, snort) non consegnavano i
-  // kind:1059 → EOSE ricevuto, zero eventi. Chiamare PRIMA di
-  // subscribeToMessages() quando loginMethod === 'nip07'.
-  enableNip07Auth() {
-    this.useNip07Auth = true
+  // Sessione 20 (BUG-20): attiva l'AUTH NIP-42 via signer remoto (estensione
+  // NIP-07 o bunker NIP-46). Con questi login non esiste una privkey in chiaro:
+  // setKeys() non è chiamabile, quindi senza questo _registerAuth verrebbe
+  // saltato e i relay con AUTH (damus, snort) non consegnerebbero i kind:1059
+  // → EOSE ricevuto, zero eventi. Chiamare PRIMA di subscribeToMessages()
+  // quando il login è remoto (nip07 | nip46).
+  enableRemoteAuth(signer: NostrSigner) {
+    this.remoteSigner = signer
   }
 
   // True se è disponibile un qualsiasi metodo per firmare l'AUTH NIP-42.
   private _canAuth(): boolean {
-    return this.useWorkerAuth || this.useNip07Auth
+    return this.useWorkerAuth || this.remoteSigner !== null
   }
 
   // Sessione 19: unione tra relay utente e DISCOVERY_RELAYS, deduplicata.
@@ -122,11 +123,8 @@ export class NostrClient {
     if (this.useWorkerAuth) {
       return getCryptoWorker().signEvent(evt)
     }
-    if (this.useNip07Auth) {
-      if (!window.nostr?.signEvent) {
-        throw new Error('estensione NIP-07 non disponibile per firma AUTH')
-      }
-      return await window.nostr.signEvent(evt) as Event
+    if (this.remoteSigner) {
+      return await this.remoteSigner.signEvent(evt)
     }
     throw new Error('nessun metodo di firma AUTH disponibile')
   }
@@ -191,7 +189,7 @@ export class NostrClient {
     // Sessione 20 (BUG-20): registra nel pannello lo stato d'avvio.
     useDebugStore.getState().markSubStart(
       subRelays,
-      this.useWorkerAuth ? 'worker' : this.useNip07Auth ? 'nip07' : 'none'
+      this.useWorkerAuth ? 'worker' : this.remoteSigner ? 'nip07' : 'none'
     )
 
     // S31 FIX TIMING AUTH: registra _onauth su ogni relay PRIMA di subscribeMany.
@@ -371,22 +369,22 @@ export class NostrClient {
     }
   }
 
-  async publishDmRelayListNip07(retries = 3): Promise<void> {
-    if (!window.nostr?.signEvent) {
-      console.warn('publishDmRelayListNip07: estensione NIP-07 non disponibile')
+  async publishDmRelayListRemote(retries = 3): Promise<void> {
+    if (!this.remoteSigner) {
+      console.warn('publishDmRelayListRemote: signer remoto non disponibile')
       return
     }
     const tags = this.relays.map(url => ['relay', url])
     let event: Event
     try {
-      event = await window.nostr.signEvent({
+      event = await this.remoteSigner.signEvent({
         kind: 10050,
         content: '',
         created_at: Math.floor(Date.now() / 1000),
         tags
-      }) as Event
+      })
     } catch (e) {
-      console.warn('publishDmRelayListNip07: firma rifiutata dall\'estensione', e)
+      console.warn('publishDmRelayListRemote: firma rifiutata dal signer', e)
       return
     }
     const targets = this._allRelays()
@@ -402,7 +400,7 @@ export class NostrClient {
         }
         await new Promise(r => setTimeout(r, 3000 * (attempt + 1)))
       } catch {
-        if (attempt === retries - 1) { console.warn('publishDmRelayListNip07: tutti i tentativi falliti'); return }
+        if (attempt === retries - 1) { console.warn('publishDmRelayListRemote: tutti i tentativi falliti'); return }
         await new Promise(r => setTimeout(r, 3000 * (attempt + 1)))
       }
     }
