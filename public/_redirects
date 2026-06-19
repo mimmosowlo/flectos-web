@@ -1,0 +1,12 @@
+# Cloudflare Pages — regole valutate SOLO se nessun file statico corrisponde.
+# Un asset esistente (es. /assets/index-NEWHASH.js) viene servito direttamente
+# e non arriva mai qui.
+
+# Un chunk con hash mancante (deploy precedente) NON deve cadere nel fallback
+# SPA: deve restituire 404, non 200+index.html. Un 404 diventa un clean
+# "vite:preloadError" (gestito e silenziato in main.tsx), mentre un 200 con
+# corpo HTML viene parsato come JS da Safari → "SyntaxError: Unexpected EOF".
+/assets/*  /assets/:splat  404
+
+# Fallback SPA per le rotte client (/login, /group/join, deep link).
+/*  /index.html  200

@@ -74,10 +74,22 @@ window.addEventListener('unhandledrejection', (e) => {
   )
 })
 
-// Vite preload errors (chunk lazy-load fallito): preveniamo il throw globale
-// che altrimenti apparirebbe come "Errore globale" anziché come rejection gestita.
+// Vite preload errors (chunk lazy-load fallito): tipicamente accade quando un
+// deploy esce mentre la pagina è aperta — l'HTML in memoria punta a chunk con
+// hash ormai morti (il server risponde 404 grazie a public/_redirects, non più
+// 200+HTML → niente "SyntaxError: Unexpected EOF"). Preveniamo il throw globale
+// e ricarichiamo UNA volta: la navigation rivalida l'index.html (Cache-Control:
+// must-revalidate) e prende gli hash aggiornati. La guardia temporale evita
+// loop di reload se dopo il refresh il chunk continua a mancare.
 window.addEventListener('vite:preloadError', (e) => {
   e.preventDefault()
+  const RELOAD_GUARD = 'flectos-chunk-reload'
+  const last = Number(sessionStorage.getItem(RELOAD_GUARD) || 0)
+  // Se abbiamo già ricaricato negli ultimi 10s, il problema non è HTML stantio:
+  // non insistiamo (evitiamo il loop), il chunk resta semplicemente non renderizzato.
+  if (Date.now() - last < 10_000) return
+  sessionStorage.setItem(RELOAD_GUARD, String(Date.now()))
+  location.reload()
 })
 
 class ErrorBoundary extends React.Component<
