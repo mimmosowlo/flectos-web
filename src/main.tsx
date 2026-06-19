@@ -59,19 +59,25 @@ window.addEventListener('error', (e) => {
   // In quel caso il filename è fuorviante: mostriamo un avviso e usiamo lo stack.
   const isSafariDocUrlBug = e.filename === location.href || e.filename === location.origin + '/'
   const where = isSafariDocUrlBug
-    ? `(script — Safari riporta URL documento anziché file sorgente)\n${e.filename} : ${e.lineno}:${e.colno}`
+    ? `(Safari riporta URL documento — la fonte reale potrebbe essere un bundle JS)\n${e.filename} : ${e.lineno}:${e.colno}`
     : `${e.filename} : ${e.lineno}:${e.colno}`
   renderErrorScreen(
     'Errore globale',
-    `${e.message}\n${where}\n${e.error?.stack ?? ''}`
+    `${e.message}\n${where}\n${e.error?.stack ?? ''}\n\nUA: ${navigator.userAgent}`
   )
 })
 
 window.addEventListener('unhandledrejection', (e) => {
   renderErrorScreen(
     'Promise non gestita',
-    `${String(e.reason)}\n${e.reason?.stack ?? ''}`
+    `${String(e.reason)}\n${e.reason?.stack ?? ''}\n\nUA: ${navigator.userAgent}`
   )
+})
+
+// Vite preload errors (chunk lazy-load fallito): preveniamo il throw globale
+// che altrimenti apparirebbe come "Errore globale" anziché come rejection gestita.
+window.addEventListener('vite:preloadError', (e) => {
+  e.preventDefault()
 })
 
 class ErrorBoundary extends React.Component<
