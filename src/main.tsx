@@ -54,18 +54,63 @@ function renderErrorScreen(title: string, detail: string): void {
   document.body.appendChild(wrapper)
 }
 
-// Recupero da errori transitori di caricamento di un chunk JS. Su iOS Safari
-// un chunk può arrivare TRONCATO (stream Brotli/HTTP-2 interrotto su rete
-// mobile) → il parser del modulo arriva a fine file e lancia
-// "SyntaxError: Unexpected EOF". È transitorio: un semplice reload ri-scarica
-// il chunk integro. Ricarichiamo UNA sola volta per finestra (guardia temporale
-// condivisa) per non entrare in loop se il problema è invece deterministico.
-const CHUNK_RELOAD_GUARD = 'flectos-chunk-reload'
-function tryChunkReloadOnce(): boolean {
-  const last = Number(sessionStorage.getItem(CHUNK_RELOAD_GUARD) || 0)
-  if (Date.now() - last < 10_000) return false
-  sessionStorage.setItem(CHUNK_RELOAD_GUARD, String(Date.now()))
-  location.reload()
+// Recupero da "SyntaxError: Unexpected EOF" su un chunk JS. Due cause possibili,
+// entrambe gestite qui dalla PAGINA (l'entry chunk gira sempre — sta eseguendo
+// questo handler — quindi può ripararsi anche se un chunk SUCCESSIVO è rotto):
+//
+//  1) Chunk TRONCATO in transito (stream Brotli/HTTP-2 interrotto su rete
+//     mobile): transitorio, un reload ri-scarica il chunk integro.
+//  2) PWA con Service Worker VECCHIO ancora in controllo al rilancio: serve una
+//     voce di Cache Storage avvelenata (URL di asset → corpo HTML, dall'era
+//     pre-fix) tramite caches.match() PRIMA della rete, oppure fa routing
+//     sbagliato servendo index.html per /assets/*. Il nuovo SW (con guard+purga)
+//     si attiva troppo tardi. Qui bonifichiamo dalla pagina.
+//
+// Strategia a 2 stadi, max 2 tentativi in una finestra di 30s, poi mostriamo la
+// schermata (niente loop infinito):
+//   • 1° EOF → purga chirurgica delle voci /assets/* con content-type HTML, reload.
+//   • 2° EOF → deregistra i SW e svuota TUTTE le cache (uccide un SW mal-instradato), reload.
+const RECOVER_KEY = 'flectos-chunk-recover'
+const RECOVER_TS = 'flectos-chunk-recover-ts'
+
+async function purgePoisonedCacheEntries(): Promise<void> {
+  if (!('caches' in window)) return
+  const names = await caches.keys()
+  for (const name of names) {
+    const cache = await caches.open(name)
+    for (const req of await cache.keys()) {
+      if (!/\/assets\/.*\.(js|css|mjs)$/.test(new URL(req.url).pathname)) continue
+      const res = await cache.match(req)
+      if ((res?.headers.get('content-type') ?? '').includes('text/html')) await cache.delete(req)
+    }
+  }
+}
+
+async function nukeServiceWorkersAndCaches(): Promise<void> {
+  try {
+    if ('serviceWorker' in navigator) {
+      const regs = await navigator.serviceWorker.getRegistrations()
+      await Promise.all(regs.map(r => r.unregister().catch(() => {})))
+    }
+    if ('caches' in window) {
+      const names = await caches.keys()
+      await Promise.all(names.map(n => caches.delete(n)))
+    }
+  } catch { /* best-effort */ }
+}
+
+// Avvia il recupero. Ritorna true se sta gestendo l'errore (→ NON mostrare la
+// schermata); false se il budget di tentativi è esaurito (→ mostra la schermata).
+function tryRecoverFromChunkError(): boolean {
+  const now = Date.now()
+  const lastTs = Number(sessionStorage.getItem(RECOVER_TS) || 0)
+  let attempt = Number(sessionStorage.getItem(RECOVER_KEY) || 0)
+  if (now - lastTs > 30_000) attempt = 0 // finestra scaduta → ricomincia da capo
+  if (attempt >= 2) return false
+  sessionStorage.setItem(RECOVER_KEY, String(attempt + 1))
+  sessionStorage.setItem(RECOVER_TS, String(now))
+  const repair = attempt === 0 ? purgePoisonedCacheEntries() : nukeServiceWorkersAndCaches()
+  repair.catch(() => {}).finally(() => location.reload())
   return true
 }
 
@@ -92,7 +137,7 @@ window.addEventListener('error', (e) => {
     e.error instanceof SyntaxError ||
     /unexpected eof|unexpected end of (script|input|file)/i.test(e.message || '') ||
     (isSafariDocUrlBug && !e.error)
-  if (looksLikeTruncatedChunk && tryChunkReloadOnce()) return
+  if (looksLikeTruncatedChunk && tryRecoverFromChunkError()) return
 
   const where = isSafariDocUrlBug
     ? `(Safari riporta URL documento — la fonte reale potrebbe essere un bundle JS)\n${e.filename} : ${e.lineno}:${e.colno}`
@@ -115,9 +160,9 @@ window.addEventListener('unhandledrejection', (e) => {
     return
   }
 
-  // Chunk troncato anche via dynamic import() → reload una-tantum invece di morire.
+  // Chunk troncato/avvelenato anche via dynamic import() → recupero invece di morire.
   if ((reason instanceof SyntaxError || /unexpected eof|unexpected end of (script|input|file)/i.test(message)) &&
-      tryChunkReloadOnce()) {
+      tryRecoverFromChunkError()) {
     return
   }
 
@@ -136,8 +181,8 @@ window.addEventListener('unhandledrejection', (e) => {
 // loop di reload se dopo il refresh il chunk continua a mancare.
 window.addEventListener('vite:preloadError', (e) => {
   e.preventDefault()
-  // Stessa guardia condivisa del parse-error: un solo reload per finestra.
-  tryChunkReloadOnce()
+  // Stesso recupero a stadi del parse-error (purga cache avvelenata → reload).
+  tryRecoverFromChunkError()
 })
 
 class ErrorBoundary extends React.Component<
