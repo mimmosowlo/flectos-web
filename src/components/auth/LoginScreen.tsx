@@ -188,12 +188,18 @@ export function LoginScreen() {
   }
 
   return (
-    <div className="min-h-full flex items-center justify-center bg-surface dark:bg-amoled-bg p-4 relative">
+    // Root SCROLLABILE: #root ha overflow:hidden + 100dvh, quindi senza questo
+    // wrapper i contenuti alti (pannello QR nostrconnect) venivano tagliati e
+    // non scrollabili su iOS. overflow-y-auto + min-h-full centra i contenuti
+    // corti e fa scrollare quelli alti.
+    <div className="h-full overflow-y-auto bg-surface dark:bg-amoled-bg relative">
 
       {/* Toggle tema — accessibile pre-login */}
-      <div className="absolute top-4 right-4">
+      <div className="absolute top-4 right-4 z-10">
         <ThemeToggle />
       </div>
+
+      <div className="min-h-full flex items-center justify-center p-4">
 
       {/* Schermata backup nsec — appare dopo "Genera nuova identità" */}
       {pendingAuth ? (
@@ -351,23 +357,27 @@ export function LoginScreen() {
                 </button>
               ) : (
                 <div className="space-y-3 text-center">
+                  <p className="text-xs text-gray-500 dark:text-gray-400">
+                    Autorizza nel tuo signer. Sullo stesso telefono usa il pulsante; da un altro dispositivo inquadra il QR.
+                  </p>
+                  {/* Pulsante principale: su iOS stesso-device apre il signer via deep link */}
+                  <a
+                    href={nip46Uri}
+                    className="block w-full py-3 bg-primary text-white rounded-xl font-medium hover:bg-primary-light transition-colors"
+                  >
+                    Apri nel signer
+                  </a>
                   {nip46Qr && (
-                    <img src={nip46Qr} alt="QR nostrconnect" className="mx-auto rounded-lg bg-white p-2" />
-                  )}
-                  <div className="flex gap-2">
-                    <a
-                      href={nip46Uri}
-                      className="flex-1 py-2 bg-primary text-white rounded-lg text-sm font-medium hover:bg-primary-light transition-colors"
-                    >
-                      Apri nel signer
+                    <a href={nip46Uri} className="block">
+                      <img src={nip46Qr} alt="QR nostrconnect" className="mx-auto w-44 h-44 rounded-lg bg-white p-2" />
                     </a>
-                    <button
-                      onClick={() => navigator.clipboard.writeText(nip46Uri)}
-                      className="flex-1 py-2 bg-gray-100 dark:bg-amoled-elevated text-gray-700 dark:text-gray-300 rounded-lg text-sm font-medium hover:bg-gray-200 dark:hover:bg-amoled-muted transition-colors"
-                    >
-                      Copia codice
-                    </button>
-                  </div>
+                  )}
+                  <button
+                    onClick={() => navigator.clipboard.writeText(nip46Uri)}
+                    className="w-full py-2 bg-gray-100 dark:bg-amoled-elevated text-gray-700 dark:text-gray-300 rounded-lg text-sm font-medium hover:bg-gray-200 dark:hover:bg-amoled-muted transition-colors"
+                  >
+                    Copia codice
+                  </button>
                   <p className="text-xs text-gray-500 dark:text-gray-400 flex items-center gap-2 justify-center">
                     <span className="inline-block w-3 h-3 border-2 border-gray-400 border-t-transparent rounded-full animate-spin" />
                     In attesa del signer…
@@ -386,6 +396,7 @@ export function LoginScreen() {
           )}
         </div>
       )}
+      </div>
     </div>
   )
 }
