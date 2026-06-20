@@ -64,7 +64,7 @@ export function GroupJoinPage() {
       return
     }
 
-    if (loginMethod !== 'nip07' && !hasKey) return // attende il worker
+    if (!isRemoteLogin(loginMethod ?? 'generated') && !hasKey) return // attende il worker
 
     if (processingRef.current) return
     processingRef.current = true

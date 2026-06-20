@@ -4,6 +4,7 @@ import { useNotificationStore } from '../../store/notificationStore'
 import { useSettingsStore, DEFAULT_UPLOAD_SERVER } from '../../store/settingsStore'
 import { useNotifications } from '../../hooks/useNotifications'
 import { useAuthStore } from '../../store/authStore'
+import { isRemoteLogin } from '../../lib/nostr/remoteSigner'
 
 interface SettingsPanelProps {
   onClose: () => void
@@ -137,10 +138,10 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
                   onChange={setShowExternalAvatars}
                 />
               </div>
-              {loginMethod === 'nip07' && (
+              {isRemoteLogin(loginMethod ?? 'generated') && (
                 <div className="border-t border-gray-100 dark:border-amoled-border pt-4">
                   <p className="text-xs text-amber-600 dark:text-amber-400 leading-relaxed">
-                    ⚠️ Con NIP-07 la chiave privata non è accessibile all'app: i messaggi vengono salvati <strong>in chiaro</strong> nel browser. Per cifratura locale usa il login con nsec.
+                    ⚠️ Con un signer esterno (NIP-07 / NIP-46) la chiave privata non è accessibile all'app: i messaggi vengono salvati <strong>in chiaro</strong> nel browser. Per cifratura locale usa il login con nsec.
                   </p>
                 </div>
               )}

@@ -8,6 +8,7 @@ import { MessageBubble } from './MessageBubble'
 import { MessageInput } from './MessageInput'
 import { getMessagesByConversation, saveMessage, deleteMessageById } from '../../lib/db/database'
 import { createGiftWrapsAny } from '../../lib/nostr/nip17'
+import { isRemoteLogin } from '../../lib/nostr/remoteSigner'
 import { useProfile } from '../../hooks/useProfile'
 import { Avatar } from '../ui/Avatar'
 import { format, isSameDay } from 'date-fns'
@@ -153,7 +154,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
   }
 
   const sendToContact = async (text: string, targetPubkey: string, replyToId?: string) => {
-    if ((!hasKey && loginMethod !== 'nip07') || !nostrClient || !publicKey) return undefined
+    if ((!hasKey && !isRemoteLogin(loginMethod ?? 'generated')) || !nostrClient || !publicKey) return undefined
     const { toRecipient, toSelf, rumorId } = await createGiftWrapsAny(text, publicKey, targetPubkey, loginMethod, replyToId)
     await Promise.all([
       nostrClient.publish(toRecipient),
@@ -163,7 +164,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
   }
 
   const handleSend = async (text: string) => {
-    if ((!hasKey && loginMethod !== 'nip07') || !nostrClient || !publicKey) return
+    if ((!hasKey && !isRemoteLogin(loginMethod ?? 'generated')) || !nostrClient || !publicKey) return
     setSendError(null)
     setOptimisticText(text)
     const currentReplyTo = replyTo
@@ -215,7 +216,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
     mediaUrl: string,
     mediaType: 'image' | 'audio' | 'video' | 'file'
   ) => {
-    if ((!hasKey && loginMethod !== 'nip07') || !nostrClient || !publicKey) return
+    if ((!hasKey && !isRemoteLogin(loginMethod ?? 'generated')) || !nostrClient || !publicKey) return
     setSendError(null)
     const currentReplyTo = replyTo
     setReplyTo(null)
@@ -510,7 +511,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
       <MessageInput
         onSend={handleSend}
         onSendMedia={handleSendMedia}
-        disabled={!hasKey && loginMethod !== 'nip07'}
+        disabled={!hasKey && !isRemoteLogin(loginMethod ?? 'generated')}
         storageKey={contactPubkey}
         replyTo={replyTo}
         replyToSenderLabel={replyToSenderLabel}

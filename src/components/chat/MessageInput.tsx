@@ -2,6 +2,7 @@ import { useState, useRef, useEffect } from 'react'
 import { VoiceRecorder } from './VoiceRecorder'
 import { uploadFileAny } from '../../lib/nostr/nip96'
 import { useAuthStore } from '../../store/authStore'
+import { isRemoteLogin } from '../../lib/nostr/remoteSigner'
 import { useSettingsStore } from '../../store/settingsStore'
 import type { DecryptedMessage } from '../../types/nostr'
 
@@ -35,7 +36,7 @@ export function MessageInput({ onSend, onSendMedia, disabled, storageKey, replyT
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
-  const canUpload = loginMethod === 'nip07' || hasKey
+  const canUpload = isRemoteLogin(loginMethod ?? 'generated') || hasKey
 
   // Restore draft when conversation changes
   useEffect(() => {
