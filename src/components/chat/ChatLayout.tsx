@@ -110,7 +110,7 @@ export function ChatLayout() {
 
   // Aggiorna il ref ad ogni render — vede sempre lo state corrente
   onEventRef.current = async (event: Event) => {
-    if (!hasKey && loginMethod !== 'nip07') {
+    if (!hasKey && !isRemoteLogin(loginMethod ?? 'generated')) {
       console.warn('[onEvent] nessuna chiave disponibile — evento ignorato')
       return
     }
@@ -350,7 +350,7 @@ export function ChatLayout() {
 
     // BUG-25 FIX (S25): non aprire la subscription finché la chiave privata
     // non è disponibile per i login che la richiedono.
-    if (loginMethod !== 'nip07' && !hasKey) {
+    if (!isRemoteLogin(loginMethod ?? 'generated') && !hasKey) {
       console.debug('[ChatLayout] in attesa della chiave privata — subscription sospesa')
       return
     }
@@ -470,7 +470,7 @@ export function ChatLayout() {
     const RECONNECT_MS = 5 * 60 * 1000
     const id = setInterval(() => {
       if (!clientRef.current || !publicKey) return
-      if (loginMethod !== 'nip07' && !hasKey) return
+      if (!isRemoteLogin(loginMethod ?? 'generated') && !hasKey) return
       if (document.visibilityState !== 'visible') return // gestito da visibilitychange
 
       console.debug('[ChatLayout] reconnect periodico — riapertura subscription')
@@ -504,7 +504,7 @@ export function ChatLayout() {
     const handleVisibilityChange = () => {
       if (document.visibilityState !== 'visible') return
       if (!clientRef.current || !publicKey) return
-      if (loginMethod !== 'nip07' && !hasKey) return
+      if (!isRemoteLogin(loginMethod ?? 'generated') && !hasKey) return
 
       console.debug('[ChatLayout] foreground recovery — riapertura subscription')
       subRef.current?.close()
@@ -541,7 +541,7 @@ export function ChatLayout() {
   // Gestisce inviti da /group/join: apre un gruppo dopo navigazione o dopo login.
   // Il clientRef.current è già settato dall'effect di subscription (definito prima).
   useEffect(() => {
-    if (!publicKey || (loginMethod !== 'nip07' && !hasKey)) return
+    if (!publicKey || (!isRemoteLogin(loginMethod ?? 'generated') && !hasKey)) return
 
     const pendingOpen = sessionStorage.getItem('pendingOpenGroup')
     if (pendingOpen) {
