@@ -76,7 +76,12 @@ export async function connectBunker(input: string): Promise<string> {
   if (!bp) throw new Error('bunker:// o indirizzo NIP-05 non valido')
   const sk = generateSecretKey()
   const bunker = BunkerSigner.fromBunker(sk, bp, { onauth: openAuthUrl })
-  await bunker.connect()
+  // IMPORTANTE: connect() di nostr-tools NON passa i permessi → il signer poi
+  // chiede approvazione per OGNI firma (incl. i ~10 AUTH NIP-42 kind:22242 dei
+  // relay), che su iOS restano appesi nell'app del signer → i relay non
+  // agganciano. Inviamo connect CON la lista permessi: il signer concede tutto
+  // in un'unica approvazione e le firme successive non si bloccano più.
+  await bunker.sendRequest('connect', [bp.pubkey, bp.secret || '', PERMS.join(',')])
   const pubkey = await bunker.getPublicKey()
   activeBunker = bunker
   persist(sk, bunker.bp)
