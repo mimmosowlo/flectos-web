@@ -4,7 +4,7 @@ import { getConversationKey, encrypt } from 'nostr-tools/nip44'
 import { hexToBytes } from '@noble/hashes/utils'
 import { schnorr } from '@noble/curves/secp256k1'
 import { getCryptoWorker } from '../crypto/workerClient'
-import { getSigner, isRemoteLogin, ensureNip46Active, type NostrSigner } from './remoteSigner'
+import { getSigner, isRemoteLogin, getFreshNip46Signer, type NostrSigner } from './remoteSigner'
 import type { LoginMethod } from '../../store/authStore'
 
 // Fix SEC-1 (compat): verifica solo la firma Schnorr BIP340 sul seal.id dichiarato,
@@ -273,11 +273,7 @@ export async function createGiftWrapsAny(
 ): Promise<{ toRecipient: Event; toSelf: Event; rumorId: string }> {
   if (isRemoteLogin(loginMethod)) {
     if (loginMethod === 'nip46') {
-      // Assicura subscription attiva PRIMA di ottenere il signer: ensureNip46Active()
-      // può rimpiazzare activeBunker con un'istanza fresca, quindi getSigner() va
-      // chiamato DOPO per puntare alla nuova istanza.
-      await ensureNip46Active()
-      return createGiftWrapsNip46(content, senderPubkey, recipientPubkeyHex, getSigner(loginMethod), replyToId)
+      return createGiftWrapsNip46(content, senderPubkey, recipientPubkeyHex, await getFreshNip46Signer(), replyToId)
     }
     return createGiftWrapsNip07(content, senderPubkey, recipientPubkeyHex, getSigner(loginMethod), replyToId)
   }
