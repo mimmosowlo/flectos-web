@@ -115,6 +115,7 @@ export function LoginScreen() {
   const [nip46Uri, setNip46Uri] = useState<string | null>(null)
   const [nip46Qr, setNip46Qr] = useState<string | null>(null)
   const [nip46Waiting, setNip46Waiting] = useState(false)
+  const [copiedUri, setCopiedUri] = useState(false)
 
   const handleGenerate = () => {
     const kp = generateKeyPair()
@@ -164,6 +165,27 @@ export function LoginScreen() {
     } finally {
       setIsLoading(false)
     }
+  }
+
+  // Copia robusta: clipboard API con fallback execCommand (iOS/WebView dove
+  // navigator.clipboard può fallire silenziosamente) + feedback visivo.
+  const copyNip46Uri = async () => {
+    if (!nip46Uri) return
+    try {
+      await navigator.clipboard.writeText(nip46Uri)
+    } catch {
+      const ta = document.createElement('textarea')
+      ta.value = nip46Uri
+      ta.style.position = 'fixed'
+      ta.style.opacity = '0'
+      document.body.appendChild(ta)
+      ta.focus()
+      ta.select()
+      try { document.execCommand('copy') } catch { /* fallback non disponibile */ }
+      document.body.removeChild(ta)
+    }
+    setCopiedUri(true)
+    setTimeout(() => setCopiedUri(false), 2000)
   }
 
   // NIP-46 — flusso nostrconnect:// (flectos genera l'URI, il signer si collega).
@@ -373,11 +395,15 @@ export function LoginScreen() {
                     </a>
                   )}
                   <button
-                    onClick={() => navigator.clipboard.writeText(nip46Uri)}
+                    onClick={copyNip46Uri}
                     className="w-full py-2 bg-gray-100 dark:bg-amoled-elevated text-gray-700 dark:text-gray-300 rounded-lg text-sm font-medium hover:bg-gray-200 dark:hover:bg-amoled-muted transition-colors"
                   >
-                    Copia codice
+                    {copiedUri ? '✓ Copiato' : 'Copia codice'}
                   </button>
+                  {/* URL selezionabile: ultimo fallback se la copia non funziona */}
+                  <code className="block w-full bg-gray-50 dark:bg-amoled-elevated border border-gray-200 dark:border-amoled-border rounded-lg px-3 py-2 text-[10px] break-all text-gray-500 dark:text-gray-400 font-mono select-all text-left">
+                    {nip46Uri}
+                  </code>
                   <p className="text-xs text-gray-500 dark:text-gray-400 flex items-center gap-2 justify-center">
                     <span className="inline-block w-3 h-3 border-2 border-gray-400 border-t-transparent rounded-full animate-spin" />
                     In attesa del signer…

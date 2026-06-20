@@ -124,7 +124,17 @@ export class NostrClient {
       return getCryptoWorker().signEvent(evt)
     }
     if (this.remoteSigner) {
-      return await this.remoteSigner.signEvent(evt)
+      // Timeout difensivo: con un signer remoto (NIP-46) la firma è un round-trip
+      // al bunker. Se non risponde (es. approvazione mai concessa), senza limite
+      // l'handshake AUTH del relay resterebbe appeso per sempre. 20s è ampio per
+      // una firma già pre-autorizzata via connect-with-perms.
+      const signer = this.remoteSigner
+      return await Promise.race([
+        signer.signEvent(evt),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error('timeout firma AUTH dal signer remoto')), 20000)
+        ),
+      ])
     }
     throw new Error('nessun metodo di firma AUTH disponibile')
   }
