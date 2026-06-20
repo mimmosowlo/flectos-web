@@ -19,7 +19,9 @@ export function DebugPanel({ onClose }: Props) {
 
   const authMethodLabel =
     authMethod === 'privkey' ? 'Chiave importata'
+    : authMethod === 'worker' ? 'Worker (chiave locale)'
     : authMethod === 'nip07' ? 'Estensione NIP-07'
+    : authMethod === 'nip46' ? 'Signer remoto NIP-46'
     : 'Nessuno'
 
   return (

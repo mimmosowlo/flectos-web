@@ -4,7 +4,7 @@ import { getConversationKey, encrypt } from 'nostr-tools/nip44'
 import { hexToBytes } from '@noble/hashes/utils'
 import { schnorr } from '@noble/curves/secp256k1'
 import { getCryptoWorker } from '../crypto/workerClient'
-import { getSigner, isRemoteLogin, type NostrSigner } from './remoteSigner'
+import { getSigner, isRemoteLogin, ensureNip46Active, type NostrSigner } from './remoteSigner'
 import type { LoginMethod } from '../../store/authStore'
 
 // Fix SEC-1 (compat): verifica solo la firma Schnorr BIP340 sul seal.id dichiarato,
@@ -231,6 +231,38 @@ export async function createGiftWrapsNip07(
   return { toRecipient, toSelf, rumorId: rumor.id }
 }
 
+// Variante NIP-46 di createGiftWrapsNip07: crea i due Gift Wrap in SEQUENZA
+// (no Promise.all) per evitare conflitti sulla subscription del bunker relay.
+// Con Promise.all vengono lanciati 4 sendRequest concorrenti: il relay può
+// consegnare risposte fuori ordine o, se nel frattempo invia CLOSED, alcune
+// risposte possono arrivare prima che la nuova subscription sia attiva → hang.
+// Con l'approccio sequenziale c'è sempre un solo request in volo alla volta.
+async function createGiftWrapsNip46(
+  content: string,
+  senderPubkey: string,
+  recipientPubkeyHex: string,
+  signer: NostrSigner,
+  replyToId?: string
+): Promise<{ toRecipient: Event; toSelf: Event; rumorId: string }> {
+  const tags: string[][] = [['p', recipientPubkeyHex]]
+  if (replyToId) tags.push(['e', replyToId, '', 'reply'])
+
+  const rumorBase = {
+    kind: 14,
+    content,
+    created_at: Math.floor(Date.now() / 1000),
+    tags,
+    pubkey: senderPubkey
+  }
+  const rumor = { ...rumorBase, id: getEventHash(rumorBase) }
+  const rumorJson = JSON.stringify(rumor)
+
+  const toRecipient = await createSingleGiftWrapNip07(rumorJson, recipientPubkeyHex, signer)
+  const toSelf = await createSingleGiftWrapNip07(rumorJson, senderPubkey, signer, [['intended', recipientPubkeyHex]])
+
+  return { toRecipient, toSelf, rumorId: rumor.id }
+}
+
 // Entry point unificato invio: sceglie il metodo in base a loginMethod
 export async function createGiftWrapsAny(
   content: string,
@@ -240,6 +272,13 @@ export async function createGiftWrapsAny(
   replyToId?: string
 ): Promise<{ toRecipient: Event; toSelf: Event; rumorId: string }> {
   if (isRemoteLogin(loginMethod)) {
+    if (loginMethod === 'nip46') {
+      // Assicura subscription attiva PRIMA di ottenere il signer: ensureNip46Active()
+      // può rimpiazzare activeBunker con un'istanza fresca, quindi getSigner() va
+      // chiamato DOPO per puntare alla nuova istanza.
+      await ensureNip46Active()
+      return createGiftWrapsNip46(content, senderPubkey, recipientPubkeyHex, getSigner(loginMethod), replyToId)
+    }
     return createGiftWrapsNip07(content, senderPubkey, recipientPubkeyHex, getSigner(loginMethod), replyToId)
   }
   return createGiftWraps(content, senderPubkey, recipientPubkeyHex, replyToId)

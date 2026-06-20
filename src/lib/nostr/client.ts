@@ -30,6 +30,8 @@ export class NostrClient {
   // i login senza privkey locale. Necessario perché l'AUTH NIP-42 va comunque
   // eseguito — altrimenti damus/snort non servono i kind:1059.
   private remoteSigner: NostrSigner | null = null
+  // Distingue il tipo di signer remoto per la diagnostica (pannello Debug).
+  private remoteAuthMethod: 'nip07' | 'nip46' = 'nip07'
 
   // Fix SEC-13 (rev): dedup in-memory degli event.id già visti in questa
   // sessione. Sostituisce il vecchio rate limit hard a 30 eventi/s che
@@ -101,8 +103,9 @@ export class NostrClient {
   // saltato e i relay con AUTH (damus, snort) non consegnerebbero i kind:1059
   // → EOSE ricevuto, zero eventi. Chiamare PRIMA di subscribeToMessages()
   // quando il login è remoto (nip07 | nip46).
-  enableRemoteAuth(signer: NostrSigner) {
+  enableRemoteAuth(signer: NostrSigner, method: 'nip07' | 'nip46' = 'nip07') {
     this.remoteSigner = signer
+    this.remoteAuthMethod = method
   }
 
   // True se è disponibile un qualsiasi metodo per firmare l'AUTH NIP-42.
@@ -199,7 +202,7 @@ export class NostrClient {
     // Sessione 20 (BUG-20): registra nel pannello lo stato d'avvio.
     useDebugStore.getState().markSubStart(
       subRelays,
-      this.useWorkerAuth ? 'worker' : this.remoteSigner ? 'nip07' : 'none'
+      this.useWorkerAuth ? 'worker' : this.remoteSigner ? this.remoteAuthMethod : 'none'
     )
 
     // S31 FIX TIMING AUTH: registra _onauth su ogni relay PRIMA di subscribeMany.
