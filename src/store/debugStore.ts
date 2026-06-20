@@ -32,7 +32,7 @@ export interface RelayAuthInfo {
 
 // Sessione 20 (BUG-20): come l'AUTH NIP-42 può essere firmata.
 // 'none' = nessun metodo → i relay con NIP-42 non serviranno i kind:1059.
-export type AuthMethod = 'privkey' | 'worker' | 'nip07' | 'none'
+export type AuthMethod = 'privkey' | 'worker' | 'nip07' | 'nip46' | 'none'
 
 interface DebugStore {
   enabled: boolean
@@ -73,7 +73,9 @@ export const useDebugStore = create<DebugStore>((set, get) => ({
     })
     const label =
       method === 'privkey' ? 'chiave importata'
+      : method === 'worker' ? 'worker (chiave locale)'
       : method === 'nip07' ? 'estensione NIP-07'
+      : method === 'nip46' ? 'signer remoto NIP-46'
       : 'NESSUNO'
     get().log(`Subscription avviata — AUTH: ${label} — ${relayUrls.length} relay`)
   },

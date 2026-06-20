@@ -47,6 +47,21 @@ const PERMS = [
 
 let activeBunker: BunkerSigner | null = null
 
+// Timeout per ogni singola operazione NIP-46 (encrypt/sign). Senza questo,
+// se il bunker non risponde (es. CLOSED ricevuto sul relay tra un messaggio e
+// l'altro e la nuova subscription non si registra in tempo), la Promise resta
+// appesa per sempre bloccando la UI.
+const REQUEST_TIMEOUT_MS = 30_000
+
+async function withTimeout<T>(label: string, promise: Promise<T>): Promise<T> {
+  return Promise.race([
+    promise,
+    new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error(`NIP-46 timeout: ${label}`)), REQUEST_TIMEOUT_MS)
+    ),
+  ])
+}
+
 // Il bunker richiede approvazione esplicita: apriamo l'auth_url per l'utente.
 function openAuthUrl(url: string): void {
   window.open(url, '_blank', 'noopener,noreferrer')
@@ -62,10 +77,10 @@ function persist(clientSecretKey: Uint8Array, bp: BunkerPointer): void {
 function adapt(bunker: BunkerSigner): NostrSigner {
   return {
     getPublicKey: () => bunker.getPublicKey(),
-    signEvent: (t) => bunker.signEvent(t) as Promise<Event>,
+    signEvent: (t) => withTimeout('sign_event', bunker.signEvent(t) as Promise<Event>),
     nip44: {
-      encrypt: (pubkey, plaintext) => bunker.nip44Encrypt(pubkey, plaintext),
-      decrypt: (pubkey, ciphertext) => bunker.nip44Decrypt(pubkey, ciphertext),
+      encrypt: (pubkey, plaintext) => withTimeout('nip44_encrypt', bunker.nip44Encrypt(pubkey, plaintext)),
+      decrypt: (pubkey, ciphertext) => withTimeout('nip44_decrypt', bunker.nip44Decrypt(pubkey, ciphertext)),
     },
   }
 }
@@ -132,6 +147,45 @@ export function disconnectBunker(): void {
   activeBunker?.close().catch(() => {})
   activeBunker = null
   localStorage.removeItem(STORAGE_KEY)
+}
+
+// Verifica che la subscription NIP-46 sul relay sia ancora attiva e, se non lo è,
+// ricrea il BunkerSigner da zero con le credenziali persistite.
+//
+// Il problema: relay.nsec.app invia CLOSED dopo aver consegnato le risposte a un
+// batch di richieste. Quando ciò accade, BunkerSigner.subCloser viene azzerato.
+// Il sendRequest() successivo chiama setupSubscription() (async) e pubblica
+// l'evento quasi contemporaneamente: il relay potrebbe consegnare la risposta del
+// signer prima che il nuovo REQ sia registrato → risposta droppata → hang infinito.
+//
+// La soluzione: ricreare il BunkerSigner con una connessione WebSocket fresca.
+// fromBunker() chiama setupSubscription() internamente, poi il sendRequest('connect')
+// usa la stessa connessione → REQ arriva al relay garantitamente prima dell'EVENT
+// (entrambi aspettano la stessa WebSocket, ma la subscription è registrata prima
+// nel flusso microtask). Una volta che 'connect' risponde, la subscription è
+// provata attiva e i request NIP-44/sign successivi non possono droppare risposte.
+export async function ensureNip46Active(): Promise<void> {
+  if (!activeBunker) return
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  if ((activeBunker as any).subCloser) return   // subscription ancora viva
+
+  const raw = localStorage.getItem(STORAGE_KEY)
+  if (!raw) return
+  try {
+    const { clientSecretKey, bp } = JSON.parse(raw) as {
+      clientSecretKey: string
+      bp: BunkerPointer
+    }
+    const sk = hexToBytes(clientSecretKey)
+    const fresh = BunkerSigner.fromBunker(sk, bp, { onauth: openAuthUrl })
+    await withTimeout(
+      'reconnect_connect',
+      fresh.sendRequest('connect', [bp.pubkey, bp.secret || '', PERMS.join(',')])
+    )
+    activeBunker = fresh
+  } catch (err) {
+    console.warn('[NIP-46] reconnect fallito, riprovo sul prossimo invio:', err)
+  }
 }
 
 // Ritorna il signer attivo per i metodi di login "remoti" (chiave non locale).

@@ -361,7 +361,7 @@ export function ChatLayout() {
     if (hasKey) {
       client.setWorkerAuth()
     } else if (isRemoteLogin(loginMethod ?? 'generated')) {
-      client.enableRemoteAuth(getSigner(loginMethod ?? 'generated'))
+      client.enableRemoteAuth(getSigner(loginMethod ?? 'generated'), loginMethod === 'nip46' ? 'nip46' : 'nip07')
     }
 
     const monitor = new RelayMonitor(setStatus)
