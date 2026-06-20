@@ -149,43 +149,32 @@ export function disconnectBunker(): void {
   localStorage.removeItem(STORAGE_KEY)
 }
 
-// Verifica che la subscription NIP-46 sul relay sia ancora attiva e, se non lo è,
-// ricrea il BunkerSigner da zero con le credenziali persistite.
+// Crea un BunkerSigner fresco per ogni invio messaggio e lo "scalda" con connect.
 //
-// Il problema: relay.nsec.app invia CLOSED dopo aver consegnato le risposte a un
-// batch di richieste. Quando ciò accade, BunkerSigner.subCloser viene azzerato.
-// Il sendRequest() successivo chiama setupSubscription() (async) e pubblica
-// l'evento quasi contemporaneamente: il relay potrebbe consegnare la risposta del
-// signer prima che il nuovo REQ sia registrato → risposta droppata → hang infinito.
-//
-// La soluzione: ricreare il BunkerSigner con una connessione WebSocket fresca.
-// fromBunker() chiama setupSubscription() internamente, poi il sendRequest('connect')
-// usa la stessa connessione → REQ arriva al relay garantitamente prima dell'EVENT
-// (entrambi aspettano la stessa WebSocket, ma la subscription è registrata prima
-// nel flusso microtask). Una volta che 'connect' risponde, la subscription è
-// provata attiva e i request NIP-44/sign successivi non possono droppare risposte.
-export async function ensureNip46Active(): Promise<void> {
-  if (!activeBunker) return
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  if ((activeBunker as any).subCloser) return   // subscription ancora viva
-
+// Perché fresh + connect?
+// 1. Fresh: evita stati stantii (subscription CLOSED, WebSocket drop) sull'activeBunker
+//    tra un messaggio e l'altro. Su una nuova WebSocket la catena .then() di subscribe
+//    viene registrata PRIMA di quella di publish → REQ arriva al relay prima dell'EVENT.
+// 2. connect: nsec.app richiede che ogni nuova sessione WebSocket si presenti con
+//    connect prima di rispondere ad altre richieste (nip44_encrypt, sign_event, …).
+//    Senza connect, il bunker ignora le richieste o invia auth_url e il listener rimane
+//    in pending fino al timeout di 30 s. Il connect NON chiede re-approvazione se il
+//    clientPubkey è già approvato: nsec.app risponde immediatamente con ack.
+export async function getFreshNip46Signer(): Promise<NostrSigner> {
   const raw = localStorage.getItem(STORAGE_KEY)
-  if (!raw) return
-  try {
-    const { clientSecretKey, bp } = JSON.parse(raw) as {
-      clientSecretKey: string
-      bp: BunkerPointer
-    }
-    const sk = hexToBytes(clientSecretKey)
-    const fresh = BunkerSigner.fromBunker(sk, bp, { onauth: openAuthUrl })
-    await withTimeout(
-      'reconnect_connect',
-      fresh.sendRequest('connect', [bp.pubkey, bp.secret || '', PERMS.join(',')])
-    )
-    activeBunker = fresh
-  } catch (err) {
-    console.warn('[NIP-46] reconnect fallito, riprovo sul prossimo invio:', err)
+  if (!raw) throw new Error('Sessione NIP-46 non attiva — riaccedi')
+  const { clientSecretKey, bp } = JSON.parse(raw) as {
+    clientSecretKey: string
+    bp: BunkerPointer
   }
+  const sk = hexToBytes(clientSecretKey)
+  const fresh = BunkerSigner.fromBunker(sk, bp, { onauth: openAuthUrl })
+  // Warmup: invia connect per far riconoscere la sessione a nsec.app.
+  // sendRequest('connect', ...) non passa i permessi: sono già approvati dal login.
+  await withTimeout('connect', fresh.sendRequest('connect', [bp.pubkey, bp.secret || '']))
+  // Aggiorna activeBunker così le decrypt degli incoming usano un'istanza valida.
+  activeBunker = fresh
+  return adapt(fresh)
 }
 
 // Ritorna il signer attivo per i metodi di login "remoti" (chiave non locale).
