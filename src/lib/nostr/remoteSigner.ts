@@ -21,6 +21,7 @@ import { generateSecretKey, getPublicKey } from 'nostr-tools/pure'
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils'
 import type { Event, EventTemplate } from 'nostr-tools'
 import type { LoginMethod } from '../../store/authStore'
+import { useDebugStore } from '../../store/debugStore'
 
 // Interfaccia signer comune a NIP-07 (window.nostr) e NIP-46 (bunker remoto).
 export interface NostrSigner {
@@ -53,13 +54,19 @@ let activeBunker: BunkerSigner | null = null
 // appesa per sempre bloccando la UI.
 const REQUEST_TIMEOUT_MS = 30_000
 
+function nip46log(level: 'info' | 'error', text: string): void {
+  if (level === 'error') console.error(`[NIP-46] ${text}`)
+  else console.log(`[NIP-46] ${text}`)
+  useDebugStore.getState().logNip46(level, text)
+}
+
 async function withTimeout<T>(label: string, promise: Promise<T>): Promise<T> {
-  console.log(`[NIP-46] → ${label}`)
+  nip46log('info', `→ ${label}`)
   return Promise.race([
-    promise.then(r => { console.log(`[NIP-46] ✓ ${label}`); return r }),
+    promise.then(r => { nip46log('info', `✓ ${label}`); return r }),
     new Promise<never>((_, reject) =>
       setTimeout(() => {
-        console.error(`[NIP-46] ✗ TIMEOUT ${label} (${REQUEST_TIMEOUT_MS}ms)`)
+        nip46log('error', `✗ TIMEOUT ${label} (${REQUEST_TIMEOUT_MS}ms)`)
         reject(new Error(`NIP-46 timeout: ${label}`))
       }, REQUEST_TIMEOUT_MS)
     ),
@@ -68,7 +75,8 @@ async function withTimeout<T>(label: string, promise: Promise<T>): Promise<T> {
 
 // Il bunker richiede approvazione esplicita: apriamo l'auth_url per l'utente.
 function openAuthUrl(url: string): void {
-  console.error('[NIP-46] ⚠️ auth_url ricevuto (popup probabilmente bloccato):', url)
+  const safe = url.replace(/([?&]secret=[^&]*)/, '$1…').slice(0, 80)
+  nip46log('error', `⚠️ auth_url: ${safe}`)
   window.open(url, '_blank', 'noopener,noreferrer')
 }
 
@@ -173,12 +181,12 @@ export async function getFreshNip46Signer(): Promise<NostrSigner> {
     bp: BunkerPointer
   }
   const sk = hexToBytes(clientSecretKey)
-  console.log('[NIP-46] getFreshNip46Signer — bp.relays:', bp.relays, 'bp.secret:', bp.secret ? '[present]' : '[absent]')
+  nip46log('info', `getFreshNip46Signer — relay:${bp.relays[0] ?? '?'} secret:${bp.secret ? 'yes' : 'no'}`)
   const fresh = BunkerSigner.fromBunker(sk, bp, { onauth: openAuthUrl })
   // Warmup: invia connect per far riconoscere la sessione a nsec.app.
   // sendRequest('connect', ...) non passa i permessi: sono già approvati dal login.
   await withTimeout('connect', fresh.sendRequest('connect', [bp.pubkey, bp.secret || '']))
-  console.log('[NIP-46] connect warmup OK')
+  nip46log('info', 'connect warmup OK')
   // Aggiorna activeBunker così le decrypt degli incoming usano un'istanza valida.
   activeBunker = fresh
   return adapt(fresh)

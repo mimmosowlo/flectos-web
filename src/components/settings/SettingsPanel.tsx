@@ -5,6 +5,7 @@ import { useSettingsStore, DEFAULT_UPLOAD_SERVER } from '../../store/settingsSto
 import { useNotifications } from '../../hooks/useNotifications'
 import { useAuthStore } from '../../store/authStore'
 import { isRemoteLogin } from '../../lib/nostr/remoteSigner'
+import { useDebugStore } from '../../store/debugStore'
 
 interface SettingsPanelProps {
   onClose: () => void
@@ -37,6 +38,62 @@ function ToggleRow({ label, description, checked, onChange }: ToggleRowProps) {
         }`} />
       </div>
     </label>
+  )
+}
+
+function Nip46LogPanel() {
+  const { nip46Logs, clearNip46 } = useDebugStore()
+  const [copied, setCopied] = useState(false)
+
+  const copy = async () => {
+    const text = [...nip46Logs].reverse()
+      .map(l => `${new Date(l.ts * 1000).toLocaleTimeString()} [${l.level}] ${l.text}`)
+      .join('\n')
+    await navigator.clipboard.writeText(text)
+    setCopied(true)
+    setTimeout(() => setCopied(false), 2000)
+  }
+
+  return (
+    <div className="space-y-2">
+      <div className="flex gap-2">
+        <button
+          onClick={copy}
+          className="flex-1 py-1.5 rounded-xl bg-purple-700 hover:bg-purple-600 active:bg-purple-800 text-white text-sm font-medium transition-colors"
+        >
+          {copied ? 'Copiato!' : 'Copia log'}
+        </button>
+        <button
+          onClick={clearNip46}
+          className="flex-1 py-1.5 rounded-xl border border-gray-200 dark:border-amoled-border text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-amoled-elevated text-sm transition-colors"
+        >
+          Pulisci
+        </button>
+      </div>
+      <div className="max-h-52 overflow-y-auto bg-gray-50 dark:bg-amoled-elevated rounded-xl p-2 space-y-0.5">
+        {nip46Logs.length === 0 ? (
+          <p className="text-xs text-gray-400 dark:text-gray-600 text-center py-3">
+            Nessun log — invia un messaggio per catturare la traccia NIP-46
+          </p>
+        ) : (
+          nip46Logs.map((l, i) => (
+            <p
+              key={i}
+              className={`text-[11px] font-mono leading-relaxed ${
+                l.level === 'error'
+                  ? 'text-red-500 dark:text-red-400'
+                  : 'text-gray-600 dark:text-gray-400'
+              }`}
+            >
+              <span className="text-gray-400 dark:text-gray-600 mr-1">
+                {new Date(l.ts * 1000).toLocaleTimeString()}
+              </span>
+              {l.text}
+            </p>
+          ))
+        )}
+      </div>
+    </div>
   )
 }
 
@@ -193,6 +250,20 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
               </div>
             </div>
           </div>
+
+          {/* Sezione debug NIP-46: visibile solo con login bunker */}
+          {loginMethod === 'nip46' && (
+            <div className="border-t border-gray-100 dark:border-amoled-border pt-5">
+              <h3 className="text-xs font-semibold text-gray-400 dark:text-gray-600 uppercase tracking-wider mb-3">
+                🔍 Debug NIP-46
+              </h3>
+              <p className="text-xs text-gray-400 dark:text-gray-600 mb-3">
+                Log in tempo reale delle operazioni del signer. I più recenti in cima.
+                Invia un messaggio, poi copia la traccia qui sotto.
+              </p>
+              <Nip46LogPanel />
+            </div>
+          )}
 
         </div>
       </div>
