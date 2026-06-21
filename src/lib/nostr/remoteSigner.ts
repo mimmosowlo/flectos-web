@@ -54,16 +54,21 @@ let activeBunker: BunkerSigner | null = null
 const REQUEST_TIMEOUT_MS = 30_000
 
 async function withTimeout<T>(label: string, promise: Promise<T>): Promise<T> {
+  console.log(`[NIP-46] → ${label}`)
   return Promise.race([
-    promise,
+    promise.then(r => { console.log(`[NIP-46] ✓ ${label}`); return r }),
     new Promise<never>((_, reject) =>
-      setTimeout(() => reject(new Error(`NIP-46 timeout: ${label}`)), REQUEST_TIMEOUT_MS)
+      setTimeout(() => {
+        console.error(`[NIP-46] ✗ TIMEOUT ${label} (${REQUEST_TIMEOUT_MS}ms)`)
+        reject(new Error(`NIP-46 timeout: ${label}`))
+      }, REQUEST_TIMEOUT_MS)
     ),
   ])
 }
 
 // Il bunker richiede approvazione esplicita: apriamo l'auth_url per l'utente.
 function openAuthUrl(url: string): void {
+  console.error('[NIP-46] ⚠️ auth_url ricevuto (popup probabilmente bloccato):', url)
   window.open(url, '_blank', 'noopener,noreferrer')
 }
 
@@ -168,10 +173,12 @@ export async function getFreshNip46Signer(): Promise<NostrSigner> {
     bp: BunkerPointer
   }
   const sk = hexToBytes(clientSecretKey)
+  console.log('[NIP-46] getFreshNip46Signer — bp.relays:', bp.relays, 'bp.secret:', bp.secret ? '[present]' : '[absent]')
   const fresh = BunkerSigner.fromBunker(sk, bp, { onauth: openAuthUrl })
   // Warmup: invia connect per far riconoscere la sessione a nsec.app.
   // sendRequest('connect', ...) non passa i permessi: sono già approvati dal login.
   await withTimeout('connect', fresh.sendRequest('connect', [bp.pubkey, bp.secret || '']))
+  console.log('[NIP-46] connect warmup OK')
   // Aggiorna activeBunker così le decrypt degli incoming usano un'istanza valida.
   activeBunker = fresh
   return adapt(fresh)
