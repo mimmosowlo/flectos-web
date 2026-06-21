@@ -66,6 +66,8 @@ async function withTimeout<T>(label: string, promise: Promise<T>): Promise<T> {
   return Promise.race([
     promise.then(r => {
       clearTimeout(timer)
+      // Operazione completata: nsec.app ha risposto, l'auth è stata concessa.
+      useDebugStore.getState().setNip46AuthPending(false)
       nip46log('info', `✓ ${label}`)
       return r
     }),
@@ -82,6 +84,7 @@ async function withTimeout<T>(label: string, promise: Promise<T>): Promise<T> {
 function openAuthUrl(url: string): void {
   const safe = url.replace(/([?&]secret=[^&]*)/, '$1…').slice(0, 80)
   nip46log('error', `⚠️ auth_url: ${safe}`)
+  useDebugStore.getState().setNip46AuthPending(true)
   window.open(url, '_blank', 'noopener,noreferrer')
 }
 

@@ -16,10 +16,10 @@ function isValidRelayUrl(url: string): boolean {
 // e per copertura ampia. `nostr.wine` rimosso: AUTH challenge instabili e
 // re-fetch post-AUTH 0 eventi nei log → causa rumore senza valore aggiunto.
 const DEFAULT_RELAYS = [
-  'wss://relay.nostr.band',
   'wss://nos.lol',
   'wss://relay.primal.net',
   'wss://relay.damus.io',
+  'wss://relay.snort.social',
   'wss://relay.0xchat.com',
 ]
 
@@ -28,6 +28,7 @@ const DEFAULT_RELAYS = [
 const DEPRECATED_RELAYS = new Set<string>([
   'wss://nostr.wine',
   'wss://nostr.bans',
+  'wss://relay.nostr.band',
 ])
 
 interface RelayStore {
