@@ -20,13 +20,14 @@ const DEFAULT_RELAYS = [
   'wss://nos.lol',
   'wss://relay.primal.net',
   'wss://relay.damus.io',
-  'wss://relay.snort.social'
+  'wss://relay.0xchat.com',
 ]
 
 // Relay che, se trovati negli store persistiti precedenti a questa versione,
 // vanno rimossi una tantum (fonti di errori AUTH/timeout senza beneficio).
 const DEPRECATED_RELAYS = new Set<string>([
-  'wss://nostr.wine'
+  'wss://nostr.wine',
+  'wss://nostr.bans',
 ])
 
 interface RelayStore {
