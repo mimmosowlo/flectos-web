@@ -21,6 +21,12 @@ interface DebugLogEntry {
   text: string
 }
 
+export interface Nip46LogEntry {
+  ts: number
+  level: 'info' | 'error'
+  text: string
+}
+
 // Sessione 20 (BUG-20): stato AUTH NIP-42 di un singolo relay.
 export type AuthState = 'idle' | 'requested' | 'ok' | 'failed'
 
@@ -45,8 +51,11 @@ interface DebugStore {
   markEose: () => void
   markSubStart: (relayUrls: string[], method: AuthMethod) => void  // Sessione 20
   markAuth: (url: string, state: AuthState, error?: string) => void // Sessione 20
+  nip46Logs: Nip46LogEntry[]
   addEvent: (e: Omit<DebugEvent, 'phase'>) => void
   log: (text: string) => void
+  logNip46: (level: 'info' | 'error', text: string) => void
+  clearNip46: () => void
   clear: () => void
 }
 
@@ -54,6 +63,7 @@ export const useDebugStore = create<DebugStore>((set, get) => ({
   enabled: false,
   events: [],
   logs: [],
+  nip46Logs: [],
   eosePassed: false,
   authMethod: 'none',
   relays: [],
@@ -113,6 +123,16 @@ export const useDebugStore = create<DebugStore>((set, get) => ({
     set((s) => ({
       logs: [{ ts: Math.floor(Date.now() / 1000), text }, ...s.logs].slice(0, 100)
     })),
+
+  logNip46: (level, text) =>
+    set((s) => ({
+      nip46Logs: [
+        { ts: Math.floor(Date.now() / 1000), level, text },
+        ...s.nip46Logs,
+      ].slice(0, 100)
+    })),
+
+  clearNip46: () => set({ nip46Logs: [] }),
 
   clear: () =>
     set({ events: [], logs: [], eosePassed: false, relays: [], authMethod: 'none' }),
