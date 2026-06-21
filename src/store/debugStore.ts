@@ -52,9 +52,11 @@ interface DebugStore {
   markSubStart: (relayUrls: string[], method: AuthMethod) => void  // Sessione 20
   markAuth: (url: string, state: AuthState, error?: string) => void // Sessione 20
   nip46Logs: Nip46LogEntry[]
+  nip46AuthPending: boolean
   addEvent: (e: Omit<DebugEvent, 'phase'>) => void
   log: (text: string) => void
   logNip46: (level: 'info' | 'error', text: string) => void
+  setNip46AuthPending: (v: boolean) => void
   clearNip46: () => void
   clear: () => void
 }
@@ -64,6 +66,7 @@ export const useDebugStore = create<DebugStore>((set, get) => ({
   events: [],
   logs: [],
   nip46Logs: [],
+  nip46AuthPending: false,
   eosePassed: false,
   authMethod: 'none',
   relays: [],
@@ -132,7 +135,9 @@ export const useDebugStore = create<DebugStore>((set, get) => ({
       ].slice(0, 100)
     })),
 
-  clearNip46: () => set({ nip46Logs: [] }),
+  setNip46AuthPending: (v) => set({ nip46AuthPending: v }),
+
+  clearNip46: () => set({ nip46Logs: [], nip46AuthPending: false }),
 
   clear: () =>
     set({ events: [], logs: [], eosePassed: false, relays: [], authMethod: 'none' }),

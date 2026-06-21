@@ -9,6 +9,7 @@ import { MessageInput } from './MessageInput'
 import { getMessagesByConversation, saveMessage, deleteMessageById } from '../../lib/db/database'
 import { createGiftWrapsAny } from '../../lib/nostr/nip17'
 import { isRemoteLogin } from '../../lib/nostr/remoteSigner'
+import { useDebugStore } from '../../store/debugStore'
 import { useProfile } from '../../hooks/useProfile'
 import { Avatar } from '../ui/Avatar'
 import { format, isSameDay } from 'date-fns'
@@ -47,6 +48,7 @@ function DateSeparator({ timestamp }: { timestamp: number }) {
 
 export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCount = 0, scrollToMessageId, onScrollHandled }: Props) {
   const { publicKey, hasKey, loginMethod } = useAuthStore()
+  const nip46AuthPending = useDebugStore((s) => s.nip46AuthPending)
   const { messages, addMessage, upsertConversation, removeMessage, conversations } = useChatStore()
   const { getProfile } = useProfileStore()
   const { getNickname, setNickname } = useNicknameStore()
@@ -488,6 +490,14 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
           </button>
         )}
       </div>
+
+      {nip46AuthPending && loginMethod === 'nip46' && (
+        <div className="px-4 py-2 bg-amber-50 dark:bg-amber-950/40 border-t border-amber-200 dark:border-amber-900/50 shrink-0">
+          <p className="text-xs text-amber-700 dark:text-amber-400 leading-relaxed">
+            Apri <strong>nsec.app</strong> sul tuo dispositivo e autorizza l'operazione, poi riprova.
+          </p>
+        </div>
+      )}
 
       {sendError && (
         <div className="px-4 py-2 bg-red-50 dark:bg-red-950/50 border-t border-red-100 dark:border-red-900/50 shrink-0 flex items-center justify-between gap-2">
