@@ -9,6 +9,7 @@ import {
   exportToNsec
 } from '../../lib/crypto/keys'
 import { connectBunker, startNostrConnect } from '../../lib/nostr/remoteSigner'
+import { isPasskeySupported, listPasskeys, unlockWithPasskey } from '../../lib/auth/passkey'
 import { ThemeToggle } from '../ui/ThemeToggle'
 
 // Schermata intermedia che forza il salvataggio della nsec prima dell'accesso.
@@ -116,6 +117,22 @@ export function LoginScreen() {
   const [nip46Qr, setNip46Qr] = useState<string | null>(null)
   const [nip46Waiting, setNip46Waiting] = useState(false)
   const [copiedUri, setCopiedUri] = useState(false)
+  const [biometricLoading, setBiometricLoading] = useState(false)
+  const canBiometric = isPasskeySupported() && listPasskeys().length > 0
+
+  // Login a sessione fredda: sblocca una nsec protetta da passkey col biometrico.
+  const handleBiometricLogin = async () => {
+    setError('')
+    setBiometricLoading(true)
+    try {
+      const { pubkey, privkeyHex, loginMethod } = await unlockWithPasskey()
+      setAuth({ publicKey: pubkey, privateKey: privkeyHex, loginMethod })
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : 'Sblocco biometrico fallito')
+    } finally {
+      setBiometricLoading(false)
+    }
+  }
 
   const handleGenerate = () => {
     const kp = generateKeyPair()
@@ -238,6 +255,27 @@ export function LoginScreen() {
             <h1 className="text-2xl font-semibold text-gray-900 dark:text-gray-100">FLECTOS</h1>
             <p className="text-gray-500 dark:text-gray-500 text-sm mt-1">Messaggistica privata, nessun server centrale</p>
           </div>
+
+          {/* Sblocco biometrico — solo se c'è almeno una passkey registrata su questo device */}
+          {canBiometric && (
+            <div className="mb-6 space-y-3">
+              <button
+                onClick={handleBiometricLogin}
+                disabled={biometricLoading}
+                className="w-full py-3 bg-primary text-white rounded-xl font-medium hover:bg-primary-light transition-colors disabled:opacity-60 flex items-center justify-center gap-2"
+              >
+                {biometricLoading ? (
+                  <>
+                    <span className="inline-block w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                    Sblocco…
+                  </>
+                ) : (
+                  <>🔓 Sblocca con biometria</>
+                )}
+              </button>
+              <div className="text-center text-xs text-gray-400 dark:text-gray-600">oppure accedi con un altro metodo</div>
+            </div>
+          )}
 
           {/* Tab selector */}
           <div className="flex rounded-lg bg-gray-100 dark:bg-amoled-elevated p-1 mb-6 text-sm font-medium">

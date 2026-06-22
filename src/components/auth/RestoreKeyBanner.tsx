@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useAuthStore } from '../../store/authStore'
 import { nip19, getPublicKey } from 'nostr-tools'
 import { hexToBytes, bytesToHex } from '@noble/hashes/utils'
+import { hasPasskey, isPasskeySupported, unlockWithPasskey } from '../../lib/auth/passkey'
 
 function derivePublicKey(privkeyHex: string): string {
   return getPublicKey(hexToBytes(privkeyHex))
@@ -11,6 +12,23 @@ export function RestoreKeyBanner() {
   const { publicKey, loginMethod, restorePrivateKey, logout } = useAuthStore()
   const [input, setInput] = useState('')
   const [error, setError] = useState<string | null>(null)
+  const [unlocking, setUnlocking] = useState(false)
+
+  const canBiometric = isPasskeySupported() && hasPasskey(publicKey)
+
+  const handleBiometric = async () => {
+    setError(null)
+    setUnlocking(true)
+    try {
+      const { pubkey, privkeyHex } = await unlockWithPasskey()
+      if (pubkey !== publicKey) throw new Error("La passkey sblocca un'altra identità")
+      await restorePrivateKey(privkeyHex)
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : 'Sblocco biometrico fallito')
+    } finally {
+      setUnlocking(false)
+    }
+  }
 
   const handleRestore = () => {
     setError(null)
@@ -54,6 +72,26 @@ export function RestoreKeyBanner() {
             </p>
           </div>
         </div>
+
+        {canBiometric && (
+          <div className="space-y-2">
+            <button
+              onClick={handleBiometric}
+              disabled={unlocking}
+              className="w-full py-2.5 bg-purple-600 hover:bg-purple-700 disabled:opacity-50 text-white rounded-xl text-sm font-medium transition-colors flex items-center justify-center gap-2"
+            >
+              {unlocking ? (
+                <>
+                  <span className="inline-block w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                  Sblocco…
+                </>
+              ) : (
+                <>🔓 Sblocca con biometria</>
+              )}
+            </button>
+            <div className="text-center text-xs text-gray-400 dark:text-gray-600">oppure reinserisci la chiave</div>
+          </div>
+        )}
 
         <div className="space-y-2">
           <label className="text-xs font-medium text-gray-600 dark:text-gray-400 uppercase tracking-wide">
