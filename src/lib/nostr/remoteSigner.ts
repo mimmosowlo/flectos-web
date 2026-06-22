@@ -93,17 +93,21 @@ const PER_ATTEMPT_TIMEOUT_MS = 10_000
 // round-trip di fila.
 const MAX_ATTEMPTS = 3
 
-// Tentativi di "warm-up" prima di un invio (vedi ensureBunkerWarm).
-// relay.nsec.app impone NIP-42 AUTH: su una connessione fresca/ri-stabilita la REQ
-// della subscription corre contro l'AUTH challenge. Se la REQ perde la race il relay
-// chiude la sub con CLOSED "auth-required:" e (manca onauth lato subscription) non la
-// riapre → la risposta del bunker si perde. Invece di tirare il dado sulle operazioni
-// reali dell'invio (encrypt→sign→encrypt→sign: bastano una persa per far fallire tutto),
-// paghiamo il costo della race UNA volta su un round-trip a basso costo e garantito
-// (get_public_key). Quando risponde, il canale è caldo+autenticato e le operazioni del
-// send ci viaggiano sopra in sequenza in modo affidabile — come il burst di decrypt
-// subito dopo il connect.
-const WARMUP_ATTEMPTS = 4
+// Warm-up prima di un invio (vedi ensureBunkerWarm).
+//
+// I log lo provano: dopo ~45s di idle il canale del bunker muore SECCO — anche
+// get_public_key va in timeout, e 7 ri-subscription forzate in 70s non recuperano
+// nulla. Non è una race probabilistica: è la WebSocket verso relay.nsec.app diventata
+// zombie (TCP morto senza evento close), che né enablePing né enableReconnect né
+// forceResubscribe rianimano perché riusano lo stesso pool. L'UNICA cosa sempre
+// affidabile è il connect, che costruisce un POOL NUOVO. Quindi: un tentativo rapido
+// sul canale esistente, e se non risponde si ricostruisce pool+signer da zero.
+const WARM_TIMEOUT_MS = 8_000
+// Tentativi sul canale ESISTENTE prima di decidere che è morto e ricostruire.
+const WARM_QUICK_ATTEMPTS = 2
+// Tentativi sul canale APPENA RICOSTRUITO (connessione fresca: può servire un giro
+// per assorbire la race NIP-42 AUTH, come fa il connect iniziale).
+const WARM_REBUILD_ATTEMPTS = 3
 
 function nip46log(level: 'info' | 'error', text: string): void {
   if (level === 'error') console.error(`[NIP-46] ${text}`)
@@ -111,7 +115,7 @@ function nip46log(level: 'info' | 'error', text: string): void {
   useDebugStore.getState().logNip46(level, text)
 }
 
-async function withTimeout<T>(label: string, promise: Promise<T>): Promise<T> {
+async function withTimeout<T>(label: string, promise: Promise<T>, timeoutMs = PER_ATTEMPT_TIMEOUT_MS): Promise<T> {
   nip46log('info', `→ ${label}`)
   let timer: ReturnType<typeof setTimeout>
   return Promise.race([
@@ -124,9 +128,9 @@ async function withTimeout<T>(label: string, promise: Promise<T>): Promise<T> {
     }),
     new Promise<never>((_, reject) => {
       timer = setTimeout(() => {
-        nip46log('error', `✗ TIMEOUT ${label} (${PER_ATTEMPT_TIMEOUT_MS}ms)`)
+        nip46log('error', `✗ TIMEOUT ${label} (${timeoutMs}ms)`)
         reject(new Error(`NIP-46 timeout: ${label}`))
-      }, PER_ATTEMPT_TIMEOUT_MS)
+      }, timeoutMs)
     }),
   ])
 }
@@ -147,27 +151,64 @@ function forceResubscribe(bunker: BunkerSigner): void {
   internal.subCloser = undefined
 }
 
-// Porta il canale del bunker allo stato "caldo+autenticato" PRIMA dell'invio.
-// Forza un round-trip reale di get_public_key (azzerando cachedPubKey, altrimenti
-// BunkerSigner ritorna il valore in cache senza interrogare il bunker) e, se fallisce,
-// riapre la subscription e riprova: il primo tentativo a freddo autentica comunque il
-// relay, i successivi si riabbonano su un relay già autenticato e la sub regge.
-// Non lancia in caso di fallimento: l'invio viene tentato comunque (ha le sue retry).
-async function ensureBunkerWarm(bunker: BunkerSigner): Promise<void> {
+// Verifica che il canale risponda con un round-trip reale di get_public_key (azzera
+// cachedPubKey, altrimenti BunkerSigner ritorna dalla cache senza interrogare il bunker).
+// Tra un tentativo e l'altro riapre la subscription. Ritorna true se il bunker risponde.
+async function tryWarm(bunker: BunkerSigner, attempts: number): Promise<boolean> {
   const internal = bunker as unknown as { cachedPubKey?: string }
-  for (let attempt = 1; attempt <= WARMUP_ATTEMPTS; attempt++) {
+  for (let attempt = 1; attempt <= attempts; attempt++) {
     try {
       internal.cachedPubKey = undefined
-      await withTimeout('warmup get_public_key', bunker.getPublicKey())
-      return
+      await withTimeout('warmup get_public_key', bunker.getPublicKey(), WARM_TIMEOUT_MS)
+      return true
     } catch {
-      if (attempt < WARMUP_ATTEMPTS) {
-        nip46log('error', `↻ warmup: riapro la subscription e riprovo (${attempt + 1}/${WARMUP_ATTEMPTS})`)
-        forceResubscribe(bunker)
-      }
+      if (attempt < attempts) forceResubscribe(bunker)
     }
   }
-  nip46log('error', 'warmup non riuscito — provo comunque l\'invio')
+  return false
+}
+
+// Ricostruisce activeBunker con un POOL NUOVO (nuova WebSocket verso relay.nsec.app),
+// replicando il connect — l'unica operazione dimostrabilmente sempre affidabile.
+// Dopo idle la WS del pool diventa zombie e né reconnect né forceResubscribe la
+// rianimano: l'unico rimedio è buttare il pool e rifarlo da zero. Riusa la stessa
+// clientSecretKey salvata → noauth ha già il grant per quella key, niente nuovo prompt.
+// Distrugge esplicitamente il vecchio pool (BunkerSigner.close chiude solo la sub).
+async function rebuildActiveBunker(): Promise<BunkerSigner | null> {
+  const raw = localStorage.getItem(STORAGE_KEY)
+  if (!raw) return null
+  try {
+    const { clientSecretKey, bp } = JSON.parse(raw) as {
+      clientSecretKey: string
+      bp: BunkerPointer
+    }
+    const sk = hexToBytes(clientSecretKey)
+    const old = activeBunker
+    const bunker = BunkerSigner.fromBunker(sk, bp, { onauth: openAuthUrl, pool: makeBunkerPool(sk) })
+    activeBunker = bunker
+    try {
+      ;(old as unknown as { pool?: { destroy?: () => void } } | null)?.pool?.destroy?.()
+    } catch {
+      // pool già morto: ignora
+    }
+    return (await tryWarm(bunker, WARM_REBUILD_ATTEMPTS)) ? bunker : null
+  } catch {
+    return null
+  }
+}
+
+// Porta il canale allo stato "caldo+autenticato" PRIMA dell'invio. Prima prova rapida
+// sul canale esistente; se non risponde (zombie dopo idle) ricostruisce pool+signer da
+// zero. Non lancia: in caso di fallimento totale l'invio viene tentato comunque.
+async function ensureBunkerWarm(): Promise<void> {
+  if (!activeBunker) throw new Error('Sessione NIP-46 non attiva — riaccedi')
+  if (await tryWarm(activeBunker, WARM_QUICK_ATTEMPTS)) return
+  nip46log('error', 'canale NIP-46 non risponde — ricostruisco la connessione da zero (nuovo pool)')
+  if (await rebuildActiveBunker()) {
+    nip46log('info', 'connessione NIP-46 ricostruita')
+    return
+  }
+  nip46log('error', 'ricostruzione non riuscita — provo comunque l\'invio')
 }
 
 // Esegue un'operazione NIP-46 con timeout per-tentativo e retry (vedi MAX_ATTEMPTS).
@@ -297,9 +338,10 @@ export function disconnectBunker(): void {
 export async function getFreshNip46Signer(): Promise<NostrSigner> {
   if (!activeBunker) throw new Error('Sessione NIP-46 non attiva — riaccedi')
   nip46log('info', 'getFreshNip46Signer — using activeBunker')
-  // Scalda il canale (relay autenticato + subscription viva) PRIMA di restituire il
-  // signer, così le operazioni dell'invio non corrono contro la NIP-42 AUTH a freddo.
-  await ensureBunkerWarm(activeBunker)
+  // Scalda il canale PRIMA di restituire il signer; se è morto (zombie dopo idle)
+  // ensureBunkerWarm ricostruisce pool+signer e aggiorna activeBunker.
+  await ensureBunkerWarm()
+  if (!activeBunker) throw new Error('Sessione NIP-46 non attiva — riaccedi')
   return adapt(activeBunker)
 }
 
