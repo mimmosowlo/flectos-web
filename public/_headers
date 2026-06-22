@@ -27,3 +27,11 @@
   Cache-Control: public, max-age=0, must-revalidate
 /manifest.json
   Cache-Control: public, max-age=0, must-revalidate
+
+# NIP-05: il file nostr.json DEVE essere leggibile cross-origin, altrimenti i
+# client web (fetch dal browser) falliscono la verifica per CORS senza errore
+# visibile. Lo spec NIP-05 richiede esplicitamente Access-Control-Allow-Origin: *.
+/.well-known/nostr.json
+  Access-Control-Allow-Origin: *
+  Content-Type: application/json
+  Cache-Control: public, max-age=300

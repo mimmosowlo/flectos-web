@@ -1,9 +1,9 @@
 {
   "names": {
-    "_": "REPLACE_WITH_MAINTAINER_HEX_PUBKEY"
+    "_": "2aa4c1f671ef98c83362fc317e205ea5c73e0757b99147c7ff777abbcfae8baa"
   },
   "relays": {
-    "REPLACE_WITH_MAINTAINER_HEX_PUBKEY": [
+    "2aa4c1f671ef98c83362fc317e205ea5c73e0757b99147c7ff777abbcfae8baa": [
       "wss://nos.lol",
       "wss://relay.primal.net",
       "wss://relay.damus.io"
