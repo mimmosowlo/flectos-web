@@ -22,11 +22,24 @@
 
     <!-- SEO & descrizione -->
     <meta name="description" content="FLECTOS — Messaggistica privata cifrata su Nostr. Nessun server centrale, nessuna raccolta dati." />
+    <link rel="canonical" href="https://flectos.com/" />
 
     <!-- Open Graph (preview link su WhatsApp, Telegram, social) -->
     <meta property="og:title" content="FLECTOS" />
     <meta property="og:description" content="Messaggistica privata cifrata su Nostr. Nessun server centrale, nessuna raccolta dati." />
     <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://flectos.com/" />
+    <meta property="og:site_name" content="FLECTOS" />
+    <meta property="og:image" content="https://flectos.com/og-cover.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="FLECTOS — messaggistica privata cifrata su Nostr" />
+
+    <!-- Twitter Card -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="FLECTOS" />
+    <meta name="twitter:description" content="Messaggistica privata cifrata su Nostr. Nessun server centrale, nessuna raccolta dati." />
+    <meta name="twitter:image" content="https://flectos.com/og-cover.png" />
 
     <!-- PWA: manifest e theme color -->
     <link rel="manifest" href="/manifest.json" />
@@ -48,7 +61,15 @@
     <title>FLECTOS</title>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <noscript>
+        <div style="max-width: 32rem; margin: 4rem auto; padding: 2rem; text-align: center; color: #fff; background: #000; font-family: system-ui, sans-serif;">
+          <h1 style="color: #6B21A8;">FLECTOS</h1>
+          <p>Messaggistica privata cifrata su Nostr.</p>
+          <p>FLECTOS è una PWA: per cifrare i messaggi localmente sul tuo dispositivo servono JavaScript e Web Crypto API attivi. Abilita JavaScript e ricarica la pagina.</p>
+        </div>
+      </noscript>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
