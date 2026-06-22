@@ -7,15 +7,22 @@
 // biometrico → PRF → deriva AES → decifra la privkey → handoff al cryptoWorker.
 //
 // La chiave Nostr resta una nsec VERA (esportabile/portabile): la passkey è solo il
-// lucchetto biometrico locale. Niente signer remoto, niente relay — quindi nessun
-// problema di idle/affidabilità come con i bunker NIP-46.
+// lucchetto biometrico locale. Niente signer remoto → nessun problema di idle come NIP-46.
+//
+// MULTI-DISPOSITIVO (NIP-78): il blob cifrato vive in localStorage (per-device), ma la
+// passkey sincronizza (iCloud/Google). Per entrare da un NUOVO device pubblichiamo il blob
+// cifrato anche come evento Nostr kind 30078 (NIP-78), firmato con la nsec. Su un device
+// vergine: passkey discoverable → dall'assertion ricaviamo la pubkey (userHandle) + il
+// segreto PRF → scarichiamo l'evento dai relay → decifriamo. Il blob sui relay è inerte
+// senza il biometrico (ct cifrato con chiave derivata dal PRF).
 //
 // Supporto (verificato 2026): Safari iOS/macOS 18.4+ (iCloud Keychain), Chrome/Edge ≥128
 // (Windows Hello / Touch ID / Google Password Manager su Android). Il vero gate è il
 // supporto PRF a runtime: se manca, le funzioni lanciano un errore e l'app fa fallback.
 
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils'
-import { getPublicKey } from 'nostr-tools'
+import { getPublicKey, finalizeEvent, SimplePool } from 'nostr-tools'
+import { useRelayStore } from '../../store/relayStore'
 import type { LoginMethod } from '../../store/authStore'
 
 // Salt FISSO passato a prf.eval.first: deve essere identico a enroll e unlock per
@@ -23,6 +30,9 @@ import type { LoginMethod } from '../../store/authStore'
 const PRF_SALT = new TextEncoder().encode('flectos-nostr-key-prf-v1')
 const HKDF_INFO = new TextEncoder().encode('flectos-passkey-aes-gcm-v1')
 const STORAGE_PREFIX = 'flectos-passkey-'
+// NIP-78: kind 30078 (dati app, replaceable) + `d` tag che identifica il backup Flectos.
+const BACKUP_KIND = 30078
+const BACKUP_DTAG = 'flectos-passkey-backup-v1'
 
 interface PasskeyBlob {
   credentialId: string // base64
@@ -160,19 +170,70 @@ export async function enrollPasskey(
   const iv = randomBytes(12)
   const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, aesKey, new Uint8Array(hexToBytes(privkeyHex)))
 
-  writeBlob(pubkey, {
+  const blob: PasskeyBlob = {
     credentialId: abToB64(cred.rawId),
     iv: abToB64(iv),
     ct: abToB64(ct),
     loginMethod,
-  })
+  }
+  writeBlob(pubkey, blob)
+  // Backup multi-dispositivo (best-effort): se fallisce, lo sblocco locale funziona comunque.
+  await publishBackup(privkeyHex, blob)
 }
 
-// Esegue una get() WebAuthn e ritorna il segreto PRF + quale credenziale ha risposto
-// (undefined se annullata o PRF non supportato).
+// Pubblica il blob cifrato come evento NIP-78 (kind 30078) firmato con la nsec, così un
+// altro dispositivo con la passkey sincronizzata può recuperarlo. Best-effort: non lancia.
+// L'autore dell'evento deriva dalla privkey (finalizeEvent), quindi non serve la pubkey.
+async function publishBackup(privkeyHex: string, blob: PasskeyBlob): Promise<void> {
+  try {
+    const relays = useRelayStore.getState().relays
+    if (relays.length === 0) return
+    const evt = finalizeEvent(
+      {
+        kind: BACKUP_KIND,
+        created_at: Math.floor(Date.now() / 1000),
+        tags: [['d', BACKUP_DTAG]],
+        content: JSON.stringify(blob),
+      },
+      hexToBytes(privkeyHex)
+    )
+    const pool = new SimplePool()
+    try {
+      await Promise.any(pool.publish(relays, evt))
+    } finally {
+      pool.close(relays)
+    }
+  } catch {
+    console.warn('[passkey] backup NIP-78 non pubblicato — funziona solo lo sblocco locale')
+  }
+}
+
+// Recupera il blob di backup dai relay per una data identità (login da nuovo dispositivo).
+async function fetchBackup(pubkey: string): Promise<PasskeyBlob | null> {
+  const relays = useRelayStore.getState().relays
+  if (relays.length === 0) return null
+  const pool = new SimplePool()
+  try {
+    const evt = await pool.get(relays, {
+      kinds: [BACKUP_KIND],
+      authors: [pubkey],
+      '#d': [BACKUP_DTAG],
+    })
+    if (!evt) return null
+    return JSON.parse(evt.content) as PasskeyBlob
+  } catch {
+    return null
+  } finally {
+    pool.close(relays)
+  }
+}
+
+// Esegue una get() WebAuthn e ritorna il segreto PRF, quale credenziale ha risposto e lo
+// userHandle (= pubkey, impostato come user.id all'enroll). Con allowIds vuoto la get è
+// "discoverable": l'autenticatore mostra le passkey sincronizzate anche su un device vergine.
 async function getPrf(
   allowIds: BufferSource[]
-): Promise<{ prf: ArrayBuffer; credId: string } | undefined> {
+): Promise<{ prf: ArrayBuffer; credId: string; userHandle?: string } | undefined> {
   const assertion = (await navigator.credentials.get({
     publicKey: {
       challenge: randomBytes(32),
@@ -185,28 +246,34 @@ async function getPrf(
   if (!assertion) return undefined
   const prf = readPrf(assertion)
   if (!prf) return undefined
-  return { prf, credId: abToB64(assertion.rawId) }
+  const uh = (assertion.response as AuthenticatorAssertionResponse).userHandle
+  const userHandle = uh ? bytesToHex(new Uint8Array(uh)) : undefined
+  return { prf, credId: abToB64(assertion.rawId), userHandle }
 }
 
-// Sblocca una qualsiasi identità protetta da passkey (l'utente sceglie col biometrico).
-// Ritorna privkey + pubkey + loginMethod originale. Usato sia al login freddo sia nel
-// banner di ripristino (che poi verifica la corrispondenza con la pubkey attesa).
+// Sblocca una identità protetta da passkey (l'utente sceglie col biometrico).
+// Funziona sia sul device che l'ha creata (blob in locale) sia su un NUOVO device (blob
+// recuperato dai relay via NIP-78). Ritorna privkey + pubkey + loginMethod originale.
 export async function unlockWithPasskey(): Promise<{
   pubkey: string
   privkeyHex: string
   loginMethod: LoginMethod
 }> {
   if (!isPasskeySupported()) throw new Error(PRF_UNSUPPORTED)
-  const passkeys = listPasskeys()
-  if (passkeys.length === 0) throw new Error('Nessuna passkey registrata su questo dispositivo')
 
-  const got = await getPrf(passkeys.map((p) => b64ToBytes(p.credentialId)))
+  // Se ci sono passkey locali le passiamo come allowCredentials (più rapido/mirato);
+  // altrimenti get discoverable (allowCredentials vuoto) → mostra le passkey sincronizzate.
+  const local = listPasskeys()
+  const got = await getPrf(local.map((p) => b64ToBytes(p.credentialId)))
   if (!got) throw new Error(PRF_UNSUPPORTED)
 
-  // Individua il blob corrispondente alla credenziale che ha risposto.
-  const match = passkeys.find((p) => p.credentialId === got.credId) ?? passkeys[0]
-  const blob = readBlob(match.pubkey)
-  if (!blob) throw new Error('Passkey non più valida — registrala di nuovo')
+  // Identità: dallo userHandle (cross-device) o dalla credenziale locale che ha risposto.
+  const pubkey = got.userHandle ?? local.find((p) => p.credentialId === got.credId)?.pubkey
+  if (!pubkey) throw new Error("Impossibile determinare l'identità della passkey")
+
+  // Blob cifrato: prima locale, poi (nuovo device) dai relay via NIP-78.
+  const blob = readBlob(pubkey) ?? (await fetchBackup(pubkey))
+  if (!blob) throw new Error('Backup della chiave non trovato — registra di nuovo la passkey')
 
   const aesKey = await deriveAesKey(got.prf)
   const plain = await crypto.subtle.decrypt(
@@ -217,8 +284,10 @@ export async function unlockWithPasskey(): Promise<{
   const privkeyHex = bytesToHex(new Uint8Array(plain))
 
   // Coerenza: la chiave decifrata deve generare la pubkey attesa.
-  const derived = getPublicKey(hexToBytes(privkeyHex))
-  if (derived !== match.pubkey) throw new Error('Chiave decifrata incoerente')
+  if (getPublicKey(hexToBytes(privkeyHex)) !== pubkey) throw new Error('Chiave decifrata incoerente')
 
-  return { pubkey: match.pubkey, privkeyHex, loginMethod: blob.loginMethod }
+  // Cache locale: i prossimi sblocchi su questo device non rifanno il fetch dai relay.
+  writeBlob(pubkey, blob)
+
+  return { pubkey, privkeyHex, loginMethod: blob.loginMethod }
 }
