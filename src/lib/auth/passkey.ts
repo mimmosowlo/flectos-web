@@ -127,8 +127,12 @@ function readPrf(cred: PublicKeyCredential): ArrayBuffer | undefined {
   return ext?.prf?.results?.first as ArrayBuffer | undefined
 }
 
+// NB: non è (più) una questione di versione. Su iOS/iPadOS aggiornati il PRF c'è, ma
+// SOLO con la passkey locale di iCloud Keychain. Se l'utente sceglie "usa un altro
+// dispositivo" (QR/hybrid) o una chiave esterna, il PRF non viene restituito → questo
+// errore. La passkey va creata/usata sul dispositivo stesso (sincronizzata via iCloud).
 const PRF_UNSUPPORTED =
-  'Questo dispositivo/browser non supporta lo sblocco biometrico (serve iOS/macOS 18.4+ o Chrome/Edge ≥128).'
+  'Sblocco biometrico non disponibile qui: usa la passkey salvata su QUESTO dispositivo (non "altro dispositivo"/QR né chiavi esterne). In alternativa accedi con la nsec.'
 
 // Registra una passkey che protegge `privkeyHex` per l'identità `pubkey`.
 export async function enrollPasskey(
@@ -152,7 +156,13 @@ export async function enrollPasskey(
         { type: 'public-key', alg: -257 }, // RS256
       ],
       authenticatorSelection: {
-        residentKey: 'preferred', // discoverable → sblocco anche a sessione fredda
+        // 'platform' OBBLIGATORIO: su iOS il PRF è restituito SOLO dall'autenticatore di
+        // piattaforma (iCloud Keychain/Face ID). Senza, iOS può offrire chiave esterna o
+        // "usa un altro dispositivo" (hybrid/QR) → quei percorsi NON restituiscono il PRF
+        // → enroll fallito. Forzando platform creiamo una passkey iCloud con PRF, che poi
+        // sincronizza sui device dello stesso Apple ID.
+        authenticatorAttachment: 'platform',
+        residentKey: 'required', // discoverable → login cross-device e a sessione fredda
         userVerification: 'required', // forza il biometrico
       },
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
