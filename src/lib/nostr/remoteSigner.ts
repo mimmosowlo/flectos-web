@@ -70,44 +70,28 @@ const PERMS = [
 
 let activeBunker: BunkerSigner | null = null
 
-// Timeout per OGNI tentativo di operazione NIP-46 (non per l'intera operazione).
-// Se il bunker non risponde entro questo tempo, il tentativo fallisce e
-// withRetry ne fa partire un altro (vedi sotto).
+// Timeout per ogni operazione NIP-46 reale (sign/encrypt/decrypt).
 const PER_ATTEMPT_TIMEOUT_MS = 10_000
 
-// Numero di tentativi per ogni operazione NIP-46.
-//
-// PERCHÉ il retry — e non solo il timeout:
-// BunkerSigner.setupSubscription() (nostr-tools 2.23.5) NON passa onauth alla
-// pool.subscribe. Quindi quando relay.nsec.app chiude la subscription del canale
-// con CLOSED "auth-required:" (succede quando la REQ parte prima che la NIP-42
-// AUTH sia completata su una connessione fresca/riconnessa), il pool NON la
-// riapre: la sub muore e subCloser=void 0. automaticallyAuth autentica il relay
-// (così la publish passa) ma la risposta del bunker arriva a una subscription che
-// non esiste più → timeout.
-//
-// Il primo tentativo "a freddo" perde la risposta MA autentica il relay; tra un
-// tentativo e l'altro forziamo la ri-subscription (forceResubscribe) così il
-// tentativo successivo si abbona su un relay già autenticato e la sub regge —
-// esattamente il modo in cui il connect iniziale si auto-guarisce facendo più
-// round-trip di fila.
-const MAX_ATTEMPTS = 3
-
-// Warm-up prima di un invio (vedi ensureBunkerWarm).
+// Modello di recovery (vedi ensureHealthy / withRecovery).
 //
 // I log lo provano: dopo ~45s di idle il canale del bunker muore SECCO — anche
-// get_public_key va in timeout, e 7 ri-subscription forzate in 70s non recuperano
-// nulla. Non è una race probabilistica: è la WebSocket verso relay.nsec.app diventata
-// zombie (TCP morto senza evento close), che né enablePing né enableReconnect né
-// forceResubscribe rianimano perché riusano lo stesso pool. L'UNICA cosa sempre
-// affidabile è il connect, che costruisce un POOL NUOVO. Quindi: un tentativo rapido
-// sul canale esistente, e se non risponde si ricostruisce pool+signer da zero.
-const WARM_TIMEOUT_MS = 8_000
-// Tentativi sul canale ESISTENTE prima di decidere che è morto e ricostruire.
-const WARM_QUICK_ATTEMPTS = 2
-// Tentativi sul canale APPENA RICOSTRUITO (connessione fresca: può servire un giro
-// per assorbire la race NIP-42 AUTH, come fa il connect iniziale).
+// get_public_key va in timeout. Non è una race probabilistica: è la WebSocket verso
+// relay.nsec.app diventata zombie (TCP morto senza evento close), che né enablePing né
+// enableReconnect rianimano perché riusano lo stesso pool. L'UNICA cosa sempre affidabile
+// è il connect, che costruisce un POOL NUOVO → quindi ricostruiamo pool+signer da zero.
+//
+// MA: invio e ricezione lanciano molte operazioni CONCORRENTI sullo stesso bunker. Se
+// ognuna ricostruisce/riabbona per conto suo si sabotano a vicenda (i log #4 lo mostrano:
+// retry concorrenti distruggevano la sub del pool appena ricostruito). Quindi la recovery
+// è SERIALIZZATA: una sola ricostruzione condivisa (healthPromise) che tutte aspettano.
+const HEALTH_TIMEOUT_MS = 7_000
+// Tentativi di get_public_key sul pool APPENA ricostruito (la connessione fresca può
+// perdere un giro per la race NIP-42 AUTH; il sendRequest successivo si ri-abbona da solo).
 const WARM_REBUILD_ATTEMPTS = 3
+// Finestra entro cui il canale è considerato "sano" senza ri-verificare, per non fare un
+// healthcheck a ogni singola operazione di un invio/burst.
+const HEALTHY_TTL_MS = 2_500
 
 function nip46log(level: 'info' | 'error', text: string): void {
   if (level === 'error') console.error(`[NIP-46] ${text}`)
@@ -135,48 +119,40 @@ async function withTimeout<T>(label: string, promise: Promise<T>, timeoutMs = PE
   ])
 }
 
-// Forza la chiusura della subscription del canale NIP-46 così che il prossimo
-// sendRequest la ricrei (BunkerSigner: `if (!this.subCloser) this.setupSubscription()`).
-// Necessario tra un retry e l'altro: la sub potrebbe essere morta per auth-required
-// (subCloser=void 0) oppure stantia su una WS caduta silenziosamente (subCloser
-// ancora truthy). Azzerando subCloser garantiamo una ri-subscription pulita su un
-// relay nel frattempo autenticato da automaticallyAuth.
-function forceResubscribe(bunker: BunkerSigner): void {
-  const internal = bunker as unknown as { subCloser?: { close: () => void } }
-  try {
-    internal.subCloser?.close()
-  } catch {
-    // WS già morta: la CLOSE non parte, ma azzeriamo comunque subCloser sotto.
-  }
-  internal.subCloser = undefined
+// Bunker corrente. Le operazioni lo leggono DINAMICAMENTE: dopo una ricostruzione usano
+// subito il pool nuovo, senza catturare un'istanza stantia in una closure.
+function currentBunker(): BunkerSigner {
+  if (!activeBunker) throw new Error('Sessione NIP-46 non attiva — riaccedi')
+  return activeBunker
 }
 
-// Verifica che il canale risponda con un round-trip reale di get_public_key (azzera
+// Round-trip reale di get_public_key per verificare che il canale risponda (azzera
 // cachedPubKey, altrimenti BunkerSigner ritorna dalla cache senza interrogare il bunker).
-// Tra un tentativo e l'altro riapre la subscription. Ritorna true se il bunker risponde.
+// NIENTE forceResubscribe qui: mutare subCloser mentre altre operazioni concorrenti usano
+// lo stesso bunker scatenava il sabotaggio reciproco. Su un pool fresco basta riprovare:
+// BunkerSigner.sendRequest si ri-abbona da solo se la sub è caduta.
 async function tryWarm(bunker: BunkerSigner, attempts: number): Promise<boolean> {
   const internal = bunker as unknown as { cachedPubKey?: string }
   for (let attempt = 1; attempt <= attempts; attempt++) {
     try {
       internal.cachedPubKey = undefined
-      await withTimeout('warmup get_public_key', bunker.getPublicKey(), WARM_TIMEOUT_MS)
+      await withTimeout('healthcheck get_public_key', bunker.getPublicKey(), HEALTH_TIMEOUT_MS)
       return true
     } catch {
-      if (attempt < attempts) forceResubscribe(bunker)
+      // riprova senza toccare la subscription
     }
   }
   return false
 }
 
 // Ricostruisce activeBunker con un POOL NUOVO (nuova WebSocket verso relay.nsec.app),
-// replicando il connect — l'unica operazione dimostrabilmente sempre affidabile.
-// Dopo idle la WS del pool diventa zombie e né reconnect né forceResubscribe la
-// rianimano: l'unico rimedio è buttare il pool e rifarlo da zero. Riusa la stessa
+// replicando il connect — l'unica operazione dimostrabilmente sempre affidabile. Riusa la
 // clientSecretKey salvata → noauth ha già il grant per quella key, niente nuovo prompt.
-// Distrugge esplicitamente il vecchio pool (BunkerSigner.close chiude solo la sub).
-async function rebuildActiveBunker(): Promise<BunkerSigner | null> {
+// Distrugge il vecchio pool zombie (BunkerSigner.close chiude solo la sub, non il pool).
+// Chiamata SOLO dentro ensureHealthy → mai concorrente con sé stessa.
+async function rebuildActiveBunker(): Promise<boolean> {
   const raw = localStorage.getItem(STORAGE_KEY)
-  if (!raw) return null
+  if (!raw) return false
   try {
     const { clientSecretKey, bp } = JSON.parse(raw) as {
       clientSecretKey: string
@@ -191,43 +167,47 @@ async function rebuildActiveBunker(): Promise<BunkerSigner | null> {
     } catch {
       // pool già morto: ignora
     }
-    return (await tryWarm(bunker, WARM_REBUILD_ATTEMPTS)) ? bunker : null
+    return await tryWarm(bunker, WARM_REBUILD_ATTEMPTS)
   } catch {
-    return null
+    return false
   }
 }
 
-// Porta il canale allo stato "caldo+autenticato" PRIMA dell'invio. Prima prova rapida
-// sul canale esistente; se non risponde (zombie dopo idle) ricostruisce pool+signer da
-// zero. Non lancia: in caso di fallimento totale l'invio viene tentato comunque.
-async function ensureBunkerWarm(): Promise<void> {
-  if (!activeBunker) throw new Error('Sessione NIP-46 non attiva — riaccedi')
-  if (await tryWarm(activeBunker, WARM_QUICK_ATTEMPTS)) return
-  nip46log('error', 'canale NIP-46 non risponde — ricostruisco la connessione da zero (nuovo pool)')
-  if (await rebuildActiveBunker()) {
-    nip46log('info', 'connessione NIP-46 ricostruita')
-    return
-  }
-  nip46log('error', 'ricostruzione non riuscita — provo comunque l\'invio')
+// Salute condivisa del canale. UNA sola riconnessione alla volta: tutte le operazioni
+// concorrenti (invio E ricezione) aspettano la stessa Promise invece di ricostruire
+// ognuna per conto suo — questo elimina il sabotaggio reciproco dei log #4.
+let healthPromise: Promise<boolean> | null = null
+let lastHealthyAt = 0
+function markHealthy(): void { lastHealthyAt = Date.now() }
+
+async function ensureHealthy(): Promise<boolean> {
+  if (Date.now() - lastHealthyAt < HEALTHY_TTL_MS) return true
+  if (healthPromise) return healthPromise
+  healthPromise = (async () => {
+    if (await tryWarm(currentBunker(), 1)) { markHealthy(); return true }
+    nip46log('error', 'canale NIP-46 non risponde — ricostruisco la connessione da zero (nuovo pool)')
+    const ok = await rebuildActiveBunker()
+    if (ok) { markHealthy(); nip46log('info', 'connessione NIP-46 ricostruita') }
+    else nip46log('error', 'ricostruzione non riuscita')
+    return ok
+  })().finally(() => { healthPromise = null })
+  return healthPromise
 }
 
-// Esegue un'operazione NIP-46 con timeout per-tentativo e retry (vedi MAX_ATTEMPTS).
-// `op` DEVE creare una Promise nuova a ogni chiamata (es. () => bunker.nip44Encrypt(...)),
-// perché è la chiamata stessa a (ri)abbonare e ri-pubblicare la richiesta.
-async function withRetry<T>(label: string, op: () => Promise<T>): Promise<T> {
-  let lastErr: unknown
-  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
-    try {
-      return await withTimeout(label, op())
-    } catch (err) {
-      lastErr = err
-      if (attempt < MAX_ATTEMPTS && activeBunker) {
-        nip46log('error', `↻ ${label}: riapro la subscription e riprovo (${attempt + 1}/${MAX_ATTEMPTS})`)
-        forceResubscribe(activeBunker)
-      }
-    }
+// Esegue un'operazione NIP-46 leggendo SEMPRE il bunker corrente. Su fallimento innesca
+// UNA riconnessione condivisa (ensureHealthy) e riprova una volta sul pool nuovo.
+async function withRecovery<T>(label: string, op: (b: BunkerSigner) => Promise<T>): Promise<T> {
+  try {
+    const r = await withTimeout(label, op(currentBunker()))
+    markHealthy()
+    return r
+  } catch (err) {
+    const ok = await ensureHealthy()
+    if (!ok) throw err
+    const r = await withTimeout(label, op(currentBunker()))
+    markHealthy()
+    return r
   }
-  throw lastErr
 }
 
 // Il bunker richiede approvazione esplicita: apriamo l'auth_url per l'utente.
@@ -245,15 +225,16 @@ function persist(clientSecretKey: Uint8Array, bp: BunkerPointer): void {
   )
 }
 
-function adapt(bunker: BunkerSigner): NostrSigner {
-  return {
-    getPublicKey: () => bunker.getPublicKey(),
-    signEvent: (t) => withRetry('sign_event', () => bunker.signEvent(t) as Promise<Event>),
-    nip44: {
-      encrypt: (pubkey, plaintext) => withRetry('nip44_encrypt', () => bunker.nip44Encrypt(pubkey, plaintext)),
-      decrypt: (pubkey, ciphertext) => withRetry('nip44_decrypt', () => bunker.nip44Decrypt(pubkey, ciphertext)),
-    },
-  }
+// Signer NIP-46 condiviso (un'unica istanza per invio E ricezione). Ogni operazione legge
+// il bunker corrente via currentBunker() e passa per withRecovery, così la riconnessione
+// è condivisa e nessuna operazione cattura un pool stantio.
+const remoteSigner: NostrSigner = {
+  getPublicKey: () => currentBunker().getPublicKey(),
+  signEvent: (t) => withRecovery('sign_event', (b) => b.signEvent(t) as Promise<Event>),
+  nip44: {
+    encrypt: (pubkey, plaintext) => withRecovery('nip44_encrypt', (b) => b.nip44Encrypt(pubkey, plaintext)),
+    decrypt: (pubkey, ciphertext) => withRecovery('nip44_decrypt', (b) => b.nip44Decrypt(pubkey, ciphertext)),
+  },
 }
 
 // Login via bunker:// URL o indirizzo NIP-05. Ritorna la pubkey reale dell'utente.
@@ -321,35 +302,22 @@ export function disconnectBunker(): void {
   localStorage.removeItem(STORAGE_KEY)
 }
 
-// Restituisce il signer NIP-46 attivo per l'invio messaggi.
-//
-// USA activeBunker — non crea una nuova istanza BunkerSigner.
-//
-// Motivo: fresh signer e activeBunker condividono la stessa clientSecretKey → stessa
-// filter sulla subscription di relay.nsec.app (kinds:[24133], #p:[clientPubkey]).
-// Il relay consegna le risposte di nsec.app alla subscription di activeBunker (già
-// attiva). Se si crea un fresh signer, le risposte arrivano comunque ad activeBunker
-// e il fresh signer non le vede mai → listener in pending → 30 s timeout.
-//
-// BunkerSigner.sendRequest gestisce già la subscription stantia:
-//   if (!this.subCloser) this.setupSubscription()
-// quindi activeBunker si ri-abbona automaticamente se necessario, senza creare una
-// nuova sessione che nsec.app non riconosce.
+// Restituisce il signer NIP-46 per l'invio. Verifica/ripristina la salute del canale
+// PRIMA di restituirlo (riconnessione condivisa: se è già in corso, la aspetta), così le
+// operazioni dell'invio partono su un canale sano. Ritorna il signer condiviso, che legge
+// sempre il bunker corrente — quindi resta valido anche dopo un'eventuale ricostruzione.
 export async function getFreshNip46Signer(): Promise<NostrSigner> {
   if (!activeBunker) throw new Error('Sessione NIP-46 non attiva — riaccedi')
-  nip46log('info', 'getFreshNip46Signer — using activeBunker')
-  // Scalda il canale PRIMA di restituire il signer; se è morto (zombie dopo idle)
-  // ensureBunkerWarm ricostruisce pool+signer e aggiorna activeBunker.
-  await ensureBunkerWarm()
-  if (!activeBunker) throw new Error('Sessione NIP-46 non attiva — riaccedi')
-  return adapt(activeBunker)
+  nip46log('info', 'getFreshNip46Signer — ensure healthy')
+  await ensureHealthy()
+  return remoteSigner
 }
 
 // Ritorna il signer attivo per i metodi di login "remoti" (chiave non locale).
 export function getSigner(loginMethod: LoginMethod): NostrSigner {
   if (loginMethod === 'nip46') {
     if (!activeBunker) throw new Error('Sessione NIP-46 non attiva — riaccedi')
-    return adapt(activeBunker)
+    return remoteSigner
   }
   // nip07
   if (!window.nostr) throw new Error('Estensione NIP-07 non disponibile')
