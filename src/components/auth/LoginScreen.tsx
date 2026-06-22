@@ -9,7 +9,7 @@ import {
   exportToNsec
 } from '../../lib/crypto/keys'
 import { connectBunker, startNostrConnect } from '../../lib/nostr/remoteSigner'
-import { isPasskeySupported, listPasskeys, unlockWithPasskey } from '../../lib/auth/passkey'
+import { isPasskeySupported, unlockWithPasskey } from '../../lib/auth/passkey'
 import { ThemeToggle } from '../ui/ThemeToggle'
 
 // Schermata intermedia che forza il salvataggio della nsec prima dell'accesso.
@@ -118,7 +118,9 @@ export function LoginScreen() {
   const [nip46Waiting, setNip46Waiting] = useState(false)
   const [copiedUri, setCopiedUri] = useState(false)
   const [biometricLoading, setBiometricLoading] = useState(false)
-  const canBiometric = isPasskeySupported() && listPasskeys().length > 0
+  // Sempre visibile dove le passkey sono supportate: la get() discoverable mostra anche
+  // le passkey sincronizzate da un altro device (login cross-device via backup NIP-78).
+  const canBiometric = isPasskeySupported()
 
   // Login a sessione fredda: sblocca una nsec protetta da passkey col biometrico.
   const handleBiometricLogin = async () => {
@@ -270,7 +272,7 @@ export function LoginScreen() {
                     Sblocco…
                   </>
                 ) : (
-                  <>🔓 Sblocca con biometria</>
+                  <>🔑 Entra con passkey</>
                 )}
               </button>
               <div className="text-center text-xs text-gray-400 dark:text-gray-600">oppure accedi con un altro metodo</div>
