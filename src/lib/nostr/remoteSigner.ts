@@ -45,6 +45,13 @@ function makeBunkerPool(sk: Uint8Array): SimplePool {
   return new SimplePool({
     automaticallyAuth: (_url: string) =>
       (template: EventTemplate) => Promise.resolve(finalizeEvent(template, sk)),
+    // enablePing: mantiene viva la WS verso relay.nsec.app (dummy REQ ogni ~29s)
+    // così la subscription autenticata creata al connect non viene droppata per
+    // idle → niente cold-restart durante l'uso attivo.
+    // enableReconnect: se la WS cade (es. tab in background su mobile), il relay
+    // si riconnette e ri-spara le subscription esistenti invece di buttarle.
+    enablePing: true,
+    enableReconnect: true,
   } as any)
 }
 
@@ -63,11 +70,28 @@ const PERMS = [
 
 let activeBunker: BunkerSigner | null = null
 
-// Timeout per ogni singola operazione NIP-46 (encrypt/sign). Senza questo,
-// se il bunker non risponde (es. CLOSED ricevuto sul relay tra un messaggio e
-// l'altro e la nuova subscription non si registra in tempo), la Promise resta
-// appesa per sempre bloccando la UI.
-const REQUEST_TIMEOUT_MS = 30_000
+// Timeout per OGNI tentativo di operazione NIP-46 (non per l'intera operazione).
+// Se il bunker non risponde entro questo tempo, il tentativo fallisce e
+// withRetry ne fa partire un altro (vedi sotto).
+const PER_ATTEMPT_TIMEOUT_MS = 10_000
+
+// Numero di tentativi per ogni operazione NIP-46.
+//
+// PERCHÉ il retry — e non solo il timeout:
+// BunkerSigner.setupSubscription() (nostr-tools 2.23.5) NON passa onauth alla
+// pool.subscribe. Quindi quando relay.nsec.app chiude la subscription del canale
+// con CLOSED "auth-required:" (succede quando la REQ parte prima che la NIP-42
+// AUTH sia completata su una connessione fresca/riconnessa), il pool NON la
+// riapre: la sub muore e subCloser=void 0. automaticallyAuth autentica il relay
+// (così la publish passa) ma la risposta del bunker arriva a una subscription che
+// non esiste più → timeout.
+//
+// Il primo tentativo "a freddo" perde la risposta MA autentica il relay; tra un
+// tentativo e l'altro forziamo la ri-subscription (forceResubscribe) così il
+// tentativo successivo si abbona su un relay già autenticato e la sub regge —
+// esattamente il modo in cui il connect iniziale si auto-guarisce facendo più
+// round-trip di fila.
+const MAX_ATTEMPTS = 3
 
 function nip46log(level: 'info' | 'error', text: string): void {
   if (level === 'error') console.error(`[NIP-46] ${text}`)
@@ -88,11 +112,46 @@ async function withTimeout<T>(label: string, promise: Promise<T>): Promise<T> {
     }),
     new Promise<never>((_, reject) => {
       timer = setTimeout(() => {
-        nip46log('error', `✗ TIMEOUT ${label} (${REQUEST_TIMEOUT_MS}ms)`)
+        nip46log('error', `✗ TIMEOUT ${label} (${PER_ATTEMPT_TIMEOUT_MS}ms)`)
         reject(new Error(`NIP-46 timeout: ${label}`))
-      }, REQUEST_TIMEOUT_MS)
+      }, PER_ATTEMPT_TIMEOUT_MS)
     }),
   ])
+}
+
+// Forza la chiusura della subscription del canale NIP-46 così che il prossimo
+// sendRequest la ricrei (BunkerSigner: `if (!this.subCloser) this.setupSubscription()`).
+// Necessario tra un retry e l'altro: la sub potrebbe essere morta per auth-required
+// (subCloser=void 0) oppure stantia su una WS caduta silenziosamente (subCloser
+// ancora truthy). Azzerando subCloser garantiamo una ri-subscription pulita su un
+// relay nel frattempo autenticato da automaticallyAuth.
+function forceResubscribe(bunker: BunkerSigner): void {
+  const internal = bunker as unknown as { subCloser?: { close: () => void } }
+  try {
+    internal.subCloser?.close()
+  } catch {
+    // WS già morta: la CLOSE non parte, ma azzeriamo comunque subCloser sotto.
+  }
+  internal.subCloser = undefined
+}
+
+// Esegue un'operazione NIP-46 con timeout per-tentativo e retry (vedi MAX_ATTEMPTS).
+// `op` DEVE creare una Promise nuova a ogni chiamata (es. () => bunker.nip44Encrypt(...)),
+// perché è la chiamata stessa a (ri)abbonare e ri-pubblicare la richiesta.
+async function withRetry<T>(label: string, op: () => Promise<T>): Promise<T> {
+  let lastErr: unknown
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+    try {
+      return await withTimeout(label, op())
+    } catch (err) {
+      lastErr = err
+      if (attempt < MAX_ATTEMPTS && activeBunker) {
+        nip46log('error', `↻ ${label}: riapro la subscription e riprovo (${attempt + 1}/${MAX_ATTEMPTS})`)
+        forceResubscribe(activeBunker)
+      }
+    }
+  }
+  throw lastErr
 }
 
 // Il bunker richiede approvazione esplicita: apriamo l'auth_url per l'utente.
@@ -113,10 +172,10 @@ function persist(clientSecretKey: Uint8Array, bp: BunkerPointer): void {
 function adapt(bunker: BunkerSigner): NostrSigner {
   return {
     getPublicKey: () => bunker.getPublicKey(),
-    signEvent: (t) => withTimeout('sign_event', bunker.signEvent(t) as Promise<Event>),
+    signEvent: (t) => withRetry('sign_event', () => bunker.signEvent(t) as Promise<Event>),
     nip44: {
-      encrypt: (pubkey, plaintext) => withTimeout('nip44_encrypt', bunker.nip44Encrypt(pubkey, plaintext)),
-      decrypt: (pubkey, ciphertext) => withTimeout('nip44_decrypt', bunker.nip44Decrypt(pubkey, ciphertext)),
+      encrypt: (pubkey, plaintext) => withRetry('nip44_encrypt', () => bunker.nip44Encrypt(pubkey, plaintext)),
+      decrypt: (pubkey, ciphertext) => withRetry('nip44_decrypt', () => bunker.nip44Decrypt(pubkey, ciphertext)),
     },
   }
 }
