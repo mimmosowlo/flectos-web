@@ -1,0 +1,4 @@
+Contact: mailto:security@flectos.com
+Expires: 2027-06-22T00:00:00.000Z
+Preferred-Languages: it, en
+Canonical: https://flectos.com/.well-known/security.txt

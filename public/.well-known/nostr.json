@@ -1,0 +1,12 @@
+{
+  "names": {
+    "_": "REPLACE_WITH_MAINTAINER_HEX_PUBKEY"
+  },
+  "relays": {
+    "REPLACE_WITH_MAINTAINER_HEX_PUBKEY": [
+      "wss://nos.lol",
+      "wss://relay.primal.net",
+      "wss://relay.damus.io"
+    ]
+  }
+}
