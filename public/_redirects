@@ -1,14 +1,11 @@
-# Cloudflare Pages — regole valutate SOLO se nessun file statico corrisponde.
-# Un asset esistente (es. /assets/index-NEWHASH.js) viene servito direttamente
-# e non arriva mai qui.
-
-# Un chunk con hash mancante (deploy precedente) NON deve cadere nel fallback
-# SPA: deve restituire 404, non 200+index.html. Un 404 è un load error pulito,
-# mentre un 200 con corpo HTML viene parsato come JS da Safari → "SyntaxError:
-# Unexpected EOF".
-# NB: la destinazione di un rewrite 404 deve essere un FILE REALE (404.html),
-# altrimenti Cloudflare scarta la regola e ricade nel catch-all sottostante.
-/assets/*  /404.html  404
-
-# Fallback SPA per le rotte client (/login, /group/join, deep link).
+# Fallback SPA per Cloudflare Pages: ogni rotta non corrispondente a un file statico
+# serve index.html (il routing è client-side: /login, /group/join, deep link).
+# Valutato SOLO se nessun asset statico corrisponde → /assets/<hash>.js esistenti
+# vengono serviti direttamente e non passano di qui.
+#
+# NB: rimossa la vecchia regola `/assets/* /404.html 404` — Cloudflare NON supporta il
+# 404 come status in _redirects e poteva far scartare l'INTERO file (→ catch-all inerte,
+# 404 su /login, che è il bug osservato). La protezione anti "Unexpected EOF" vive ora
+# interamente in `_headers` (HTML con max-age=0, must-revalidate → mai stantio → mai
+# riferimenti a chunk con hash morto).
 /*  /index.html  200
