@@ -9,7 +9,7 @@ import {
   exportToNsec
 } from '../../lib/crypto/keys'
 import { connectBunker, startNostrConnect } from '../../lib/nostr/remoteSigner'
-import { isPasskeySupported, unlockWithPasskey } from '../../lib/auth/passkey'
+import { isPasskeySupported, unlockWithPasskey, enrollPasskey } from '../../lib/auth/passkey'
 import { ThemeToggle } from '../ui/ThemeToggle'
 
 // Schermata intermedia che forza il salvataggio della nsec prima dell'accesso.
@@ -21,11 +21,29 @@ interface BackupScreenProps {
   onBack: () => void
 }
 
-function BackupScreen({ publicKey: _pk, privateKey, onConfirm, onBack }: BackupScreenProps) {
+function BackupScreen({ publicKey, privateKey, onConfirm, onBack }: BackupScreenProps) {
   const nsec = exportToNsec(privateKey)
   const [nsecVisible, setNsecVisible] = useState(false)
   const [copied, setCopied] = useState(false)
   const [confirmed, setConfirmed] = useState(false)
+  const [enrolling, setEnrolling] = useState(false)
+  const [enrollError, setEnrollError] = useState<string | null>(null)
+
+  // Attiva la passkey (Face ID/impronta) per questa nuova identità, poi entra.
+  // Il salvataggio della nsec resta comunque richiesto (la passkey non sostituisce il
+  // backup: non si sincronizza fuori dal proprio ecosistema iCloud/Google).
+  const handleProtectAndEnter = async () => {
+    setEnrollError(null)
+    setEnrolling(true)
+    try {
+      await enrollPasskey(publicKey, privateKey, 'generated')
+      onConfirm()
+    } catch (e: unknown) {
+      setEnrollError(e instanceof Error ? e.message : 'Attivazione passkey fallita')
+    } finally {
+      setEnrolling(false)
+    }
+  }
 
   const handleCopy = async () => {
     await navigator.clipboard.writeText(nsec)
@@ -93,13 +111,40 @@ function BackupScreen({ publicKey: _pk, privateKey, onConfirm, onBack }: BackupS
         </span>
       </label>
 
-      <button
-        onClick={onConfirm}
-        disabled={!confirmed}
-        className="w-full py-3 bg-primary text-white rounded-xl font-medium hover:bg-primary-light transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-      >
-        Entra in Flectos
-      </button>
+      {isPasskeySupported() ? (
+        <div className="space-y-2">
+          <button
+            onClick={handleProtectAndEnter}
+            disabled={!confirmed || enrolling}
+            className="w-full py-3 bg-primary text-white rounded-xl font-medium hover:bg-primary-light transition-colors disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+          >
+            {enrolling ? (
+              <>
+                <span className="inline-block w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                Attivazione…
+              </>
+            ) : (
+              <>🔐 Proteggi con Face ID e entra</>
+            )}
+          </button>
+          <button
+            onClick={onConfirm}
+            disabled={!confirmed || enrolling}
+            className="w-full py-2 text-sm text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            Entra senza passkey
+          </button>
+          {enrollError && <p className="text-xs text-red-500 text-center">{enrollError}</p>}
+        </div>
+      ) : (
+        <button
+          onClick={onConfirm}
+          disabled={!confirmed}
+          className="w-full py-3 bg-primary text-white rounded-xl font-medium hover:bg-primary-light transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+        >
+          Entra in Flectos
+        </button>
+      )}
     </div>
   )
 }
@@ -375,7 +420,7 @@ export function LoginScreen() {
           {tab === 'remote' && (
             <div className="space-y-4">
               <p className="text-sm text-gray-600 dark:text-gray-400">
-                Firma da remoto con un signer NIP-46 (nsec.app, Amber, nsecbunker…). La chiave privata resta nel signer — ideale su iOS.
+                Firma da remoto con un signer NIP-46 (nsec.app, Amber, nsecbunker…). La chiave privata resta nel signer. L'affidabilità dipende dal signer: alcuni (es. nsec.app) possono essere intermittenti. Su iOS web valuta lo sblocco con passkey.
               </p>
 
               {/* Flusso bunker:// (incolla URI o NIP-05) */}

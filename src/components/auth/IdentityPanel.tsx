@@ -4,7 +4,7 @@ import { useThemeStore } from '../../store/themeStore'
 import { nip19 } from 'nostr-tools'
 import { getCryptoWorker } from '../../lib/crypto/workerClient'
 import { importFromNsec } from '../../lib/crypto/keys'
-import { enrollPasskey, clearPasskey, hasPasskey, isPasskeySupported } from '../../lib/auth/passkey'
+import { enrollPasskey, clearPasskey, deletePasskeyBackup, hasPasskey, isPasskeySupported } from '../../lib/auth/passkey'
 import QRCode from 'qrcode'
 
 interface Props {
@@ -40,10 +40,20 @@ export function IdentityPanel({ onClose }: Props) {
     }
   }
 
-  const disablePasskey = () => {
+  const disablePasskey = async () => {
+    setPkBusy(true)
+    setPkMsg(null)
+    // Rimuove anche il backup NIP-78 dai relay (best-effort), così "Disabilita" vale su
+    // tutti i dispositivi e non viene ripescato da un altro device sincronizzato.
+    try {
+      const privkeyHex = importFromNsec(await getCryptoWorker().exportNsec())
+      await deletePasskeyBackup(privkeyHex)
+    } catch {
+      // se la nsec non è recuperabile o i relay non rispondono, procedo comunque in locale
+    }
     clearPasskey(publicKey)
     setPasskeyOn(false)
-    setPkMsg(null)
+    setPkBusy(false)
   }
 
   const npub = publicKey ? nip19.npubEncode(publicKey) : ''
@@ -188,9 +198,10 @@ export function IdentityPanel({ onClose }: Props) {
                 <span className="text-xs text-green-700 dark:text-green-400">✓ Attivo — sblocchi con Face ID / impronta</span>
                 <button
                   onClick={disablePasskey}
-                  className="shrink-0 px-3 py-1 text-xs rounded-lg text-gray-500 dark:text-gray-400 hover:text-red-500 transition-colors"
+                  disabled={pkBusy}
+                  className="shrink-0 px-3 py-1 text-xs rounded-lg text-gray-500 dark:text-gray-400 hover:text-red-500 transition-colors disabled:opacity-50"
                 >
-                  Disabilita
+                  {pkBusy ? '…' : 'Disabilita'}
                 </button>
               </div>
             ) : (

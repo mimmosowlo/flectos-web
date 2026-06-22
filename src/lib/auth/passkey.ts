@@ -218,6 +218,33 @@ async function publishBackup(privkeyHex: string, blob: PasskeyBlob): Promise<voi
   }
 }
 
+// Rimuove il backup dai relay: sovrascrive l'evento replaceable (stesso kind+d-tag) con
+// content vuoto → fetchBackup non troverà più nulla (JSON.parse('') fallisce → null).
+// Best-effort (non lancia). Richiede la nsec, disponibile quando l'utente è loggato.
+export async function deletePasskeyBackup(privkeyHex: string): Promise<void> {
+  try {
+    const relays = useRelayStore.getState().relays
+    if (relays.length === 0) return
+    const evt = finalizeEvent(
+      {
+        kind: BACKUP_KIND,
+        created_at: Math.floor(Date.now() / 1000),
+        tags: [['d', BACKUP_DTAG]],
+        content: '', // tombstone: sostituisce il blob cifrato precedente
+      },
+      hexToBytes(privkeyHex)
+    )
+    const pool = new SimplePool()
+    try {
+      await Promise.any(pool.publish(relays, evt))
+    } finally {
+      pool.close(relays)
+    }
+  } catch {
+    console.warn('[passkey] backup NIP-78 non rimosso dai relay (resta solo locale)')
+  }
+}
+
 // Recupera il blob di backup dai relay per una data identità (login da nuovo dispositivo).
 async function fetchBackup(pubkey: string): Promise<PasskeyBlob | null> {
   const relays = useRelayStore.getState().relays
