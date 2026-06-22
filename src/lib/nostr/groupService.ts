@@ -154,7 +154,8 @@ export function generateInviteLink(group: Group, groupKey?: GroupKey): string {
   const adminPubkey = group.members.find(m => m.role === 'admin')?.pubkey
   const namePart = `&name=${encodeURIComponent(group.name)}`
   const adminPart = adminPubkey ? `&admin=${adminPubkey}` : ''
-  const base = `${window.location.origin}/group/join?id=${group.groupId}${namePart}${adminPart}`
+  // HashRouter: la rotta sta dopo il '#' → /#/group/join?... (vedi main.tsx).
+  const base = `${window.location.origin}/#/group/join?id=${group.groupId}${namePart}${adminPart}`
   if (group.access === 'open' && group.groupType === 'large' && groupKey?.keyHex) {
     return `${base}&key=${groupKey.keyHex}`
   }

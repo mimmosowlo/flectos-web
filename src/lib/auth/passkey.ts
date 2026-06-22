@@ -132,7 +132,7 @@ function readPrf(cred: PublicKeyCredential): ArrayBuffer | undefined {
 // dispositivo" (QR/hybrid) o una chiave esterna, il PRF non viene restituito → questo
 // errore. La passkey va creata/usata sul dispositivo stesso (sincronizzata via iCloud).
 const PRF_UNSUPPORTED =
-  'Sblocco biometrico non disponibile qui: usa la passkey salvata su QUESTO dispositivo (non "altro dispositivo"/QR né chiavi esterne). In alternativa accedi con la nsec.'
+  'Sblocco biometrico non disponibile qui: la passkey non è presente/sincronizzata su questo dispositivo (e non viaggia via QR/«usa un altro dispositivo»). Accedi con la nsec e attiva la passkey da Impostazioni su QUESTO dispositivo, oppure usa un device dove la passkey è già sincronizzata (stesso account iCloud/Google).'
 
 // Registra una passkey che protegge `privkeyHex` per l'identità `pubkey`.
 export async function enrollPasskey(
