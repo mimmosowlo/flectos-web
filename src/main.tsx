@@ -4,7 +4,10 @@ import './lib/silenceConsole'
 
 import React from 'react'
 import ReactDOM from 'react-dom/client'
-import { BrowserRouter } from 'react-router-dom'
+// HashRouter (non BrowserRouter): le rotte vivono dopo il '#', che NON viene mai inviato
+// al server → nessun host può dare 404 su deep-link/refresh (/login, /group/join). Scelto
+// dopo che il fallback SPA `_redirects` di Cloudflare è risultato non applicato.
+import { HashRouter } from 'react-router-dom'
 import App from './App'
 import './index.css'
 
@@ -216,9 +219,9 @@ class ErrorBoundary extends React.Component<
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <ErrorBoundary>
-      <BrowserRouter>
+      <HashRouter>
         <App />
-      </BrowserRouter>
+      </HashRouter>
     </ErrorBoundary>
   </React.StrictMode>
 )
