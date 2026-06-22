@@ -17,6 +17,7 @@ import {
   createNostrConnectURI,
   type BunkerPointer,
 } from 'nostr-tools/nip46'
+import { SimplePool, finalizeEvent } from 'nostr-tools'
 import { generateSecretKey, getPublicKey } from 'nostr-tools/pure'
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils'
 import type { Event, EventTemplate } from 'nostr-tools'
@@ -31,6 +32,20 @@ export interface NostrSigner {
     encrypt(pubkey: string, plaintext: string): Promise<string>
     decrypt(pubkey: string, ciphertext: string): Promise<string>
   }
+}
+
+// Crea un pool NIP-46 con NIP-42 AUTH automatica.
+// relay.nsec.app invia AUTH challenge sul WebSocket; senza risposta chiude la
+// subscription con CLOSED "auth-required:" → le risposte di nsec.app non arrivano
+// → listener in pending → 30 s timeout su tutte le operazioni.
+// Firmando la challenge con sk (chiave EFFIMERA del canale, non la nsec dell'utente)
+// il relay riconosce il client e mantiene la subscription aperta.
+function makeBunkerPool(sk: Uint8Array): SimplePool {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  return new SimplePool({
+    automaticallyAuth: (_url: string) =>
+      (template: EventTemplate) => Promise.resolve(finalizeEvent(template, sk)),
+  } as any)
 }
 
 const STORAGE_KEY = 'flectos-nip46'
@@ -111,7 +126,7 @@ export async function connectBunker(input: string): Promise<string> {
   const bp = await parseBunkerInput(input.trim())
   if (!bp) throw new Error('bunker:// o indirizzo NIP-05 non valido')
   const sk = generateSecretKey()
-  const bunker = BunkerSigner.fromBunker(sk, bp, { onauth: openAuthUrl })
+  const bunker = BunkerSigner.fromBunker(sk, bp, { onauth: openAuthUrl, pool: makeBunkerPool(sk) })
   // IMPORTANTE: connect() di nostr-tools NON passa i permessi → il signer poi
   // chiede approvazione per OGNI firma (incl. i ~10 AUTH NIP-42 kind:22242 dei
   // relay), che su iOS restano appesi nell'app del signer → i relay non
@@ -138,7 +153,7 @@ export function startNostrConnect(): { uri: string; connected: Promise<string> }
     name: 'FLECTOS',
   })
   const connected = (async () => {
-    const bunker = await BunkerSigner.fromURI(sk, uri, { onauth: openAuthUrl })
+    const bunker = await BunkerSigner.fromURI(sk, uri, { onauth: openAuthUrl, pool: makeBunkerPool(sk) })
     const pubkey = await bunker.getPublicKey()
     activeBunker = bunker
     persist(sk, bunker.bp)
@@ -156,7 +171,8 @@ export function restoreBunkerSession(): boolean {
       clientSecretKey: string
       bp: BunkerPointer
     }
-    activeBunker = BunkerSigner.fromBunker(hexToBytes(clientSecretKey), bp, { onauth: openAuthUrl })
+    const sk = hexToBytes(clientSecretKey)
+    activeBunker = BunkerSigner.fromBunker(sk, bp, { onauth: openAuthUrl, pool: makeBunkerPool(sk) })
     return true
   } catch {
     localStorage.removeItem(STORAGE_KEY)
