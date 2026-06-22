@@ -4,10 +4,11 @@ import { useNotificationStore } from '../../store/notificationStore'
 
 export function NotificationBanner() {
   const { permissionStatus, requestPermission } = useNotifications()
-  const { setPermissionStatus } = useNotificationStore()
+  const { promptDismissed, setPromptDismissed } = useNotificationStore()
 
-  // Mostra solo se il permesso non è ancora stato richiesto
-  if (permissionStatus !== 'default') return null
+  // Mostra solo se il permesso non è ancora stato richiesto e l'utente non ha
+  // già chiuso il banner con "Non ora" (scelta persistita: vedi notificationStore).
+  if (permissionStatus !== 'default' || promptDismissed) return null
 
   return (
     <div className="mx-3 my-2 p-3 rounded-lg bg-purple-950/40 dark:bg-purple-950/60 border border-purple-800/50 text-sm">
@@ -22,7 +23,7 @@ export function NotificationBanner() {
           Abilita
         </button>
         <button
-          onClick={() => setPermissionStatus('denied')}
+          onClick={() => setPromptDismissed(true)}
           className="px-3 py-1.5 rounded-md bg-transparent hover:bg-white/10 text-gray-400 text-xs transition-colors"
         >
           Non ora
