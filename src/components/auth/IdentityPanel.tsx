@@ -3,6 +3,8 @@ import { useAuthStore } from '../../store/authStore'
 import { useThemeStore } from '../../store/themeStore'
 import { nip19 } from 'nostr-tools'
 import { getCryptoWorker } from '../../lib/crypto/workerClient'
+import { importFromNsec } from '../../lib/crypto/keys'
+import { enrollPasskey, clearPasskey, hasPasskey, isPasskeySupported } from '../../lib/auth/passkey'
 import QRCode from 'qrcode'
 
 interface Props {
@@ -16,7 +18,33 @@ export function IdentityPanel({ onClose }: Props) {
   const [showNsec, setShowNsec] = useState(false)
   const [nsec, setNsec] = useState<string | null>(null)
   const [confirmLogout, setConfirmLogout] = useState(false)
+  const [passkeyOn, setPasskeyOn] = useState(() => hasPasskey(publicKey))
+  const [pkBusy, setPkBusy] = useState(false)
+  const [pkMsg, setPkMsg] = useState<string | null>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
+
+  // Sblocco biometrico disponibile solo per le chiavi LOCALI (non NIP-07/NIP-46).
+  const canUsePasskey = hasKey && isPasskeySupported() && (loginMethod === 'generated' || loginMethod === 'nsec')
+
+  const enablePasskey = async () => {
+    setPkBusy(true)
+    setPkMsg(null)
+    try {
+      const privkeyHex = importFromNsec(await getCryptoWorker().exportNsec())
+      await enrollPasskey(publicKey, privkeyHex, loginMethod)
+      setPasskeyOn(true)
+    } catch (e: unknown) {
+      setPkMsg(e instanceof Error ? e.message : 'Attivazione fallita')
+    } finally {
+      setPkBusy(false)
+    }
+  }
+
+  const disablePasskey = () => {
+    clearPasskey(publicKey)
+    setPasskeyOn(false)
+    setPkMsg(null)
+  }
 
   const npub = publicKey ? nip19.npubEncode(publicKey) : ''
 
@@ -146,6 +174,38 @@ export function IdentityPanel({ onClose }: Props) {
               </div>
             </div>
             <p className="text-xs text-red-500">⚠️ Salva questa chiave: non è memorizzata sul dispositivo.</p>
+          </div>
+        )}
+
+        {/* Sblocco biometrico (passkey / WebAuthn PRF) — solo chiavi locali */}
+        {canUsePasskey && (
+          <div className="space-y-2">
+            <label className="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wide">
+              Sblocco biometrico
+            </label>
+            {passkeyOn ? (
+              <div className="flex items-center justify-between gap-2 rounded-lg border border-green-200 dark:border-green-900/40 bg-green-50 dark:bg-green-950/20 px-3 py-2">
+                <span className="text-xs text-green-700 dark:text-green-400">✓ Attivo — sblocchi con Face ID / impronta</span>
+                <button
+                  onClick={disablePasskey}
+                  className="shrink-0 px-3 py-1 text-xs rounded-lg text-gray-500 dark:text-gray-400 hover:text-red-500 transition-colors"
+                >
+                  Disabilita
+                </button>
+              </div>
+            ) : (
+              <button
+                onClick={enablePasskey}
+                disabled={pkBusy}
+                className="w-full py-2.5 bg-primary text-white rounded-xl text-sm font-medium hover:bg-primary-light transition-colors disabled:opacity-60"
+              >
+                {pkBusy ? 'Attivazione…' : '🔐 Proteggi con passkey (Face ID / impronta)'}
+              </button>
+            )}
+            <p className="text-xs text-gray-500 dark:text-gray-400">
+              Cifra la chiave su questo dispositivo e la sblocca col biometrico — niente più reinserimento della nsec ad ogni apertura. La chiave resta esportabile.
+            </p>
+            {pkMsg && <p className="text-xs text-red-500">{pkMsg}</p>}
           </div>
         )}
 
