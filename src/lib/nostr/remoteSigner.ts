@@ -93,6 +93,18 @@ const PER_ATTEMPT_TIMEOUT_MS = 10_000
 // round-trip di fila.
 const MAX_ATTEMPTS = 3
 
+// Tentativi di "warm-up" prima di un invio (vedi ensureBunkerWarm).
+// relay.nsec.app impone NIP-42 AUTH: su una connessione fresca/ri-stabilita la REQ
+// della subscription corre contro l'AUTH challenge. Se la REQ perde la race il relay
+// chiude la sub con CLOSED "auth-required:" e (manca onauth lato subscription) non la
+// riapre → la risposta del bunker si perde. Invece di tirare il dado sulle operazioni
+// reali dell'invio (encrypt→sign→encrypt→sign: bastano una persa per far fallire tutto),
+// paghiamo il costo della race UNA volta su un round-trip a basso costo e garantito
+// (get_public_key). Quando risponde, il canale è caldo+autenticato e le operazioni del
+// send ci viaggiano sopra in sequenza in modo affidabile — come il burst di decrypt
+// subito dopo il connect.
+const WARMUP_ATTEMPTS = 4
+
 function nip46log(level: 'info' | 'error', text: string): void {
   if (level === 'error') console.error(`[NIP-46] ${text}`)
   else console.log(`[NIP-46] ${text}`)
@@ -133,6 +145,29 @@ function forceResubscribe(bunker: BunkerSigner): void {
     // WS già morta: la CLOSE non parte, ma azzeriamo comunque subCloser sotto.
   }
   internal.subCloser = undefined
+}
+
+// Porta il canale del bunker allo stato "caldo+autenticato" PRIMA dell'invio.
+// Forza un round-trip reale di get_public_key (azzerando cachedPubKey, altrimenti
+// BunkerSigner ritorna il valore in cache senza interrogare il bunker) e, se fallisce,
+// riapre la subscription e riprova: il primo tentativo a freddo autentica comunque il
+// relay, i successivi si riabbonano su un relay già autenticato e la sub regge.
+// Non lancia in caso di fallimento: l'invio viene tentato comunque (ha le sue retry).
+async function ensureBunkerWarm(bunker: BunkerSigner): Promise<void> {
+  const internal = bunker as unknown as { cachedPubKey?: string }
+  for (let attempt = 1; attempt <= WARMUP_ATTEMPTS; attempt++) {
+    try {
+      internal.cachedPubKey = undefined
+      await withTimeout('warmup get_public_key', bunker.getPublicKey())
+      return
+    } catch {
+      if (attempt < WARMUP_ATTEMPTS) {
+        nip46log('error', `↻ warmup: riapro la subscription e riprovo (${attempt + 1}/${WARMUP_ATTEMPTS})`)
+        forceResubscribe(bunker)
+      }
+    }
+  }
+  nip46log('error', 'warmup non riuscito — provo comunque l\'invio')
 }
 
 // Esegue un'operazione NIP-46 con timeout per-tentativo e retry (vedi MAX_ATTEMPTS).
@@ -259,10 +294,13 @@ export function disconnectBunker(): void {
 //   if (!this.subCloser) this.setupSubscription()
 // quindi activeBunker si ri-abbona automaticamente se necessario, senza creare una
 // nuova sessione che nsec.app non riconosce.
-export function getFreshNip46Signer(): Promise<NostrSigner> {
-  if (!activeBunker) return Promise.reject(new Error('Sessione NIP-46 non attiva — riaccedi'))
+export async function getFreshNip46Signer(): Promise<NostrSigner> {
+  if (!activeBunker) throw new Error('Sessione NIP-46 non attiva — riaccedi')
   nip46log('info', 'getFreshNip46Signer — using activeBunker')
-  return Promise.resolve(adapt(activeBunker))
+  // Scalda il canale (relay autenticato + subscription viva) PRIMA di restituire il
+  // signer, così le operazioni dell'invio non corrono contro la NIP-42 AUTH a freddo.
+  await ensureBunkerWarm(activeBunker)
+  return adapt(activeBunker)
 }
 
 // Ritorna il signer attivo per i metodi di login "remoti" (chiave non locale).
