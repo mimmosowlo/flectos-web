@@ -13,6 +13,24 @@ import { isPasskeySupported, unlockWithPasskey, enrollPasskey } from '../../lib/
 import { ThemeToggle } from '../ui/ThemeToggle'
 import logoSvg from '../../assets/logo.svg'
 
+// Aiuto contestuale espandibile (#11 onboarding). Usa <details>/<summary> nativi:
+// accessibili da tastiera e screen reader senza stato React, e collassano da soli.
+// Pensato per chi non conosce Nostr: spiega in 1-2 frasi i termini tecnici senza
+// appesantire chi è già esperto (resta chiuso di default).
+function HelpDisclosure({ summary, children }: { summary: string; children: React.ReactNode }) {
+  return (
+    <details className="group rounded-lg bg-gray-50 dark:bg-amoled-elevated/60 px-3 py-2">
+      <summary className="flex items-center gap-1.5 cursor-pointer list-none text-xs font-medium text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200">
+        <span className="transition-transform group-open:rotate-90" aria-hidden="true">›</span>
+        {summary}
+      </summary>
+      <div className="mt-2 text-xs leading-relaxed text-gray-500 dark:text-gray-400 space-y-2">
+        {children}
+      </div>
+    </details>
+  )
+}
+
 // Schermata intermedia che forza il salvataggio della nsec prima dell'accesso.
 // Visibile solo dopo la generazione di una nuova chiave.
 interface BackupScreenProps {
@@ -304,6 +322,23 @@ export function LoginScreen() {
             <p className="text-gray-500 dark:text-gray-500 text-sm mt-1">Messaggistica privata, nessun server centrale</p>
           </div>
 
+          {/* Onboarding: spiega il modello d'identità a chi non conosce Nostr */}
+          <div className="mb-6">
+            <HelpDisclosure summary="Nuovo su Flectos? Come funziona l'accesso">
+              <p>
+                Su Flectos non c'è registrazione: niente email, niente numero di telefono.
+                La tua identità è una <strong>chiave crittografica</strong> che vive sul tuo
+                dispositivo. La chiave <em>pubblica</em> (npub) è come il tuo indirizzo, da
+                condividere; la chiave <em>privata</em> (nsec) è la password segreta che apre
+                il tuo account — non condividerla con nessuno.
+              </p>
+              <p>
+                Se è la prima volta scegli <strong>Nuova</strong> e generi le chiavi in un
+                istante. Se hai già un'identità Nostr, usa una delle altre opzioni qui sotto.
+              </p>
+            </HelpDisclosure>
+          </div>
+
           {/* Sblocco biometrico — solo se c'è almeno una passkey registrata su questo device */}
           {canBiometric && (
             <div className="mb-6 space-y-3">
@@ -348,6 +383,16 @@ export function LoginScreen() {
               <p className="text-sm text-gray-600 dark:text-gray-400">
                 Genera una nuova coppia di chiavi. Prima di entrare dovrai salvare la chiave privata (nsec) — <strong>non è recuperabile</strong>.
               </p>
+              <HelpDisclosure summary="Cosa significa “coppia di chiavi”?">
+                <p>
+                  Flectos crea due chiavi legate tra loro: <strong>npub</strong> (pubblica, il
+                  tuo identificativo da condividere) e <strong>nsec</strong> (privata, segreta).
+                </p>
+                <p>
+                  Nessuno può recuperarle per te: se perdi la nsec perdi l'accesso ai messaggi.
+                  Per questo, subito dopo, ti chiediamo di salvarla in un gestore di password.
+                </p>
+              </HelpDisclosure>
               <button
                 onClick={handleGenerate}
                 className="w-full py-3 bg-primary text-white rounded-xl font-medium hover:bg-primary-light transition-colors"
@@ -359,6 +404,20 @@ export function LoginScreen() {
 
           {tab === 'import' && (
             <div className="space-y-4">
+              <p className="text-sm text-gray-600 dark:text-gray-400">
+                Hai già un'identità Nostr? Incolla la tua chiave privata (nsec) per accedere.
+              </p>
+              <HelpDisclosure summary="Cos'è la nsec? È sicuro incollarla qui?">
+                <p>
+                  La <strong>nsec</strong> è la tua chiave privata, quella che inizia con
+                  “nsec1…”. Equivale alla password del tuo account Nostr.
+                </p>
+                <p>
+                  Resta solo sul tuo dispositivo e non viene inviata a nessun server. Incollala
+                  solo su siti di cui ti fidi: chiunque la ottenga può impersonarti. Se preferisci
+                  non digitarla, usa un'estensione o un signer remoto (tab “Estensione” e “Remoto”).
+                </p>
+              </HelpDisclosure>
               {/* Input nsec con toggle visibilità */}
               <div className="relative">
                 <label htmlFor="login-nsec" className="sr-only">Chiave privata (nsec)</label>
@@ -405,6 +464,17 @@ export function LoginScreen() {
               <p className="text-sm text-gray-600 dark:text-gray-400">
                 Usa Alby, nos2x o un'altra estensione NIP-07. La chiave privata non entra mai nell'app.
               </p>
+              <HelpDisclosure summary="Cos'è un'estensione NIP-07?">
+                <p>
+                  È un componente aggiuntivo del browser (es. <strong>Alby</strong> o
+                  <strong> nos2x</strong>) che custodisce la tua chiave e firma gli accessi al
+                  posto tuo.
+                </p>
+                <p>
+                  Il vantaggio: la chiave privata resta nell'estensione e Flectos non la vede
+                  mai. È il metodo consigliato su desktop se hai già un'estensione installata.
+                </p>
+              </HelpDisclosure>
               <button
                 onClick={handleExtension}
                 disabled={isLoading}
@@ -425,6 +495,18 @@ export function LoginScreen() {
               <p className="text-sm text-gray-600 dark:text-gray-400">
                 Firma da remoto con un signer NIP-46 (nsec.app, Amber, nsecbunker…). La chiave privata resta nel signer. L'affidabilità dipende dal signer: alcuni (es. nsec.app) possono essere intermittenti. Su iOS web valuta lo sblocco con passkey.
               </p>
+              <HelpDisclosure summary="Cos'è un signer remoto (NIP-46)?">
+                <p>
+                  Un <strong>signer</strong> è un'app o un servizio (es. <strong>Amber</strong> su
+                  Android, <strong>nsec.app</strong> sul web) che conserva la tua chiave e
+                  approva gli accessi da remoto. Flectos non vede mai la chiave.
+                </p>
+                <p>
+                  Hai due modi: incollare il codice <strong>bunker://</strong> (o un indirizzo
+                  tipo nome@dominio) fornito dal signer, oppure generare un codice
+                  <strong> nostrconnect</strong> qui e autorizzarlo dal signer.
+                </p>
+              </HelpDisclosure>
 
               {/* Flusso bunker:// (incolla URI o NIP-05) */}
               <div className="space-y-2">
