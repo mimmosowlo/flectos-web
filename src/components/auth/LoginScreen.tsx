@@ -11,6 +11,7 @@ import {
 import { connectBunker, startNostrConnect } from '../../lib/nostr/remoteSigner'
 import { isPasskeySupported, unlockWithPasskey, enrollPasskey } from '../../lib/auth/passkey'
 import { ThemeToggle } from '../ui/ThemeToggle'
+import logoSvg from '../../assets/logo.svg'
 
 // Schermata intermedia che forza il salvataggio della nsec prima dell'accesso.
 // Visibile solo dopo la generazione di una nuova chiave.
@@ -83,7 +84,7 @@ function BackupScreen({ publicKey, privateKey, onConfirm, onBack }: BackupScreen
             <button
               type="button"
               onClick={() => setNsecVisible(v => !v)}
-              className="px-2 py-1 bg-gray-100 dark:bg-amoled-elevated text-gray-600 dark:text-gray-300 text-[11px] rounded-lg hover:bg-gray-200 dark:hover:bg-amoled-muted transition-colors"
+              className="px-2 py-1 bg-gray-100 dark:bg-amoled-elevated text-gray-600 dark:text-gray-300 text-xs rounded-lg hover:bg-gray-200 dark:hover:bg-amoled-muted transition-colors"
               aria-label={nsecVisible ? 'Nascondi chiave' : 'Mostra chiave'}
             >
               {nsecVisible ? 'Nascondi' : 'Mostra'}
@@ -91,7 +92,7 @@ function BackupScreen({ publicKey, privateKey, onConfirm, onBack }: BackupScreen
             <button
               type="button"
               onClick={handleCopy}
-              className="px-2 py-1 bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-300 text-[11px] rounded-lg hover:bg-red-200 dark:hover:bg-red-900/50 transition-colors"
+              className="px-2 py-1 bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-300 text-xs rounded-lg hover:bg-red-200 dark:hover:bg-red-900/50 transition-colors"
             >
               {copied ? '✓ Copiata' : 'Copia'}
             </button>
@@ -298,7 +299,7 @@ export function LoginScreen() {
       ) : (
         <div className="w-full max-w-md bg-white dark:bg-amoled-surface dark:border dark:border-amoled-border rounded-2xl shadow-lg dark:shadow-none p-8">
           <div className="text-center mb-8">
-            <div className="text-5xl mb-3">⚡</div>
+            <img src={logoSvg} alt="" aria-hidden="true" className="w-16 h-16 mx-auto mb-3 rounded-2xl" />
             <h1 className="text-2xl font-semibold text-gray-900 dark:text-gray-100">FLECTOS</h1>
             <p className="text-gray-500 dark:text-gray-500 text-sm mt-1">Messaggistica privata, nessun server centrale</p>
           </div>
@@ -490,7 +491,7 @@ export function LoginScreen() {
                     {copiedUri ? '✓ Copiato' : 'Copia codice'}
                   </button>
                   {/* URL selezionabile: ultimo fallback se la copia non funziona */}
-                  <code className="block w-full bg-gray-50 dark:bg-amoled-elevated border border-gray-200 dark:border-amoled-border rounded-lg px-3 py-2 text-[10px] break-all text-gray-500 dark:text-gray-400 font-mono select-all text-left">
+                  <code className="block w-full bg-gray-50 dark:bg-amoled-elevated border border-gray-200 dark:border-amoled-border rounded-lg px-3 py-2 text-xs break-all text-gray-500 dark:text-gray-400 font-mono select-all text-left">
                     {nip46Uri}
                   </code>
                   <p className="text-xs text-gray-500 dark:text-gray-400 flex items-center gap-2 justify-center">

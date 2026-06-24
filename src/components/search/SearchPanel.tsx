@@ -235,7 +235,7 @@ export function SearchPanel({ onSelectResult, onSelectGroup, onClose }: Props) {
                     <span className="text-xs font-semibold text-gray-700 dark:text-gray-300 group-hover:text-purple-700 dark:group-hover:text-purple-400 transition-colors truncate">
                       {displayName}
                       {isGroup && (
-                        <span className="ml-1.5 text-[10px] text-purple-400 font-normal">gruppo</span>
+                        <span className="ml-1.5 text-xs text-purple-400 font-normal">gruppo</span>
                       )}
                     </span>
                     <span className="ml-auto text-xs text-gray-400 dark:text-gray-400 bg-gray-100 dark:bg-amoled-muted rounded-full px-2 py-0.5 shrink-0">

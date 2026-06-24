@@ -40,7 +40,7 @@ function DateSeparator({ timestamp }: { timestamp: number }) {
   return (
     <div className="flex items-center gap-3 my-3">
       <div className="flex-1 h-px bg-gray-200 dark:bg-amoled-border" />
-      <span className="text-[11px] font-medium text-gray-400 dark:text-gray-600 capitalize">{label}</span>
+      <span className="text-xs font-medium text-gray-400 dark:text-gray-600 capitalize">{label}</span>
       <div className="flex-1 h-px bg-gray-200 dark:bg-amoled-border" />
     </div>
   )
@@ -321,7 +321,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
           className="flex items-center gap-3 my-2 scroll-mt-4"
         >
           <div className="flex-1 h-px bg-purple-200 dark:bg-purple-900/60" />
-          <span className="text-[11px] font-medium text-purple-500 dark:text-purple-400 whitespace-nowrap">
+          <span className="text-xs font-medium text-purple-500 dark:text-purple-400 whitespace-nowrap">
             {initialUnreadCount} {initialUnreadCount === 1 ? 'non letto' : 'non letti'}
           </span>
           <div className="flex-1 h-px bg-purple-200 dark:bg-purple-900/60" />
@@ -483,7 +483,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
           >
             ↓
             {unreadBelow > 0 && (
-              <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-purple-600 text-white text-[10px] font-bold flex items-center justify-center leading-none shadow-sm pointer-events-none">
+              <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-purple-600 text-white text-xs font-bold flex items-center justify-center leading-none shadow-sm pointer-events-none">
                 {unreadBelow > 99 ? '99+' : unreadBelow}
               </span>
             )}

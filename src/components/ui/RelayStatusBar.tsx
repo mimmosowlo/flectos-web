@@ -47,12 +47,12 @@ export function RelayStatusBar() {
       >
         <span className={`w-2 h-2 rounded-full shrink-0 ${color} ${allOk ? '' : 'animate-pulse'}`} />
         <span className="text-xs text-gray-500 dark:text-gray-400 tabular-nums">{connected}/{total} relay</span>
-        <span className="text-[10px] text-gray-400 dark:text-gray-600">{open ? '▲' : '▼'}</span>
+        <span className="text-xs text-gray-400 dark:text-gray-600">{open ? '▲' : '▼'}</span>
       </button>
 
       {open && (
         <div className="absolute left-0 top-full mt-1 z-50 bg-white dark:bg-amoled-elevated border border-gray-200 dark:border-amoled-border rounded-xl shadow-xl py-2 min-w-[260px]">
-          <p className="px-3 pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-gray-400 dark:text-gray-600">
+          <p className="px-3 pb-1.5 text-xs font-semibold uppercase tracking-wider text-gray-400 dark:text-gray-600">
             Relay configurati
           </p>
           {relays.map((url) => {
@@ -61,7 +61,7 @@ export function RelayStatusBar() {
               <div key={url} className="flex items-center gap-2.5 px-3 py-2 hover:bg-gray-50 dark:hover:bg-amoled-muted">
                 <span className={`w-2 h-2 rounded-full shrink-0 ${statusDot(s)} ${s !== 'connected' ? 'animate-pulse' : ''}`} />
                 <span className="flex-1 text-xs text-gray-700 dark:text-gray-300 truncate font-mono">{url}</span>
-                <span className={`text-[10px] shrink-0 ${s === 'connected' ? 'text-green-600 dark:text-green-400' : s === 'connecting' ? 'text-yellow-600 dark:text-yellow-400' : 'text-red-500 dark:text-red-400'}`}>
+                <span className={`text-xs shrink-0 ${s === 'connected' ? 'text-green-600 dark:text-green-400' : s === 'connecting' ? 'text-yellow-600 dark:text-yellow-400' : 'text-red-500 dark:text-red-400'}`}>
                   {statusLabel(s)}
                 </span>
               </div>

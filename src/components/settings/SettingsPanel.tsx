@@ -79,7 +79,7 @@ function Nip46LogPanel() {
           nip46Logs.map((l, i) => (
             <p
               key={i}
-              className={`text-[11px] font-mono leading-relaxed ${
+              className={`text-xs font-mono leading-relaxed ${
                 l.level === 'error'
                   ? 'text-red-500 dark:text-red-400'
                   : 'text-gray-600 dark:text-gray-400'

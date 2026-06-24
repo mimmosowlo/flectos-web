@@ -152,7 +152,7 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
         {/* Sezione gruppi */}
         {groups.length > 0 && (
           <>
-            <li className="px-4 py-1.5 text-[10px] font-semibold text-gray-400 dark:text-gray-600 uppercase tracking-wider bg-gray-50 dark:bg-amoled-elevated border-b border-gray-100 dark:border-amoled-border">
+            <li className="px-4 py-1.5 text-xs font-semibold text-gray-400 dark:text-gray-600 uppercase tracking-wider bg-gray-50 dark:bg-amoled-elevated border-b border-gray-100 dark:border-amoled-border">
               Gruppi
             </li>
             {groups.map(group => {
@@ -181,7 +181,7 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
                       <div className="flex justify-between items-baseline">
                         <span className={`text-sm truncate ${hasUnread ? 'font-semibold' : 'font-medium'} text-gray-900 dark:text-gray-100`}>
                           {group.name}
-                          <span className="ml-1 text-[10px] text-purple-400 font-normal">
+                          <span className="ml-1 text-xs text-purple-400 font-normal">
                             {group.groupType === 'small' ? '👥' : '🔑'}
                           </span>
                         </span>
@@ -196,7 +196,7 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
                         {hasUnread && (
                           <span className="relative shrink-0 inline-flex items-center justify-center">
                             <span className="animate-ping absolute w-full h-full rounded-full bg-purple-400 opacity-40" />
-                            <span className="relative min-w-[18px] h-[18px] px-1 rounded-full bg-purple-600 text-white text-[10px] font-bold flex items-center justify-center leading-none">
+                            <span className="relative min-w-[18px] h-[18px] px-1 rounded-full bg-purple-600 text-white text-xs font-bold flex items-center justify-center leading-none">
                               {group.unreadCount > 99 ? '99+' : group.unreadCount}
                             </span>
                           </span>
@@ -208,7 +208,7 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
               )
             })}
             {conversations.length > 0 && (
-              <li className="px-4 py-1.5 text-[10px] font-semibold text-gray-400 dark:text-gray-600 uppercase tracking-wider bg-gray-50 dark:bg-amoled-elevated border-b border-gray-100 dark:border-amoled-border">
+              <li className="px-4 py-1.5 text-xs font-semibold text-gray-400 dark:text-gray-600 uppercase tracking-wider bg-gray-50 dark:bg-amoled-elevated border-b border-gray-100 dark:border-amoled-border">
                 Chat private
               </li>
             )}
@@ -258,7 +258,7 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
                     <span className={`text-sm truncate ${hasUnread ? 'font-semibold text-gray-900 dark:text-gray-100' : 'font-medium text-gray-900 dark:text-gray-100'}`}>
                       {displayName}
                       {nickname && (
-                        <span className="ml-1 text-[10px] text-purple-500 dark:text-purple-400 font-normal">nick</span>
+                        <span className="ml-1 text-xs text-purple-500 dark:text-purple-400 font-normal">nick</span>
                       )}
                     </span>
                     <span className={`text-xs shrink-0 ml-2 ${hasUnread ? 'text-purple-600 dark:text-purple-400 font-medium' : 'text-gray-400'}`}>
@@ -274,7 +274,7 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
                     {hasUnread && (
                       <span className="relative shrink-0 inline-flex items-center justify-center">
                         <span className="animate-ping absolute w-full h-full rounded-full bg-purple-400 opacity-40" />
-                        <span className="relative min-w-[18px] h-[18px] px-1 rounded-full bg-purple-600 text-white text-[10px] font-bold flex items-center justify-center leading-none">
+                        <span className="relative min-w-[18px] h-[18px] px-1 rounded-full bg-purple-600 text-white text-xs font-bold flex items-center justify-center leading-none">
                           {conv.unreadCount > 99 ? '99+' : conv.unreadCount}
                         </span>
                       </span>

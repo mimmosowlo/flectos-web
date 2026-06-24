@@ -1,0 +1,23 @@
+# FLECTOS
+
+> Client di messaggistica privata per il protocollo Nostr. Cifratura end-to-end
+> (NIP-17/NIP-44), nessun server centrale, nessun account, nessuna raccolta dati.
+> La chiave privata resta sotto il controllo dell'utente.
+
+Flectos è una PWA (web app installabile) open source, rilasciata sotto licenza MIT.
+I messaggi sono cifrati sul dispositivo e distribuiti su relay Nostr indipendenti;
+nemmeno i relay vedono il contenuto o i metadati. L'accesso avviene con una chiave
+Nostr, un'estensione del browser (NIP-07), un signer remoto (NIP-46) o la biometria
+(passkey).
+
+## Pagine
+
+- [Home](https://flectos.com/): cos'è Flectos e come funziona
+- [Privacy](https://flectos.com/#/privacy): trattamento dei dati (minimizzazione, GDPR)
+- [Termini](https://flectos.com/#/terms): condizioni d'uso e licenza MIT
+- [Codice sorgente](https://github.com/mimmosowlo/flectos-web): repository pubblico
+
+## Note
+
+- Nessun cookie di tracciamento né analytics di terze parti.
+- Contatto privacy: privacy@flectos.com

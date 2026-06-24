@@ -1,0 +1,11 @@
+/* TEAM */
+  Maintainer: mimmosowlo
+  Contact: privacy@flectos.com
+  Source: https://github.com/mimmosowlo/flectos-web
+
+/* SITE */
+  Standards: HTML5, CSS3, TypeScript
+  Components: React, Vite, Tailwind CSS
+  Protocol: Nostr (NIP-17, NIP-44, NIP-07, NIP-46)
+  License: MIT
+  Software: Progressive Web App, end-to-end encrypted
