@@ -31,7 +31,7 @@ function DateSep({ timestamp }: { timestamp: number }) {
   return (
     <div className="flex items-center gap-3 my-3">
       <div className="flex-1 h-px bg-gray-200 dark:bg-amoled-border" />
-      <span className="text-[11px] font-medium text-gray-400 dark:text-gray-600 capitalize">{label}</span>
+      <span className="text-xs font-medium text-gray-400 dark:text-gray-600 capitalize">{label}</span>
       <div className="flex-1 h-px bg-gray-200 dark:bg-amoled-border" />
     </div>
   )
@@ -190,7 +190,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
                   {showDate && <DateSep timestamp={msg.createdAt} />}
                   {/* Nome mittente per messaggi altrui */}
                   {senderName && (
-                    <p className="text-[10px] text-purple-500 dark:text-purple-400 font-medium ml-12 mb-0.5">
+                    <p className="text-xs text-purple-500 dark:text-purple-400 font-medium ml-12 mb-0.5">
                       {senderName}
                     </p>
                   )}

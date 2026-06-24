@@ -698,6 +698,7 @@ export function ChatLayout() {
               <button
                 onClick={() => setShowNewChat(true)}
                 title="Nuova conversazione"
+                aria-label="Avvia nuova conversazione"
                 className="hidden md:flex w-8 h-8 rounded-lg bg-purple-600 text-white text-lg items-center justify-center hover:bg-purple-700 transition-colors leading-none"
               >
                 +

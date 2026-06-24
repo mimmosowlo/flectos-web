@@ -214,11 +214,11 @@ export function GroupInfoPanel({ groupId, onClose, nostrClient }: Props) {
                     <div className="flex-1 min-w-0">
                       <p className="text-sm text-gray-900 dark:text-gray-100 truncate">
                         {displayName}
-                        {isSelf && <span className="ml-1 text-[10px] text-gray-400">(tu)</span>}
+                        {isSelf && <span className="ml-1 text-xs text-gray-400">(tu)</span>}
                       </p>
                     </div>
                     {member.role === 'admin' && (
-                      <span className="text-[10px] px-1.5 py-0.5 bg-purple-100 dark:bg-purple-900/40 text-purple-600 dark:text-purple-400 rounded-full font-medium">
+                      <span className="text-xs px-1.5 py-0.5 bg-purple-100 dark:bg-purple-900/40 text-purple-600 dark:text-purple-400 rounded-full font-medium">
                         admin
                       </span>
                     )}
@@ -327,7 +327,7 @@ export function GroupInfoPanel({ groupId, onClose, nostrClient }: Props) {
                   </span>
                 ) : '🔄 Ruota chiave'}
               </button>
-              <p className="text-[10px] text-gray-400 dark:text-gray-600 mt-1 text-center">
+              <p className="text-xs text-gray-400 dark:text-gray-600 mt-1 text-center">
                 Genera una nuova chiave e la ridistribuisce ai membri
               </p>
             </div>

@@ -58,6 +58,24 @@
 
     <!-- Fix SEC-6: font servito localmente (rimosso Google Fonts — nessuna dipendenza CDN esterna) -->
 
+    <!-- Structured data (schema.org): rich result Google. È un data block, non
+         JS eseguibile → non è soggetto a CSP script-src 'self'. -->
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "SoftwareApplication",
+      "name": "FLECTOS",
+      "applicationCategory": "CommunicationApplication",
+      "operatingSystem": "Web",
+      "url": "https://flectos.com/",
+      "description": "Messaggistica privata cifrata su Nostr. Nessun server centrale, nessuna raccolta dati.",
+      "isAccessibleForFree": true,
+      "offers": { "@type": "Offer", "price": "0", "priceCurrency": "EUR" },
+      "softwareLicense": "https://opensource.org/licenses/MIT",
+      "codeRepository": "https://github.com/mimmosowlo/flectos-web"
+    }
+    </script>
+
     <title>FLECTOS</title>
   </head>
   <body>
