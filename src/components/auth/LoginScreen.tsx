@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import QRCode from 'qrcode'
 import { useAuthStore } from '../../store/authStore'
 import {
   generateKeyPair,
@@ -279,6 +278,8 @@ export function LoginScreen() {
       const { uri, connected } = startNostrConnect()
       setNip46Uri(uri)
       try {
+        // qrcode caricato on-demand: tenuto fuori dal bundle iniziale del login (#12)
+        const { default: QRCode } = await import('qrcode')
         setNip46Qr(await QRCode.toDataURL(uri, { width: 240, margin: 1 }))
       } catch { /* QR opzionale */ }
       const pubkey = await connected

@@ -5,7 +5,6 @@ import { nip19 } from 'nostr-tools'
 import { getCryptoWorker } from '../../lib/crypto/workerClient'
 import { importFromNsec } from '../../lib/crypto/keys'
 import { enrollPasskey, clearPasskey, deletePasskeyBackup, hasPasskey, isPasskeySupported } from '../../lib/auth/passkey'
-import QRCode from 'qrcode'
 
 interface Props {
   onClose: () => void
@@ -63,14 +62,20 @@ export function IdentityPanel({ onClose }: Props) {
   useEffect(() => {
     if (!npub || !canvasRef.current) return
     const isDark = theme === 'dark'
-    QRCode.toCanvas(canvasRef.current, `nostr:${npub}`, {
-      width: 200,
-      margin: 2,
-      color: {
-        dark: isDark ? '#e2e8f0' : '#000000',
-        light: isDark ? '#18181b' : '#ffffff',
-      },
+    let cancelled = false
+    // qrcode caricato on-demand: fuori dal chunk eager, generato solo all'apertura del pannello (#12)
+    import('qrcode').then(({ default: QRCode }) => {
+      if (cancelled || !canvasRef.current) return
+      QRCode.toCanvas(canvasRef.current, `nostr:${npub}`, {
+        width: 200,
+        margin: 2,
+        color: {
+          dark: isDark ? '#e2e8f0' : '#000000',
+          light: isDark ? '#18181b' : '#ffffff',
+        },
+      })
     })
+    return () => { cancelled = true }
   }, [npub, theme])
 
   const handleShowNsec = async () => {
