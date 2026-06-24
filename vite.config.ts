@@ -81,8 +81,12 @@ export default defineConfig(() => ({
             return 'vendor-nostr'
           if (id.includes('/dexie'))
             return 'vendor-db'
-          if (id.includes('/date-fns/') || id.includes('/zustand/') || id.includes('/qrcode/'))
+          if (id.includes('/date-fns/') || id.includes('/zustand/'))
             return 'vendor-utils'
+          // qrcode NON va in vendor-utils: viene importato dinamicamente
+          // (LoginScreen nostrconnect, IdentityPanel) e così ottiene un suo
+          // chunk lazy, fuori dal bundle iniziale (#12). vendor-utils invece
+          // è eager perché contiene zustand, usato all'avvio.
         },
       },
     },
