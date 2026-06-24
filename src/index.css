@@ -24,6 +24,29 @@
   }
 }
 
+/* Accessibilità: rispetta chi ha ridotto le animazioni di sistema (WCAG 2.3.3).
+   Azzera di fatto transizioni/animazioni e lo smooth-scroll. Vale anche per gli
+   spinner di caricamento: la perdita di motion è accettabile, il feedback testuale
+   ("Connessione…", "Sblocco…") resta. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Focus visibile coerente da tastiera su tutta l'app (WCAG 2.4.7).
+   :focus-visible mostra l'anello solo a chi naviga da tastiera, non al click mouse. */
+:focus-visible {
+  outline: 2px solid #7c3aed;
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
 /* Dark mode: highlight termine di ricerca */
 .dark mark {
   background-color: #7c3aed40;

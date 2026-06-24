@@ -1,0 +1,50 @@
+import { Link } from 'react-router-dom'
+import { ThemeToggle } from '../ui/ThemeToggle'
+import logoSvg from '../../assets/logo.svg'
+
+// Guscio comune alle pagine legali (/privacy, /terms): header con ritorno alla
+// home, skip-link e tipografia leggibile per testo lungo. Pagine pubbliche,
+// raggiungibili senza login.
+export function LegalLayout({ title, lastUpdated, children }: {
+  title: string
+  lastUpdated: string
+  children: React.ReactNode
+}) {
+  return (
+    <div className="h-full overflow-y-auto bg-surface dark:bg-amoled-bg text-gray-900 dark:text-gray-100">
+      <a
+        href="#contenuto"
+        className="sr-only focus:not-sr-only focus:absolute focus:top-3 focus:left-3 focus:z-50
+          focus:px-4 focus:py-2 focus:rounded-lg focus:bg-primary focus:text-white"
+      >
+        Vai al contenuto
+      </a>
+
+      <header className="sticky top-0 z-30 backdrop-blur bg-surface/80 dark:bg-amoled-bg/80 border-b border-gray-200 dark:border-amoled-border">
+        <nav className="max-w-3xl mx-auto px-5 h-16 flex items-center justify-between" aria-label="Principale">
+          <Link to="/" className="flex items-center gap-2 font-semibold text-lg">
+            <img src={logoSvg} alt="" aria-hidden="true" className="w-8 h-8 rounded-lg" />
+            FLECTOS
+          </Link>
+          <ThemeToggle />
+        </nav>
+      </header>
+
+      <main id="contenuto" className="max-w-3xl mx-auto px-5 py-12">
+        <h1 className="text-3xl font-bold mb-2">{title}</h1>
+        <p className="text-sm text-gray-500 dark:text-gray-500 mb-8">Ultimo aggiornamento: {lastUpdated}</p>
+        <div className="space-y-6 text-[15px] leading-relaxed text-gray-700 dark:text-gray-300
+          [&_h2]:text-xl [&_h2]:font-semibold [&_h2]:text-gray-900 dark:[&_h2]:text-gray-100 [&_h2]:mt-8 [&_h2]:mb-2
+          [&_a]:text-primary dark:[&_a]:text-purple-400 [&_a]:underline
+          [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:space-y-1
+          [&_strong]:text-gray-900 dark:[&_strong]:text-gray-100">
+          {children}
+        </div>
+
+        <div className="mt-12 pt-6 border-t border-gray-200 dark:border-amoled-border">
+          <Link to="/" className="text-sm text-primary dark:text-purple-400 hover:underline">← Torna alla home</Link>
+        </div>
+      </main>
+    </div>
+  )
+}
