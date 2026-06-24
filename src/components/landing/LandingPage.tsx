@@ -9,7 +9,12 @@ import logoSvg from '../../assets/logo.svg'
 //
 // NOTA contenuti: copy in bozza (privacy-first, NIP-17/44, no tracking) da
 // rivedere. Il link al repo è un placeholder: sostituire REPO_URL.
+// NB: i repo sono privati finché non si avvia la promozione di Flectos; questi
+// link daranno 404 fino a quel momento (scelta consapevole).
 const REPO_URL = 'https://github.com/mimmosowlo/flectos-web'
+// Ultima release dell'app Android (esistono già più release pubblicate).
+// /releases/latest reindirizza all'ultima APK quando il repo è pubblico.
+const ANDROID_APK_URL = 'https://github.com/mimmosowlo/flectos-android/releases/latest'
 
 function Feature({ icon, title, children }: { icon: string; title: string; children: React.ReactNode }) {
   return (
@@ -119,9 +124,17 @@ export function LandingPage() {
               Accedi con la tua chiave Nostr, un'estensione del browser, un signer remoto
               o la biometria (passkey). La chiave privata non lascia il tuo controllo.
             </Feature>
-            <Feature icon="📱" title="Installabile come app">
-              Flectos è una PWA: la installi dal browser su telefono e desktop, funziona
-              offline e si aggiorna da sola.
+            <Feature icon="📱" title="Web, Android e presto iOS">
+              Usa Flectos dal browser su telefono e desktop, installalo come app (PWA)
+              o{' '}
+              <a
+                href={ANDROID_APK_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-primary dark:text-purple-400 underline"
+              >
+                scarica l'app per Android
+              </a>. La versione per iOS è in arrivo.
             </Feature>
             <Feature icon="🪪" title="Identità portabile">
               La stessa identità Nostr funziona su qualsiasi altro client. Non sei

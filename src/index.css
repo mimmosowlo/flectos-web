@@ -47,6 +47,12 @@
   border-radius: 4px;
 }
 
+/* <summary> con marker custom (chevron): nascondi il triangolino nativo.
+   list-none copre Firefox/Chrome via ::marker; Safari richiede la pseudo webkit. */
+summary::-webkit-details-marker {
+  display: none;
+}
+
 /* Dark mode: highlight termine di ricerca */
 .dark mark {
   background-color: #7c3aed40;
