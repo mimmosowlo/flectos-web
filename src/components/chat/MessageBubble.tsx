@@ -350,11 +350,17 @@ export function MessageBubble({ message, replyToSenderLabel, onForward, onDelete
             </div>
           )}
 
-          {/* Orario */}
-          <p className={`text-xs mt-1 text-right ${
+          {/* Orario + stato invio. La spunta singola = "inviato": un messaggio
+              proprio presente qui è già stato accettato da almeno un relay
+              (publish risolve sull'OK NIP-01, o è tornato via echo del relay).
+              "Consegnato/letto" richiederebbe ricevute applicative — fuori scope. */}
+          <p className={`text-xs mt-1 text-right flex items-center justify-end gap-1 ${
             isOwn ? 'text-purple-200' : 'text-gray-400 dark:text-gray-600'
           }`}>
-            {time}
+            <span>{time}</span>
+            {isOwn && (
+              <span aria-label="Inviato" title="Inviato" className="leading-none">✓</span>
+            )}
           </p>
         </div>
 
