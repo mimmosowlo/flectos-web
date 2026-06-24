@@ -360,7 +360,9 @@ export function LoginScreen() {
             <div className="space-y-4">
               {/* Input nsec con toggle visibilità */}
               <div className="relative">
+                <label htmlFor="login-nsec" className="sr-only">Chiave privata (nsec)</label>
                 <input
+                  id="login-nsec"
                   type={nsecVisible ? 'text' : 'password'}
                   placeholder="nsec1..."
                   value={nsecInput}
@@ -425,7 +427,9 @@ export function LoginScreen() {
 
               {/* Flusso bunker:// (incolla URI o NIP-05) */}
               <div className="space-y-2">
+                <label htmlFor="login-bunker" className="sr-only">URI bunker o indirizzo NIP-05 del signer</label>
                 <input
+                  id="login-bunker"
                   type="text"
                   placeholder="bunker://… oppure nome@dominio"
                   value={bunkerInput}
@@ -500,7 +504,7 @@ export function LoginScreen() {
 
           {/* Errore con icona e sfondo */}
           {error && (
-            <div className="mt-4 flex items-start gap-2 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/40 px-4 py-3">
+            <div role="alert" className="mt-4 flex items-start gap-2 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/40 px-4 py-3">
               <span className="shrink-0 text-base leading-none">⚠️</span>
               <p className="text-sm text-red-600 dark:text-red-400">{error}</p>
             </div>

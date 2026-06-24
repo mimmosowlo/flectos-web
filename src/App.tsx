@@ -3,6 +3,9 @@ import { Routes, Route, Navigate } from 'react-router-dom'
 import { useAuthStore } from './store/authStore'
 import { LoginScreen } from './components/auth/LoginScreen'
 import { GroupJoinPage } from './components/group/GroupJoinPage'
+import { LandingPage } from './components/landing/LandingPage'
+import { PrivacyPage } from './components/legal/PrivacyPage'
+import { TermsPage } from './components/legal/TermsPage'
 
 const ChatLayout = lazy(() =>
   import('./components/chat/ChatLayout').then(m => ({ default: m.ChatLayout }))
@@ -18,6 +21,9 @@ export default function App() {
         element={isAuthenticated ? <Navigate to="/" replace /> : <LoginScreen />}
       />
       <Route path="/group/join" element={<GroupJoinPage />} />
+      {/* Pagine pubbliche, accessibili anche senza login */}
+      <Route path="/privacy" element={<PrivacyPage />} />
+      <Route path="/terms" element={<TermsPage />} />
       <Route
         path="/*"
         element={
@@ -30,7 +36,9 @@ export default function App() {
               <ChatLayout />
             </Suspense>
           ) : (
-            <Navigate to="/login" replace />
+            // Visitatore non autenticato: la landing pubblica spiega Flectos
+            // prima di mandarlo al login (il CTA della landing porta a /login).
+            <LandingPage />
           )
         }
       />
