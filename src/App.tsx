@@ -3,6 +3,7 @@ import { Routes, Route, Navigate } from 'react-router-dom'
 import { useAuthStore } from './store/authStore'
 import { LoginScreen } from './components/auth/LoginScreen'
 import { GroupJoinPage } from './components/group/GroupJoinPage'
+import { Nip05Page } from './components/nip05/Nip05Page'
 import { LandingPage } from './components/landing/LandingPage'
 import { PrivacyPage } from './components/legal/PrivacyPage'
 import { TermsPage } from './components/legal/TermsPage'
@@ -24,6 +25,8 @@ export default function App() {
         element={isAuthenticated ? <Navigate to="/" replace /> : <LoginScreen />}
       />
       <Route path="/group/join" element={<GroupJoinPage />} />
+      {/* Registrazione NIP-05 @flectos.com: pubblica, gestisce da sé lo stato di login */}
+      <Route path="/nip05" element={<Nip05Page />} />
       {/* Pagine pubbliche, accessibili anche senza login */}
       <Route path="/privacy" element={<PrivacyPage />} />
       <Route path="/terms" element={<TermsPage />} />
