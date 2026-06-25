@@ -44,23 +44,37 @@ export class NostrClient {
   private _seenIds = new Set<string>()
   private static readonly MAX_SEEN_IDS = 50_000
 
-  // Token-bucket: max 50 eventi unici/s verso l'handler decrypt.
-  // Difende il main thread da relay che inviano burst di eventi unici a raffica.
-  private _bucket = { tokens: 50, lastRefill: Date.now() }
-  private static readonly BUCKET_RATE = 50   // token/s
-  private static readonly BUCKET_MAX  = 50
+  // Coda di consegna verso l'handler decrypt. Sostituisce il vecchio token-bucket
+  // che, a bucket esaurito, SCARTAVA gli eventi: sul backfill storico (burst di
+  // kind:1059 >> 50/s con `since:0` su più relay) questo faceva sparire
+  // conversazioni, messaggi e gruppi (stessa classe del bug del rate limit 30/s).
+  // Ora gli eventi unici vengono accodati e consegnati a batch cedendo l'event
+  // loop tra un batch e l'altro: il main thread resta protetto dai burst, ma
+  // NESSUN evento viene perso.
+  private _eventQueue: Array<{ event: Event; onEvent: (e: Event) => void }> = []
+  private _draining = false
+  private static readonly DRAIN_BATCH = 100
 
-  private _consumeToken(): boolean {
-    const now = Date.now()
-    const elapsed = now - this._bucket.lastRefill
-    this._bucket.tokens = Math.min(
-      NostrClient.BUCKET_MAX,
-      this._bucket.tokens + elapsed / 1000 * NostrClient.BUCKET_RATE
-    )
-    this._bucket.lastRefill = now
-    if (this._bucket.tokens < 1) return false
-    this._bucket.tokens--
-    return true
+  private _enqueueEvent(event: Event, onEvent: (e: Event) => void): void {
+    this._eventQueue.push({ event, onEvent })
+    if (!this._draining) {
+      this._draining = true
+      this._drainQueue()
+    }
+  }
+
+  private _drainQueue(): void {
+    let n = 0
+    while (this._eventQueue.length > 0 && n < NostrClient.DRAIN_BATCH) {
+      const { event, onEvent } = this._eventQueue.shift()!
+      onEvent(event)
+      n++
+    }
+    if (this._eventQueue.length > 0) {
+      setTimeout(() => this._drainQueue(), 0) // cede l'event loop, poi continua
+    } else {
+      this._draining = false
+    }
   }
 
   private _isDuplicateLive(id: string): boolean {
@@ -249,10 +263,6 @@ export class NostrClient {
             // relay) → niente di nuovo, ma non è una perdita.
             return
           }
-          if (!this._consumeToken()) {
-            console.warn('[NostrClient] token-bucket esaurito — evento scartato:', event.id.slice(0, 8))
-            return
-          }
           console.debug('[NostrClient] evento ricevuto — id:', event.id.slice(0, 8), 'kind:', event.kind)
           useDebugStore.getState().addEvent({
             id: event.id,
@@ -260,7 +270,7 @@ export class NostrClient {
             createdAt: event.created_at,
             relayHint: 'sub'
           })
-          onEvent(event)
+          this._enqueueEvent(event, onEvent)
         },
         oneose: () => {
           console.debug('[NostrClient] EOSE — fine eventi storici, in ascolto live')
@@ -439,8 +449,7 @@ export class NostrClient {
       {
         onevent: (event) => {
           if (this._isDuplicateLive(event.id)) return
-          if (!this._consumeToken()) return
-          onEvent(event)
+          this._enqueueEvent(event, onEvent)
         }
       }
     )
