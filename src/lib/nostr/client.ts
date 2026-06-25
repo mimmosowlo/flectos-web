@@ -352,7 +352,11 @@ export class NostrClient {
     return relays
   }
 
-  async fetchProfile(pubkey: string): Promise<Event | null> {
+  // Esito a tre stati per distinguere i due "fallimenti" che prima collassavano
+  // entrambi in null: 'no-profile' = i relay hanno risposto ma non c'è un kind:0
+  // (TTL normale, non martellare); 'timeout' = nessuna risposta entro 5s (relay
+  // lenti/transitorio → TTL corto + retry lato chiamante).
+  async fetchProfile(pubkey: string): Promise<Event | 'no-profile' | 'timeout'> {
     // Step 1: scopri i relay "read" del pubkey via NIP-65 (kind:10002).
     // Se manca o timeout, procediamo coi soli PROFILE_RELAYS fissi.
     const userReadRelays = await this.fetchUserReadRelays(pubkey).catch(() => [])
@@ -362,10 +366,12 @@ export class NostrClient {
       .slice(0, NostrClient.MAX_PROFILE_FANOUT)
     for (const url of merged) this.profileRelaysOpened.add(url)
 
-    return Promise.race([
-      this.profilePool.get(merged, { kinds: [0], authors: [pubkey] }),
-      new Promise<null>(resolve => setTimeout(() => resolve(null), 5_000))
+    const result = await Promise.race([
+      this.profilePool.get(merged, { kinds: [0], authors: [pubkey] }), // Event | null (null = EOSE senza evento)
+      new Promise<'timeout'>(resolve => setTimeout(() => resolve('timeout'), 5_000))
     ])
+    if (result === 'timeout') return 'timeout'
+    return result ?? 'no-profile'
   }
 
   async publishDmRelayList(retries = 3): Promise<void> {

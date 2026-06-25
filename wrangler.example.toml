@@ -1,0 +1,36 @@
+# RIFERIMENTO INERTE — questo file NON è attivo.
+# È volutamente chiamato wrangler.example.toml (non wrangler.toml) perché il
+# progetto Pages è configurato dal DASHBOARD: binding D1 e build settings vivono
+# lì. Introdurre un wrangler.toml attivo cambierebbe il modo in cui Pages legge
+# la config del progetto esistente. Tenuto qui come documentazione e per chi un
+# giorno volesse passare al flusso CLI (rinominandolo in wrangler.toml).
+#
+# Configurazione Cloudflare Pages per Flectos — servizio NIP-05 @flectos.com.
+# Spec: "Sito web/PROGETTO-NIP05-FLECTOS.md" §4.
+
+name = "flectos-web"
+pages_build_output_dir = "dist"
+compatibility_date = "2025-01-01"
+
+# --- D1 (SQLite) -------------------------------------------------------------
+# La tabella `names` vive qui. Lo schema è in migrations/0001_create_names.sql.
+# `database_id` va popolato dopo la creazione del DB:
+#   npx wrangler d1 create flectos-nip05
+# e applicate le migration con:
+#   npx wrangler d1 migrations apply flectos-nip05 --remote
+[[d1_databases]]
+binding = "DB"               # accessibile nelle Functions come env.DB
+database_name = "flectos-nip05"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
+migrations_dir = "migrations"
+
+# --- Variabili / segreti (placeholder, da impostare in dashboard o via secret) -
+# LN_WEBHOOK_SECRET  -> autenticità del webhook Lightning (stub per ora)
+# Il provider Lightning concreto è un nodo aperto (§11/§12): nessun binding
+# pagamento qui finché non è scelto.
+
+# --- Cron Trigger (punto 5: scadenze/grace/reminder NIP-17) -------------------
+# Abilitare quando implementiamo lo scheduled handler. Lasciato commentato per
+# non schedulare un handler inesistente.
+# [triggers]
+# crons = ["0 * * * *"]   # ogni ora: pending scaduti, active->grace, grace->libero, reminder

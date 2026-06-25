@@ -77,6 +77,10 @@ export interface NostrProfile {
   // false = risposta negativa (server down, name assente, pubkey diversa).
   nip05Verified?: boolean
   fetchedAt: number   // unix timestamp — per TTL cache (600s)
+  // true = l'ultimo fetch è andato in TIMEOUT (relay lenti, transitorio) → TTL
+  // cortissimo per riprovare presto. Distinto dal "nessun profilo" (relay hanno
+  // risposto senza kind:0), che usa il TTL normale per non martellarli.
+  fetchFailed?: boolean
 }
 
 // Estende window per NIP-07

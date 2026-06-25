@@ -2,8 +2,9 @@ import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import type { NostrProfile } from '../types/nostr'
 
-const PROFILE_TTL_SECONDS = 600       // 10 minuti per profili con dati
-const PROFILE_TTL_NULL_SECONDS = 60  // 60s per profili senza dati (relay non ha risposto)
+const PROFILE_TTL_SECONDS = 600        // 10 min per profili con dati
+const PROFILE_TTL_NULL_SECONDS = 60    // 60s per "nessun profilo" (relay ha risposto, niente kind:0)
+const PROFILE_TTL_FAILED_SECONDS = 15  // 15s dopo un TIMEOUT (relay lenti) → riprova presto
 
 interface ProfileStore {
   profiles: Record<string, NostrProfile>
@@ -29,7 +30,11 @@ export const useProfileStore = create<ProfileStore>()(
         if (!profile) return true
         const now = Math.floor(Date.now() / 1000)
         const hasData = !!(profile.name || profile.display_name)
-        const ttl = hasData ? PROFILE_TTL_SECONDS : PROFILE_TTL_NULL_SECONDS
+        const ttl = hasData
+          ? PROFILE_TTL_SECONDS
+          : profile.fetchFailed
+            ? PROFILE_TTL_FAILED_SECONDS
+            : PROFILE_TTL_NULL_SECONDS
         return now - profile.fetchedAt > ttl
       }
     }),
