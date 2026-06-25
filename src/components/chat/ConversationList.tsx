@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import { useChatStore } from '../../store/chatStore'
 import { useGroupStore } from '../../store/groupStore'
 import { useProfileStore } from '../../store/profileStore'
 import { useNicknameStore } from '../../store/nicknameStore'
 import { useSettingsStore } from '../../store/settingsStore'
+import { useListLayoutStore, type SectionId } from '../../store/listLayoutStore'
 import { deleteMessagesByConversation } from '../../lib/db/database'
 import { fetchAndStoreProfile } from '../../lib/nostr/profile'
 import { nip19 } from 'nostr-tools'
@@ -31,6 +32,7 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
   const { getProfile, isStale } = useProfileStore()
   const { getNickname } = useNicknameStore()
   const { showConversationPreview } = useSettingsStore()
+  const { collapsed, order, toggleCollapsed, moveSection } = useListLayoutStore()
   const [ctxMenu, setCtxMenu] = useState<CtxMenu | null>(null)
   const [confirmDeleteFor, setConfirmDeleteFor] = useState<string | null>(null)
   const [search, setSearch] = useState('')
@@ -123,6 +125,40 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
     )
   }
 
+  const hasGroups = groups.length > 0
+  const hasPrivate = conversations.length > 0
+  const bothSections = hasGroups && hasPrivate
+
+  // Intestazione di sezione: il titolo collassa/espande la sezione; la freccia
+  // la sposta su/giù (mostrata solo se entrambe le sezioni sono presenti). #ux
+  const sectionHeader = (id: SectionId, label: string, count: number) => {
+    const isCollapsed = collapsed[id]
+    const isFirst = order[0] === id
+    return (
+      <li className="flex items-center justify-between px-4 py-1.5 bg-gray-50 dark:bg-amoled-elevated border-b border-gray-100 dark:border-amoled-border">
+        <button
+          onClick={() => toggleCollapsed(id)}
+          aria-expanded={!isCollapsed}
+          className="flex items-center gap-1.5 text-xs font-semibold text-gray-400 dark:text-gray-600 uppercase tracking-wider hover:text-gray-600 dark:hover:text-gray-400 transition-colors"
+        >
+          <span className={`inline-block transition-transform ${isCollapsed ? '' : 'rotate-90'}`} aria-hidden="true">›</span>
+          {label}
+          <span className="font-normal text-gray-300 dark:text-gray-700">{count}</span>
+        </button>
+        {bothSections && (
+          <button
+            onClick={() => moveSection(id, isFirst ? 'down' : 'up')}
+            aria-label={isFirst ? `Sposta ${label} in basso` : `Sposta ${label} in alto`}
+            title={isFirst ? 'Sposta in basso' : 'Sposta in alto'}
+            className="w-6 h-6 flex items-center justify-center rounded text-sm text-gray-400 dark:text-gray-600 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-amoled-muted transition-colors"
+          >
+            {isFirst ? '↓' : '↑'}
+          </button>
+        )}
+      </li>
+    )
+  }
+
   return (
     <>
       {/* Barra di ricerca — visibile solo con almeno una conversazione */}
@@ -149,13 +185,14 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
       </div>
 
       <ul className="overflow-y-auto flex-1 min-h-0">
-        {/* Sezione gruppi */}
-        {groups.length > 0 && (
-          <>
-            <li className="px-4 py-1.5 text-xs font-semibold text-gray-400 dark:text-gray-600 uppercase tracking-wider bg-gray-50 dark:bg-amoled-elevated border-b border-gray-100 dark:border-amoled-border">
-              Gruppi
-            </li>
-            {groups.map(group => {
+        {order.map((id) => {
+          // --- Sezione Gruppi ---
+          if (id === 'groups') {
+            if (!hasGroups) return null
+            return (
+              <Fragment key="groups">
+                {sectionHeader('groups', 'Gruppi', groups.length)}
+                {!collapsed.groups && groups.map(group => {
               const isActive = activeGroup === group.groupId
               const hasUnread = group.unreadCount > 0
               const lastTime = group.lastMessageAt > 0
@@ -207,20 +244,21 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
                 </li>
               )
             })}
-            {conversations.length > 0 && (
-              <li className="px-4 py-1.5 text-xs font-semibold text-gray-400 dark:text-gray-600 uppercase tracking-wider bg-gray-50 dark:bg-amoled-elevated border-b border-gray-100 dark:border-amoled-border">
-                Chat private
-              </li>
-            )}
-          </>
-        )}
+              </Fragment>
+            )
+          }
 
-        {filtered.length === 0 && groups.length === 0 && (
-          <li className="px-4 py-8 text-center text-xs text-gray-400 dark:text-gray-600">
-            Nessuna conversazione trovata per "{search}"
-          </li>
-        )}
-        {filtered.map((conv) => {
+          // --- Sezione Chat private ---
+          if (!hasPrivate) return null
+          return (
+            <Fragment key="private">
+              {sectionHeader('private', 'Chat private', conversations.length)}
+              {!collapsed.private && filtered.length === 0 && (
+                <li className="px-4 py-8 text-center text-xs text-gray-400 dark:text-gray-600">
+                  Nessuna conversazione trovata per "{search}"
+                </li>
+              )}
+              {!collapsed.private && filtered.map((conv) => {
           const profile = getProfile(conv.contactPubkey)
           const nickname = getNickname(conv.contactPubkey)
           const displayName =
@@ -294,6 +332,9 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
                 ⋯
               </button>
             </li>
+          )
+              })}
+            </Fragment>
           )
         })}
       </ul>
