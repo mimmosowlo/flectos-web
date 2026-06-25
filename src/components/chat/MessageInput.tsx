@@ -179,7 +179,7 @@ export function MessageInput({ onSend, onSendMedia, disabled, storageKey, replyT
           disabled={disabled || uploading}
           className="
             flex-1 resize-none rounded-xl border border-gray-200 dark:border-amoled-border
-            px-4 py-2.5 text-sm
+            px-4 py-2.5 text-base
             bg-white dark:bg-amoled-elevated
             text-gray-900 dark:text-gray-100
             placeholder:text-gray-400 dark:placeholder:text-gray-600
@@ -200,6 +200,10 @@ export function MessageInput({ onSend, onSendMedia, disabled, storageKey, replyT
 
         <button
           onClick={handleSend}
+          // Evita che il tap sul bottone tolga il focus alla textarea: così la
+          // tastiera non si chiude tra un messaggio e l'altro (iOS + Android).
+          // Insieme al focus() in handleSend rende l'invio multiplo fluido.
+          onMouseDown={(e) => e.preventDefault()}
           disabled={disabled || !text.trim() || uploading}
           className="w-10 h-10 rounded-full bg-primary dark:bg-purple-800 text-white flex items-center justify-center hover:bg-primary-light dark:hover:bg-purple-700 transition-colors disabled:opacity-40 shrink-0"
           aria-label="Invia"

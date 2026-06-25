@@ -430,7 +430,7 @@ export function LoginScreen() {
                   onChange={(e) => { setNsecInput(e.target.value); setError('') }}
                   onKeyDown={(e) => { if (e.key === 'Enter' && nsecInput.trim()) handleImport() }}
                   className="
-                    w-full px-4 py-3 pr-12 rounded-xl text-sm
+                    w-full px-4 py-3 pr-12 rounded-xl text-base
                     border border-gray-200 dark:border-amoled-border
                     bg-white dark:bg-amoled-elevated
                     text-gray-900 dark:text-gray-100
@@ -520,7 +520,7 @@ export function LoginScreen() {
                   onChange={(e) => { setBunkerInput(e.target.value); setError('') }}
                   onKeyDown={(e) => { if (e.key === 'Enter' && bunkerInput.trim()) handleConnectBunker() }}
                   className="
-                    w-full px-4 py-3 rounded-xl text-sm
+                    w-full px-4 py-3 rounded-xl text-base
                     border border-gray-200 dark:border-amoled-border
                     bg-white dark:bg-amoled-elevated
                     text-gray-900 dark:text-gray-100
