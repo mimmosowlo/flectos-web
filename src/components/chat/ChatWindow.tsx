@@ -95,15 +95,22 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
   }, [contactPubkey]) // eslint-disable-line
 
   useEffect(() => {
-    if ((messages[contactPubkey]?.length ?? 0) > 0) {
-      setLoading(false)
-      return
-    }
-    setLoading(true)
+    // Carica SEMPRE la cronologia dal DB e la fonde nello store (addMessage fa
+    // dedup per id). Il vecchio guard "salta il DB se lo store ha già qualcosa"
+    // lasciava la chat congelata quando lo store era stato seminato solo
+    // PARZIALMENTE dal backfill live dei relay (eventi storici arrivati a pezzi):
+    // la lista, letta dal DB, mostrava il messaggio recente mentre la chat no.
+    // Lo spinner appare solo se non c'è ancora nulla in memoria (niente flash
+    // per le chat già caricate); il merge col DB avviene comunque in background.
+    const hasInStore = (messages[contactPubkey]?.length ?? 0) > 0
+    setLoading(!hasInStore)
+    let cancelled = false
     getMessagesByConversation(contactPubkey).then(msgs => {
+      if (cancelled) return
       msgs.forEach(m => addMessage(m))
       setLoading(false)
     })
+    return () => { cancelled = true }
   }, [contactPubkey]) // eslint-disable-line
 
   // Reset highlight al cambio di conversazione
@@ -388,7 +395,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
                 if (e.key === 'Escape') setEditingNickname(false)
               }}
               placeholder={profile?.display_name || profile?.name || 'Nickname…'}
-              className="text-sm font-semibold bg-transparent border-b border-purple-400 outline-none text-gray-900 dark:text-gray-100 w-full"
+              className="text-base font-semibold bg-transparent border-b border-purple-400 outline-none text-gray-900 dark:text-gray-100 w-full"
             />
           ) : (
             <div className="flex items-center gap-1.5 group">
