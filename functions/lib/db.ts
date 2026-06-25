@@ -2,10 +2,16 @@
 // Tipi e query centralizzati così gli endpoint non duplicano SQL/colonne.
 
 export interface Env {
-  // Binding D1 dichiarato in wrangler.toml ([[d1_databases]] binding = "DB").
+  // Binding D1: configurato dal dashboard Pages (Settings → Bindings), nome "DB",
+  // su Production E Preview (sono ambienti separati).
   DB: D1Database
   // Segreto del webhook Lightning (stub: il provider è ancora da scegliere, §11).
   LN_WEBHOOK_SECRET?: string
+  // Segreto Bearer per /api/nip05/cron (manutenzione scadenze). Pages secret.
+  CRON_SECRET?: string
+  // Pubkey admin (hex lowercase, separate da virgola) che possono revocare
+  // qualsiasi nome via /api/nip05/revoke. Vuoto => solo il titolare revoca.
+  ADMIN_PUBKEYS?: string
 }
 
 export type NameStatus = 'pending' | 'active' | 'grace' | 'revoked'
