@@ -14,11 +14,14 @@ import './index.css'
 // Sessione 26: registrazione Service Worker PWA
 // Il modulo virtual:pwa-register è generato da vite-plugin-pwa al build
 import { registerSW } from 'virtual:pwa-register'
+import { useSWUpdateStore } from './store/swUpdateStore'
 
-registerSW({
+// registerType 'prompt' (#15): onNeedRefresh scatta quando un nuovo SW è in
+// waiting. Non ricarichiamo da soli: notifichiamo lo store, il banner React
+// mostra l'avviso e al click chiama updateSW(true) → SKIP_WAITING → reload.
+const updateSW = registerSW({
   onNeedRefresh() {
-    // autoUpdate installa silenziosamente la nuova versione
-    console.log('[PWA] Nuova versione disponibile, aggiornamento automatico')
+    useSWUpdateStore.getState().notifyNeedRefresh(() => updateSW(true))
   },
   onOfflineReady() {
     console.log('[PWA] App pronta per uso offline')
