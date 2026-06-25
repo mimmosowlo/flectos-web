@@ -42,7 +42,20 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
   }
 
   const name = normalizeName(rawName)
-  const row = await getActiveName(env.DB, name)
+
+  // TEMP DEBUG — da rimuovere dopo la diagnosi del 500. Distingue "binding D1
+  // non agganciato a questo deploy" da "errore SQL" (tabella mancante, ecc.).
+  if (!env.DB) {
+    return json({ _debug: 'env.DB undefined: binding D1 non presente su QUESTO deploy (controlla ambiente Preview)' }, 500)
+  }
+  let row
+  try {
+    row = await getActiveName(env.DB, name)
+  } catch (e) {
+    return json({ _debug: 'errore query D1', message: e instanceof Error ? e.message : String(e) }, 500)
+  }
+  // FINE TEMP DEBUG
+
   if (!row) {
     // Nome non registrato/non attivo: risposta NIP-05 vuota (mai 404 sul body).
     return json({ names: {} })
