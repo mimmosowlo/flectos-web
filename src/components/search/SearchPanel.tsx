@@ -135,7 +135,7 @@ export function SearchPanel({ onSelectResult, onSelectGroup, onClose }: Props) {
               onChange={handleChange}
               placeholder="Cerca nei messaggi…"
               className="
-                w-full pl-9 pr-8 py-2 text-sm rounded-xl
+                w-full pl-9 pr-8 py-2 text-base rounded-xl
                 bg-gray-100 dark:bg-amoled-elevated
                 border border-transparent dark:border-amoled-border
                 text-gray-900 dark:text-gray-100

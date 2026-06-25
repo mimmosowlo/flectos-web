@@ -31,8 +31,15 @@ const updateSW = registerSW({
 // Fix Android Chrome: interactive-widget=resizes-content ridimensiona il layout
 // quando la tastiera compare, invece di fare overflow sotto l'input.
 // Combinato con 100dvh in index.css e ChatLayout risolve il layout rotto su Android.
+//
+// SOLO Android: interactive-widget è una feature di Chrome Android, ignorata da
+// iOS. Su iOS riscrivere il meta viewport via JS dopo il load può innescare un
+// ricalcolo di zoom (pagina che si apre "zoomata", non a schermo intero), quindi
+// lì lasciamo intatto il viewport statico dell'index.html.
+const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) ||
+  (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) // iPadOS si maschera da Mac
 const viewportMeta = document.querySelector('meta[name="viewport"]')
-if (viewportMeta) {
+if (viewportMeta && !isIOS) {
   viewportMeta.setAttribute(
     'content',
     'width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content'
