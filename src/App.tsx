@@ -6,6 +6,7 @@ import { GroupJoinPage } from './components/group/GroupJoinPage'
 import { LandingPage } from './components/landing/LandingPage'
 import { PrivacyPage } from './components/legal/PrivacyPage'
 import { TermsPage } from './components/legal/TermsPage'
+import { UpdateBanner } from './components/ui/UpdateBanner'
 
 const ChatLayout = lazy(() =>
   import('./components/chat/ChatLayout').then(m => ({ default: m.ChatLayout }))
@@ -15,6 +16,8 @@ export default function App() {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated)
 
   return (
+    <>
+    <UpdateBanner />
     <Routes>
       <Route
         path="/login"
@@ -43,5 +46,6 @@ export default function App() {
         }
       />
     </Routes>
+    </>
   )
 }

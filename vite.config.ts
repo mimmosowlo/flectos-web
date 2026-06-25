@@ -33,7 +33,11 @@ export default defineConfig(() => ({
   plugins: [
     react(),
     VitePWA({
-      registerType: 'autoUpdate',
+      // 'prompt' (non 'autoUpdate', #15): a un nuovo deploy il SW resta in
+      // waiting e la pagina mostra un avviso "Nuova versione · Ricarica" invece
+      // di ricaricare di nascosto perdendo il contesto di una conversazione.
+      // L'attivazione parte da updateSW(true) → messaggio SKIP_WAITING al SW.
+      registerType: 'prompt',
       // Usiamo public/manifest.json statico — più controllo, zero duplicazione
       manifest: false,
       // injectManifest: il SW è scritto da noi in src/sw.ts e ha controllo totale

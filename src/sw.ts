@@ -17,15 +17,24 @@ const controller = new PrecacheController()
 controller.addToCacheList(self.__WB_MANIFEST)
 
 self.addEventListener('install', event => {
-  // Cache all assets from the new manifest, then skip waiting immediately.
-  event.waitUntil(
-    controller.install(event).then(() => self.skipWaiting())
-  )
+  // Pre-cache assets from the new manifest, but DO NOT skipWaiting: we stay in
+  // "waiting" so the page can surface an update prompt (#15) instead of forcing
+  // a silent reload mid-conversation. Activation happens only when the user
+  // confirms, via the SKIP_WAITING message below. The EOF cache-survival
+  // mitigations (skip activate, poison purge, asset-route guard) are unchanged.
+  event.waitUntil(controller.install(event))
+})
+
+// User-initiated activation: virtual:pwa-register posts {type:'SKIP_WAITING'}
+// when updateSW(true) is called from the update prompt (#15). Until then the
+// new SW waits and the old one keeps serving (old chunks stay cached).
+self.addEventListener('message', event => {
+  if (event.data && event.data.type === 'SKIP_WAITING') self.skipWaiting()
 })
 
 self.addEventListener('activate', event => {
-  // Claim clients so controllerchange fires on old pages, triggering
-  // workbox-window's auto-reload (window.location.reload()).
+  // Claim clients so controllerchange fires on the page → the reload driven by
+  // updateSW(true) (user clicked "Ricarica" in the prompt, #15) completes.
   // We intentionally skip controller.activate() so old cache entries are
   // NOT deleted: when old pages (now claimed) fetch old-hash chunks before
   // the reload completes, caches.match() finds them and returns valid JS
