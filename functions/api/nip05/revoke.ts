@@ -1,0 +1,75 @@
+// POST /api/nip05/revoke — revoca di un nome (firmata NIP-98).
+// Spec: "PROGETTO-NIP05-FLECTOS.md" §5, §7.5.
+//
+// Autorizzazione: il TITOLARE (pubkey che possiede il nome) o un admin
+// (ADMIN_PUBKEYS) firma un challenge NIP-98. Lo stato passa a 'revoked' (mai
+// DELETE secco: revoca tracciabile/reversibile).
+
+import { getName, consumeAuthEvent, nowSec, type Env } from '../../lib/db'
+import { normalizeName } from '../../lib/names'
+import { verifyNip98 } from '../../lib/nip98'
+
+function json(body: unknown, status: number): Response {
+  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+}
+function err(code: string, message: string, status: number): Response {
+  return json({ error: code, message }, status)
+}
+
+function isAdmin(env: Env, pubkey: string): boolean {
+  return (env.ADMIN_PUBKEYS ?? '')
+    .split(',')
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean)
+    .includes(pubkey)
+}
+
+export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
+  const rawBody = await request.text()
+
+  let parsed: { name?: unknown; reason?: unknown }
+  try {
+    parsed = JSON.parse(rawBody)
+  } catch {
+    return err('bad_body', 'Body JSON non valido.', 400)
+  }
+  if (typeof parsed.name !== 'string') {
+    return err('bad_body', 'Campo "name" obbligatorio.', 400)
+  }
+  const name = normalizeName(parsed.name)
+  const reason = typeof parsed.reason === 'string' ? parsed.reason.slice(0, 200) : null
+
+  const now = nowSec()
+  const auth = await verifyNip98(request.headers.get('Authorization'), request.url, 'POST', rawBody, now)
+  if (!auth.ok) {
+    return err(`auth_${auth.code}`, auth.message, 401)
+  }
+
+  const row = await getName(env.DB, name)
+  if (!row) {
+    return err('not_found', 'Nome non trovato.', 404)
+  }
+
+  // Solo il titolare della pubkey o un admin possono revocare.
+  if (auth.pubkey !== row.pubkey_hex && !isAdmin(env, auth.pubkey)) {
+    return err('forbidden', 'Solo il titolare può revocare questo nome.', 403)
+  }
+
+  // Già revocato: idempotente, non bruciamo un nuovo evento di auth.
+  if (row.status === 'revoked') {
+    return json({ name, status: 'revoked', already: true }, 200)
+  }
+
+  const fresh = await consumeAuthEvent(env.DB, auth.event.id, now)
+  if (!fresh) {
+    return err('auth_replay', 'Evento di auth già utilizzato.', 401)
+  }
+
+  await env.DB.prepare(
+    "UPDATE names SET status='revoked', revoked_reason=?, reserved_until=NULL, grace_until=NULL, updated_at=? WHERE name=?",
+  )
+    .bind(reason, now, name)
+    .run()
+
+  return json({ name, status: 'revoked' }, 200)
+}
