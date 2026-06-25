@@ -10,34 +10,36 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "react": "^18.3.0",
-    "react-dom": "^18.3.0",
-    "react-router-dom": "^6.26.0",
-    "nostr-tools": "2.23.5",
     "@noble/curves": "1.9.7",
     "@noble/hashes": "1.8.0",
-    "zustand": "^5.0.14",
+    "date-fns": "^3.6.0",
     "dexie": "^4.4.3",
     "dexie-react-hooks": "^1.1.7",
-    "date-fns": "^3.6.0",
+    "nostr-tools": "2.23.5",
     "qrcode": "^1.5.4",
+    "react": "^18.3.0",
+    "react-dom": "^18.3.0",
     "react-markdown": "^9.1.0",
-    "remark-gfm": "^4.0.0"
+    "react-router-dom": "^6.26.0",
+    "remark-gfm": "^4.0.0",
+    "zustand": "^5.0.14"
   },
   "overrides": {
     "source-map": "^0.7.4"
   },
   "devDependencies": {
-    "@vitejs/plugin-react": "^6.0.0",
+    "@cloudflare/workers-types": "^4.20260625.1",
+    "@types/qrcode": "^1.5.5",
     "@types/react": "^18.3.0",
     "@types/react-dom": "^18.3.0",
+    "@vitejs/plugin-react": "^6.0.0",
+    "autoprefixer": "^10.4.0",
+    "postcss": "^8.4.0",
+    "tailwindcss": "^3.4.0",
+    "typescript": "^5.5.0",
     "vite": "^8.0.0",
     "vite-plugin-pwa": "^1.3.0",
     "workbox-window": "^7.4.1",
-    "typescript": "^5.5.0",
-    "tailwindcss": "^3.4.0",
-    "postcss": "^8.4.0",
-    "autoprefixer": "^10.4.0",
-    "@types/qrcode": "^1.5.5"
+    "wrangler": "^4.105.0"
   }
 }

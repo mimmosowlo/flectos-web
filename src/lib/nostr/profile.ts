@@ -37,19 +37,49 @@ async function doFetch(
   pubkey: string,
   signal?: { cancelled: boolean }
 ): Promise<void> {
-  const event = await client.fetchProfile(pubkey)
+  let result = await client.fetchProfile(pubkey)
   if (signal?.cancelled) return
+
+  // Timeout (relay lenti, transitorio): un retry una-tantum dopo un breve
+  // backoff con jitter (per non sincronizzare i retry di molti contatti),
+  // prima di rinunciare. Elimina il "buco" in cui il profilo restava vuoto
+  // finché qualcosa non ri-renderizzava.
+  if (result === 'timeout') {
+    await new Promise(r => setTimeout(r, 1000 + Math.random() * 1500))
+    if (signal?.cancelled) return
+    result = await client.fetchProfile(pubkey)
+    if (signal?.cancelled) return
+  }
 
   const now = Math.floor(Date.now() / 1000)
   const store = useProfileStore.getState()
 
-  if (!event) {
-    // Nessun kind:0 trovato: segniamo fetchedAt per rispettare il TTL
-    // e non riprovare in loop. Riproveremo allo scadere del TTL.
+  if (result === 'timeout') {
+    // Ancora nessuna risposta dopo il retry: cache "failed" con TTL corto →
+    // verrà ritentato presto (vedi PROFILE_TTL_FAILED_SECONDS).
+    store.setProfile({ pubkey, fetchedAt: now, fetchFailed: true })
+    return
+  }
+
+  if (result === 'no-profile') {
+    // I relay hanno risposto: il pubkey non ha un kind:0. TTL normale per non
+    // martellarli. (fetchFailed assente → TTL "null" standard.)
     store.setProfile({ pubkey, fetchedAt: now })
     return
   }
 
+  applyProfileEvent(result, pubkey, now, signal)
+}
+
+// Estrae i metadati dal kind:0 e popola lo store; avvia la verifica NIP-05 in
+// background. Condiviso tra primo tentativo e retry così le due strade non divergono.
+function applyProfileEvent(
+  event: { content: string },
+  pubkey: string,
+  now: number,
+  signal?: { cancelled: boolean }
+): void {
+  const store = useProfileStore.getState()
   try {
     const meta = JSON.parse(event.content)
     // Fix SEC-4: accetta solo URL HTTPS per le immagini profilo — previene

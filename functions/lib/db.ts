@@ -1,0 +1,63 @@
+// Helper D1 per la tabella `names`. Spec: "PROGETTO-NIP05-FLECTOS.md" §6.
+// Tipi e query centralizzati così gli endpoint non duplicano SQL/colonne.
+
+export interface Env {
+  // Binding D1 dichiarato in wrangler.toml ([[d1_databases]] binding = "DB").
+  DB: D1Database
+  // Segreto del webhook Lightning (stub: il provider è ancora da scegliere, §11).
+  LN_WEBHOOK_SECRET?: string
+}
+
+export type NameStatus = 'pending' | 'active' | 'grace' | 'revoked'
+export type Tier = '1y' | '5y' | 'lifetime'
+
+export interface NameRow {
+  name: string
+  pubkey_hex: string
+  status: NameStatus
+  tier: Tier | null
+  created_at: number
+  updated_at: number
+  reserved_until: number | null
+  expires_at: number | null
+  grace_until: number | null
+  invoice_id: string | null
+  relays_json: string | null
+  revoked_reason: string | null
+}
+
+/** unix seconds adesso. */
+export function nowSec(): number {
+  return Math.floor(Date.now() / 1000)
+}
+
+/** Legge una entry per nome (qualsiasi stato), o null. */
+export async function getName(db: D1Database, name: string): Promise<NameRow | null> {
+  return db.prepare('SELECT * FROM names WHERE name = ?').bind(name).first<NameRow>()
+}
+
+/** Legge la entry ATTIVA per nome (quella servita dal nostr.json), o null. */
+export async function getActiveName(db: D1Database, name: string): Promise<NameRow | null> {
+  return db
+    .prepare("SELECT * FROM names WHERE name = ? AND status = 'active'")
+    .bind(name)
+    .first<NameRow>()
+}
+
+/**
+ * Registra l'uso di un evento di auth NIP-98 (anti-replay). Ritorna true se
+ * l'inserimento è andato a buon fine (prima volta), false se l'id era già
+ * presente (replay → la firma è già stata consumata).
+ */
+export async function consumeAuthEvent(db: D1Database, eventId: string, at: number): Promise<boolean> {
+  try {
+    const res = await db
+      .prepare('INSERT INTO used_auth_events (event_id, used_at) VALUES (?, ?)')
+      .bind(eventId, at)
+      .run()
+    return res.success
+  } catch {
+    // Violazione di PRIMARY KEY → replay.
+    return false
+  }
+}
