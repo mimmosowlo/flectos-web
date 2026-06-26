@@ -38,8 +38,30 @@ export const TIERS: readonly TierInfo[] = [
 
 export interface ReservePayment {
   provider: string
-  invoice_id: string
+  // phoenixd: invoice reale da pagare
+  bolt11?: string
+  amount_sat?: number
+  payment_hash?: string
+  // stub (Lightning non ancora configurato)
+  invoice_id?: string
   note?: string
+}
+
+export type EntryStatus = 'free' | 'pending' | 'active' | 'grace' | 'revoked'
+
+export interface StatusResult {
+  name: string
+  status: EntryStatus
+  expires_at?: number | null
+  reserved_until?: number | null
+}
+
+/** Stato corrente di un nome (per il polling post-invoice). */
+export async function getNameStatus(name: string): Promise<StatusResult> {
+  const url = `${location.origin}/api/nip05/status?name=${encodeURIComponent(normalizeName(name))}`
+  const res = await fetch(url, { headers: { Accept: 'application/json' } })
+  if (!res.ok) throw new Error(`status ${res.status}`)
+  return (await res.json()) as StatusResult
 }
 
 export interface ReserveResult {

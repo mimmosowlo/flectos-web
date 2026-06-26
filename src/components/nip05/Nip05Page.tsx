@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import QRCode from 'qrcode'
 import { useAuthStore } from '../../store/authStore'
 import { isRemoteLogin } from '../../lib/nostr/remoteSigner'
 import {
@@ -10,6 +11,7 @@ import {
   validateNameClient,
   lookupActiveName,
   reserveName,
+  getNameStatus,
 } from '../../lib/nostr/nip05Register'
 import logoSvg from '../../assets/logo.svg'
 
@@ -37,6 +39,8 @@ export function Nip05Page() {
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [result, setResult] = useState<ReserveResult | null>(null)
+  const [qr, setQr] = useState<string | null>(null)
+  const [activated, setActivated] = useState(false)
   const checkSeq = useRef(0)
 
   const name = normalizeName(rawName)
@@ -81,28 +85,46 @@ export function Nip05Page() {
     }
   }
 
-  // --- esito: prenotazione creata ------------------------------------------
-  if (result) {
-    const mins = Math.max(0, Math.round((result.reserved_until - Date.now() / 1000) / 60))
+  const bolt11 = result?.payment.bolt11 ?? null
+
+  // Dopo la prenotazione con invoice reale: genera il QR e fa polling dello
+  // stato finché il nome diventa `active` (pagamento confermato dal webhook).
+  useEffect(() => {
+    if (!result || !bolt11 || activated) return
+    QRCode.toDataURL(bolt11.toUpperCase(), { margin: 1, width: 240 })
+      .then(setQr)
+      .catch(() => setQr(null))
+    let stop = false
+    const poll = async () => {
+      try {
+        const s = await getNameStatus(result.name)
+        if (!stop && s.status === 'active') setActivated(true)
+      } catch {
+        /* riprova al giro dopo */
+      }
+    }
+    const id = setInterval(poll, 3000)
+    poll()
+    return () => {
+      stop = true
+      clearInterval(id)
+    }
+  }, [result, bolt11, activated])
+
+  // --- esito: nome attivato (pagamento confermato) -------------------------
+  if (result && activated) {
     return (
       <Shell>
         <div className="w-14 h-14 rounded-full bg-green-100 dark:bg-green-900/30 flex items-center justify-center mx-auto">
           <span className="text-green-600 dark:text-green-400 text-2xl">✓</span>
         </div>
         <div className="text-center space-y-1">
-          <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-100">Nome prenotato</h2>
+          <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-100">Nome attivato!</h2>
           <p className="text-purple-600 dark:text-purple-400 font-mono text-sm break-all">
             {result.name}@{DOMAIN}
           </p>
-        </div>
-        <div className="rounded-xl bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800/40 p-3 text-sm text-amber-800 dark:text-amber-300 space-y-1">
-          <p>
-            Prenotazione valida ancora <span className="font-medium">~{mins} min</span>. Il nome si
-            attiva dopo il pagamento.
-          </p>
-          <p className="text-xs opacity-80">
-            Il pagamento Lightning non è ancora attivo (in arrivo): per ora la prenotazione resta in
-            attesa e scade da sola.
+          <p className="text-sm text-gray-500 dark:text-gray-400">
+            Ora puoi usarlo come tuo identificativo NIP-05.
           </p>
         </div>
         <button
@@ -110,6 +132,61 @@ export function Nip05Page() {
           className="w-full py-2.5 bg-purple-600 text-white rounded-xl text-sm font-medium hover:bg-purple-700 transition-colors"
         >
           {isAuthenticated ? 'Torna all\'app' : 'Accedi'}
+        </button>
+      </Shell>
+    )
+  }
+
+  // --- esito: prenotazione creata, in attesa di pagamento ------------------
+  if (result) {
+    const mins = Math.max(0, Math.round((result.reserved_until - Date.now() / 1000) / 60))
+    return (
+      <Shell>
+        <div className="text-center space-y-1">
+          <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-100">Quasi fatto</h2>
+          <p className="text-purple-600 dark:text-purple-400 font-mono text-sm break-all">
+            {result.name}@{DOMAIN}
+          </p>
+        </div>
+
+        {bolt11 ? (
+          <>
+            <p className="text-sm text-gray-500 dark:text-gray-400 text-center">
+              Paga questa invoice Lightning
+              {result.payment.amount_sat ? ` (${result.payment.amount_sat.toLocaleString()} sat)` : ''} per
+              attivare il nome.
+            </p>
+            {qr && (
+              <img src={qr} alt="Invoice QR" className="w-56 h-56 mx-auto rounded-lg bg-white p-2" />
+            )}
+            <button
+              onClick={() => navigator.clipboard?.writeText(bolt11)}
+              className="w-full py-2 bg-gray-100 dark:bg-amoled-elevated text-gray-700 dark:text-gray-300 rounded-xl text-xs font-mono break-all hover:bg-gray-200 dark:hover:bg-amoled-muted transition-colors"
+            >
+              {bolt11.slice(0, 28)}… <span className="not-italic">(copia)</span>
+            </button>
+            <div className="flex items-center justify-center gap-2 text-sm text-gray-500 dark:text-gray-400">
+              <div className="w-4 h-4 border-2 border-purple-600 border-t-transparent rounded-full animate-spin" />
+              <span>In attesa del pagamento… (~{mins} min)</span>
+            </div>
+          </>
+        ) : (
+          <div className="rounded-xl bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800/40 p-3 text-sm text-amber-800 dark:text-amber-300 space-y-1">
+            <p>
+              Prenotazione valida ancora <span className="font-medium">~{mins} min</span>.
+            </p>
+            <p className="text-xs opacity-80">
+              Il pagamento Lightning non è ancora attivo: la prenotazione resta in attesa e scade da
+              sola.
+            </p>
+          </div>
+        )}
+
+        <button
+          onClick={() => navigate(isAuthenticated ? '/' : '/login', { replace: true })}
+          className="w-full py-2 text-xs text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
+        >
+          Annulla e torna all'app
         </button>
       </Shell>
     )
