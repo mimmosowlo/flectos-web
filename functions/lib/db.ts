@@ -12,6 +12,10 @@ export interface Env {
   // Pubkey admin (hex lowercase, separate da virgola) che possono revocare
   // qualsiasi nome via /api/nip05/revoke. Vuoto => solo il titolare revoca.
   ADMIN_PUBKEYS?: string
+  // Lightning (phoenixd via Cloudflare Tunnel). Se assenti, reserve/renew
+  // ripiegano sullo stub (utile finché il tunnel non è attivo).
+  PHOENIXD_URL?: string        // es. https://ln.flectos.com
+  PHOENIXD_PASSWORD?: string   // http-password-limited-access (NON la full)
 }
 
 export type NameStatus = 'pending' | 'active' | 'grace' | 'revoked'

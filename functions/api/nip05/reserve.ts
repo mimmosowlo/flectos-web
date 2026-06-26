@@ -9,6 +9,7 @@
 import { getName, consumeAuthEvent, nowSec, type Env, type Tier } from '../../lib/db'
 import { normalizeName, validateName, isValidPubkeyHex } from '../../lib/names'
 import { verifyNip98 } from '../../lib/nip98'
+import { phoenixdConfigured, phoenixd, priceForTier, buildExternalId } from '../../lib/lightning'
 
 // TTL della prenotazione. ~15 min: andrà allineato alla scadenza dell'invoice
 // LNURL quando si sceglie il provider (nodo aperto §12).
@@ -96,8 +97,30 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
 
   // --- crea/aggiorna la prenotazione -----------------------------------------
   const reservedUntil = now + RESERVE_TTL_SEC
-  // STUB pagamento: id invoice fittizio finché non c'è il provider Lightning.
-  const invoiceId = `stub_${crypto.randomUUID()}`
+
+  // Invoice: phoenixd se configurato, altrimenti stub (finché il tunnel non è su).
+  const cfg = phoenixdConfigured(env)
+  let invoiceId: string
+  let payment: Record<string, unknown>
+  if (cfg) {
+    try {
+      const origin = new URL(request.url).origin
+      const inv = await phoenixd(cfg).createInvoice({
+        amountSat: priceForTier(tier),
+        description: `Flectos NIP-05 ${name}@flectos.com (${tier})`,
+        externalId: buildExternalId(name, tier),
+        webhookUrl: `${origin}/api/nip05/ln-webhook`,
+        expirySeconds: RESERVE_TTL_SEC,
+      })
+      invoiceId = inv.paymentHash
+      payment = { provider: 'phoenixd', bolt11: inv.bolt11, amount_sat: inv.amountSat, payment_hash: inv.paymentHash }
+    } catch {
+      return err('ln_unavailable', 'Pagamento momentaneamente non disponibile, riprova tra poco.', 503)
+    }
+  } else {
+    invoiceId = `stub_${crypto.randomUUID()}`
+    payment = { provider: 'stub', invoice_id: invoiceId, note: 'Lightning non ancora configurato.' }
+  }
 
   if (!existing) {
     await env.DB.prepare(
@@ -124,13 +147,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
       status: 'pending',
       tier,
       reserved_until: reservedUntil,
-      // STUB: struttura invoice provvisoria. Quando si integra LNURL qui andranno
-      // bolt11/lnurl, amount_sats, expiry allineato a reserved_until.
-      payment: {
-        provider: 'stub',
-        invoice_id: invoiceId,
-        note: 'Integrazione Lightning non ancora attiva (vedi §11). Pagamento stubbato.',
-      },
+      payment,
     },
     201,
   )

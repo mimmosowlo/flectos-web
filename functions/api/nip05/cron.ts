@@ -9,6 +9,8 @@
 
 import { nowSec, type Env } from '../../lib/db'
 import { runMaintenance } from '../../lib/lifecycle'
+import { phoenixdConfigured, phoenixd } from '../../lib/lightning'
+import { settleByPaymentHash } from '../../lib/settle'
 
 function json(body: unknown, status: number): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -35,6 +37,28 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
   }
 
   const now = nowSec()
+
+  // Riconciliazione PRIMA della pulizia: recupera i pagamenti il cui webhook è
+  // andato perso (pending/rinnovi con invoice phoenixd). Così un pending pagato
+  // non viene cancellato da runMaintenance prima di essere attivato.
+  let reconciled = 0
+  const cfg = phoenixdConfigured(env)
+  if (cfg) {
+    const provider = phoenixd(cfg)
+    const rows = await env.DB.prepare(
+      "SELECT invoice_id FROM names WHERE invoice_id IS NOT NULL AND invoice_id NOT LIKE 'stub_%' " +
+        "AND status IN ('pending','active','grace') LIMIT 50",
+    ).all<{ invoice_id: string }>()
+    for (const r of rows.results ?? []) {
+      try {
+        const res = await settleByPaymentHash(env.DB, provider, r.invoice_id, now)
+        if (res === 'activated' || res === 'renewed') reconciled++
+      } catch {
+        // phoenixd irraggiungibile o altro: si riprova al giro dopo.
+      }
+    }
+  }
+
   const summary = await runMaintenance(env.DB, now)
-  return json({ ok: true, now, ...summary }, 200)
+  return json({ ok: true, now, reconciled, ...summary }, 200)
 }

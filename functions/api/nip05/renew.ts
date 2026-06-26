@@ -11,6 +11,7 @@ import { getName, consumeAuthEvent, nowSec, type Env, type Tier } from '../../li
 import { normalizeName } from '../../lib/names'
 import { verifyNip98 } from '../../lib/nip98'
 import { tierToExpiry } from '../../lib/lifecycle'
+import { phoenixdConfigured, phoenixd, priceForTier, buildExternalId } from '../../lib/lightning'
 
 const VALID_TIERS: ReadonlySet<string> = new Set<Tier>(['1y', '5y', 'lifetime'])
 
@@ -67,9 +68,31 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   const base = row.status === 'active' && row.expires_at && row.expires_at > now ? row.expires_at : now
   const wouldExpireAt = tierToExpiry(tier, base)
 
-  // STUB pagamento: invoice fittizia. L'estensione effettiva di expires_at la
-  // applica il ln-webhook al pagamento confermato (vedi §7.3/§11).
-  const invoiceId = `stub_${crypto.randomUUID()}`
+  // Invoice di rinnovo. L'estensione di expires_at la applica ln-webhook/settle
+  // al pagamento confermato. phoenixd se configurato, altrimenti stub.
+  const cfg = phoenixdConfigured(env)
+  let invoiceId: string
+  let payment: Record<string, unknown>
+  if (cfg) {
+    try {
+      const origin = new URL(request.url).origin
+      const inv = await phoenixd(cfg).createInvoice({
+        amountSat: priceForTier(tier),
+        description: `Flectos NIP-05 rinnovo ${name}@flectos.com (${tier})`,
+        externalId: buildExternalId(name, tier),
+        webhookUrl: `${origin}/api/nip05/ln-webhook`,
+        expirySeconds: 15 * 60,
+      })
+      invoiceId = inv.paymentHash
+      payment = { provider: 'phoenixd', bolt11: inv.bolt11, amount_sat: inv.amountSat, payment_hash: inv.paymentHash }
+    } catch {
+      return err('ln_unavailable', 'Pagamento momentaneamente non disponibile, riprova tra poco.', 503)
+    }
+  } else {
+    invoiceId = `stub_${crypto.randomUUID()}`
+    payment = { provider: 'stub', invoice_id: invoiceId, note: 'Lightning non ancora configurato.' }
+  }
+
   await env.DB.prepare('UPDATE names SET invoice_id=?, updated_at=? WHERE name=?')
     .bind(invoiceId, now, name)
     .run()
@@ -80,11 +103,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
       status: row.status,
       tier,
       would_expire_at: wouldExpireAt,
-      payment: {
-        provider: 'stub',
-        invoice_id: invoiceId,
-        note: 'Integrazione Lightning non ancora attiva (§11). Al pagamento il rinnovo estenderà expires_at.',
-      },
+      payment,
     },
     201,
   )
