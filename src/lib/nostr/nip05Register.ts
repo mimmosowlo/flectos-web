@@ -27,13 +27,16 @@ export interface TierInfo {
   id: Tier
   label: string
   hint: string
+  priceSat: number
 }
 
-// Prezzi esatti in sats = nodo aperto (§12): qui solo durata/etichetta.
+// priceSat va tenuto allineato a functions/lib/lightning.ts TIER_PRICES_SAT
+// (il server resta la fonte di verità: l'importo reale arriva nella risposta
+// di reserve; qui è solo per mostrarlo prima della prenotazione).
 export const TIERS: readonly TierInfo[] = [
-  { id: '1y', label: '1 anno', hint: 'Rinnovabile alla scadenza' },
-  { id: '5y', label: '5 anni', hint: 'Meno rinnovi' },
-  { id: 'lifetime', label: 'A vita', hint: 'Nessuna scadenza' },
+  { id: '1y', label: '1 anno', hint: 'Rinnovabile', priceSat: 2500 },
+  { id: '5y', label: '5 anni', hint: 'Meno rinnovi', priceSat: 10000 },
+  { id: 'lifetime', label: 'A vita', hint: 'Per sempre', priceSat: 30000 },
 ]
 
 export interface ReservePayment {
