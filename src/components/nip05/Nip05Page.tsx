@@ -275,13 +275,15 @@ export function Nip05Page() {
               }`}
             >
               <span className="block text-sm font-medium text-gray-900 dark:text-gray-100">{t.label}</span>
-              <span className="block text-[10px] text-gray-400 dark:text-gray-500 mt-0.5">{t.hint}</span>
+              <span className="block text-[11px] font-medium text-purple-600 dark:text-purple-400 mt-0.5">
+                {t.priceSat.toLocaleString()} sat
+              </span>
+              <span className="block text-[10px] text-gray-400 dark:text-gray-500">{t.hint}</span>
             </button>
           ))}
         </div>
         <p className="text-[11px] text-gray-400 dark:text-gray-500">
-          Prezzi in sats in arrivo. Il pagamento Lightning non è ancora attivo: la prenotazione resta
-          in attesa.
+          Pagamento in sats via Lightning. Il nome si attiva subito dopo il pagamento.
         </p>
       </div>
 
