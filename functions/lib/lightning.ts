@@ -7,13 +7,13 @@
 
 import type { Tier } from './db'
 
-// Prezzi dei tier in sats. PLACEHOLDER — da decidere (§12). I primi pagamenti
-// piccoli rientrano nel maxFeeCredit di phoenixd (50k sat) → niente fee di
-// apertura canale finché non si supera quella soglia in ricezione.
+// Prezzi dei tier in sats (anti-spam, non monetizzazione — §2/§12). Posture
+// "moderato": 1y accessibile, 5y ~4× (sconto impegno), lifetime ~12× (deterrente
+// squatting). Sopra il dust per le fee inbound di phoenixd. Modificabili a piacere.
 export const TIER_PRICES_SAT: Record<Tier, number> = {
-  '1y': 2100,
-  '5y': 8400,
-  lifetime: 21000,
+  '1y': 2500,
+  '5y': 10000,
+  lifetime: 30000,
 }
 
 export function priceForTier(tier: Tier): number {
