@@ -13,7 +13,9 @@ import type { Tier } from './db'
 export const TIER_PRICES_SAT: Record<Tier, number> = {
   '1y': 2100,
   '5y': 8400,
-  lifetime: 21000,
+  // TEMP TEST 2026-06-27: lifetime a 1 sat per registrare un nome reale a costo
+  // simbolico e provare il flusso pagamento->active. RIPRISTINARE a 21000.
+  lifetime: 1,
 }
 
 export function priceForTier(tier: Tier): number {
