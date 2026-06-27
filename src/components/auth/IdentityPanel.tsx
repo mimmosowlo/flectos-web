@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
+import { Modal } from '../ui/Modal'
 import { useAuthStore } from '../../store/authStore'
 import { useThemeStore } from '../../store/themeStore'
 import { nip19 } from 'nostr-tools'
@@ -102,18 +103,8 @@ export function IdentityPanel({ onClose }: Props) {
   }
 
   return (
-    <div
-      className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4"
-      onClick={onClose}
-    >
-      <div
-        className="bg-white dark:bg-amoled-surface rounded-2xl shadow-xl w-full max-w-sm p-6 space-y-5 max-h-[90vh] overflow-y-auto"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between">
-          <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100">La mia identità</h3>
-          <button onClick={onClose} className="text-gray-400 hover:text-gray-600 text-xl leading-none">✕</button>
-        </div>
+    <Modal onClose={onClose} title="La mia identità">
+      <div className="p-6 space-y-5">
 
         {/* Avatar placeholder */}
         <div className="flex flex-col items-center gap-2 py-2">
@@ -258,6 +249,6 @@ export function IdentityPanel({ onClose }: Props) {
           </button>
         )}
       </div>
-    </div>
+    </Modal>
   )
 }

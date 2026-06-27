@@ -12,6 +12,7 @@ import { isRemoteLogin } from '../../lib/nostr/remoteSigner'
 import { useDebugStore } from '../../store/debugStore'
 import { useProfile } from '../../hooks/useProfile'
 import { Avatar } from '../ui/Avatar'
+import { Modal } from '../ui/Modal'
 import { format, isSameDay } from 'date-fns'
 import { it } from 'date-fns/locale'
 import type { NostrClient } from '../../lib/nostr/client'
@@ -537,39 +538,28 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
 
       {/* Modale inoltro */}
       {forwardContent !== null && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-sm p-4">
-          <div className="bg-white dark:bg-amoled-surface rounded-2xl w-full max-w-sm shadow-xl flex flex-col max-h-[65vh]">
-            <div className="px-4 py-3 border-b border-gray-100 dark:border-amoled-border flex items-center justify-between shrink-0">
-              <h3 className="font-semibold text-sm text-gray-900 dark:text-gray-100">Inoltra a…</h3>
-              <button
-                onClick={() => setForwardContent(null)}
-                className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 text-xl leading-none"
-              >
-                ✕
-              </button>
-            </div>
-            <div className="overflow-y-auto flex-1">
-              {conversations.length === 0 && (
-                <p className="text-sm text-gray-400 text-center py-8">Nessuna conversazione disponibile.</p>
-              )}
-              {conversations.filter(c => c.contactPubkey !== contactPubkey).map(conv => {
-                const p = getProfile(conv.contactPubkey)
-                const nick = getNickname(conv.contactPubkey)
-                const name = nick || p?.display_name || p?.name || nip19.npubEncode(conv.contactPubkey).slice(0, 12) + '…'
-                return (
-                  <button
-                    key={conv.contactPubkey}
-                    onClick={() => handleSendForward(conv.contactPubkey)}
-                    className="w-full flex items-center gap-3 px-4 py-3 hover:bg-gray-50 dark:hover:bg-amoled-elevated transition-colors text-left"
-                  >
-                    <Avatar pubkey={conv.contactPubkey} picture={p?.picture} name={p?.display_name ?? p?.name} size="sm" />
-                    <span className="text-sm font-medium text-gray-900 dark:text-gray-100 truncate">{name}</span>
-                  </button>
-                )
-              })}
-            </div>
+        <Modal onClose={() => setForwardContent(null)} title="Inoltra a…">
+          <div>
+            {conversations.length === 0 && (
+              <p className="text-sm text-gray-400 text-center py-8">Nessuna conversazione disponibile.</p>
+            )}
+            {conversations.filter(c => c.contactPubkey !== contactPubkey).map(conv => {
+              const p = getProfile(conv.contactPubkey)
+              const nick = getNickname(conv.contactPubkey)
+              const name = nick || p?.display_name || p?.name || nip19.npubEncode(conv.contactPubkey).slice(0, 12) + '…'
+              return (
+                <button
+                  key={conv.contactPubkey}
+                  onClick={() => handleSendForward(conv.contactPubkey)}
+                  className="w-full flex items-center gap-3 px-4 py-3 hover:bg-gray-50 dark:hover:bg-amoled-elevated transition-colors text-left"
+                >
+                  <Avatar pubkey={conv.contactPubkey} picture={p?.picture} name={p?.display_name ?? p?.name} size="sm" />
+                  <span className="text-sm font-medium text-gray-900 dark:text-gray-100 truncate">{name}</span>
+                </button>
+              )
+            })}
           </div>
-        </div>
+        </Modal>
       )}
     </div>
   )

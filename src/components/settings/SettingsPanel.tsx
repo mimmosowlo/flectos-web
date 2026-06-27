@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Modal } from '../ui/Modal'
 import { RelayManager } from './RelayManager'
 import { useNotificationStore } from '../../store/notificationStore'
 import { useSettingsStore, DEFAULT_UPLOAD_SERVER } from '../../store/settingsStore'
@@ -105,21 +106,8 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
   const [uploadServerInput, setUploadServerInput] = useState(uploadServer)
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-4 bg-black/40 dark:bg-black/70">
-      <div className="w-full max-w-md bg-white dark:bg-amoled-surface dark:border dark:border-amoled-border rounded-2xl shadow-xl dark:shadow-none flex flex-col max-h-[90vh] overflow-hidden">
-
-        {/* Header */}
-        <div className="flex items-center justify-between p-5 border-b border-gray-100 dark:border-amoled-border shrink-0">
-          <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-100">Impostazioni</h2>
-          <button
-            onClick={onClose}
-            className="text-gray-400 dark:text-gray-600 hover:text-gray-600 dark:hover:text-gray-300 text-xl leading-none transition-colors shrink-0"
-          >
-            ✕
-          </button>
-        </div>
-
-        <div className="flex-1 overflow-y-auto overflow-x-hidden min-h-0 p-5 space-y-6">
+    <Modal onClose={onClose} title="Impostazioni" maxWidth="max-w-md">
+      <div className="p-5 space-y-6">
 
           {/* Sezione Relay */}
           <div className="w-full min-w-0">
@@ -265,8 +253,7 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
             </div>
           )}
 
-        </div>
       </div>
-    </div>
+    </Modal>
   )
 }

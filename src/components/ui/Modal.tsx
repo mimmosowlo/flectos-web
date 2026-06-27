@@ -1,0 +1,95 @@
+import { useEffect, type ReactNode } from 'react'
+
+interface ModalProps {
+  onClose: () => void
+  /** Titolo nell'header sticky. Se omesso, l'header (e la ✕) non viene mostrato. */
+  title?: ReactNode
+  children: ReactNode
+  /** Contenuto pinnato in fondo (es. azioni Annulla/Conferma) — non scrolla via. */
+  footer?: ReactNode
+  /** Classe Tailwind per la larghezza massima su desktop. Default max-w-sm. */
+  maxWidth?: string
+  /** Slot opzionale a sinistra della ✕ nell'header (es. badge, link). */
+  headerExtra?: ReactNode
+  /** Se presente, mostra un ← prima del titolo (navigazione interna allo stack). */
+  onBack?: () => void
+}
+
+/**
+ * Shell unica per tutti i modali dell'app.
+ *
+ * Garantisce un comportamento coerente e robusto su ogni dispositivo:
+ * - chiusura via tap sul backdrop, via ✕ sempre visibile (header sticky) e via Esc
+ * - body scrollabile con altezza limitata a 92dvh (dvh, non vh: su iOS/Android
+ *   vh include la zona dietro la barra del browser → il modale sforerebbe)
+ * - bottom-sheet ancorato in basso su mobile (raggiungibile col pollice),
+ *   card centrata su desktop
+ * - safe-area-inset sul fondo per non finire sotto la home bar di iOS
+ */
+export function Modal({ onClose, title, children, footer, maxWidth = 'max-w-sm', headerExtra, onBack }: ModalProps) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose()
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [onClose])
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 dark:bg-black/70 p-0 sm:p-4"
+      onClick={onClose}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        className={`
+          flex flex-col w-full ${maxWidth} max-h-[92dvh]
+          bg-white dark:bg-amoled-surface
+          dark:border dark:border-amoled-border
+          shadow-xl dark:shadow-none
+          rounded-t-2xl sm:rounded-2xl
+        `}
+        onClick={(e) => e.stopPropagation()}
+      >
+        {title != null && (
+          <div className="flex items-center gap-3 px-5 py-4 border-b border-gray-100 dark:border-amoled-border shrink-0">
+            {onBack && (
+              <button
+                onClick={onBack}
+                aria-label="Indietro"
+                className="shrink-0 -ml-1 w-9 h-9 flex items-center justify-center rounded-lg text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-amoled-elevated text-lg leading-none transition-colors"
+              >
+                ←
+              </button>
+            )}
+            <h2 className="flex-1 min-w-0 truncate text-lg font-semibold text-gray-900 dark:text-gray-100">
+              {title}
+            </h2>
+            {headerExtra}
+            <button
+              onClick={onClose}
+              aria-label="Chiudi"
+              className="shrink-0 -mr-1 w-9 h-9 flex items-center justify-center rounded-lg text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-amoled-elevated text-xl leading-none transition-colors"
+            >
+              ✕
+            </button>
+          </div>
+        )}
+
+        <div className="flex-1 overflow-y-auto overflow-x-hidden min-h-0">
+          {children}
+        </div>
+
+        {footer && (
+          <div
+            className="shrink-0 border-t border-gray-100 dark:border-amoled-border px-5 py-3"
+            style={{ paddingBottom: 'calc(0.75rem + env(safe-area-inset-bottom, 0px))' }}
+          >
+            {footer}
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
