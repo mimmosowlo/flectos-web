@@ -450,7 +450,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
       <div className="relative flex-1 min-h-0">
         <div
           onScroll={handleScroll}
-          className="absolute inset-0 overflow-y-auto px-4 py-4 space-y-2 bg-gray-50 dark:bg-amoled-bg"
+          className="absolute inset-0 overflow-y-auto overflow-x-hidden overscroll-x-none px-4 py-4 space-y-2 bg-gray-50 dark:bg-amoled-bg"
         >
           {loading ? (
             <div className="flex flex-col items-center justify-center h-full gap-3 text-gray-400 dark:text-gray-600">

@@ -169,7 +169,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
 
       {/* Messaggi */}
       <div
-        className="flex-1 overflow-y-auto px-4 py-3 space-y-0.5 min-h-0"
+        className="flex-1 overflow-y-auto overflow-x-hidden overscroll-x-none px-4 py-3 space-y-0.5 min-h-0"
         onScroll={handleScroll}
       >
         {loading ? (

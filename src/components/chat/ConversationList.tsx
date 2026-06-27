@@ -184,7 +184,7 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
         </div>
       </div>
 
-      <ul className="overflow-y-auto flex-1 min-h-0">
+      <ul className="overflow-y-auto overflow-x-hidden overscroll-x-none flex-1 min-h-0">
         {order.map((id) => {
           // --- Sezione Gruppi ---
           if (id === 'groups') {

@@ -169,7 +169,7 @@ export function SearchPanel({ onSelectResult, onSelectGroup, onClose }: Props) {
       </div>
 
       {/* Risultati */}
-      <div className="flex-1 overflow-y-auto">
+      <div className="flex-1 overflow-y-auto overflow-x-hidden overscroll-x-none">
 
         {!query && (
           <div className="flex flex-col items-center justify-center h-full text-center px-6 pb-8">
