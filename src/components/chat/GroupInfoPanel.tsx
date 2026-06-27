@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { nip19 } from 'nostr-tools'
+import { Modal } from '../ui/Modal'
 import { useGroupStore } from '../../store/groupStore'
 import { useAuthStore } from '../../store/authStore'
 import { useProfileStore } from '../../store/profileStore'
@@ -141,21 +142,39 @@ export function GroupInfoPanel({ groupId, onClose, nostrClient }: Props) {
   }
 
   return (
-    <div
-      className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4"
-      onClick={onClose}
+    <Modal
+      onClose={onClose}
+      title="Info gruppo"
+      footer={
+        confirmLeave ? (
+          <div className="space-y-2">
+            <p className="text-xs text-gray-500 dark:text-gray-400">Vuoi uscire dal gruppo?</p>
+            <div className="flex gap-2">
+              <button
+                onClick={handleLeave}
+                className="flex-1 py-2 text-xs rounded-xl bg-red-500 text-white hover:bg-red-600 transition-colors font-medium"
+              >
+                Esci
+              </button>
+              <button
+                onClick={() => setConfirmLeave(false)}
+                className="flex-1 py-2 text-xs rounded-xl bg-gray-100 dark:bg-amoled-elevated text-gray-600 dark:text-gray-300 hover:bg-gray-200 transition-colors"
+              >
+                Annulla
+              </button>
+            </div>
+          </div>
+        ) : (
+          <button
+            onClick={() => setConfirmLeave(true)}
+            className="w-full py-2 text-xs text-red-500 border border-red-200 dark:border-red-900/50 rounded-xl hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors"
+          >
+            Esci dal gruppo
+          </button>
+        )
+      }
     >
-      <div
-        className="bg-white dark:bg-amoled-surface rounded-2xl shadow-xl w-full max-w-sm max-h-[85vh] flex flex-col overflow-hidden"
-        onClick={e => e.stopPropagation()}
-      >
-        {/* Header */}
-        <div className="flex items-center gap-3 px-4 py-3 border-b border-gray-100 dark:border-amoled-border shrink-0">
-          <button onClick={onClose} className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 text-sm">✕</button>
-          <h3 className="font-semibold text-gray-900 dark:text-gray-100 text-sm flex-1">Info gruppo</h3>
-        </div>
-
-        <div className="overflow-y-auto flex-1">
+      <div>
           {/* Avatar + nome */}
           <div className="flex flex-col items-center gap-2 py-5 px-4">
             {group.picture ? (
@@ -332,38 +351,7 @@ export function GroupInfoPanel({ groupId, onClose, nostrClient }: Props) {
               </p>
             </div>
           )}
-        </div>
-
-        {/* Azioni footer */}
-        <div className="px-4 py-3 border-t border-gray-100 dark:border-amoled-border shrink-0">
-          {confirmLeave ? (
-            <div className="space-y-2">
-              <p className="text-xs text-gray-500 dark:text-gray-400">Vuoi uscire dal gruppo?</p>
-              <div className="flex gap-2">
-                <button
-                  onClick={handleLeave}
-                  className="flex-1 py-2 text-xs rounded-xl bg-red-500 text-white hover:bg-red-600 transition-colors font-medium"
-                >
-                  Esci
-                </button>
-                <button
-                  onClick={() => setConfirmLeave(false)}
-                  className="flex-1 py-2 text-xs rounded-xl bg-gray-100 dark:bg-amoled-elevated text-gray-600 dark:text-gray-300 hover:bg-gray-200 transition-colors"
-                >
-                  Annulla
-                </button>
-              </div>
-            </div>
-          ) : (
-            <button
-              onClick={() => setConfirmLeave(true)}
-              className="w-full py-2 text-xs text-red-500 border border-red-200 dark:border-red-900/50 rounded-xl hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors"
-            >
-              Esci dal gruppo
-            </button>
-          )}
-        </div>
       </div>
-    </div>
+    </Modal>
   )
 }

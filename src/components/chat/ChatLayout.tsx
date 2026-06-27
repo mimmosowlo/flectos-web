@@ -770,12 +770,17 @@ export function ChatLayout() {
         )}
       </main>
 
-      {(!activeConversation || showSidebar) && (
+      {/* FAB "nuova chat": solo quando è visibile la lista (mobile).
+          showSidebar è false appena si apre una DM o un gruppo → il FAB
+          non copre più il pulsante invia di MessageInput. md:hidden lo
+          esclude da desktop, dove esiste il "+" nell'header della sidebar. */}
+      {showSidebar && !activeConversation && !activeGroup && (
         <button
           onClick={() => setShowNewChat(true)}
           title="Nuova conversazione"
           aria-label="Avvia nuova conversazione"
           className="fixed bottom-6 right-4 z-40 w-14 h-14 rounded-full bg-purple-600 hover:bg-purple-700 active:bg-purple-800 text-white text-2xl flex items-center justify-center shadow-lg shadow-purple-600/30 transition-all duration-200 hover:scale-105 active:scale-95 md:hidden"
+          style={{ bottom: 'calc(1.5rem + env(safe-area-inset-bottom, 0px))' }}
         >
           +
         </button>
