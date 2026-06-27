@@ -1,7 +1,9 @@
 import { useState, useEffect, useRef } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { Modal } from '../ui/Modal'
 import { useAuthStore } from '../../store/authStore'
 import { useThemeStore } from '../../store/themeStore'
+import { useProfileStore } from '../../store/profileStore'
 import { nip19 } from 'nostr-tools'
 import { getCryptoWorker } from '../../lib/crypto/workerClient'
 import { importFromNsec } from '../../lib/crypto/keys'
@@ -14,6 +16,8 @@ interface Props {
 export function IdentityPanel({ onClose }: Props) {
   const { publicKey, hasKey, loginMethod, logout } = useAuthStore()
   const theme = useThemeStore((s) => s.theme)
+  const navigate = useNavigate()
+  const myProfile = useProfileStore((s) => (publicKey ? s.profiles[publicKey] : null))
   const [copied, setCopied] = useState<'npub' | 'nsec' | null>(null)
   const [showNsec, setShowNsec] = useState(false)
   const [nsec, setNsec] = useState<string | null>(null)
@@ -57,6 +61,21 @@ export function IdentityPanel({ onClose }: Props) {
   }
 
   const npub = publicKey ? nip19.npubEncode(publicKey) : ''
+
+  // Nome NIP-05 @flectos.com già registrato: lo mostriamo se presente nel
+  // profilo e verificato. _@flectos.com (root) non è un nome scegliibile.
+  const myFlectosName =
+    myProfile?.nip05Verified &&
+    myProfile.nip05 &&
+    myProfile.nip05.toLowerCase().endsWith('@flectos.com') &&
+    !myProfile.nip05.startsWith('_@')
+      ? myProfile.nip05
+      : null
+
+  const goToNip05 = () => {
+    onClose()
+    navigate('/nip05')
+  }
 
   // Genera il QR code: codifica "nostr:npub1…" per compatibilità con client Nostr.
   // I colori si adattano al tema per evitare il box bianco su sfondo scuro.
@@ -150,6 +169,39 @@ export function IdentityPanel({ onClose }: Props) {
               {copied === 'npub' ? '✓' : 'Copia'}
             </button>
           </div>
+        </div>
+
+        {/* Nome NIP-05 @flectos.com */}
+        <div className="space-y-1">
+          <label className="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wide">
+            Nome NIP-05
+          </label>
+          {myFlectosName ? (
+            <div className="space-y-2">
+              <div className="flex items-center gap-2 rounded-lg border border-green-200 dark:border-green-900/40 bg-green-50 dark:bg-green-950/20 px-3 py-2">
+                <span className="text-green-600 dark:text-green-400 text-sm shrink-0">✓</span>
+                <code className="flex-1 text-xs break-all text-green-800 dark:text-green-300">{myFlectosName}</code>
+              </div>
+              <button
+                onClick={goToNip05}
+                className="w-full py-2 text-xs text-purple-600 dark:text-purple-400 border border-purple-200 dark:border-purple-800 rounded-xl hover:bg-purple-50 dark:hover:bg-purple-950/30 transition-colors"
+              >
+                Registra o rinnova un nome
+              </button>
+            </div>
+          ) : (
+            <div className="space-y-1.5">
+              <button
+                onClick={goToNip05}
+                className="w-full py-2.5 bg-primary text-white rounded-xl text-sm font-medium hover:bg-primary-light transition-colors"
+              >
+                📇 Registra nome @flectos.com
+              </button>
+              <p className="text-xs text-gray-500 dark:text-gray-400">
+                Un identificativo leggibile <span className="font-mono">nome@flectos.com</span> al posto dell'npub, verificabile da qualsiasi client Nostr.
+              </p>
+            </div>
+          )}
         </div>
 
         {/* nsec — solo se disponibile */}
