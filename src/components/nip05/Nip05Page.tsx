@@ -2,7 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import QRCode from 'qrcode'
 import { useAuthStore } from '../../store/authStore'
+import { useProfileStore } from '../../store/profileStore'
 import { isRemoteLogin } from '../../lib/nostr/remoteSigner'
+import { setProfileNip05, getProfileNip05 } from '../../lib/nostr/profilePublish'
 import {
   TIERS,
   type Tier,
@@ -98,8 +100,13 @@ export function Nip05Page() {
   const [renewFor, setRenewFor] = useState<string | null>(null) // nome in fase di scelta tier
   const [renewTier, setRenewTier] = useState<Tier>('1y')
   const [revokeFor, setRevokeFor] = useState<string | null>(null) // nome in conferma revoca
+  const [nip05For, setNip05For] = useState<string | null>(null) // nome in conferma "usa come NIP-05"
   const [actionBusy, setActionBusy] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
+  const [actionNotice, setActionNotice] = useState<string | null>(null)
+  // nip05 attualmente dichiarato nel profilo (kind:0) dell'utente, per sapere
+  // quale nome è già "indossato" come identità. Best-effort, fetchato una volta.
+  const [currentNip05, setCurrentNip05] = useState<string | null>(null)
 
   const name = normalizeName(rawName)
   const formatError = useMemo(() => (name ? validateNameClient(name) : null), [name])
@@ -126,6 +133,19 @@ export function Nip05Page() {
       void loadNames()
     }
   }, [isAuthenticated, canSign, flow, myNames, namesLoading, loadNames])
+
+  // Carica una volta il nip05 dichiarato nel profilo (kind:0): serve a marcare
+  // quale nome è già la tua identità. Riparte se cambi account (publicKey).
+  useEffect(() => {
+    if (!isAuthenticated || !publicKey) return
+    let cancelled = false
+    void getProfileNip05(publicKey).then((v) => {
+      if (!cancelled) setCurrentNip05(v)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [isAuthenticated, publicKey])
 
   // Controllo disponibilità con debounce: solo se il formato è valido.
   useEffect(() => {
@@ -196,6 +216,39 @@ export function Nip05Page() {
       await loadNames()
     } catch (e) {
       setActionError(e instanceof Error ? e.message : 'Revoca non riuscita.')
+    } finally {
+      setActionBusy(false)
+    }
+  }
+
+  async function handleSetNip05(target: string) {
+    if (!publicKey) return
+    setActionBusy(true)
+    setActionError(null)
+    setActionNotice(null)
+    try {
+      const full = `${target}@${DOMAIN}`
+      const meta = await setProfileNip05({ pubkey: publicKey, nip05: full, loginMethod: loginMethod ?? 'generated' })
+      setCurrentNip05(full)
+      // Aggiorna il profileStore così "La mia identità" lo riflette subito. È
+      // verificato per costruzione: il nome è registrato → il .well-known risolve.
+      const store = useProfileStore.getState()
+      const cur = store.getProfile(publicKey)
+      store.setProfile({
+        ...(cur ?? {}),
+        pubkey: publicKey,
+        name: typeof meta.name === 'string' ? meta.name : cur?.name,
+        display_name: typeof meta.display_name === 'string' ? meta.display_name : cur?.display_name,
+        picture: typeof meta.picture === 'string' ? meta.picture : cur?.picture,
+        about: typeof meta.about === 'string' ? meta.about : cur?.about,
+        nip05: full,
+        nip05Verified: true,
+        fetchedAt: Math.floor(Date.now() / 1000),
+      })
+      setNip05For(null)
+      setActionNotice(`${full} è ora il tuo NIP-05.`)
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : 'Impostazione del NIP-05 non riuscita.')
     } finally {
       setActionBusy(false)
     }
@@ -386,6 +439,7 @@ export function Nip05Page() {
 
           {namesError && <p className="text-xs text-red-600 dark:text-red-400">{namesError}</p>}
           {actionError && <p className="text-xs text-red-600 dark:text-red-400">{actionError}</p>}
+          {actionNotice && <p className="text-xs text-green-600 dark:text-green-400">{actionNotice}</p>}
 
           <div className="space-y-2">
             {manageableNames.map((n) => {
@@ -393,6 +447,11 @@ export function Nip05Page() {
               // I lifetime non si rinnovano (sono già permanenti): mostrano solo Revoca.
               const renewable = (n.status === 'active' || n.status === 'grace') && n.tier !== 'lifetime'
               const revocable = n.status !== 'revoked'
+              const fullName = `${n.name}@${DOMAIN}`
+              const isCurrentNip05 = currentNip05?.toLowerCase() === fullName.toLowerCase()
+              // Solo un nome ATTIVO ha senso "indossarlo" come identità (non
+              // pending/grace/revoked) e solo se non è già quello dichiarato.
+              const canSetNip05 = n.status === 'active' && !isCurrentNip05
               return (
                 <div
                   key={n.name}
@@ -404,8 +463,11 @@ export function Nip05Page() {
                     </span>
                   </div>
                   <p className={`text-xs ${TONE_CLASS[d.tone]}`}>{d.label}</p>
+                  {isCurrentNip05 && (
+                    <p className="text-[11px] text-purple-600 dark:text-purple-400">● È il tuo NIP-05 attuale</p>
+                  )}
 
-                  {/* azioni o sotto-pannelli (rinnovo / conferma revoca) */}
+                  {/* azioni o sotto-pannelli (rinnovo / revoca / usa-come-NIP-05) */}
                   {renewFor === n.name ? (
                     <div className="space-y-2 pt-1">
                       <div className="grid grid-cols-3 gap-1.5">
@@ -475,33 +537,81 @@ export function Nip05Page() {
                         </button>
                       </div>
                     </div>
+                  ) : nip05For === n.name ? (
+                    <div className="space-y-2 pt-1">
+                      <p className="text-xs text-gray-600 dark:text-gray-400">
+                        Impostare <span className="font-mono">{fullName}</span> come tuo identificativo
+                        NIP-05? Pubblica un aggiornamento del profilo (kind:0) sui tuoi relay.
+                      </p>
+                      <div className="flex gap-2">
+                        <button
+                          onClick={() => handleSetNip05(n.name)}
+                          disabled={actionBusy}
+                          className="flex-1 py-1.5 bg-purple-600 text-white rounded-lg text-xs font-medium hover:bg-purple-700 transition-colors disabled:opacity-50 flex items-center justify-center gap-1.5"
+                        >
+                          {actionBusy && (
+                            <span className="w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                          )}
+                          Conferma
+                        </button>
+                        <button
+                          onClick={() => setNip05For(null)}
+                          disabled={actionBusy}
+                          className="px-3 py-1.5 text-xs text-gray-500 dark:text-gray-400 hover:text-gray-700 disabled:opacity-50"
+                        >
+                          Annulla
+                        </button>
+                      </div>
+                    </div>
                   ) : (
-                    (renewable || revocable) && (
-                      <div className="flex gap-2 pt-0.5">
-                        {renewable && (
+                    (canSetNip05 || renewable || revocable) && (
+                      <div className="space-y-2 pt-0.5">
+                        {canSetNip05 && (
                           <button
                             onClick={() => {
                               setActionError(null)
+                              setActionNotice(null)
+                              setRenewFor(null)
                               setRevokeFor(null)
-                              setRenewTier((n.tier as Tier) ?? '1y')
-                              setRenewFor(n.name)
+                              setNip05For(n.name)
                             }}
-                            className="flex-1 py-1.5 border border-purple-500 text-purple-600 dark:text-purple-400 rounded-lg text-xs font-medium hover:bg-purple-50 dark:hover:bg-purple-900/20 transition-colors"
+                            className="w-full py-1.5 border border-purple-500 text-purple-600 dark:text-purple-400 rounded-lg text-xs font-medium hover:bg-purple-50 dark:hover:bg-purple-900/20 transition-colors"
                           >
-                            Rinnova
+                            Usa come mio NIP-05
                           </button>
                         )}
-                        {revocable && (
-                          <button
-                            onClick={() => {
-                              setActionError(null)
-                              setRenewFor(null)
-                              setRevokeFor(n.name)
-                            }}
-                            className="flex-1 py-1.5 border border-gray-200 dark:border-amoled-muted text-gray-500 dark:text-gray-400 rounded-lg text-xs font-medium hover:bg-white dark:hover:bg-amoled-surface transition-colors"
-                          >
-                            Revoca
-                          </button>
+                        {(renewable || revocable) && (
+                          <div className="flex gap-2">
+                            {renewable && (
+                              <button
+                                onClick={() => {
+                                  setActionError(null)
+                                  setActionNotice(null)
+                                  setRevokeFor(null)
+                                  setNip05For(null)
+                                  setRenewTier((n.tier as Tier) ?? '1y')
+                                  setRenewFor(n.name)
+                                }}
+                                className="flex-1 py-1.5 border border-purple-500 text-purple-600 dark:text-purple-400 rounded-lg text-xs font-medium hover:bg-purple-50 dark:hover:bg-purple-900/20 transition-colors"
+                              >
+                                Rinnova
+                              </button>
+                            )}
+                            {revocable && (
+                              <button
+                                onClick={() => {
+                                  setActionError(null)
+                                  setActionNotice(null)
+                                  setRenewFor(null)
+                                  setNip05For(null)
+                                  setRevokeFor(n.name)
+                                }}
+                                className="flex-1 py-1.5 border border-gray-200 dark:border-amoled-muted text-gray-500 dark:text-gray-400 rounded-lg text-xs font-medium hover:bg-white dark:hover:bg-amoled-surface transition-colors"
+                              >
+                                Revoca
+                              </button>
+                            )}
+                          </div>
                         )}
                       </div>
                     )
