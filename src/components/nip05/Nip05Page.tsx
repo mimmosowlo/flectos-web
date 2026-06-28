@@ -66,7 +66,9 @@ function describeName(n: MyName): { label: string; tone: 'good' | 'warn' | 'bad'
     case 'pending':
       return { label: 'In attesa di pagamento', tone: 'muted' }
     case 'revoked':
-      return { label: 'Revocato', tone: 'bad' }
+      return n.grace_until && n.grace_until > Date.now() / 1000
+        ? { label: `Revocato · puoi ri-registrarlo fino al ${fmtDate(n.grace_until)}`, tone: 'bad' }
+        : { label: 'Revocato', tone: 'bad' }
     default:
       return { label: n.status, tone: 'muted' }
   }
@@ -515,7 +517,7 @@ export function Nip05Page() {
                     <div className="space-y-2 pt-1">
                       <p className="text-xs text-gray-600 dark:text-gray-400">
                         Revocare <span className="font-mono">{n.name}@{DOMAIN}</span>? Sparirà dal nostr.json.
-                        L'azione è tracciata e non rimborsabile.
+                        Per qualche giorno potrai ri-registrarlo solo tu, poi tornerà libero per tutti. Non è rimborsabile.
                       </p>
                       <div className="flex gap-2">
                         <button

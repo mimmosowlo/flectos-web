@@ -9,6 +9,11 @@ const YEAR_SEC = 365 * 24 * 60 * 60
 // Grace period dopo la scadenza: ~30 giorni in cui solo il titolare può rinnovare.
 export const GRACE_PERIOD_SEC = 30 * 24 * 60 * 60
 
+// Finestra dopo la REVOCA: "qualche giorno" in cui solo il titolare originale
+// può ri-registrare il nome; scaduta, torna libero per tutti (stessa logica
+// della scadenza, applicata alla revoca volontaria).
+export const REVOKE_GRACE_SEC = 7 * 24 * 60 * 60
+
 // Quanto tenere gli id degli eventi di auth consumati (anti-replay): basta poco
 // più della finestra di freschezza NIP-98 (60s), 1h con margine abbondante.
 const AUTH_PRUNE_AGE_SEC = 60 * 60
@@ -33,6 +38,7 @@ export interface MaintenanceSummary {
   freed_pending: number
   moved_to_grace: number
   freed_grace: number
+  freed_revoked: number
   pruned_auth: number
 }
 
@@ -41,9 +47,11 @@ export interface MaintenanceSummary {
  *  1. pending con TTL scaduto e mai pagati -> rimossi (nome torna libero)
  *  2. active scaduti -> grace (grace_until = expires_at + 30gg)
  *  3. grace scaduti -> rimossi (nome torna nel pool pubblico)
- *  4. used_auth_events vecchi -> potati
+ *  4. revoked con finestra di reclaim scaduta -> rimossi (tornano liberi)
+ *  5. used_auth_events vecchi -> potati
  *
- * NON tocca le entry `revoked` (revoca tracciabile, mai DELETE secco).
+ * I revoked con grace_until NULL (revoche "legacy", pre-finestra) restano:
+ * non hanno scadenza di reclaim, quindi non vengono liberati automaticamente.
  * I reminder NIP-17 NON sono qui: richiedono la chiave dell'account di servizio
  * Flectos (decisione/credenziale ancora da prendere) -> step successivo.
  */
@@ -66,6 +74,12 @@ export async function runMaintenance(db: D1Database, now: number): Promise<Maint
     .bind(now)
     .run()
 
+  // Revoche con finestra di reclaim scaduta: il nome torna libero per tutti.
+  const freedRevoked = await db
+    .prepare("DELETE FROM names WHERE status='revoked' AND grace_until IS NOT NULL AND grace_until <= ?")
+    .bind(now)
+    .run()
+
   const prunedAuth = await db
     .prepare('DELETE FROM used_auth_events WHERE used_at < ?')
     .bind(now - AUTH_PRUNE_AGE_SEC)
@@ -75,6 +89,7 @@ export async function runMaintenance(db: D1Database, now: number): Promise<Maint
     freed_pending: freedPending.meta.changes ?? 0,
     moved_to_grace: movedToGrace.meta.changes ?? 0,
     freed_grace: freedGrace.meta.changes ?? 0,
+    freed_revoked: freedRevoked.meta.changes ?? 0,
     pruned_auth: prunedAuth.meta.changes ?? 0,
   }
 }
