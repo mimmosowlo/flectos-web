@@ -52,7 +52,7 @@ export async function settleByPaymentHash(
     await db
       .prepare(
         "UPDATE names SET status='active', tier=?, expires_at=?, grace_until=NULL, " +
-          'invoice_id=NULL, updated_at=? WHERE name=? AND invoice_id=?',
+          'invoice_id=NULL, reminded_stage=NULL, updated_at=? WHERE name=? AND invoice_id=?',
       )
       .bind(parsed.tier, expiresAt, now, parsed.name, paymentHash)
       .run()

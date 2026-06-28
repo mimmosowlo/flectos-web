@@ -11,6 +11,7 @@ import { nowSec, type Env } from '../../lib/db'
 import { runMaintenance } from '../../lib/lifecycle'
 import { phoenixdConfigured, phoenixd } from '../../lib/lightning'
 import { settleByPaymentHash } from '../../lib/settle'
+import { sendDueReminders, type ReminderSummary } from '../../lib/reminders'
 
 function json(body: unknown, status: number): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -60,5 +61,15 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
   }
 
   const summary = await runMaintenance(env.DB, now)
-  return json({ ok: true, now, reconciled, ...summary }, 200)
+
+  // Reminder di scadenza NIP-17. In try/catch: un problema di invio (relay,
+  // chiave) non deve far fallire la manutenzione, che è il compito critico.
+  let reminders: ReminderSummary = { reminders_checked: 0, reminders_sent: 0 }
+  try {
+    reminders = await sendDueReminders(env.DB, env, now)
+  } catch (e) {
+    return json({ ok: true, now, reconciled, ...summary, ...reminders, reminders_error: String(e) }, 200)
+  }
+
+  return json({ ok: true, now, reconciled, ...summary, ...reminders }, 200)
 }
