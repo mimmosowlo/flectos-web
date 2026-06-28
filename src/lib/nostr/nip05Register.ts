@@ -168,3 +168,122 @@ export async function reserveName(params: {
 
   return (await res.json()) as ReserveResult
 }
+
+// --- Gestione dei nomi posseduti (lista / rinnovo / revoca) -----------------
+
+// sha256 del body VUOTO: per le richieste senza body (GET lista) il server
+// (verifyNip98) richiede comunque il tag `payload`. Lo precalcoliamo una volta.
+const EMPTY_PAYLOAD_HASH = bytesToHex(sha256(new TextEncoder().encode('')))
+
+/** Una entry posseduta dal titolare loggato (vista da /api/nip05/names). */
+export interface MyName {
+  name: string
+  status: EntryStatus
+  tier: Tier | null
+  created_at: number
+  expires_at: number | null
+  grace_until: number | null
+  reserved_until: number | null
+}
+
+interface MyNamesResult {
+  pubkey: string
+  names: MyName[]
+}
+
+/**
+ * Elenca i nomi del titolare loggato. Firma NIP-98 su GET (body vuoto): il
+ * server ricava la pubkey dalla firma e ritorna SOLO i nomi di quella pubkey
+ * (niente reverse-enumeration via query param). Lettura: non brucia auth event.
+ */
+export async function listMyNames(loginMethod: LoginMethod): Promise<MyName[]> {
+  const url = `${location.origin}/api/nip05/names`
+  const authEvent = await buildAuthEvent(url, 'GET', EMPTY_PAYLOAD_HASH, loginMethod)
+  const authHeader = btoa(JSON.stringify(authEvent))
+
+  const res = await fetch(url, {
+    headers: { Accept: 'application/json', Authorization: `Nostr ${authHeader}` },
+  })
+  if (!res.ok) {
+    const err = (await res.json().catch(() => null)) as ApiError | null
+    throw new Error(err?.message || `Errore ${res.status}`)
+  }
+  return ((await res.json()) as MyNamesResult).names
+}
+
+export interface RenewResult {
+  name: string
+  status: 'active' | 'grace'
+  tier: Tier
+  would_expire_at: number | null
+  payment: ReservePayment
+}
+
+/**
+ * Rinnova un nome posseduto: firma NIP-98 sul body {name,tier}, POST a
+ * /api/nip05/renew. Ritorna la stessa shape `payment` di reserve (bolt11/QR),
+ * così la UI riusa il flusso invoice+polling. Il pagamento estende expires_at
+ * fino a `would_expire_at` (lato server/settle).
+ */
+export async function renewName(params: {
+  name: string
+  tier: Tier
+  loginMethod: LoginMethod
+}): Promise<RenewResult> {
+  const name = normalizeName(params.name)
+  const url = `${location.origin}/api/nip05/renew`
+  const body = JSON.stringify({ name, tier: params.tier })
+  const payloadHash = bytesToHex(sha256(new TextEncoder().encode(body)))
+
+  const authEvent = await buildAuthEvent(url, 'POST', payloadHash, params.loginMethod)
+  const authHeader = btoa(JSON.stringify(authEvent))
+
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Nostr ${authHeader}` },
+    body,
+  })
+  if (!res.ok) {
+    const err = (await res.json().catch(() => null)) as ApiError | null
+    throw new Error(err?.message || `Errore ${res.status}`)
+  }
+  return (await res.json()) as RenewResult
+}
+
+export interface RevokeResult {
+  name: string
+  status: 'revoked'
+  already?: boolean
+}
+
+/**
+ * Revoca un nome posseduto: firma NIP-98 sul body {name,reason?}, POST a
+ * /api/nip05/revoke. Lo stato passa a 'revoked' (mai DELETE). Idempotente lato
+ * server (revoca già fatta → already:true).
+ */
+export async function revokeName(params: {
+  name: string
+  reason?: string
+  loginMethod: LoginMethod
+}): Promise<RevokeResult> {
+  const name = normalizeName(params.name)
+  const url = `${location.origin}/api/nip05/revoke`
+  const payload: { name: string; reason?: string } = { name }
+  if (params.reason) payload.reason = params.reason
+  const body = JSON.stringify(payload)
+  const payloadHash = bytesToHex(sha256(new TextEncoder().encode(body)))
+
+  const authEvent = await buildAuthEvent(url, 'POST', payloadHash, params.loginMethod)
+  const authHeader = btoa(JSON.stringify(authEvent))
+
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Nostr ${authHeader}` },
+    body,
+  })
+  if (!res.ok) {
+    const err = (await res.json().catch(() => null)) as ApiError | null
+    throw new Error(err?.message || `Errore ${res.status}`)
+  }
+  return (await res.json()) as RevokeResult
+}

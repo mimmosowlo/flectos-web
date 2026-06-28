@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import QRCode from 'qrcode'
 import { useAuthStore } from '../../store/authStore'
@@ -6,18 +6,34 @@ import { isRemoteLogin } from '../../lib/nostr/remoteSigner'
 import {
   TIERS,
   type Tier,
-  type ReserveResult,
+  type ReservePayment,
+  type MyName,
   normalizeName,
   validateNameClient,
   lookupActiveName,
   reserveName,
+  renewName,
+  revokeName,
+  listMyNames,
   getNameStatus,
 } from '../../lib/nostr/nip05Register'
 import logoSvg from '../../assets/logo.svg'
 
 const DOMAIN = 'flectos.com'
+const INVOICE_TTL_SEC = 15 * 60
 
 type Availability = 'idle' | 'checking' | 'free' | 'taken'
+
+// Flusso di pagamento unificato: una prenotazione (reserve) o un rinnovo (renew)
+// condividono la stessa UI invoice+QR+polling. `deadline` = scadenza invoice;
+// `wouldExpireAt` serve solo al renew per capire quando il pagamento è andato.
+interface PaymentFlow {
+  kind: 'reserve' | 'renew'
+  name: string
+  payment: ReservePayment
+  deadline: number
+  wouldExpireAt?: number | null
+}
 
 function Shell({ children }: { children: React.ReactNode }) {
   return (
@@ -29,6 +45,38 @@ function Shell({ children }: { children: React.ReactNode }) {
   )
 }
 
+function fmtDate(sec: number): string {
+  return new Date(sec * 1000).toLocaleDateString('it-IT', { day: '2-digit', month: 'short', year: 'numeric' })
+}
+
+// Etichetta umana per stato + scadenza di una entry posseduta.
+function describeName(n: MyName): { label: string; tone: 'good' | 'warn' | 'bad' | 'muted' } {
+  switch (n.status) {
+    case 'active':
+      return n.tier === 'lifetime' || n.expires_at == null
+        ? { label: 'Attivo · a vita', tone: 'good' }
+        : { label: `Attivo · scade ${fmtDate(n.expires_at)}`, tone: 'good' }
+    case 'grace':
+      return {
+        label: n.grace_until ? `Scaduto · rinnovabile fino al ${fmtDate(n.grace_until)}` : 'Scaduto · in grace',
+        tone: 'warn',
+      }
+    case 'pending':
+      return { label: 'In attesa di pagamento', tone: 'muted' }
+    case 'revoked':
+      return { label: 'Revocato', tone: 'bad' }
+    default:
+      return { label: n.status, tone: 'muted' }
+  }
+}
+
+const TONE_CLASS: Record<'good' | 'warn' | 'bad' | 'muted', string> = {
+  good: 'text-green-600 dark:text-green-400',
+  warn: 'text-amber-600 dark:text-amber-400',
+  bad: 'text-red-600 dark:text-red-400',
+  muted: 'text-gray-400 dark:text-gray-500',
+}
+
 export function Nip05Page() {
   const navigate = useNavigate()
   const { isAuthenticated, publicKey, loginMethod, hasKey } = useAuthStore()
@@ -38,14 +86,46 @@ export function Nip05Page() {
   const [availability, setAvailability] = useState<Availability>('idle')
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [result, setResult] = useState<ReserveResult | null>(null)
+  const [flow, setFlow] = useState<PaymentFlow | null>(null)
   const [qr, setQr] = useState<string | null>(null)
   const [activated, setActivated] = useState(false)
   const checkSeq = useRef(0)
 
+  // --- "I miei nomi" --------------------------------------------------------
+  const [myNames, setMyNames] = useState<MyName[] | null>(null)
+  const [namesLoading, setNamesLoading] = useState(false)
+  const [namesError, setNamesError] = useState<string | null>(null)
+  const [renewFor, setRenewFor] = useState<string | null>(null) // nome in fase di scelta tier
+  const [renewTier, setRenewTier] = useState<Tier>('1y')
+  const [revokeFor, setRevokeFor] = useState<string | null>(null) // nome in conferma revoca
+  const [actionBusy, setActionBusy] = useState(false)
+  const [actionError, setActionError] = useState<string | null>(null)
+
   const name = normalizeName(rawName)
   const formatError = useMemo(() => (name ? validateNameClient(name) : null), [name])
   const canSign = isRemoteLogin(loginMethod ?? 'generated') || hasKey
+
+  const loadNames = useCallback(async () => {
+    if (!loginMethod && !hasKey) return
+    setNamesLoading(true)
+    setNamesError(null)
+    try {
+      const list = await listMyNames(loginMethod ?? 'generated')
+      setMyNames(list)
+    } catch (e) {
+      setNamesError(e instanceof Error ? e.message : 'Impossibile caricare i tuoi nomi.')
+    } finally {
+      setNamesLoading(false)
+    }
+  }, [loginMethod, hasKey])
+
+  // Carica la lista quando l'utente è loggato e la chiave è pronta (e non siamo
+  // in un flusso di pagamento).
+  useEffect(() => {
+    if (isAuthenticated && canSign && !flow && myNames === null && !namesLoading) {
+      void loadNames()
+    }
+  }, [isAuthenticated, canSign, flow, myNames, namesLoading, loadNames])
 
   // Controllo disponibilità con debounce: solo se il formato è valido.
   useEffect(() => {
@@ -77,7 +157,8 @@ export function Nip05Page() {
     setError(null)
     try {
       const r = await reserveName({ name, pubkey: publicKey, tier, loginMethod: loginMethod ?? 'generated' })
-      setResult(r)
+      setActivated(false)
+      setFlow({ kind: 'reserve', name: r.name, payment: r.payment, deadline: r.reserved_until })
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Prenotazione non riuscita.')
     } finally {
@@ -85,20 +166,63 @@ export function Nip05Page() {
     }
   }
 
-  const bolt11 = result?.payment.bolt11 ?? null
+  async function handleRenew(target: string) {
+    setActionBusy(true)
+    setActionError(null)
+    try {
+      const r = await renewName({ name: target, tier: renewTier, loginMethod: loginMethod ?? 'generated' })
+      setRenewFor(null)
+      setActivated(false)
+      setFlow({
+        kind: 'renew',
+        name: r.name,
+        payment: r.payment,
+        deadline: Math.floor(Date.now() / 1000) + INVOICE_TTL_SEC,
+        wouldExpireAt: r.would_expire_at,
+      })
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : 'Rinnovo non riuscito.')
+    } finally {
+      setActionBusy(false)
+    }
+  }
 
-  // Dopo la prenotazione con invoice reale: genera il QR e fa polling dello
-  // stato finché il nome diventa `active` (pagamento confermato dal webhook).
+  async function handleRevoke(target: string) {
+    setActionBusy(true)
+    setActionError(null)
+    try {
+      await revokeName({ name: target, loginMethod: loginMethod ?? 'generated' })
+      setRevokeFor(null)
+      await loadNames()
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : 'Revoca non riuscita.')
+    } finally {
+      setActionBusy(false)
+    }
+  }
+
+  const bolt11 = flow?.payment.bolt11 ?? null
+
+  // Dopo reserve/renew con invoice reale: genera il QR e fa polling dello stato.
+  // Completamento: reserve → status 'active'; renew → status 'active' E scadenza
+  // estesa fino a wouldExpireAt (o expires_at null se rinnovo a vita).
   useEffect(() => {
-    if (!result || !bolt11 || activated) return
+    if (!flow || !bolt11 || activated) return
     QRCode.toDataURL(bolt11.toUpperCase(), { margin: 1, width: 240 })
       .then(setQr)
       .catch(() => setQr(null))
     let stop = false
+    const isDone = (s: { status: string; expires_at?: number | null }): boolean => {
+      if (flow.kind === 'reserve') return s.status === 'active'
+      if (s.status !== 'active') return false
+      const target = flow.wouldExpireAt
+      if (target == null) return s.expires_at == null // rinnovo a vita
+      return s.expires_at != null && s.expires_at >= target
+    }
     const poll = async () => {
       try {
-        const s = await getNameStatus(result.name)
-        if (!stop && s.status === 'active') setActivated(true)
+        const s = await getNameStatus(flow.name)
+        if (!stop && isDone(s)) setActivated(true)
       } catch {
         /* riprova al giro dopo */
       }
@@ -109,43 +233,57 @@ export function Nip05Page() {
       stop = true
       clearInterval(id)
     }
-  }, [result, bolt11, activated])
+  }, [flow, bolt11, activated])
 
-  // --- esito: nome attivato (pagamento confermato) -------------------------
-  if (result && activated) {
+  // Chiude il flusso e torna alla gestione (ricaricando la lista aggiornata).
+  function backToManage() {
+    setFlow(null)
+    setQr(null)
+    setActivated(false)
+    void loadNames()
+  }
+
+  // --- esito: pagamento confermato (attivato / rinnovato) -------------------
+  if (flow && activated) {
+    const renewed = flow.kind === 'renew'
     return (
       <Shell>
         <div className="w-14 h-14 rounded-full bg-green-100 dark:bg-green-900/30 flex items-center justify-center mx-auto">
           <span className="text-green-600 dark:text-green-400 text-2xl">✓</span>
         </div>
         <div className="text-center space-y-1">
-          <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-100">Nome attivato!</h2>
+          <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-100">
+            {renewed ? 'Nome rinnovato!' : 'Nome attivato!'}
+          </h2>
           <p className="text-purple-600 dark:text-purple-400 font-mono text-sm break-all">
-            {result.name}@{DOMAIN}
+            {flow.name}@{DOMAIN}
           </p>
           <p className="text-sm text-gray-500 dark:text-gray-400">
-            Ora puoi usarlo come tuo identificativo NIP-05.
+            {renewed ? 'La scadenza è stata estesa.' : 'Ora puoi usarlo come tuo identificativo NIP-05.'}
           </p>
         </div>
         <button
-          onClick={() => navigate(isAuthenticated ? '/' : '/login', { replace: true })}
+          onClick={() => (isAuthenticated ? backToManage() : navigate('/login', { replace: true }))}
           className="w-full py-2.5 bg-purple-600 text-white rounded-xl text-sm font-medium hover:bg-purple-700 transition-colors"
         >
-          {isAuthenticated ? 'Torna all\'app' : 'Accedi'}
+          {isAuthenticated ? 'I miei nomi' : 'Accedi'}
         </button>
       </Shell>
     )
   }
 
-  // --- esito: prenotazione creata, in attesa di pagamento ------------------
-  if (result) {
-    const mins = Math.max(0, Math.round((result.reserved_until - Date.now() / 1000) / 60))
+  // --- esito: invoice da pagare (reserve o renew) --------------------------
+  if (flow) {
+    const mins = Math.max(0, Math.round((flow.deadline - Date.now() / 1000) / 60))
+    const renewing = flow.kind === 'renew'
     return (
       <Shell>
         <div className="text-center space-y-1">
-          <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-100">Quasi fatto</h2>
+          <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-100">
+            {renewing ? 'Rinnovo in attesa' : 'Quasi fatto'}
+          </h2>
           <p className="text-purple-600 dark:text-purple-400 font-mono text-sm break-all">
-            {result.name}@{DOMAIN}
+            {flow.name}@{DOMAIN}
           </p>
         </div>
 
@@ -153,8 +291,8 @@ export function Nip05Page() {
           <>
             <p className="text-sm text-gray-500 dark:text-gray-400 text-center">
               Paga questa invoice Lightning
-              {result.payment.amount_sat ? ` (${result.payment.amount_sat.toLocaleString()} sat)` : ''} per
-              attivare il nome.
+              {flow.payment.amount_sat ? ` (${flow.payment.amount_sat.toLocaleString()} sat)` : ''} per
+              {renewing ? ' estendere il nome.' : ' attivare il nome.'}
             </p>
             {qr && (
               <img src={qr} alt="Invoice QR" className="w-56 h-56 mx-auto rounded-lg bg-white p-2" />
@@ -173,20 +311,20 @@ export function Nip05Page() {
         ) : (
           <div className="rounded-xl bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800/40 p-3 text-sm text-amber-800 dark:text-amber-300 space-y-1">
             <p>
-              Prenotazione valida ancora <span className="font-medium">~{mins} min</span>.
+              {renewing ? 'Rinnovo' : 'Prenotazione'} valido ancora{' '}
+              <span className="font-medium">~{mins} min</span>.
             </p>
             <p className="text-xs opacity-80">
-              Il pagamento Lightning non è ancora attivo: la prenotazione resta in attesa e scade da
-              sola.
+              Il pagamento Lightning non è ancora attivo: l'operazione resta in attesa e scade da sola.
             </p>
           </div>
         )}
 
         <button
-          onClick={() => navigate(isAuthenticated ? '/' : '/login', { replace: true })}
+          onClick={() => (isAuthenticated ? backToManage() : navigate('/login', { replace: true }))}
           className="w-full py-2 text-xs text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
         >
-          Annulla e torna all'app
+          {isAuthenticated ? 'Annulla e torna ai miei nomi' : 'Annulla e torna all\'app'}
         </button>
       </Shell>
     )
@@ -216,7 +354,10 @@ export function Nip05Page() {
     )
   }
 
-  // --- form -----------------------------------------------------------------
+  // --- autenticato: i miei nomi + form di registrazione ---------------------
+  // Mostriamo tutte le entry possedute, revocate incluse (storico/trasparenza).
+  const manageableNames = myNames ?? []
+
   return (
     <Shell>
       <div className="text-center space-y-1">
@@ -229,8 +370,154 @@ export function Nip05Page() {
         </p>
       </div>
 
+      {/* ---- pannello "I miei nomi" ---- */}
+      {(namesLoading || namesError || manageableNames.length > 0) && (
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <label className="text-sm font-medium text-gray-700 dark:text-gray-300">I miei nomi</label>
+            <button
+              onClick={() => void loadNames()}
+              disabled={namesLoading}
+              className="text-xs text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 disabled:opacity-50"
+            >
+              {namesLoading ? 'Aggiorno…' : 'Aggiorna'}
+            </button>
+          </div>
+
+          {namesError && <p className="text-xs text-red-600 dark:text-red-400">{namesError}</p>}
+          {actionError && <p className="text-xs text-red-600 dark:text-red-400">{actionError}</p>}
+
+          <div className="space-y-2">
+            {manageableNames.map((n) => {
+              const d = describeName(n)
+              const renewable = n.status === 'active' || n.status === 'grace'
+              const revocable = n.status !== 'revoked'
+              return (
+                <div
+                  key={n.name}
+                  className="rounded-xl border border-gray-200 dark:border-amoled-muted bg-gray-50 dark:bg-amoled-elevated p-3 space-y-2"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono text-sm text-gray-900 dark:text-gray-100 break-all">
+                      {n.name}@{DOMAIN}
+                    </span>
+                  </div>
+                  <p className={`text-xs ${TONE_CLASS[d.tone]}`}>{d.label}</p>
+
+                  {/* azioni o sotto-pannelli (rinnovo / conferma revoca) */}
+                  {renewFor === n.name ? (
+                    <div className="space-y-2 pt-1">
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {TIERS.map((t) => (
+                          <button
+                            key={t.id}
+                            type="button"
+                            onClick={() => setRenewTier(t.id)}
+                            className={`rounded-lg border px-1 py-1.5 text-center transition-colors ${
+                              renewTier === t.id
+                                ? 'border-purple-500 bg-purple-50 dark:bg-purple-900/20'
+                                : 'border-gray-200 dark:border-amoled-muted hover:bg-white dark:hover:bg-amoled-surface'
+                            }`}
+                          >
+                            <span className="block text-xs font-medium text-gray-900 dark:text-gray-100">
+                              {t.label}
+                            </span>
+                            <span className="block text-[10px] font-medium text-purple-600 dark:text-purple-400">
+                              {t.priceSat.toLocaleString()} sat
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                      <div className="flex gap-2">
+                        <button
+                          onClick={() => handleRenew(n.name)}
+                          disabled={actionBusy}
+                          className="flex-1 py-1.5 bg-purple-600 text-white rounded-lg text-xs font-medium hover:bg-purple-700 transition-colors disabled:opacity-50 flex items-center justify-center gap-1.5"
+                        >
+                          {actionBusy && (
+                            <span className="w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                          )}
+                          Genera invoice
+                        </button>
+                        <button
+                          onClick={() => setRenewFor(null)}
+                          disabled={actionBusy}
+                          className="px-3 py-1.5 text-xs text-gray-500 dark:text-gray-400 hover:text-gray-700 disabled:opacity-50"
+                        >
+                          Annulla
+                        </button>
+                      </div>
+                    </div>
+                  ) : revokeFor === n.name ? (
+                    <div className="space-y-2 pt-1">
+                      <p className="text-xs text-gray-600 dark:text-gray-400">
+                        Revocare <span className="font-mono">{n.name}@{DOMAIN}</span>? Sparirà dal nostr.json.
+                        L'azione è tracciata e non rimborsabile.
+                      </p>
+                      <div className="flex gap-2">
+                        <button
+                          onClick={() => handleRevoke(n.name)}
+                          disabled={actionBusy}
+                          className="flex-1 py-1.5 bg-red-600 text-white rounded-lg text-xs font-medium hover:bg-red-700 transition-colors disabled:opacity-50 flex items-center justify-center gap-1.5"
+                        >
+                          {actionBusy && (
+                            <span className="w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                          )}
+                          Conferma revoca
+                        </button>
+                        <button
+                          onClick={() => setRevokeFor(null)}
+                          disabled={actionBusy}
+                          className="px-3 py-1.5 text-xs text-gray-500 dark:text-gray-400 hover:text-gray-700 disabled:opacity-50"
+                        >
+                          Annulla
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    (renewable || revocable) && (
+                      <div className="flex gap-2 pt-0.5">
+                        {renewable && (
+                          <button
+                            onClick={() => {
+                              setActionError(null)
+                              setRevokeFor(null)
+                              setRenewTier((n.tier as Tier) ?? '1y')
+                              setRenewFor(n.name)
+                            }}
+                            className="flex-1 py-1.5 border border-purple-500 text-purple-600 dark:text-purple-400 rounded-lg text-xs font-medium hover:bg-purple-50 dark:hover:bg-purple-900/20 transition-colors"
+                          >
+                            Rinnova
+                          </button>
+                        )}
+                        {revocable && (
+                          <button
+                            onClick={() => {
+                              setActionError(null)
+                              setRenewFor(null)
+                              setRevokeFor(n.name)
+                            }}
+                            className="flex-1 py-1.5 border border-gray-200 dark:border-amoled-muted text-gray-500 dark:text-gray-400 rounded-lg text-xs font-medium hover:bg-white dark:hover:bg-amoled-surface transition-colors"
+                          >
+                            Revoca
+                          </button>
+                        )}
+                      </div>
+                    )
+                  )}
+                </div>
+              )
+            })}
+          </div>
+
+          <div className="border-t border-gray-100 dark:border-amoled-muted pt-1" />
+        </div>
+      )}
+
       <div className="space-y-2">
-        <label className="text-sm font-medium text-gray-700 dark:text-gray-300">Nome</label>
+        <label className="text-sm font-medium text-gray-700 dark:text-gray-300">
+          {manageableNames.length > 0 ? 'Registra un altro nome' : 'Nome'}
+        </label>
         <div className="flex items-center rounded-xl border border-gray-200 dark:border-amoled-muted bg-gray-50 dark:bg-amoled-elevated overflow-hidden focus-within:border-purple-500">
           <input
             value={rawName}
