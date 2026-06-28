@@ -16,6 +16,9 @@ export interface Env {
   // ripiegano sullo stub (utile finché il tunnel non è attivo).
   PHOENIXD_URL?: string        // es. https://ln.flectos.com
   PHOENIXD_PASSWORD?: string   // http-password-limited-access (NON la full)
+  // nsec dell'account di servizio Flectos per i reminder NIP-17 (hex o nsec1...).
+  // Se assente, i reminder si saltano. MAI nel codice/repo: solo Secret Pages.
+  FLECTOS_SERVICE_NSEC?: string
 }
 
 export type NameStatus = 'pending' | 'active' | 'grace' | 'revoked'
@@ -34,6 +37,7 @@ export interface NameRow {
   invoice_id: string | null
   relays_json: string | null
   revoked_reason: string | null
+  reminded_stage: number | null
 }
 
 /** unix seconds adesso. */
