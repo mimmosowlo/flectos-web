@@ -24,6 +24,11 @@ import logoSvg from '../../assets/logo.svg'
 
 const DOMAIN = 'flectos.com'
 const INVOICE_TTL_SEC = 15 * 60
+// npub PUBBLICO dell'account di servizio Flectos: è il mittente dei promemoria
+// di scadenza (DM NIP-17). Documentarlo qui permette agli utenti di riconoscere
+// i reminder legittimi e diffidare di eventuali imitazioni (anti-phishing).
+const SERVICE_NPUB = 'npub192jvran3a7vvsvmzlschugz75hrnup6hhxg503llwaathnaw3w4qrmz4st'
+const SUPPORT_EMAIL = 'privacy@flectos.com'
 
 type Availability = 'idle' | 'checking' | 'free' | 'taken'
 
@@ -45,6 +50,55 @@ function Shell({ children }: { children: React.ReactNode }) {
         {children}
       </div>
     </div>
+  )
+}
+
+// Sezione espandibile "Come funziona e termini" — trasparenza sul servizio,
+// postura privacy-first, e mittente ufficiale dei reminder. <details> nativo:
+// accessibile da tastiera e screen reader senza stato React.
+function InfoTerms() {
+  return (
+    <details className="rounded-xl border border-gray-200 dark:border-amoled-muted bg-gray-50 dark:bg-amoled-elevated px-3 py-2 text-xs text-gray-500 dark:text-gray-400">
+      <summary className="cursor-pointer select-none font-medium text-gray-600 dark:text-gray-300">
+        Come funziona e termini
+      </summary>
+      <div className="mt-2 space-y-2 leading-relaxed">
+        <p>
+          <span className="font-medium text-gray-700 dark:text-gray-300">Cos'è.</span> Ottieni un
+          identificativo leggibile <span className="font-mono">nome@{DOMAIN}</span> legato alla tua chiave
+          Nostr, verificabile da qualsiasi client. Il nome è tuo (legato alla tua pubkey), ma è servito sul
+          dominio {DOMAIN}: stai usando un'identità su un dominio gestito da noi.
+        </p>
+        <p>
+          <span className="font-medium text-gray-700 dark:text-gray-300">Pagamento.</span> In sats via
+          Lightning. È una misura anti-spam, non un abbonamento: l'importo non è rimborsabile.
+        </p>
+        <p>
+          <span className="font-medium text-gray-700 dark:text-gray-300">Durata e rinnovo.</span> Ogni nome
+          ha una scadenza (a vita = nessuna). Dopo la scadenza c'è un periodo in cui solo tu puoi rinnovarlo;
+          passato quello, il nome torna registrabile da chiunque.
+        </p>
+        <p>
+          <span className="font-medium text-gray-700 dark:text-gray-300">Revoca e ripristino.</span> Puoi
+          revocare un nome quando vuoi; per qualche giorno puoi ancora ripristinarlo, poi diventa libero per
+          tutti.
+        </p>
+        <p>
+          <span className="font-medium text-gray-700 dark:text-gray-300">Privacy.</span> Nessun dato
+          personale: registriamo solo la tua pubkey. Niente email, niente profilazione.
+        </p>
+        <p>
+          <span className="font-medium text-gray-700 dark:text-gray-300">Promemoria di scadenza.</span> Prima
+          della scadenza ricevi un avviso come messaggio privato cifrato (NIP-17), inviato{' '}
+          <span className="font-medium">esclusivamente</span> da questo account ufficiale:
+        </p>
+        <p className="font-mono break-all text-purple-600 dark:text-purple-400">{SERVICE_NPUB}</p>
+        <p>Diffida di promemoria che arrivano da altri mittenti.</p>
+        <p className="text-gray-400 dark:text-gray-500">
+          Domande? <span className="font-mono">{SUPPORT_EMAIL}</span>
+        </p>
+      </div>
+    </details>
   )
 }
 
@@ -421,6 +475,7 @@ export function Nip05Page() {
         >
           Accedi a Flectos
         </button>
+        <InfoTerms />
       </Shell>
     )
   }
@@ -716,6 +771,8 @@ export function Nip05Page() {
           Pagamento in sats via Lightning. Il nome si attiva subito dopo il pagamento.
         </p>
       </div>
+
+      <InfoTerms />
 
       {error && (
         <p className="text-sm text-red-600 dark:text-red-400 text-center">{error}</p>
