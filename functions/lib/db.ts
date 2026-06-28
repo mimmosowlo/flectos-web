@@ -55,6 +55,25 @@ export async function getActiveName(db: D1Database, name: string): Promise<NameR
 }
 
 /**
+ * Elenca i nomi posseduti da una pubkey (qualsiasi stato), per la UI "gestisci i
+ * miei nomi". L'ordine mette prima gli attivi/in-grace, poi i pending, poi i
+ * revocati; a parità, i più recenti prima. La pubkey deve venire dalla FIRMA
+ * NIP-98 del chiamante (mai da un query param) per non esporre i nomi altrui.
+ */
+export async function getNamesByPubkey(db: D1Database, pubkey: string): Promise<NameRow[]> {
+  const res = await db
+    .prepare(
+      `SELECT * FROM names WHERE pubkey_hex = ?
+       ORDER BY
+         CASE status WHEN 'active' THEN 0 WHEN 'grace' THEN 1 WHEN 'pending' THEN 2 ELSE 3 END,
+         updated_at DESC`,
+    )
+    .bind(pubkey)
+    .all<NameRow>()
+  return res.results ?? []
+}
+
+/**
  * Registra l'uso di un evento di auth NIP-98 (anti-replay). Ritorna true se
  * l'inserimento è andato a buon fine (prima volta), false se l'id era già
  * presente (replay → la firma è già stata consumata).
