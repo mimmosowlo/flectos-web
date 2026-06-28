@@ -250,6 +250,41 @@ export async function renewName(params: {
   return (await res.json()) as RenewResult
 }
 
+export interface RestoreResult {
+  name: string
+  status: 'active' | 'grace'
+  expires_at: number | null
+}
+
+/**
+ * Ripristina un nome revocato (annulla la revoca) entro la finestra di reclaim.
+ * Firma NIP-98 sul body {name}, POST a /api/nip05/restore. Gratuito: riporta il
+ * nome ad active (o grace se nel frattempo è scaduto), con la scadenza originale.
+ */
+export async function restoreName(params: {
+  name: string
+  loginMethod: LoginMethod
+}): Promise<RestoreResult> {
+  const name = normalizeName(params.name)
+  const url = `${location.origin}/api/nip05/restore`
+  const body = JSON.stringify({ name })
+  const payloadHash = bytesToHex(sha256(new TextEncoder().encode(body)))
+
+  const authEvent = await buildAuthEvent(url, 'POST', payloadHash, params.loginMethod)
+  const authHeader = btoa(JSON.stringify(authEvent))
+
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Nostr ${authHeader}` },
+    body,
+  })
+  if (!res.ok) {
+    const err = (await res.json().catch(() => null)) as ApiError | null
+    throw new Error(err?.message || `Errore ${res.status}`)
+  }
+  return (await res.json()) as RestoreResult
+}
+
 export interface RevokeResult {
   name: string
   status: 'revoked'

@@ -16,6 +16,7 @@ import {
   reserveName,
   renewName,
   revokeName,
+  restoreName,
   listMyNames,
   getNameStatus,
 } from '../../lib/nostr/nip05Register'
@@ -67,7 +68,7 @@ function describeName(n: MyName): { label: string; tone: 'good' | 'warn' | 'bad'
       return { label: 'In attesa di pagamento', tone: 'muted' }
     case 'revoked':
       return n.grace_until && n.grace_until > Date.now() / 1000
-        ? { label: `Revocato · puoi ri-registrarlo fino al ${fmtDate(n.grace_until)}`, tone: 'bad' }
+        ? { label: `Revocato · ripristinabile fino al ${fmtDate(n.grace_until)}`, tone: 'bad' }
         : { label: 'Revocato', tone: 'bad' }
     default:
       return { label: n.status, tone: 'muted' }
@@ -218,6 +219,21 @@ export function Nip05Page() {
       await loadNames()
     } catch (e) {
       setActionError(e instanceof Error ? e.message : 'Revoca non riuscita.')
+    } finally {
+      setActionBusy(false)
+    }
+  }
+
+  async function handleRestore(target: string) {
+    setActionBusy(true)
+    setActionError(null)
+    setActionNotice(null)
+    try {
+      await restoreName({ name: target, loginMethod: loginMethod ?? 'generated' })
+      await loadNames()
+      setActionNotice(`${target}@${DOMAIN} ripristinato.`)
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : 'Ripristino non riuscito.')
     } finally {
       setActionBusy(false)
     }
@@ -454,6 +470,8 @@ export function Nip05Page() {
               // Solo un nome ATTIVO ha senso "indossarlo" come identità (non
               // pending/grace/revoked) e solo se non è già quello dichiarato.
               const canSetNip05 = n.status === 'active' && !isCurrentNip05
+              // Revocato ma ancora nella finestra di reclaim → ripristinabile gratis.
+              const restorable = n.status === 'revoked' && !!n.grace_until && n.grace_until > Date.now() / 1000
               return (
                 <div
                   key={n.name}
@@ -566,8 +584,20 @@ export function Nip05Page() {
                       </div>
                     </div>
                   ) : (
-                    (canSetNip05 || renewable || revocable) && (
+                    (restorable || canSetNip05 || renewable || revocable) && (
                       <div className="space-y-2 pt-0.5">
+                        {restorable && (
+                          <button
+                            onClick={() => handleRestore(n.name)}
+                            disabled={actionBusy}
+                            className="w-full py-1.5 bg-purple-600 text-white rounded-lg text-xs font-medium hover:bg-purple-700 transition-colors disabled:opacity-50 flex items-center justify-center gap-1.5"
+                          >
+                            {actionBusy && (
+                              <span className="w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                            )}
+                            Ripristina
+                          </button>
+                        )}
                         {canSetNip05 && (
                           <button
                             onClick={() => {
