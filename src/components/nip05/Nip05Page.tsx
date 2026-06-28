@@ -390,7 +390,8 @@ export function Nip05Page() {
           <div className="space-y-2">
             {manageableNames.map((n) => {
               const d = describeName(n)
-              const renewable = n.status === 'active' || n.status === 'grace'
+              // I lifetime non si rinnovano (sono già permanenti): mostrano solo Revoca.
+              const renewable = (n.status === 'active' || n.status === 'grace') && n.tier !== 'lifetime'
               const revocable = n.status !== 'revoked'
               return (
                 <div

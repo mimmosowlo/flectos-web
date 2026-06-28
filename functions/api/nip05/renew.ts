@@ -57,6 +57,11 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   if (row.status !== 'active' && row.status !== 'grace') {
     return err('not_renewable', `Stato "${row.status}" non rinnovabile.`, 409)
   }
+  // Un nome a vita è già permanente: rinnovarlo non ha senso e calcolerebbe una
+  // scadenza (expires_at null -> base=now), DECLASSANDOLO a 1y/5y. Bloccato.
+  if (row.tier === 'lifetime') {
+    return err('not_renewable', 'Un nome a vita non si rinnova.', 409)
+  }
 
   const fresh = await consumeAuthEvent(env.DB, auth.event.id, now)
   if (!fresh) {
