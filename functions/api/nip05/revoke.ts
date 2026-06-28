@@ -8,6 +8,7 @@
 import { getName, consumeAuthEvent, nowSec, type Env } from '../../lib/db'
 import { normalizeName } from '../../lib/names'
 import { verifyNip98 } from '../../lib/nip98'
+import { REVOKE_GRACE_SEC } from '../../lib/lifecycle'
 
 function json(body: unknown, status: number): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -65,11 +66,14 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
     return err('auth_replay', 'Evento di auth già utilizzato.', 401)
   }
 
+  // Finestra di reclaim: per REVOKE_GRACE_SEC solo il titolare può ri-registrare
+  // il nome (lo gestisce reserve.ts); scaduta, il cron lo libera (lifecycle.ts).
+  const reclaimUntil = now + REVOKE_GRACE_SEC
   await env.DB.prepare(
-    "UPDATE names SET status='revoked', revoked_reason=?, reserved_until=NULL, grace_until=NULL, updated_at=? WHERE name=?",
+    "UPDATE names SET status='revoked', revoked_reason=?, reserved_until=NULL, grace_until=?, updated_at=? WHERE name=?",
   )
-    .bind(reason, now, name)
+    .bind(reason, reclaimUntil, now, name)
     .run()
 
-  return json({ name, status: 'revoked' }, 200)
+  return json({ name, status: 'revoked', reclaim_until: reclaimUntil }, 200)
 }

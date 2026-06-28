@@ -85,12 +85,25 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   }
 
   // --- unicità / stato corrente del nome -------------------------------------
+  // Un nome è ri-prenotabile in tre casi:
+  //  - pending con TTL di prenotazione scaduto (chiunque);
+  //  - revoked dentro la finestra di reclaim → solo il titolare originale;
+  //  - revoked con finestra scaduta → chiunque (il cron lo libererà comunque).
   const existing = await getName(env.DB, name)
   if (existing) {
     const reclaimablePending =
       existing.status === 'pending' &&
       (existing.reserved_until === null || existing.reserved_until <= now)
-    if (!reclaimablePending) {
+    const revokedOwnerWindow =
+      existing.status === 'revoked' &&
+      existing.grace_until !== null &&
+      existing.grace_until > now &&
+      existing.pubkey_hex === pubkey
+    const revokedFreed =
+      existing.status === 'revoked' &&
+      existing.grace_until !== null &&
+      existing.grace_until <= now
+    if (!reclaimablePending && !revokedOwnerWindow && !revokedFreed) {
       return err('name_taken', 'Questo nome è già registrato o prenotato.', 409)
     }
   }
@@ -130,12 +143,15 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
       .bind(name, pubkey, tier, now, now, reservedUntil, invoiceId)
       .run()
   } else {
-    // Sovrascrive un pending scaduto: nuova pubkey/tier/TTL, ripulisce lo stato.
+    // Sovrascrive una entry ri-prenotabile (pending scaduto o revoked liberato/
+    // reclaim del titolare): nuova pubkey/tier/TTL, ripulisce stato e revoca.
+    // La ri-prenotabilità è già stata validata sopra → niente guard su status.
     await env.DB.prepare(
       `UPDATE names
          SET pubkey_hex = ?, status = 'pending', tier = ?, updated_at = ?,
-             reserved_until = ?, invoice_id = ?, expires_at = NULL, grace_until = NULL
-       WHERE name = ? AND status = 'pending'`,
+             reserved_until = ?, invoice_id = ?, expires_at = NULL, grace_until = NULL,
+             revoked_reason = NULL
+       WHERE name = ?`,
     )
       .bind(pubkey, tier, now, reservedUntil, invoiceId, name)
       .run()
