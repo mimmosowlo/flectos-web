@@ -28,7 +28,7 @@ const INVOICE_TTL_SEC = 15 * 60
 // di scadenza (DM NIP-17). Documentarlo qui permette agli utenti di riconoscere
 // i reminder legittimi e diffidare di eventuali imitazioni (anti-phishing).
 const SERVICE_NPUB = 'npub192jvran3a7vvsvmzlschugz75hrnup6hhxg503llwaathnaw3w4qrmz4st'
-const SUPPORT_EMAIL = 'privacy@flectos.com'
+const SUPPORT_EMAIL = 'support@flectos.com'
 
 type Availability = 'idle' | 'checking' | 'free' | 'taken'
 
@@ -118,8 +118,14 @@ function describeName(n: MyName): { label: string; tone: 'good' | 'warn' | 'bad'
         label: n.grace_until ? `Scaduto · rinnovabile fino al ${fmtDate(n.grace_until)}` : 'Scaduto · in grace',
         tone: 'warn',
       }
-    case 'pending':
+    case 'pending': {
+      const secsLeft = (n.reserved_until ?? 0) - Date.now() / 1000
+      if (n.reserved_until && secsLeft > 0) {
+        const mins = Math.max(1, Math.round(secsLeft / 60))
+        return { label: `In attesa di pagamento · scade tra ~${mins} min`, tone: 'muted' }
+      }
       return { label: 'In attesa di pagamento', tone: 'muted' }
+    }
     case 'revoked':
       return n.grace_until && n.grace_until > Date.now() / 1000
         ? { label: `Revocato · ripristinabile fino al ${fmtDate(n.grace_until)}`, tone: 'bad' }
@@ -158,7 +164,7 @@ export function Nip05Page() {
   const [renewTier, setRenewTier] = useState<Tier>('1y')
   const [revokeFor, setRevokeFor] = useState<string | null>(null) // nome in conferma revoca
   const [nip05For, setNip05For] = useState<string | null>(null) // nome in conferma "usa come NIP-05"
-  const [actionBusy, setActionBusy] = useState(false)
+  const [busyName, setBusyName] = useState<string | null>(null) // nome con un'azione in corso
   const [actionError, setActionError] = useState<string | null>(null)
   const [actionNotice, setActionNotice] = useState<string | null>(null)
   // nip05 attualmente dichiarato nel profilo (kind:0) dell'utente, per sapere
@@ -244,7 +250,7 @@ export function Nip05Page() {
   }
 
   async function handleRenew(target: string) {
-    setActionBusy(true)
+    setBusyName(target)
     setActionError(null)
     try {
       const r = await renewName({ name: target, tier: renewTier, loginMethod: loginMethod ?? 'generated' })
@@ -260,12 +266,12 @@ export function Nip05Page() {
     } catch (e) {
       setActionError(e instanceof Error ? e.message : 'Rinnovo non riuscito.')
     } finally {
-      setActionBusy(false)
+      setBusyName(null)
     }
   }
 
   async function handleRevoke(target: string) {
-    setActionBusy(true)
+    setBusyName(target)
     setActionError(null)
     try {
       await revokeName({ name: target, loginMethod: loginMethod ?? 'generated' })
@@ -274,12 +280,12 @@ export function Nip05Page() {
     } catch (e) {
       setActionError(e instanceof Error ? e.message : 'Revoca non riuscita.')
     } finally {
-      setActionBusy(false)
+      setBusyName(null)
     }
   }
 
   async function handleRestore(target: string) {
-    setActionBusy(true)
+    setBusyName(target)
     setActionError(null)
     setActionNotice(null)
     try {
@@ -289,13 +295,13 @@ export function Nip05Page() {
     } catch (e) {
       setActionError(e instanceof Error ? e.message : 'Ripristino non riuscito.')
     } finally {
-      setActionBusy(false)
+      setBusyName(null)
     }
   }
 
   async function handleSetNip05(target: string) {
     if (!publicKey) return
-    setActionBusy(true)
+    setBusyName(target)
     setActionError(null)
     setActionNotice(null)
     try {
@@ -322,7 +328,7 @@ export function Nip05Page() {
     } catch (e) {
       setActionError(e instanceof Error ? e.message : 'Impostazione del NIP-05 non riuscita.')
     } finally {
-      setActionBusy(false)
+      setBusyName(null)
     }
   }
 
@@ -429,7 +435,7 @@ export function Nip05Page() {
               {bolt11.slice(0, 28)}… <span className="not-italic">(copia)</span>
             </button>
             <div className="flex items-center justify-center gap-2 text-sm text-gray-500 dark:text-gray-400">
-              <div className="w-4 h-4 border-2 border-purple-600 border-t-transparent rounded-full animate-spin" />
+              <div className="w-4 h-4 border-2 border-purple-600 border-t-transparent rounded-full animate-spin" aria-hidden="true" />
               <span>In attesa del pagamento… (~{mins} min)</span>
             </div>
           </>
@@ -510,11 +516,36 @@ export function Nip05Page() {
             </button>
           </div>
 
-          {namesError && <p className="text-xs text-red-600 dark:text-red-400">{namesError}</p>}
-          {actionError && <p className="text-xs text-red-600 dark:text-red-400">{actionError}</p>}
-          {actionNotice && <p className="text-xs text-green-600 dark:text-green-400">{actionNotice}</p>}
+          {namesError && (
+            <p role="alert" className="text-xs text-red-600 dark:text-red-400">
+              {namesError}
+            </p>
+          )}
+          {actionError && (
+            <p role="alert" className="text-xs text-red-600 dark:text-red-400">
+              {actionError}
+            </p>
+          )}
+          {actionNotice && (
+            <p role="status" aria-live="polite" className="text-xs text-green-600 dark:text-green-400">
+              {actionNotice}
+            </p>
+          )}
 
           <div className="space-y-2">
+            {namesLoading &&
+              manageableNames.length === 0 &&
+              [0, 1].map((i) => (
+                <div
+                  key={`sk-${i}`}
+                  className="rounded-xl border border-gray-200 dark:border-amoled-muted bg-gray-50 dark:bg-amoled-elevated p-3 space-y-2 animate-pulse"
+                  aria-hidden="true"
+                >
+                  <div className="h-3.5 w-2/3 rounded bg-gray-200 dark:bg-amoled-muted" />
+                  <div className="h-3 w-1/3 rounded bg-gray-200 dark:bg-amoled-muted" />
+                  <div className="h-7 w-full rounded-lg bg-gray-200 dark:bg-amoled-muted" />
+                </div>
+              ))}
             {manageableNames.map((n) => {
               const d = describeName(n)
               // I lifetime non si rinnovano (sono già permanenti): mostrano solo Revoca.
@@ -527,6 +558,7 @@ export function Nip05Page() {
               const canSetNip05 = n.status === 'active' && !isCurrentNip05
               // Revocato ma ancora nella finestra di reclaim → ripristinabile gratis.
               const restorable = n.status === 'revoked' && !!n.grace_until && n.grace_until > Date.now() / 1000
+              const rowBusy = busyName === n.name
               return (
                 <div
                   key={n.name}
@@ -540,6 +572,11 @@ export function Nip05Page() {
                   <p className={`text-xs ${TONE_CLASS[d.tone]}`}>{d.label}</p>
                   {isCurrentNip05 && (
                     <p className="text-[11px] text-purple-600 dark:text-purple-400">● È il tuo NIP-05 attuale</p>
+                  )}
+                  {n.status === 'pending' && (
+                    <p className="text-[10px] text-gray-400 dark:text-gray-500">
+                      Scade da sola se non paghi, poi torna riprenotabile.
+                    </p>
                   )}
 
                   {/* azioni o sotto-pannelli (rinnovo / revoca / usa-come-NIP-05) */}
@@ -569,17 +606,17 @@ export function Nip05Page() {
                       <div className="flex gap-2">
                         <button
                           onClick={() => handleRenew(n.name)}
-                          disabled={actionBusy}
+                          disabled={rowBusy}
                           className="flex-1 py-1.5 bg-purple-600 text-white rounded-lg text-xs font-medium hover:bg-purple-700 transition-colors disabled:opacity-50 flex items-center justify-center gap-1.5"
                         >
-                          {actionBusy && (
-                            <span className="w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                          {rowBusy && (
+                            <span className="w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin" aria-hidden="true" />
                           )}
                           Genera invoice
                         </button>
                         <button
                           onClick={() => setRenewFor(null)}
-                          disabled={actionBusy}
+                          disabled={rowBusy}
                           className="px-3 py-1.5 text-xs text-gray-500 dark:text-gray-400 hover:text-gray-700 disabled:opacity-50"
                         >
                           Annulla
@@ -595,17 +632,17 @@ export function Nip05Page() {
                       <div className="flex gap-2">
                         <button
                           onClick={() => handleRevoke(n.name)}
-                          disabled={actionBusy}
+                          disabled={rowBusy}
                           className="flex-1 py-1.5 bg-red-600 text-white rounded-lg text-xs font-medium hover:bg-red-700 transition-colors disabled:opacity-50 flex items-center justify-center gap-1.5"
                         >
-                          {actionBusy && (
-                            <span className="w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                          {rowBusy && (
+                            <span className="w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin" aria-hidden="true" />
                           )}
                           Conferma revoca
                         </button>
                         <button
                           onClick={() => setRevokeFor(null)}
-                          disabled={actionBusy}
+                          disabled={rowBusy}
                           className="px-3 py-1.5 text-xs text-gray-500 dark:text-gray-400 hover:text-gray-700 disabled:opacity-50"
                         >
                           Annulla
@@ -621,17 +658,17 @@ export function Nip05Page() {
                       <div className="flex gap-2">
                         <button
                           onClick={() => handleSetNip05(n.name)}
-                          disabled={actionBusy}
+                          disabled={rowBusy}
                           className="flex-1 py-1.5 bg-purple-600 text-white rounded-lg text-xs font-medium hover:bg-purple-700 transition-colors disabled:opacity-50 flex items-center justify-center gap-1.5"
                         >
-                          {actionBusy && (
-                            <span className="w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                          {rowBusy && (
+                            <span className="w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin" aria-hidden="true" />
                           )}
                           Conferma
                         </button>
                         <button
                           onClick={() => setNip05For(null)}
-                          disabled={actionBusy}
+                          disabled={rowBusy}
                           className="px-3 py-1.5 text-xs text-gray-500 dark:text-gray-400 hover:text-gray-700 disabled:opacity-50"
                         >
                           Annulla
@@ -644,11 +681,11 @@ export function Nip05Page() {
                         {restorable && (
                           <button
                             onClick={() => handleRestore(n.name)}
-                            disabled={actionBusy}
+                            disabled={rowBusy}
                             className="w-full py-1.5 bg-purple-600 text-white rounded-lg text-xs font-medium hover:bg-purple-700 transition-colors disabled:opacity-50 flex items-center justify-center gap-1.5"
                           >
-                            {actionBusy && (
-                              <span className="w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                            {rowBusy && (
+                              <span className="w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin" aria-hidden="true" />
                             )}
                             Ripristina
                           </button>
@@ -785,10 +822,11 @@ export function Nip05Page() {
       <button
         onClick={handleReserve}
         disabled={!canSubmit}
+        aria-busy={submitting}
         className="w-full py-2.5 bg-purple-600 text-white rounded-xl text-sm font-medium hover:bg-purple-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
       >
         {submitting && (
-          <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+          <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" aria-hidden="true" />
         )}
         {submitting ? 'Firma e prenotazione…' : 'Prenota nome'}
       </button>
