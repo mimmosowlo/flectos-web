@@ -154,6 +154,7 @@ export function Nip05Page() {
   const [flow, setFlow] = useState<PaymentFlow | null>(null)
   const [qr, setQr] = useState<string | null>(null)
   const [activated, setActivated] = useState(false)
+  const [invoiceCopied, setInvoiceCopied] = useState(false) // feedback "copiato" sull'invoice
   const checkSeq = useRef(0)
 
   // --- "I miei nomi" --------------------------------------------------------
@@ -426,13 +427,41 @@ export function Nip05Page() {
               {renewing ? ' estendere il nome.' : ' attivare il nome.'}
             </p>
             {qr && (
-              <img src={qr} alt="Invoice QR" className="w-56 h-56 mx-auto rounded-lg bg-white p-2" />
+              <a
+                href={`lightning:${bolt11}`}
+                aria-label="Apri l'invoice nel wallet Lightning"
+                className="block w-fit mx-auto rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500"
+              >
+                <img src={qr} alt="QR dell'invoice Lightning" className="w-56 h-56 rounded-lg bg-white p-2" />
+              </a>
             )}
+            <p className="text-[11px] text-center text-gray-400 dark:text-gray-500">
+              Tocca il QR per aprire il wallet, oppure copia l'invoice qui sotto.
+            </p>
             <button
-              onClick={() => navigator.clipboard?.writeText(bolt11)}
-              className="w-full py-2 bg-gray-100 dark:bg-amoled-elevated text-gray-700 dark:text-gray-300 rounded-xl text-xs font-mono break-all hover:bg-gray-200 dark:hover:bg-amoled-muted transition-colors"
+              onClick={async () => {
+                try {
+                  await navigator.clipboard?.writeText(bolt11)
+                  setInvoiceCopied(true)
+                  setTimeout(() => setInvoiceCopied(false), 2000)
+                } catch {
+                  /* clipboard non disponibile */
+                }
+              }}
+              aria-live="polite"
+              className={`w-full py-2 rounded-xl text-xs font-mono break-all transition-colors ${
+                invoiceCopied
+                  ? 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300'
+                  : 'bg-gray-100 dark:bg-amoled-elevated text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-amoled-muted'
+              }`}
             >
-              {bolt11.slice(0, 28)}… <span className="not-italic">(copia)</span>
+              {invoiceCopied ? (
+                <span className="not-italic font-sans font-medium">✓ Invoice copiata</span>
+              ) : (
+                <>
+                  {bolt11.slice(0, 28)}… <span className="not-italic">(copia)</span>
+                </>
+              )}
             </button>
             <div className="flex items-center justify-center gap-2 text-sm text-gray-500 dark:text-gray-400">
               <div className="w-4 h-4 border-2 border-purple-600 border-t-transparent rounded-full animate-spin" aria-hidden="true" />
