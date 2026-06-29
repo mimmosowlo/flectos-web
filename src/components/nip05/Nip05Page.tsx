@@ -818,9 +818,9 @@ export function Nip05Page({ variant = 'page', onClose }: { variant?: Nip05Varian
             autoCapitalize="none"
             autoCorrect="off"
             spellCheck={false}
-            className="flex-1 bg-transparent px-3 py-2.5 text-sm text-gray-900 dark:text-gray-100 outline-none"
+            className="min-w-0 flex-1 bg-transparent px-3 py-2.5 text-sm text-gray-900 dark:text-gray-100 outline-none"
           />
-          <span className="px-3 py-2.5 text-sm text-gray-400 dark:text-gray-500 font-mono select-none">
+          <span className="shrink-0 px-3 py-2.5 text-sm text-gray-400 dark:text-gray-500 font-mono select-none whitespace-nowrap">
             @{DOMAIN}
           </span>
         </div>
