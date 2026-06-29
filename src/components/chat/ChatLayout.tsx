@@ -22,6 +22,7 @@ import { ChatWindow } from './ChatWindow'
 import { GroupChatWindow } from './GroupChatWindow'
 import { NewChatModal } from './NewChatModal'
 import { IdentityPanel } from '../auth/IdentityPanel'
+import { Nip05Page } from '../nip05/Nip05Page'
 import { SettingsPanel } from '../settings/SettingsPanel'
 import { SearchPanel } from '../search/SearchPanel'
 import { ThemeToggle } from '../ui/ThemeToggle'
@@ -74,6 +75,7 @@ export function ChatLayout() {
 
   const [showNewChat, setShowNewChat] = useState(false)
   const [showIdentity, setShowIdentity] = useState(false)
+  const [showNip05, setShowNip05] = useState(false)
   const [showSettings, setShowSettings] = useState(false)
   const [showSidebar, setShowSidebar] = useState(true)
   const [showSearch, setShowSearch] = useState(false)
@@ -795,8 +797,15 @@ export function ChatLayout() {
         />
       )}
       {showIdentity && (
-        <IdentityPanel onClose={() => setShowIdentity(false)} />
+        <IdentityPanel
+          onClose={() => setShowIdentity(false)}
+          onOpenNip05={() => {
+            setShowIdentity(false)
+            setShowNip05(true)
+          }}
+        />
       )}
+      {showNip05 && <Nip05Page variant="modal" onClose={() => setShowNip05(false)} />}
       {showSettings && (
         <SettingsPanel onClose={() => setShowSettings(false)} />
       )}

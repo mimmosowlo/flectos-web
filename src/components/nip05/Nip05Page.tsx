@@ -20,6 +20,7 @@ import {
   listMyNames,
   getNameStatus,
 } from '../../lib/nostr/nip05Register'
+import { Modal } from '../ui/Modal'
 import logoSvg from '../../assets/logo.svg'
 
 const DOMAIN = 'flectos.com'
@@ -51,6 +52,30 @@ function Shell({ children }: { children: React.ReactNode }) {
       </div>
     </div>
   )
+}
+
+type Nip05Variant = 'page' | 'modal'
+
+// Contenitore della pagina NIP-05: a tutto schermo (route pubblica /nip05) o
+// come modale dentro l'app (overlay sulla chat, riusa il Modal condiviso). Il
+// contenuto interno è identico; cambia solo l'involucro.
+function Frame({
+  variant,
+  onClose,
+  children,
+}: {
+  variant: Nip05Variant
+  onClose: () => void
+  children: React.ReactNode
+}) {
+  if (variant === 'modal') {
+    return (
+      <Modal onClose={onClose} title="NIP-05 @flectos.com">
+        <div className="p-6 space-y-5">{children}</div>
+      </Modal>
+    )
+  }
+  return <Shell>{children}</Shell>
 }
 
 // Sezione espandibile "Come funziona e termini" — trasparenza sul servizio,
@@ -142,9 +167,12 @@ const TONE_CLASS: Record<'good' | 'warn' | 'bad' | 'muted', string> = {
   muted: 'text-gray-400 dark:text-gray-500',
 }
 
-export function Nip05Page() {
+export function Nip05Page({ variant = 'page', onClose }: { variant?: Nip05Variant; onClose?: () => void } = {}) {
   const navigate = useNavigate()
   const { isAuthenticated, publicKey, loginMethod, hasKey } = useAuthStore()
+
+  // Chiusura: nel modale = onClose del parent; nella route = torna alla chat.
+  const closeOrHome = onClose ?? (() => navigate('/', { replace: true }))
 
   const [rawName, setRawName] = useState('')
   const [tier, setTier] = useState<Tier>('1y')
@@ -379,7 +407,7 @@ export function Nip05Page() {
   if (flow && activated) {
     const renewed = flow.kind === 'renew'
     return (
-      <Shell>
+      <Frame variant={variant} onClose={closeOrHome}>
         <div className="w-14 h-14 rounded-full bg-green-100 dark:bg-green-900/30 flex items-center justify-center mx-auto">
           <span className="text-green-600 dark:text-green-400 text-2xl">✓</span>
         </div>
@@ -400,7 +428,7 @@ export function Nip05Page() {
         >
           {isAuthenticated ? 'I miei nomi' : 'Accedi'}
         </button>
-      </Shell>
+      </Frame>
     )
   }
 
@@ -409,7 +437,7 @@ export function Nip05Page() {
     const mins = Math.max(0, Math.round((flow.deadline - Date.now() / 1000) / 60))
     const renewing = flow.kind === 'renew'
     return (
-      <Shell>
+      <Frame variant={variant} onClose={closeOrHome}>
         <div className="text-center space-y-1">
           <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-100">
             {renewing ? 'Rinnovo in attesa' : 'Quasi fatto'}
@@ -486,14 +514,14 @@ export function Nip05Page() {
         >
           {isAuthenticated ? 'Annulla e torna ai miei nomi' : 'Annulla e torna all\'app'}
         </button>
-      </Shell>
+      </Frame>
     )
   }
 
   // --- non autenticato ------------------------------------------------------
   if (!isAuthenticated) {
     return (
-      <Shell>
+      <Frame variant={variant} onClose={closeOrHome}>
         <img src={logoSvg} alt="Flectos" className="w-10 h-10 mx-auto" />
         <div className="text-center space-y-1">
           <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-100">
@@ -511,7 +539,7 @@ export function Nip05Page() {
           Accedi a Flectos
         </button>
         <InfoTerms />
-      </Shell>
+      </Frame>
     )
   }
 
@@ -520,7 +548,7 @@ export function Nip05Page() {
   const manageableNames = myNames ?? []
 
   return (
-    <Shell>
+    <Frame variant={variant} onClose={closeOrHome}>
       <div className="text-center space-y-1">
         <img src={logoSvg} alt="Flectos" className="w-10 h-10 mx-auto" />
         <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-100">
@@ -860,12 +888,14 @@ export function Nip05Page() {
         {submitting ? 'Firma e prenotazione…' : 'Prenota nome'}
       </button>
 
-      <button
-        onClick={() => navigate('/', { replace: true })}
-        className="w-full py-2 text-xs text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
-      >
-        Torna all'app
-      </button>
-    </Shell>
+      {variant === 'page' && (
+        <button
+          onClick={closeOrHome}
+          className="w-full py-2 text-xs text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
+        >
+          Torna all'app
+        </button>
+      )}
+    </Frame>
   )
 }
