@@ -11,9 +11,12 @@ import { enrollPasskey, clearPasskey, deletePasskeyBackup, hasPasskey, isPasskey
 
 interface Props {
   onClose: () => void
+  // Se fornito, apre la registrazione/gestione NIP-05 come modale nell'app
+  // (invece di navigare alla pagina /nip05 a tutto schermo).
+  onOpenNip05?: () => void
 }
 
-export function IdentityPanel({ onClose }: Props) {
+export function IdentityPanel({ onClose, onOpenNip05 }: Props) {
   const { publicKey, hasKey, loginMethod, logout } = useAuthStore()
   const theme = useThemeStore((s) => s.theme)
   const navigate = useNavigate()
@@ -73,6 +76,12 @@ export function IdentityPanel({ onClose }: Props) {
       : null
 
   const goToNip05 = () => {
+    // In-app: apri come modale (lo gestisce il parent). Fallback: route a tutto
+    // schermo (es. se il pannello è usato fuori dal layout chat).
+    if (onOpenNip05) {
+      onOpenNip05()
+      return
+    }
     onClose()
     navigate('/nip05')
   }
