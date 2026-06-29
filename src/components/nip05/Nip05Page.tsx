@@ -12,6 +12,7 @@ import {
   type MyName,
   normalizeName,
   validateNameClient,
+  isReservedName,
   lookupActiveName,
   reserveName,
   renewName,
@@ -31,7 +32,7 @@ const INVOICE_TTL_SEC = 15 * 60
 const SERVICE_NPUB = 'npub192jvran3a7vvsvmzlschugz75hrnup6hhxg503llwaathnaw3w4qrmz4st'
 const SUPPORT_EMAIL = 'support@flectos.com'
 
-type Availability = 'idle' | 'checking' | 'free' | 'taken'
+type Availability = 'idle' | 'checking' | 'free' | 'taken' | 'reserved'
 
 // Flusso di pagamento unificato: una prenotazione (reserve) o un rinnovo (renew)
 // condividono la stessa UI invoice+QR+polling. `deadline` = scadenza invoice;
@@ -246,6 +247,11 @@ export function Nip05Page({ variant = 'page', onClose }: { variant?: Nip05Varian
       setAvailability('idle')
       return
     }
+    // Riservato: feedback immediato, niente lookup (il server lo rifiuterebbe 409).
+    if (isReservedName(name)) {
+      setAvailability('reserved')
+      return
+    }
     const seq = ++checkSeq.current
     setAvailability('checking')
     const t = setTimeout(async () => {
@@ -261,7 +267,13 @@ export function Nip05Page({ variant = 'page', onClose }: { variant?: Nip05Varian
   }, [name, formatError])
 
   const canSubmit =
-    isAuthenticated && canSign && !!name && !formatError && availability !== 'taken' && !submitting
+    isAuthenticated &&
+    canSign &&
+    !!name &&
+    !formatError &&
+    availability !== 'taken' &&
+    availability !== 'reserved' &&
+    !submitting
 
   async function handleReserve() {
     if (!canSubmit || !publicKey) return
@@ -831,6 +843,8 @@ export function Nip05Page({ variant = 'page', onClose }: { variant?: Nip05Varian
             <span className="text-red-600 dark:text-red-400">{formatError}</span>
           ) : availability === 'checking' ? (
             <span className="text-gray-400">Controllo disponibilità…</span>
+          ) : availability === 'reserved' ? (
+            <span className="text-red-600 dark:text-red-400">Nome riservato.</span>
           ) : availability === 'taken' ? (
             <span className="text-red-600 dark:text-red-400">Già registrato.</span>
           ) : availability === 'free' && name ? (
