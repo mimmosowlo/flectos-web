@@ -13,7 +13,7 @@ import type { Tier } from './db'
 export const TIER_PRICES_SAT: Record<Tier, number> = {
   '1y': 2500,
   '5y': 10000,
-  lifetime: 30000,
+  lifetime: 1, // TEMPORANEO TEST — RIPRISTINARE a 30000 PRIMA del merge su main
 }
 
 export function priceForTier(tier: Tier): number {

@@ -21,6 +21,25 @@ const NAME_RE = /^[a-z0-9_-]+$/
 export const NAME_MIN = 2
 export const NAME_MAX = 30
 
+// Mirror della lista riservati del server (functions/lib/names.ts RESERVED_NAMES):
+// il server resta la FONTE DI VERITÀ (rifiuta con 409 name_reserved), qui solo
+// per dare feedback immediato in pagina ("Riservato") invece di "Disponibile →
+// errore". TENERE IN SYNC con la lista server quando cambia.
+const RESERVED_NAMES: ReadonlySet<string> = new Set([
+  '_',
+  'flectos', 'flecto', 'team', 'official', 'staff', 'owner',
+  'admin', 'administrator', 'root', 'mod', 'moderator', 'support', 'help',
+  'info', 'contact', 'abuse', 'security', 'privacy', 'legal', 'billing',
+  'payments', 'donate', 'noreply', 'no-reply', 'postmaster', 'webmaster',
+  'api', 'app', 'www', 'mail', 'status', 'relay', 'relays', 'well-known',
+  'nostr', 'pay', 'invoice', 'register', 'login', 'auth',
+])
+
+/** True se il nome (già normalizzato) è riservato. Vedi nota su RESERVED_NAMES. */
+export function isReservedName(name: string): boolean {
+  return RESERVED_NAMES.has(name)
+}
+
 export type Tier = '1y' | '5y' | 'lifetime'
 
 export interface TierInfo {
@@ -36,7 +55,7 @@ export interface TierInfo {
 export const TIERS: readonly TierInfo[] = [
   { id: '1y', label: '1 anno', hint: 'Rinnovabile', priceSat: 2500 },
   { id: '5y', label: '5 anni', hint: 'Meno rinnovi', priceSat: 10000 },
-  { id: 'lifetime', label: 'A vita', hint: 'Per sempre', priceSat: 30000 },
+  { id: 'lifetime', label: 'A vita', hint: 'Per sempre', priceSat: 1 }, // TEMPORANEO TEST — ripristinare 30000 prima del merge su main
 ]
 
 export interface ReservePayment {
