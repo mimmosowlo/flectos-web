@@ -7,10 +7,11 @@
 // duplicare. Si resetta a NULL al rinnovo (settle.ts) così riparte il ciclo.
 
 import type { Env, NameRow } from './db'
-import { resolveRelays } from './relays'
+import { resolveRelays, DEFAULT_FLECTOS_RELAYS } from './relays'
 import { parseServiceKey } from './serviceKey'
 import { buildGiftWrap } from './nip17'
 import { publishToRelays } from './relayPublish'
+import { fetchDmRelayList } from './relayQuery'
 
 const DAY = 24 * 60 * 60
 const STAGES = [30, 7, 1] as const // giorni prima della scadenza
@@ -72,8 +73,19 @@ async function sendOne(
     message,
   })
 
-  const relays = resolveRelays(row.relays_json)
-  const pub = await publishToRelays(relays, wrap)
+  // NIP-17: il destinatario indica i suoi DM relay con kind:10050; il gift wrap
+  // va consegnato lì (è dove legge davvero i DM). Lo cerchiamo interrogando i
+  // suoi relay noti + i default Flectos. Se non lo pubblica (o quei relay non
+  // rispondono), degradiamo ai relay noti dell'entry — è un reminder, meglio
+  // best-effort che silenzioso.
+  const fallbackRelays = resolveRelays(row.relays_json)
+  const queryRelays = [...new Set([...fallbackRelays, ...DEFAULT_FLECTOS_RELAYS])]
+  const dmRelays = await fetchDmRelayList(queryRelays, row.pubkey_hex).catch(() => [])
+
+  let pub = await publishToRelays(dmRelays.length ? dmRelays : fallbackRelays, wrap)
+  if (pub.ok === 0 && dmRelays.length) {
+    pub = await publishToRelays(fallbackRelays, wrap)
+  }
   if (pub.ok === 0) return false
 
   await db

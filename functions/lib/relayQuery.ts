@@ -1,0 +1,86 @@
+// Lettura di eventi dai relay via WebSocket DAL WORKER (REQ/EVENT/EOSE).
+// Speculare a relayPublish.ts, ma in lettura. Serve a scoprire la DM relay list
+// del destinatario (NIP-17 kind:10050), così il gift wrap di reminder finisce
+// sui relay dove l'utente legge davvero i DM, non solo su quelli di default.
+//
+// Apertura WS come in relayPublish.ts: fetch con header Upgrade:websocket +
+// response.webSocket (i Workers non hanno `new WebSocket()` in uscita).
+
+import { verifyEvent, type Event } from 'nostr-tools'
+
+/**
+ * Scopre la lista relay-per-DM (NIP-17 kind:10050) di `pubkeyHex` interrogando
+ * `queryRelays`. Ritorna le URL wss:// dei tag `relay` dell'evento 10050 più
+ * recente e VALIDO (firma verificata + autore corretto: un relay non deve poter
+ * dirottare i gift wrap su relay che controlla lui). [] se non trovato.
+ */
+export async function fetchDmRelayList(
+  queryRelays: string[],
+  pubkeyHex: string,
+  timeoutMs = 5000,
+): Promise<string[]> {
+  const uniq = [...new Set(queryRelays)]
+  const events = await Promise.all(
+    uniq.map((u) => fetchOne10050(u, pubkeyHex, timeoutMs).catch(() => null)),
+  )
+
+  // Tra i 10050 validi raccolti dai vari relay, tieni il più recente.
+  let best: Event | null = null
+  for (const ev of events) {
+    if (ev && (!best || ev.created_at > best.created_at)) best = ev
+  }
+  if (!best) return []
+
+  const relays = best.tags
+    .filter((t) => t[0] === 'relay' && typeof t[1] === 'string' && t[1].startsWith('wss://'))
+    .map((t) => t[1])
+  return [...new Set(relays)]
+}
+
+async function fetchOne10050(url: string, pubkeyHex: string, timeoutMs: number): Promise<Event | null> {
+  // ws(s):// -> http(s):// per l'handshake di upgrade.
+  const httpUrl = url.replace(/^ws/i, 'http')
+  const resp = await fetch(httpUrl, { headers: { Upgrade: 'websocket' } })
+  const ws = resp.webSocket
+  if (!ws) return null
+  ws.accept()
+
+  const subId = 'dm' + Math.random().toString(36).slice(2, 10)
+  return await new Promise<Event | null>((resolve) => {
+    let done = false
+    let newest: Event | null = null
+    let timer: ReturnType<typeof setTimeout>
+    const finish = () => {
+      if (done) return
+      done = true
+      clearTimeout(timer)
+      try {
+        ws.close()
+      } catch {
+        /* già chiuso */
+      }
+      resolve(newest)
+    }
+    timer = setTimeout(finish, timeoutMs)
+    ws.addEventListener('message', (ev) => {
+      try {
+        const data = JSON.parse(typeof ev.data === 'string' ? ev.data : '')
+        if (!Array.isArray(data)) return
+        if (data[0] === 'EVENT' && data[1] === subId) {
+          const e = data[2] as Event
+          // Difesa: solo 10050 dell'autore atteso e con firma valida.
+          if (e.kind === 10050 && e.pubkey === pubkeyHex && verifyEvent(e)) {
+            if (!newest || e.created_at > newest.created_at) newest = e
+          }
+        } else if (data[0] === 'EOSE' && data[1] === subId) {
+          finish()
+        }
+      } catch {
+        /* messaggio non parsabile: ignora */
+      }
+    })
+    ws.addEventListener('close', finish)
+    ws.addEventListener('error', finish)
+    ws.send(JSON.stringify(['REQ', subId, { kinds: [10050], authors: [pubkeyHex], limit: 1 }]))
+  })
+}
