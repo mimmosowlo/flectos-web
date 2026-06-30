@@ -289,6 +289,15 @@ export async function getGroupKey(groupId: string, keyVersion: number): Promise<
   return db.groupKeys.get([groupId, keyVersion])
 }
 
+// Tutte le versioni di chiave di un gruppo, dalla più recente alla più vecchia.
+// Serve a decifrare i kind:1060 storici: dopo una rotazione (rimozione membro o
+// "Ruota chiave") i messaggi pre-rotazione sono cifrati con una versione
+// precedente, quindi la sola getCurrentGroupKey non basta a leggerli.
+export async function getAllGroupKeys(groupId: string): Promise<GroupKeyRecord[]> {
+  const keys = await db.groupKeys.where('groupId').equals(groupId).sortBy('keyVersion')
+  return keys.reverse()
+}
+
 export async function upsertGroupKey(key: GroupKeyRecord): Promise<void> {
   await db.groupKeys.put(key)
 }

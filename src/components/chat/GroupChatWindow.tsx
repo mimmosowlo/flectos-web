@@ -1,7 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { nip19 } from 'nostr-tools'
 import { useGroupStore } from '../../store/groupStore'
 import { useAuthStore } from '../../store/authStore'
 import { useProfileStore } from '../../store/profileStore'
+import { useNicknameStore } from '../../store/nicknameStore'
 import { MessageBubble } from './MessageBubble'
 import { MessageInput } from './MessageInput'
 import { Avatar } from '../ui/Avatar'
@@ -9,6 +11,7 @@ import { GroupInfoPanel } from './GroupInfoPanel'
 import { format, isSameDay } from 'date-fns'
 import { it } from 'date-fns/locale'
 import { createGroupGiftWraps, buildAndPublishGroupEvent } from '../../lib/nostr/nip17Group'
+import { fetchAndStoreProfile } from '../../lib/nostr/profile'
 import { getMessagesByConversation, saveMessage, getCurrentGroupKey } from '../../lib/db/database'
 import type { NostrClient } from '../../lib/nostr/client'
 import type { DecryptedMessage } from '../../types/nostr'
@@ -40,7 +43,23 @@ function DateSep({ timestamp }: { timestamp: number }) {
 export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: Props) {
   const { publicKey } = useAuthStore()
   const { groups, groupMessages, setGroupMessages, addGroupMessage, upsertGroupConversation, groupKeys } = useGroupStore()
-  const { getProfile } = useProfileStore()
+  const { getProfile, isStale } = useProfileStore()
+  const { getNickname } = useNicknameStore()
+
+  // Nome visualizzato di un mittente, stesso ordine della chat 1-a-1 + nip05:
+  // etichetta locale (nickname) → display_name → name → nip05 (solo se verificato,
+  // anti-spoofing) → npub abbreviato. Mai la pubkey hex grezza.
+  const resolveSenderName = (pubkey: string): string => {
+    const p = getProfile(pubkey)
+    const npub = nip19.npubEncode(pubkey)
+    return (
+      getNickname(pubkey) ||
+      p?.display_name ||
+      p?.name ||
+      (p?.nip05Verified ? p.nip05 : undefined) ||
+      npub.slice(0, 12) + '…' + npub.slice(-4)
+    )
+  }
   const [loading, setLoading] = useState(true)
   const [sendError, setSendError] = useState<string | null>(null)
   const [optimisticText, setOptimisticText] = useState<string | null>(null)
@@ -61,6 +80,24 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
       setLoading(false)
     })
   }, [groupId]) // eslint-disable-line
+
+  // Scarica i profili (kind:0) dei mittenti del gruppo. Senza questo i nomi si
+  // risolvono solo per chi è già nelle chat private (profilo già in cache):
+  // gli altri mittenti restano npub. Stesso pattern di ConversationList; isStale
+  // evita refetch inutili.
+  useEffect(() => {
+    if (!nostrClient) return
+    const signal = { cancelled: false }
+    const pubkeys = new Set<string>()
+    for (const m of msgs) if (!m.isOwn) pubkeys.add(m.senderPubkey)
+    for (const pk of pubkeys) {
+      if (isStale(pk)) {
+        fetchAndStoreProfile(nostrClient, pk, signal)
+          .catch(err => console.warn('[GroupChatWindow] fetchProfile errore:', err))
+      }
+    }
+    return () => { signal.cancelled = true }
+  }, [groupId, msgs.length, nostrClient]) // eslint-disable-line
 
   // Scroll al fondo quando arrivano nuovi messaggi
   useLayoutEffect(() => {
@@ -105,7 +142,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
         const key = groupKey ?? await getCurrentGroupKey(groupId)
         if (!key) throw new Error('Nessuna group key disponibile')
         // buildAndPublishGroupEvent firma soltanto (la publish è separata, sotto).
-        const event = await buildAndPublishGroupEvent(content, groupId, key.keyHex, loginMethod)
+        const event = await buildAndPublishGroupEvent(content, groupId, key.keyHex, loginMethod, key.keyVersion)
         const msg: DecryptedMessage = {
           id: event.id ?? crypto.randomUUID(),
           conversationId: groupId,
@@ -123,7 +160,19 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
         await saveMessage(msg)
         addGroupMessage(msg)
         upsertGroupConversation(msg)
-        await nostrClient?.publishGroupEvent(event as any) // eslint-disable-line
+        // optimisticRumorId = event.id: il Tipo B salva con id=event.id (niente
+        // rumorId), così la bolla ottimistica si nasconde appena il messaggio
+        // reale è nello store, invece di restare doppia con la rotella.
+        setOptimisticRumorId(event.id)
+        setOptimisticText(null)
+        // Publish in background: il messaggio è già salvato e mostrato. publish()
+        // attende TUTTI i relay (Promise.allSettled) e il kind:1060 non standard
+        // può essere lento — non blocchiamo la UI su questo.
+        nostrClient?.publishGroupEvent(event as any)?.catch(err => { // eslint-disable-line
+          console.warn('[GroupChatWindow] publish kind:1060 fallita:', err)
+          setSendError('Invio ai relay non riuscito, riprova')
+        })
+        return
       }
       setOptimisticText(null)
       setOptimisticRumorId(null)
@@ -188,9 +237,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
               const prev = msgs[i - 1]
               const showDate = !prev || !isSameDay(new Date(msg.createdAt * 1000), new Date(prev.createdAt * 1000))
               const senderProfile = msg.isOwn ? null : getProfile(msg.senderPubkey)
-              const senderName = msg.isOwn ? null :
-                senderProfile?.display_name || senderProfile?.name ||
-                msg.senderPubkey.slice(0, 8) + '…'
+              const senderName = msg.isOwn ? null : resolveSenderName(msg.senderPubkey)
               return (
                 <div key={msg.id}>
                   {showDate && <DateSep timestamp={msg.createdAt} />}
@@ -220,7 +267,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
               )
             })}
             {/* Bolla ottimistica */}
-            {optimisticText && !msgs.some(m => m.rumorId === optimisticRumorId) && (
+            {optimisticText && !msgs.some(m => m.rumorId === optimisticRumorId || m.id === optimisticRumorId) && (
               <div className="flex justify-end">
                 <div className="max-w-[70%] px-4 py-2 rounded-2xl bg-purple-500 text-white text-sm opacity-60 animate-pulse">
                   {optimisticText}

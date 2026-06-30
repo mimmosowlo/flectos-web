@@ -13,7 +13,7 @@ import { RelayMonitor } from '../../lib/nostr/relayMonitor'
 import {
   saveMessage, getLatestMessagePerConversation, getMessageById,
   getMessageByRumorId, getPendingRepliesForRumorId,
-  getAllGroups, getMembersForGroup, getCurrentGroupKey,
+  getAllGroups, getMembersForGroup, getCurrentGroupKey, getAllGroupKeys,
   getGroupById, upsertGroup, upsertGroupMembers, upsertGroupKey
 } from '../../lib/db/database'
 import { showMessageNotification, shortPubkey } from '../../lib/notifications/notificationManager'
@@ -125,11 +125,14 @@ export function ChatLayout() {
       if (event.kind === 1060) {
         const groupId = event.tags.find(t => t[0] === 'g')?.[1]
         if (!groupId) return
-        const keyRecord = await getCurrentGroupKey(groupId)
-        if (!keyRecord) {
-          // Chiave non ancora disponibile (il group_key DM kind:1059 arriva su una
-          // sub separata e richiede l'unwrap, più lento). Bufferizza e riprocessa
-          // quando la chiave viene salvata, invece di scartare il messaggio.
+        // Tutte le versioni di chiave note per il gruppo. Dopo una rotazione i
+        // messaggi vecchi sono cifrati con una versione precedente, quindi non
+        // basta la chiave corrente: le proviamo tutte (dalla più recente).
+        const keys = await getAllGroupKeys(groupId)
+        if (keys.length === 0) {
+          // Nessuna chiave ancora disponibile (il group_key DM kind:1059 arriva su
+          // una sub separata e richiede l'unwrap, più lento). Bufferizza e
+          // riprocessa quando la chiave viene salvata, invece di scartare.
           const buf = pendingGroupEventsRef.current
           const list = buf.get(groupId) ?? []
           if (!list.some(e => e.id === event.id)) {
@@ -141,7 +144,16 @@ export function ChatLayout() {
         const cached = await getMessageById(event.id)
         if (cached) return
         try {
-          const content = decryptGroupMessage(event.content, keyRecord.keyHex)
+          // Se l'evento dichiara la versione (tag ['v', n]) prova quella per prima.
+          const taggedVer = Number(event.tags.find(t => t[0] === 'v')?.[1])
+          const ordered = Number.isInteger(taggedVer)
+            ? [...keys].sort((a, b) => (b.keyVersion === taggedVer ? 1 : 0) - (a.keyVersion === taggedVer ? 1 : 0))
+            : keys
+          let content: string | null = null
+          for (const k of ordered) {
+            try { content = decryptGroupMessage(event.content, k.keyHex); break } catch { /* prova la prossima versione */ }
+          }
+          if (content == null) throw new Error('nessuna versione di chiave decifra l\'evento')
           const isOwn = event.pubkey === publicKey
           const msg: DecryptedMessage = {
             id: event.id,
@@ -167,7 +179,10 @@ export function ChatLayout() {
             })
           }
         } catch {
-          console.debug('[onEvent] decrypt kind:1060 fallito', event.id.slice(0, 8))
+          // Nessuna delle versioni di chiave note decifra l'evento: probabile
+          // messaggio cifrato con una chiave che questo client non possiede
+          // (es. evento di un membro rimosso, o group_key non ancora sincronizzato).
+          console.warn('[onEvent] decrypt kind:1060 fallito con tutte le versioni di chiave', event.id.slice(0, 8))
         }
         return
       }
