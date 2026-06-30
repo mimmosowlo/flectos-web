@@ -301,8 +301,9 @@ export class NostrClient {
     return sub
   }
 
-  async publish(event: Event): Promise<void> {
-    const results = this.pool.publish(this.relays, event)
+  async publish(event: Event, relays?: string[]): Promise<void> {
+    const target = relays ?? this.relays
+    const results = this.pool.publish(target, event)
     const outcomes = await Promise.allSettled(results)
     const succeeded = outcomes.filter(o => o.status === 'fulfilled')
     if (succeeded.length === 0) {
@@ -503,9 +504,13 @@ export class NostrClient {
   }
 
   // Pubblica un evento di gruppo (kind:1060 Tipo B, 39100, 39101).
-  // Alias di publish() — stesso comportamento ma semantica chiara.
+  // A differenza dei DM NIP-17 (gift wrap indirizzati al singolo destinatario),
+  // gli eventi di gruppo Tipo B non sono indirizzati: vanno broadcastati su
+  // _allRelays() (utente + discovery) perché gli altri membri sottoscrivono lì.
+  // Pubblicare solo su this.relays faceva sì che chi era su relay diversi non li
+  // ricevesse mai.
   async publishGroupEvent(event: Event): Promise<void> {
-    return this.publish(event)
+    return this.publish(event, this._allRelays())
   }
 
   updateRelays(relays: string[]) {

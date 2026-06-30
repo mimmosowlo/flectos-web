@@ -71,6 +71,10 @@ export function ChatLayout() {
   // non elaborati correttamente finché non si ricaricava la pagina.
   // Soluzione: ref aggiornato ad ogni render, wrapper stabile passato alla subscription.
   const onEventRef = useRef<(event: Event) => void>(() => {})
+  // Buffer dei kind:1060 arrivati prima della rispettiva group key: vengono
+  // riprocessati (replay in onEvent) appena la chiave viene salvata, invece di
+  // essere persi per sempre.
+  const pendingGroupEventsRef = useRef<Map<string, Event[]>>(new Map())
   const onEventStable = useRef((event: Event) => onEventRef.current(event)).current
 
   const [showNewChat, setShowNewChat] = useState(false)
@@ -122,7 +126,18 @@ export function ChatLayout() {
         const groupId = event.tags.find(t => t[0] === 'g')?.[1]
         if (!groupId) return
         const keyRecord = await getCurrentGroupKey(groupId)
-        if (!keyRecord) return
+        if (!keyRecord) {
+          // Chiave non ancora disponibile (il group_key DM kind:1059 arriva su una
+          // sub separata e richiede l'unwrap, più lento). Bufferizza e riprocessa
+          // quando la chiave viene salvata, invece di scartare il messaggio.
+          const buf = pendingGroupEventsRef.current
+          const list = buf.get(groupId) ?? []
+          if (!list.some(e => e.id === event.id)) {
+            list.push(event)
+            buf.set(groupId, list)
+          }
+          return
+        }
         const cached = await getMessageById(event.id)
         if (cached) return
         try {
@@ -217,6 +232,13 @@ export function ChatLayout() {
           const keyRecord = { groupId: payload.groupId, keyVersion: payload.keyVersion, keyHex: payload.keyHex }
           await upsertGroupKey(keyRecord)
           setGroupKey(keyRecord)
+          // Riprocessa i kind:1060 bufferizzati che erano arrivati prima di questa
+          // chiave: ora il decrypt può andare a buon fine.
+          const buffered = pendingGroupEventsRef.current.get(payload.groupId)
+          if (buffered?.length) {
+            pendingGroupEventsRef.current.delete(payload.groupId)
+            buffered.forEach(e => onEventRef.current(e))
+          }
           const existing = await getGroupById(payload.groupId)
           if (!existing && publicKey) {
             const now = Math.floor(Date.now() / 1000)
