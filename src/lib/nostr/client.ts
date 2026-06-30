@@ -304,15 +304,24 @@ export class NostrClient {
   async publish(event: Event, relays?: string[]): Promise<void> {
     const target = relays ?? this.relays
     const results = this.pool.publish(target, event)
-    const outcomes = await Promise.allSettled(results)
-    const succeeded = outcomes.filter(o => o.status === 'fulfilled')
-    if (succeeded.length === 0) {
-      const errors = outcomes
-        .filter((o): o is PromiseRejectedResult => o.status === 'rejected')
-        .map(o => String(o.reason))
-      throw new Error(`Publish fallito su tutti i relay: ${errors.join(' | ')}`)
+
+    // C (multi-relay, primo che vince): risolve appena UN relay accetta, così
+    // l'invio è percepito immediato anche se un relay è lento/irraggiungibile.
+    // Gli altri publish proseguono da soli = ridondanza/backup automatica.
+    // Promise.any rigetta solo se TUTTI i relay falliscono.
+    // L'allSettled in background consuma anche i rifiuti tardivi (niente
+    // unhandled rejection) e logga l'esito completo a fini diagnostici.
+    Promise.allSettled(results).then(outcomes => {
+      const ok = outcomes.filter(o => o.status === 'fulfilled').length
+      console.debug(`[NostrClient] publish — ${ok}/${outcomes.length} relay ok (background)`)
+    })
+
+    try {
+      await Promise.any(results)
+    } catch (e) {
+      const errors = e instanceof AggregateError ? e.errors.map(String).join(' | ') : String(e)
+      throw new Error(`Publish fallito su tutti i relay: ${errors}`)
     }
-    console.debug(`[NostrClient] publish ok — ${succeeded.length}/${outcomes.length} relay`)
   }
 
   // Fetch del kind:0 su tutti i relay (utente + discovery): relay.nostr.band
