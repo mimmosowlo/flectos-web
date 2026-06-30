@@ -1,6 +1,25 @@
-import { defineConfig } from 'vite'
+import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
+
+// Dev-only: in `vite` (serve) il plugin React inietta script INLINE nell'HTML
+// (preamble Fast Refresh + client HMR). Il meta CSP di index.html ha
+// `script-src 'self'` senza 'unsafe-inline', quindi il browser blocca quegli
+// script → $RefreshReg$ non viene definito → "can't detect preamble" → pagina
+// bianca. Qui rilassiamo SOLO la CSP del meta tag, e SOLO col dev server
+// (apply:'serve'): la build di produzione non passa da transformIndexHtml e
+// resta con la CSP stretta. Niente impatto sulla sicurezza in prod.
+function relaxCspForDev(): Plugin {
+  return {
+    name: 'flectos:relax-csp-dev',
+    apply: 'serve',
+    transformIndexHtml(html) {
+      return html
+        .replace("script-src 'self'", "script-src 'self' 'unsafe-inline'")
+        .replace("connect-src 'self' wss: https:", "connect-src 'self' ws: wss: https:")
+    },
+  }
+}
 
 export default defineConfig(() => ({
   // SEC-10: la soppressione di console.debug/log avviene runtime nel main.tsx
@@ -16,12 +35,15 @@ export default defineConfig(() => ({
       // media-src: https: per audio/video NIP-96; blob: per la VoiceRecorder.
       // connect-src: wss: per i relay Nostr; https: per NIP-05 e NIP-96 upload.
       // worker-src blob: richiesto da Workbox per registrare il service worker da bundle Vite.
+      // NB: dev server only. script-src include 'unsafe-inline' e connect-src
+      // include ws: SOLTANTO perché Vite in dev usa script inline + WebSocket HMR.
+      // In produzione la CSP (Cloudflare/nginx + meta tag) resta stretta: 'self'.
       'Content-Security-Policy': [
         "default-src 'self'",
-        "connect-src 'self' wss: https:",
+        "connect-src 'self' ws: wss: https:",
         "img-src 'self' data: blob: https:",
         "media-src 'self' https: blob:",
-        "script-src 'self'",
+        "script-src 'self' 'unsafe-inline'",
         "style-src 'self' 'unsafe-inline'",
         "font-src 'self'",
         "worker-src 'self' blob:",
@@ -31,6 +53,7 @@ export default defineConfig(() => ({
     },
   },
   plugins: [
+    relaxCspForDev(),
     react(),
     VitePWA({
       // 'prompt' (non 'autoUpdate', #15): a un nuovo deploy il SW resta in
