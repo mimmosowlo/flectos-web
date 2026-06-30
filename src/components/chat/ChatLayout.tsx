@@ -432,8 +432,9 @@ export function ChatLayout() {
         }
       }
       const groupIds = groups.map(g => g.groupId)
-      const groupSub = client.subscribeToGroupMessages(groupIds, onEventStable, 0)
-      if (!cancelled && groupSub) groupSubRef.current = groupSub
+      const groupSub = await client.subscribeToGroupMessages(groupIds, onEventStable, 0)
+      if (cancelled) { groupSub?.close(); return }
+      if (groupSub) groupSubRef.current = groupSub
     }).catch(err => console.warn('[ChatLayout] group load failed:', err))
 
     if (hasKey) {
@@ -487,8 +488,9 @@ export function ChatLayout() {
         .catch(err => console.warn('[ChatLayout] reconnect periodico fallito:', err))
       const reconnectGroupIds = useGroupStore.getState().groups.map(g => g.groupId)
       if (reconnectGroupIds.length > 0) {
-        const groupSub = clientRef.current.subscribeToGroupMessages(reconnectGroupIds, onEventStable, since)
-        if (groupSub) groupSubRef.current = groupSub
+        clientRef.current.subscribeToGroupMessages(reconnectGroupIds, onEventStable, since)
+          .then(groupSub => { if (groupSub) groupSubRef.current = groupSub })
+          .catch(err => console.warn('[ChatLayout] reconnect gruppo fallito:', err))
       }
     }, RECONNECT_MS)
     return () => clearInterval(id)
@@ -528,8 +530,12 @@ export function ChatLayout() {
       })
       const recoveryGroupIds = useGroupStore.getState().groups.map(g => g.groupId)
       if (recoveryGroupIds.length > 0) {
-        const recoveryGroupSub = clientRef.current.subscribeToGroupMessages(recoveryGroupIds, onEventStable, sinceRecovery)
-        if (!cancelledReopen && recoveryGroupSub) groupSubRef.current = recoveryGroupSub
+        clientRef.current.subscribeToGroupMessages(recoveryGroupIds, onEventStable, sinceRecovery)
+          .then(recoveryGroupSub => {
+            if (cancelledReopen) { recoveryGroupSub?.close(); return }
+            if (recoveryGroupSub) groupSubRef.current = recoveryGroupSub
+          })
+          .catch(err => console.warn('[ChatLayout] foreground recovery gruppo fallita:', err))
       }
     }
 

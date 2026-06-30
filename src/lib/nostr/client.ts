@@ -33,6 +33,11 @@ export class NostrClient {
   // Distingue il tipo di signer remoto per la diagnostica (pannello Debug).
   private remoteAuthMethod: 'nip07' | 'nip46' = 'nip07'
 
+  // S32 (gruppi grandi): groupId attivi della sessione. Servono al re-fetch
+  // post-AUTH in _registerAuth per recuperare anche i kind:1060/39100/39101,
+  // che — come i kind:1059 — i relay NIP-42 non rimandano dopo l'autenticazione.
+  private _activeGroupIds: string[] = []
+
   // Fix SEC-13 (rev): dedup in-memory degli event.id già visti in questa
   // sessione. Sostituisce il vecchio rate limit hard a 30 eventi/s che
   // dropava silenziosamente il burst storico di kind:1059 (con `since: 0`
@@ -132,6 +137,19 @@ export class NostrClient {
     return [...new Set([...this.relays, ...DISCOVERY_RELAYS])]
   }
 
+  // ensureRelay con timeout: senza, Promise.all si blocca indefinitamente se un
+  // relay è irraggiungibile (black-hole TCP). Con 15s ogni relay fallisce in
+  // fretta e la subscription si apre comunque sugli altri. ensureRelay riusa la
+  // connessione esistente: non apre doppioni con un subscribeMany successivo.
+  private _ensureRelayWithTimeout(url: string): Promise<AbstractRelay> {
+    return Promise.race([
+      this.pool.ensureRelay(url),
+      new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error(`ensureRelay timeout: ${url}`)), 15_000)
+      )
+    ])
+  }
+
   // Sessione 20 (BUG-20): firma l'evento AUTH (kind:22242).
   // - login a chiave importata → finalizeEvent con la privkey in RAM
   // - login NIP-07 → window.nostr.signEvent (la chiave non lascia mai
@@ -173,8 +191,19 @@ export class NostrClient {
         // onauth ritorna il signed event prima che il relay completi l'handshake AUTH:
         // il querySync va schedulato dopo per trovare il relay già autenticato.
         setTimeout(async () => {
+          // S32: oltre ai kind:1059 (filter), rifetcha anche gli eventi di gruppo
+          // Tipo B se ci sono groupId attivi. Senza questo, i kind:1060 storici su
+          // relay NIP-42 non venivano mai recuperati dopo l'AUTH (i relay non li
+          // rimandano), lasciando i gruppi grandi vuoti anche ad autenticazione ok.
+          const filters: Filter[] = [filter]
+          if (this._activeGroupIds.length > 0) {
+            filters.push({ kinds: [1060, 39100, 39101], since, '#g': this._activeGroupIds })
+          }
           try {
-            const events = await this.pool.querySync([relay.url], filter)
+            const results = await Promise.all(
+              filters.map((f) => this.pool.querySync([relay.url], f))
+            )
+            const events = results.flat()
             console.debug('[NostrClient] re-fetch post-AUTH:', events.length, 'eventi da', relay.url)
             events.forEach((ev) => {
               if (this._isDuplicateLive(ev.id)) return
@@ -228,21 +257,11 @@ export class NostrClient {
     // registrando _onauth prima della REQ, l'handler è pronto quando arriva il
     // challenge. ensureRelay riusa la connessione: subscribeMany non ne apre doppioni.
     //
-    // BUG-TIMEOUT FIX: ensureRelay senza timeout blocca Promise.all indefinitamente
-    // se un relay è irraggiungibile (black-hole TCP). Con Promise.race + 15s timeout
-    // ogni relay fallisce velocemente e la subscription si apre comunque sugli altri.
-    const ensureWithTimeout = (url: string) =>
-      Promise.race([
-        this.pool.ensureRelay(url),
-        new Promise<never>((_, reject) =>
-          setTimeout(() => reject(new Error(`ensureRelay timeout: ${url}`)), 15_000)
-        )
-      ])
-
+    // BUG-TIMEOUT FIX: ensureRelay con timeout (vedi _ensureRelayWithTimeout).
     if (this._canAuth()) {
       await Promise.all(subRelays.map(async (url) => {
         try {
-          const relay = await ensureWithTimeout(url)
+          const relay = await this._ensureRelayWithTimeout(url)
           this._registerAuth(relay, pubkey, onEvent, since)
         } catch (e) {
           console.warn('[NostrClient] ensureRelay/pre-AUTH fallito per', url, e)
@@ -438,19 +457,41 @@ export class NostrClient {
   // Subscription per messaggi di gruppo Tipo B (kind:1060) e metadata (39100/39101).
   // I messaggi di gruppo Tipo A (kind:1059) arrivano già via subscribeToMessages e
   // vengono differenziati dopo l'unwrap dalla presenza del tag ["g", groupId].
-  subscribeToGroupMessages(
+  // S32: async e AUTH-aware, come subscribeToMessages (fix timing S31). Prima
+  // registrava la REQ kind:1060 in modo sincrono su connessioni potenzialmente
+  // non ancora autenticate: su relay NIP-42 la REQ veniva chiusa con
+  // "auth-required" e mai riaperta → messaggi di gruppo che "spesso ma non
+  // sempre" non caricavano (race con l'handshake AUTH avviato dalla sub 1059).
+  // Ora pre-connette i relay prima di subscribeMany e registra i groupId attivi
+  // così il re-fetch post-AUTH in _registerAuth recupera anche gli storici 1060.
+  async subscribeToGroupMessages(
     groupIds: string[],
     onEvent: (event: Event) => void,
     since: number
   ) {
     if (groupIds.length === 0) return null
+    this._activeGroupIds = [...new Set([...this._activeGroupIds, ...groupIds])]
+
     const filter: Filter = {
       kinds: [1060, 39100, 39101],
       since,
       '#g': groupIds
     }
+    const subRelays = this._allRelays()
+
+    // Pre-connette tutti i relay: la REQ non parte su socket semi-aperti e
+    // l'handshake AUTH (handler onauth già registrato dalla sub 1059) ha tempo
+    // di completarsi sulla connessione condivisa prima dell'apertura della REQ.
+    await Promise.all(subRelays.map(async (url) => {
+      try {
+        await this._ensureRelayWithTimeout(url)
+      } catch (e) {
+        console.warn('[NostrClient] ensureRelay gruppo fallito per', url, e)
+      }
+    }))
+
     return this.pool.subscribeMany(
-      this._allRelays(),
+      subRelays,
       filter,
       {
         onevent: (event) => {
