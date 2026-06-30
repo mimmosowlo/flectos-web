@@ -12,6 +12,7 @@ import {
   rotateGroupKey as rotateGroupKeyService,
   generateInviteLink
 } from '../../lib/nostr/groupService'
+import { resolvePubkeyInput } from '../../lib/nostr/nip05'
 import type { NostrClient } from '../../lib/nostr/client'
 import type { GroupMember } from '../../types/nostr'
 
@@ -63,22 +64,21 @@ export function GroupInfoPanel({ groupId, onClose, nostrClient }: Props) {
       newPubkey = pubkeyOverride
     } else {
       const val = addInput.trim()
-      if (!val) return
-      try {
-        if (val.startsWith('npub1')) {
-          const d = nip19.decode(val)
-          if (d.type !== 'npub') throw new Error()
-          newPubkey = d.data as string
-        } else {
-          newPubkey = val
-        }
-        if (!/^[0-9a-f]{64}$/.test(newPubkey)) throw new Error()
-        if (group.members.some(m => m.pubkey === newPubkey)) {
-          setAddError('Già membro del gruppo.')
-          return
-        }
-      } catch {
-        setAddError('npub o pubkey hex non valida.')
+      if (!val || adding) return
+      setAdding(true)
+      setAddError('')
+      const res = await resolvePubkeyInput(val)
+      if (!res.ok) {
+        setAddError(res.reason === 'nip05_not_found'
+          ? 'Identità NIP-05 non trovata. Controlla l\'identificativo.'
+          : 'npub, pubkey hex o NIP-05 (nome@dominio) non valido.')
+        setAdding(false)
+        return
+      }
+      newPubkey = res.pubkey
+      if (group.members.some(m => m.pubkey === newPubkey)) {
+        setAddError('Già membro del gruppo.')
+        setAdding(false)
         return
       }
     }
@@ -311,10 +311,10 @@ export function GroupInfoPanel({ groupId, onClose, nostrClient }: Props) {
               <div className="flex gap-2">
                 <input
                   type="text"
-                  placeholder="npub1… o pubkey hex"
+                  placeholder="npub1…, pubkey hex o nome@dominio.it"
                   value={addInput}
                   onChange={e => { setAddInput(e.target.value); setAddError('') }}
-                  onKeyDown={e => e.key === 'Enter' && handleAddMember()}
+                  onKeyDown={e => e.key === 'Enter' && !adding && handleAddMember()}
                   className="flex-1 px-3 py-2 border border-gray-200 dark:border-amoled-border rounded-xl text-xs bg-white dark:bg-amoled-elevated text-gray-900 dark:text-gray-100 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-primary"
                 />
                 <button

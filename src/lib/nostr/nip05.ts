@@ -4,6 +4,8 @@
 // chiede a https://{domain}/.well-known/nostr.json?name={local} e controlla che
 // nel JSON di risposta `names.{local}` corrisponda alla pubkey hex dichiarata.
 
+import { nip19 } from 'nostr-tools'
+
 // Regex local-part da NIP-05: solo caratteri ASCII safe. Blocca payload con
 // quote/parentesi che potrebbero confondere il server o produrre URL malformate.
 const NIP05_NAME_REGEX = /^[a-z0-9._-]+$/i
@@ -74,6 +76,46 @@ export async function lookupNip05(nip05: string): Promise<string | null> {
     return null
   } finally {
     clearTimeout(timer)
+  }
+}
+
+export type ResolvePubkeyResult =
+  | { ok: true; pubkey: string }
+  | { ok: false; reason: 'invalid' | 'nip05_not_found' }
+
+/**
+ * Risolve un input utente (npub1…, pubkey hex 64 char, oppure identificativo
+ * NIP-05 "nome@dominio") nella pubkey hex lowercase.
+ *
+ * È il punto unico usato sia dalla chat 1-a-1 sia dall'aggiunta membri ai
+ * gruppi, così i due flussi accettano gli stessi formati.
+ *
+ *   - 'invalid'         → formato non riconosciuto (npub/hex malformati)
+ *   - 'nip05_not_found' → NIP-05 ben formato ma non risolto (assente/down/timeout)
+ */
+export async function resolvePubkeyInput(input: string): Promise<ResolvePubkeyResult> {
+  const val = input.trim()
+  if (!val) return { ok: false, reason: 'invalid' }
+
+  const looksLikeNip05 =
+    val.includes('@') && !val.startsWith('npub1') && !/^[0-9a-f]{64}$/i.test(val)
+
+  if (looksLikeNip05) {
+    const pubkey = await lookupNip05(val)
+    return pubkey ? { ok: true, pubkey } : { ok: false, reason: 'nip05_not_found' }
+  }
+
+  try {
+    let pubkey = val
+    if (val.startsWith('npub1')) {
+      const d = nip19.decode(val)
+      if (d.type !== 'npub') throw new Error()
+      pubkey = d.data as string
+    }
+    if (!/^[0-9a-f]{64}$/i.test(pubkey)) throw new Error()
+    return { ok: true, pubkey: pubkey.toLowerCase() }
+  } catch {
+    return { ok: false, reason: 'invalid' }
   }
 }
 

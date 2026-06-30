@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { nip19 } from 'nostr-tools'
 import { Modal } from '../ui/Modal'
+import { resolvePubkeyInput } from '../../lib/nostr/nip05'
 import { useAuthStore } from '../../store/authStore'
 import { useGroupStore } from '../../store/groupStore'
 import { createGroup } from '../../lib/nostr/groupService'
@@ -22,29 +22,32 @@ export function NewGroupModal({ onClose, onCreated, nostrClient, onBack }: Props
   const [npubInput, setNpubInput] = useState('')
   const [members, setMembers] = useState<string[]>([])
   const [npubError, setNpubError] = useState('')
+  const [resolving, setResolving] = useState(false)
   const [groupType, setGroupType] = useState<GroupType>('small')
   const [access, setAccess] = useState<GroupAccess>('closed')
   const [creating, setCreating] = useState(false)
   const [createError, setCreateError] = useState('')
 
-  const addMember = () => {
+  const addMember = async () => {
     const val = npubInput.trim()
-    if (!val) return
+    if (!val || resolving) return
+    setResolving(true)
+    setNpubError('')
     try {
-      let pubkey = val
-      if (val.startsWith('npub1')) {
-        const d = nip19.decode(val)
-        if (d.type !== 'npub') throw new Error()
-        pubkey = d.data as string
+      const res = await resolvePubkeyInput(val)
+      if (!res.ok) {
+        setNpubError(res.reason === 'nip05_not_found'
+          ? 'Identità NIP-05 non trovata. Controlla l\'identificativo.'
+          : 'npub, pubkey hex o NIP-05 (nome@dominio) non valido.')
+        return
       }
-      if (!/^[0-9a-f]{64}$/.test(pubkey)) throw new Error()
+      const pubkey = res.pubkey
       if (pubkey === publicKey) { setNpubError('Non puoi aggiungere te stesso.'); return }
       if (members.includes(pubkey)) { setNpubError('Già aggiunto.'); return }
       setMembers(prev => [...prev, pubkey])
       setNpubInput('')
-      setNpubError('')
-    } catch {
-      setNpubError('npub o pubkey hex non valida.')
+    } finally {
+      setResolving(false)
     }
   }
 
@@ -159,19 +162,23 @@ export function NewGroupModal({ onClose, onCreated, nostrClient, onBack }: Props
           <div className="flex gap-2">
             <input
               type="text"
-              placeholder="npub1… o pubkey hex"
+              placeholder="npub1…, pubkey hex o nome@dominio.it"
               value={npubInput}
               onChange={e => { setNpubInput(e.target.value); setNpubError('') }}
-              onKeyDown={e => e.key === 'Enter' && addMember()}
+              onKeyDown={e => e.key === 'Enter' && !resolving && addMember()}
               className="flex-1 px-3 py-2 border border-gray-200 dark:border-amoled-border rounded-xl text-xs bg-white dark:bg-amoled-elevated text-gray-900 dark:text-gray-100 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-primary"
             />
             <button
               onClick={addMember}
-              className="px-3 py-2 bg-purple-600 text-white text-xs rounded-xl hover:bg-purple-700 transition-colors font-medium"
+              disabled={resolving || !npubInput.trim()}
+              className="px-3 py-2 bg-purple-600 text-white text-xs rounded-xl hover:bg-purple-700 transition-colors font-medium disabled:opacity-50"
             >
-              +
+              {resolving ? '…' : '+'}
             </button>
           </div>
+          {resolving && (
+            <p className="text-xs text-gray-500 dark:text-gray-400">Risoluzione NIP-05 in corso…</p>
+          )}
           {npubError && <p className="text-xs text-red-500">{npubError}</p>}
           {members.length > 0 && (
             <ul className="space-y-1 max-h-28 overflow-y-auto">
