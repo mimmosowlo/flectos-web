@@ -104,8 +104,8 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
         // Tipo B: kind:1060
         const key = groupKey ?? await getCurrentGroupKey(groupId)
         if (!key) throw new Error('Nessuna group key disponibile')
+        // buildAndPublishGroupEvent firma soltanto (la publish è separata, sotto).
         const event = await buildAndPublishGroupEvent(content, groupId, key.keyHex, loginMethod)
-        await nostrClient?.publish(event as any) // eslint-disable-line
         const msg: DecryptedMessage = {
           id: event.id ?? crypto.randomUUID(),
           conversationId: groupId,
@@ -115,9 +115,15 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
           createdAt: Math.floor(Date.now() / 1000),
           isOwn: true
         }
+        // Salva PRIMA di pubblicare (come il Tipo A): publish() lancia se tutti i
+        // relay rifiutano il kind:1060 (kind non standard o AUTH in scrittura) e
+        // senza questo ordine il messaggio proprio non veniva mai persistito →
+        // spariva dopo il reload. Salvare con id=event.id permette anche il dedup
+        // dell'eco del relay in onEvent (getMessageById).
         await saveMessage(msg)
         addGroupMessage(msg)
         upsertGroupConversation(msg)
+        await nostrClient?.publishGroupEvent(event as any) // eslint-disable-line
       }
       setOptimisticText(null)
       setOptimisticRumorId(null)
