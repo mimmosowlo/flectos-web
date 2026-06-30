@@ -76,13 +76,18 @@ export function decryptGroupMessage(ciphertext: string, groupKeyHex: string): st
 export function buildGroupEventTemplate(
   content: string,
   groupId: string,
-  groupKeyHex: string
+  groupKeyHex: string,
+  keyVersion?: number
 ): EventTemplate {
+  const tags: string[][] = [['g', groupId]]
+  // Tag versione di chiave: permette al destinatario di scegliere subito la
+  // chiave giusta dopo una rotazione, invece di provarle tutte a tentativi.
+  if (keyVersion != null) tags.push(['v', String(keyVersion)])
   return {
     kind: 1060,
     content: encryptGroupMessage(content, groupKeyHex),
     created_at: Math.floor(Date.now() / 1000),
-    tags: [['g', groupId]]
+    tags
   }
 }
 
@@ -91,9 +96,10 @@ export async function buildAndPublishGroupEvent(
   content: string,
   groupId: string,
   groupKeyHex: string,
-  loginMethod: LoginMethod
+  loginMethod: LoginMethod,
+  keyVersion?: number
 ): Promise<Event> {
-  const template = buildGroupEventTemplate(content, groupId, groupKeyHex)
+  const template = buildGroupEventTemplate(content, groupId, groupKeyHex, keyVersion)
   if (isRemoteLogin(loginMethod)) {
     return getSigner(loginMethod).signEvent(template)
   }
