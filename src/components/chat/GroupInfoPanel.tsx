@@ -3,6 +3,7 @@ import { nip19 } from 'nostr-tools'
 import { Modal } from '../ui/Modal'
 import { useGroupStore } from '../../store/groupStore'
 import { useAuthStore } from '../../store/authStore'
+import { useLeftGroupsStore } from '../../store/leftGroupsStore'
 import { useProfileStore } from '../../store/profileStore'
 import { Avatar } from '../ui/Avatar'
 import { deleteGroup } from '../../lib/db/database'
@@ -50,6 +51,9 @@ export function GroupInfoPanel({ groupId, onClose, nostrClient }: Props) {
   const isAdmin = group.myRole === 'admin'
 
   const handleLeave = async () => {
+    // Marca il gruppo come "uscito" PRIMA di cancellarlo: impedisce che il replay
+    // dell'invito dai relay lo ricrei al reload (vedi leftGroupsStore).
+    if (publicKey) useLeftGroupsStore.getState().markLeft(publicKey, groupId)
     await deleteGroup(groupId)
     deleteGroupStore(groupId)
     if (activeGroup === groupId) setActiveGroup(null)

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useAuthStore } from '../../store/authStore'
+import { useLeftGroupsStore } from '../../store/leftGroupsStore'
 import { useRelayStore } from '../../store/relayStore'
 import { useChatStore } from '../../store/chatStore'
 import { useGroupStore } from '../../store/groupStore'
@@ -320,6 +321,10 @@ export function ChatLayout() {
           typeof payload.keyHex === 'string' &&
           typeof payload.keyVersion === 'number'
         ) {
+          // Se l'utente è uscito da questo gruppo, ignora il replay dell'invito/chiave
+          // dai relay (i gift wrap kind:1059 non scadono subito): senza questa guardia
+          // il gruppo riappare al reload. Si azzera solo con un re-join esplicito.
+          if (publicKey && useLeftGroupsStore.getState().isLeft(publicKey, payload.groupId)) return
           const keyRecord = { groupId: payload.groupId, keyVersion: payload.keyVersion, keyHex: payload.keyHex }
           await upsertGroupKey(keyRecord)
           setGroupKey(keyRecord)
@@ -364,6 +369,8 @@ export function ChatLayout() {
           typeof payload.groupId === 'string' &&
           typeof payload.groupName === 'string'
         ) {
+          // Come group_key: ignora il replay dell'invito se l'utente è uscito dal gruppo.
+          if (publicKey && useLeftGroupsStore.getState().isLeft(publicKey, payload.groupId)) return
           // Lista membri completa dall'invito (retrocompat: invito vecchio senza
           // `members` → fallback a [creatore, sé]). Validiamo le pubkey: è un DM
           // decifrato ma resta input esterno.

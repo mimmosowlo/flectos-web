@@ -102,6 +102,21 @@ async function _decryptMessage(msg: DecryptedMessage, key: CryptoKey): Promise<D
   return out
 }
 
+// Come _decryptMessage ma tollerante ai fallimenti: restituisce null se il record
+// non è decifrabile con la chiave corrente. Succede perché l'IndexedDB è condiviso
+// tra tutte le identità dello stesso device: una riga scritta da un'altra identità
+// è cifrata con una DB key diversa e crypto.subtle.decrypt lancia OperationError.
+// Senza questa guardia il rigetto si propaga nella Promise.all delle letture in
+// blocco e fa crashare ricerca, lista conversazioni e apertura gruppi. Scartare la
+// riga è corretto: non appartiene all'identità corrente e non è comunque leggibile.
+async function _tryDecryptMessage(msg: DecryptedMessage, key: CryptoKey): Promise<DecryptedMessage | null> {
+  try {
+    return await _decryptMessage(msg, key)
+  } catch {
+    return null
+  }
+}
+
 // Con NIP-07 _dbKey è null (privkey mai accessibile a JS): i messaggi vengono
 // salvati e letti in chiaro, comportamento identico alla versione precedente.
 async function _maybeEncrypt(msg: DecryptedMessage): Promise<DecryptedMessage> {
@@ -109,15 +124,17 @@ async function _maybeEncrypt(msg: DecryptedMessage): Promise<DecryptedMessage> {
   return key ? _encryptMessage(msg, key) : msg
 }
 
-async function _maybeDecrypt(msg: DecryptedMessage): Promise<DecryptedMessage> {
+async function _maybeDecrypt(msg: DecryptedMessage): Promise<DecryptedMessage | undefined> {
   const key = getDbKey()
-  return key ? _decryptMessage(msg, key) : msg
+  if (!key) return msg
+  return (await _tryDecryptMessage(msg, key)) ?? undefined
 }
 
 async function _maybeDecryptAll(msgs: DecryptedMessage[]): Promise<DecryptedMessage[]> {
   const key = getDbKey()
   if (!key) return msgs
-  return Promise.all(msgs.map(m => _decryptMessage(m, key)))
+  const decrypted = await Promise.all(msgs.map(m => _tryDecryptMessage(m, key)))
+  return decrypted.filter((m): m is DecryptedMessage => m !== null)
 }
 
 // --- API pubblica ---
@@ -154,8 +171,9 @@ export async function searchMessages(query: string): Promise<DecryptedMessage[]>
   const BATCH = 200
   for (let i = 0; i < all.length; i += BATCH) {
     const batch = all.slice(i, i + BATCH)
-    const decrypted = key
-      ? await Promise.all(batch.map(m => _decryptMessage(m, key)))
+    const decrypted: DecryptedMessage[] = key
+      ? (await Promise.all(batch.map(m => _tryDecryptMessage(m, key))))
+          .filter((m): m is DecryptedMessage => m !== null)
       : batch
     for (const m of decrypted) {
       if (m.content.toLowerCase().includes(q)) results.push(m)

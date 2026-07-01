@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuthStore } from '../../store/authStore'
 import { useGroupStore } from '../../store/groupStore'
+import { useLeftGroupsStore } from '../../store/leftGroupsStore'
 import { useRelayStore } from '../../store/relayStore'
 import { upsertGroup, upsertGroupMembers, upsertGroupKey, getGroupById } from '../../lib/db/database'
 import { NostrClient } from '../../lib/nostr/client'
@@ -71,6 +72,9 @@ export function GroupJoinPage() {
 
     const handleJoin = async () => {
       if (!publicKey) return
+      // Re-join esplicito: azzera l'eventuale tombstone di "uscita" così l'invito
+      // torna a essere accettato (vedi leftGroupsStore).
+      useLeftGroupsStore.getState().clearLeft(publicKey, groupId)
       setPhase('processing')
 
       try {
