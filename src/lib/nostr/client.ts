@@ -174,6 +174,26 @@ export class NostrClient {
     throw new Error('nessun metodo di firma AUTH disponibile')
   }
 
+  // Signer NIP-42 da passare a subscribeMany come `onauth`. A differenza del
+  // proactive auth (relay.onauth in _registerAuth), questo è il percorso
+  // DETERMINISTICO di nostr-tools: se una REQ viene chiusa con `auth-required`,
+  // SimplePool chiama questo signer e RI-SOTTOSCRIVE da solo (pool.js subscribeMany,
+  // ramo "auth-required: "). Così non dipendiamo più dal timing del proactive auth
+  // e possiamo aprire la REQ subito senza pre-connect bloccante (niente AUTH race).
+  // La url del relay è nel tag ["relay", …] dell'evento kind:22242 (NIP-42).
+  private _onauthSigner = async (evt: EventTemplate): Promise<VerifiedEvent> => {
+    const relayUrl = evt.tags.find(t => t[0] === 'relay')?.[1] ?? '?'
+    useDebugStore.getState().markAuth(relayUrl, 'requested')
+    try {
+      const signed = await this._signAuthEvent(evt) as VerifiedEvent
+      useDebugStore.getState().markAuth(relayUrl, 'ok')
+      return signed
+    } catch (e) {
+      useDebugStore.getState().markAuth(relayUrl, 'failed', String(e))
+      throw e
+    }
+  }
+
   // Registra l'handler NIP-42 su un relay GIÀ connesso.
   // Dopo l'AUTH, ri-fetcha gli storici su quel relay perché il relay
   // non li rimanda automaticamente dopo l'autenticazione.
@@ -248,25 +268,23 @@ export class NostrClient {
       this.useWorkerAuth ? 'worker' : this.remoteSigner ? this.remoteAuthMethod : 'none'
     )
 
-    // S31 FIX TIMING AUTH: registra _onauth su ogni relay PRIMA di subscribeMany.
-    // Problema precedente: subscribeMany apriva la REQ e i relay NIP-42 rispondevano
-    // subito con ["AUTH", challenge]; se ensureRelay + _registerAuth giravano dopo,
-    // relay._onauth era ancora undefined quando il challenge arrivava → challenge
-    // perso → subscription non autenticata → nessun evento live (gli storici si
-    // recuperavano solo al reload via querySync). Pre-creando le connessioni e
-    // registrando _onauth prima della REQ, l'handler è pronto quando arriva il
-    // challenge. ensureRelay riusa la connessione: subscribeMany non ne apre doppioni.
+    // AUTH NIP-42 — doppia rete, niente race:
     //
-    // BUG-TIMEOUT FIX: ensureRelay con timeout (vedi _ensureRelayWithTimeout).
+    // 1) `onauth` passato a subscribeMany (sotto) è il percorso DETERMINISTICO:
+    //    se un relay chiude la REQ con `auth-required`, nostr-tools autentica e
+    //    ri-sottoscrive da solo. Non dipende dal timing → la REQ può partire subito.
+    //
+    // 2) `_registerAuth` (proactive auth + re-fetch post-AUTH degli storici 1059/1060)
+    //    resta come ottimizzazione, ma ora NON bloccante: lo registriamo man mano
+    //    che i relay si connettono, senza aspettarli. Prima c'era un `await
+    //    Promise.all(...)` su tutti i relay che, per via di un relay lento (timeout
+    //    15s), ritardava la REQ su tutti — è la latenza che volevamo togliere.
     if (this._canAuth()) {
-      await Promise.all(subRelays.map(async (url) => {
-        try {
-          const relay = await this._ensureRelayWithTimeout(url)
-          this._registerAuth(relay, pubkey, onEvent, since)
-        } catch (e) {
-          console.warn('[NostrClient] ensureRelay/pre-AUTH fallito per', url, e)
-        }
-      }))
+      subRelays.forEach((url) => {
+        this._ensureRelayWithTimeout(url)
+          .then((relay) => this._registerAuth(relay, pubkey, onEvent, since))
+          .catch((e) => console.warn('[NostrClient] ensureRelay/pre-AUTH fallito per', url, e))
+      })
     } else {
       console.warn('[NostrClient] nessun metodo AUTH attivo — i relay NIP-42 non serviranno kind:1059')
       useDebugStore.getState().log('⚠️ AUTH non attivo: relay con NIP-42 non consegneranno messaggi')
@@ -276,6 +294,7 @@ export class NostrClient {
       subRelays,
       filter,
       {
+        onauth: this._canAuth() ? this._onauthSigner : undefined,
         onevent: (event) => {
           if (this._isDuplicateLive(event.id)) {
             // Stesso evento già consegnato in questa sessione (da un altro
@@ -313,7 +332,13 @@ export class NostrClient {
     // unhandled rejection) e logga l'esito completo a fini diagnostici.
     Promise.allSettled(results).then(outcomes => {
       const ok = outcomes.filter(o => o.status === 'fulfilled').length
-      console.debug(`[NostrClient] publish — ${ok}/${outcomes.length} relay ok (background)`)
+      const fails = outcomes
+        .filter((o): o is PromiseRejectedResult => o.status === 'rejected')
+        .map(o => String(o.reason))
+      console.debug(
+        `[NostrClient] publish kind:${event.kind} — ${ok}/${outcomes.length} relay ok`,
+        fails.length ? { rifiuti: fails } : ''
+      )
     })
 
     try {
@@ -467,13 +492,14 @@ export class NostrClient {
   // Subscription per messaggi di gruppo Tipo B (kind:1060) e metadata (39100/39101).
   // I messaggi di gruppo Tipo A (kind:1059) arrivano già via subscribeToMessages e
   // vengono differenziati dopo l'unwrap dalla presenza del tag ["g", groupId].
-  // S32: async e AUTH-aware, come subscribeToMessages (fix timing S31). Prima
-  // registrava la REQ kind:1060 in modo sincrono su connessioni potenzialmente
-  // non ancora autenticate: su relay NIP-42 la REQ veniva chiusa con
-  // "auth-required" e mai riaperta → messaggi di gruppo che "spesso ma non
-  // sempre" non caricavano (race con l'handshake AUTH avviato dalla sub 1059).
-  // Ora pre-connette i relay prima di subscribeMany e registra i groupId attivi
-  // così il re-fetch post-AUTH in _registerAuth recupera anche gli storici 1060.
+  // S32 + AUTH deterministico: il problema dei kind:1060 che "spesso ma non
+  // sempre" non caricavano era una race tra la REQ e l'handshake AUTH. Risolto
+  // passando `onauth` a subscribeMany: se un relay NIP-42 chiude la REQ con
+  // "auth-required", nostr-tools autentica e ri-sottoscrive da solo (la
+  // resubscribe ri-scarica anche gli storici 1060 perché la REQ riparte col
+  // since). Niente più dipendenza dal timing → niente pre-connect bloccante:
+  // la REQ parte subito e un relay lento non ritarda più il caricamento.
+  // (_activeGroupIds resta usato dal re-fetch in _registerAuth come ridondanza.)
   async subscribeToGroupMessages(
     groupIds: string[],
     onEvent: (event: Event) => void,
@@ -489,21 +515,11 @@ export class NostrClient {
     }
     const subRelays = this._allRelays()
 
-    // Pre-connette tutti i relay: la REQ non parte su socket semi-aperti e
-    // l'handshake AUTH (handler onauth già registrato dalla sub 1059) ha tempo
-    // di completarsi sulla connessione condivisa prima dell'apertura della REQ.
-    await Promise.all(subRelays.map(async (url) => {
-      try {
-        await this._ensureRelayWithTimeout(url)
-      } catch (e) {
-        console.warn('[NostrClient] ensureRelay gruppo fallito per', url, e)
-      }
-    }))
-
     return this.pool.subscribeMany(
       subRelays,
       filter,
       {
+        onauth: this._canAuth() ? this._onauthSigner : undefined,
         onevent: (event) => {
           if (this._isDuplicateLive(event.id)) return
           this._enqueueEvent(event, onEvent)
