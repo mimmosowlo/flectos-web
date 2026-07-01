@@ -10,8 +10,10 @@ import {
   addMember as addMemberService,
   removeMember as removeMemberService,
   rotateGroupKey as rotateGroupKeyService,
+  updateGroupMetadata,
   generateInviteLink
 } from '../../lib/nostr/groupService'
+import { GroupPicturePicker } from '../ui/GroupPicturePicker'
 import { resolvePubkeyInput } from '../../lib/nostr/nip05'
 import type { NostrClient } from '../../lib/nostr/client'
 import type { GroupMember } from '../../types/nostr'
@@ -34,6 +36,10 @@ export function GroupInfoPanel({ groupId, onClose, nostrClient }: Props) {
   const [removingPubkey, setRemovingPubkey] = useState<string | null>(null)
   const [rotating, setRotating] = useState(false)
   const [copied, setCopied] = useState(false)
+  const [editingMeta, setEditingMeta] = useState(false)
+  const [editName, setEditName] = useState('')
+  const [editPicture, setEditPicture] = useState<string | undefined>(undefined)
+  const [savingMeta, setSavingMeta] = useState(false)
 
   const group = groups.find(g => g.groupId === groupId)
   const groupKey = groupKeys[groupId]
@@ -48,6 +54,31 @@ export function GroupInfoPanel({ groupId, onClose, nostrClient }: Props) {
     deleteGroupStore(groupId)
     if (activeGroup === groupId) setActiveGroup(null)
     onClose()
+  }
+
+  const startEditMeta = () => {
+    setEditName(group.name)
+    setEditPicture(group.picture)
+    setEditingMeta(true)
+  }
+
+  const handleSaveMeta = async () => {
+    if (!publicKey || !editName.trim()) return
+    setSavingMeta(true)
+    try {
+      const updated = await updateGroupMetadata({
+        group,
+        name: editName,
+        picture: editPicture,
+        publicKey,
+        loginMethod: loginMethod ?? 'generated',
+        nostrClient
+      })
+      updateGroup({ groupId, name: updated.name, picture: updated.picture })
+      setEditingMeta(false)
+    } finally {
+      setSavingMeta(false)
+    }
   }
 
   const copyInviteLink = () => {
@@ -177,14 +208,61 @@ export function GroupInfoPanel({ groupId, onClose, nostrClient }: Props) {
       <div>
           {/* Avatar + nome */}
           <div className="flex flex-col items-center gap-2 py-5 px-4">
-            {group.picture ? (
-              <img src={group.picture} alt={group.name} className="w-16 h-16 rounded-full object-cover" />
+            {editingMeta ? (
+              <>
+                <GroupPicturePicker
+                  picture={editPicture}
+                  name={editName || group.name}
+                  loginMethod={loginMethod ?? 'generated'}
+                  onChange={setEditPicture}
+                />
+                <input
+                  type="text"
+                  value={editName}
+                  onChange={e => setEditName(e.target.value)}
+                  placeholder="Nome del gruppo"
+                  className="w-48 text-center px-3 py-1.5 border border-gray-200 dark:border-amoled-border rounded-xl text-sm bg-white dark:bg-amoled-elevated text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-primary"
+                />
+                <div className="flex gap-2">
+                  <button
+                    onClick={() => setEditingMeta(false)}
+                    disabled={savingMeta}
+                    className="px-3 py-1 text-xs rounded-lg border border-gray-200 dark:border-amoled-border text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-amoled-elevated disabled:opacity-50"
+                  >
+                    Annulla
+                  </button>
+                  <button
+                    onClick={handleSaveMeta}
+                    disabled={savingMeta || !editName.trim()}
+                    className="px-3 py-1 text-xs rounded-lg bg-purple-600 text-white font-medium hover:bg-purple-700 disabled:opacity-50"
+                  >
+                    {savingMeta ? 'Salvo…' : 'Salva'}
+                  </button>
+                </div>
+              </>
             ) : (
-              <div className="w-16 h-16 rounded-full bg-purple-600 flex items-center justify-center">
-                <span className="text-white text-2xl font-bold">{group.name.charAt(0).toUpperCase()}</span>
-              </div>
+              <>
+                {group.picture ? (
+                  <img src={group.picture} alt={group.name} className="w-16 h-16 rounded-full object-cover" />
+                ) : (
+                  <div className="w-16 h-16 rounded-full bg-purple-600 flex items-center justify-center">
+                    <span className="text-white text-2xl font-bold">{group.name.charAt(0).toUpperCase()}</span>
+                  </div>
+                )}
+                <div className="flex items-center gap-1.5">
+                  <p className="font-semibold text-gray-900 dark:text-gray-100">{group.name}</p>
+                  {isAdmin && (
+                    <button
+                      onClick={startEditMeta}
+                      title="Modifica nome e foto"
+                      className="text-gray-400 hover:text-purple-500 text-xs transition-colors"
+                    >
+                      ✏️
+                    </button>
+                  )}
+                </div>
+              </>
             )}
-            <p className="font-semibold text-gray-900 dark:text-gray-100">{group.name}</p>
             <div className="flex gap-2 text-xs text-gray-400 flex-wrap justify-center">
               <span className="px-2 py-0.5 bg-gray-100 dark:bg-amoled-elevated rounded-full">
                 {group.groupType === 'small' ? 'NIP-17 multi-recipient' : 'Chiave simmetrica'}

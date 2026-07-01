@@ -3,7 +3,7 @@ import { createGiftWrapsAny } from './nip17'
 import { generateGroupKey, encryptGroupMessage, signEventTemplate } from './nip17Group'
 import {
   upsertGroup, upsertGroupMembers, upsertGroupKey,
-  removeGroupMember, getMembersForGroup
+  removeGroupMember, getMembersForGroup, getCurrentGroupKey
 } from '../db/database'
 import type { NostrClient } from './client'
 import type { Group, GroupType, GroupAccess, GroupKey, GroupMember } from '../../types/nostr'
@@ -80,7 +80,7 @@ export async function createGroup(params: {
       // non riesce a scrivergli. Senza `members` il ricevente conosceva solo
       // [creatore, sé] e i suoi messaggi non arrivavano agli altri.
       const invitePayload = JSON.stringify({
-        type: 'group_invite', groupId, groupName: name.trim(),
+        type: 'group_invite', groupId, groupName: name.trim(), picture,
         members: members.map(m => ({ pubkey: m.pubkey, role: m.role }))
       })
       for (const recipient of memberPubkeys) {
@@ -132,7 +132,8 @@ export async function addMember(params: {
     memberMap.set(newPubkey, memberMap.get(newPubkey) ?? 'member')
     const fullMembers = [...memberMap].map(([pubkey, role]) => ({ pubkey, role }))
     const invitePayload = JSON.stringify({
-      type: 'group_invite', groupId: group.groupId, groupName: group.name, members: fullMembers
+      type: 'group_invite', groupId: group.groupId, groupName: group.name,
+      picture: group.picture, members: fullMembers
     })
     const recipients = [...new Set([...fullMembers.map(m => m.pubkey), publicKey])]
     for (const recipient of recipients) {
@@ -140,6 +141,46 @@ export async function addMember(params: {
       await nostrClient.publish(toRecipient)
     }
   }
+}
+
+// Aggiorna nome/foto del gruppo (solo admin) e propaga ai membri:
+// - Tipo B: ri-pubblica il metadata kind:39100 cifrato con la group key.
+// - Tipo A: ri-manda il group_invite aggiornato (nome+foto+lista) a tutti.
+// Il ricevente applica solo se il mittente è admin (vedi ChatLayout).
+export async function updateGroupMetadata(params: {
+  group: Group
+  name: string
+  picture?: string
+  publicKey: string
+  loginMethod: LoginMethod
+  nostrClient: NostrClient | null
+}): Promise<Group> {
+  const { group, publicKey, loginMethod, nostrClient } = params
+  const name = params.name.trim() || group.name
+  const picture = params.picture
+  const updated: Group = { ...group, name, picture }
+
+  const { members: _m, ...rec } = updated
+  await upsertGroup(rec)
+  if (!nostrClient) return updated
+
+  if (group.groupType === 'large') {
+    const key = await getCurrentGroupKey(group.groupId)
+    if (key) await _publishMetadata(updated, key, loginMethod, nostrClient)
+  } else {
+    const invitePayload = JSON.stringify({
+      type: 'group_invite', groupId: group.groupId, groupName: name,
+      // null esplicito = foto rimossa (distinto da chiave assente = invariata).
+      picture: picture ?? null,
+      members: group.members.map(m => ({ pubkey: m.pubkey, role: m.role }))
+    })
+    const recipients = [...new Set([...group.members.map(m => m.pubkey), publicKey])]
+    for (const recipient of recipients) {
+      const { toRecipient } = await createGiftWrapsAny(invitePayload, publicKey, recipient, loginMethod)
+      await nostrClient.publish(toRecipient)
+    }
+  }
+  return updated
 }
 
 export async function removeMember(params: {
@@ -244,7 +285,9 @@ async function _publishMetadata(
   nostrClient: NostrClient
 ): Promise<void> {
   const metadataJson = JSON.stringify({
-    groupId: group.groupId, name: group.name, picture: group.picture,
+    groupId: group.groupId, name: group.name,
+    // null esplicito = foto rimossa (distinto da chiave assente = invariata).
+    picture: group.picture ?? null,
     groupType: group.groupType, access: group.access,
     keyVersion: groupKey.keyVersion, createdAt: group.createdAt
   })
