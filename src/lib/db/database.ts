@@ -220,6 +220,20 @@ export async function deleteAllMessages(): Promise<void> {
   await db.messages.clear()
 }
 
+// Cancella TUTTI i dati locali dell'identità (messaggi + gruppi + membri + chiavi)
+// in un'unica transazione. Usato al logout: l'IndexedDB è condiviso tra le identità
+// del device, e finora si svuotavano solo i messaggi — le tabelle di gruppo
+// restavano e comparivano nella sidebar della nuova identità. I dati si
+// ricostruiscono dai relay al re-login (gift wrap kind:1059), come già per i messaggi.
+export async function deleteAllData(): Promise<void> {
+  await db.transaction('rw', db.messages, db.groups, db.groupMembers, db.groupKeys, async () => {
+    await db.messages.clear()
+    await db.groups.clear()
+    await db.groupMembers.clear()
+    await db.groupKeys.clear()
+  })
+}
+
 // Recupera l'ultimo messaggio per ogni conversazione usando N query indicizzate
 // su conversationId invece di un full table scan. Evita di caricare in memoria
 // tutti i messaggi quando le conversazioni sono poche ma i messaggi sono molti.

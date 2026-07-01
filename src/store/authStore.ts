@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
 import { storeKeyBytes, zeroizeKeyBytes } from '../lib/crypto/keys'
-import { deleteAllMessages } from '../lib/db/database'
+import { deleteAllData } from '../lib/db/database'
 import { restoreBunkerSession, disconnectBunker } from '../lib/nostr/remoteSigner'
 
 export type LoginMethod = 'generated' | 'nsec' | 'nip07' | 'nip46'
@@ -43,12 +43,10 @@ export const useAuthStore = create<AuthStore>()(
         set({ needsPrivateKey: false, hasKey: true })
       },
 
-      logout: () => {
+      logout: async () => {
         zeroizeKeyBytes().catch(() => {})
         // Chiude e dimentica un'eventuale sessione NIP-46 (no-op se assente).
         disconnectBunker()
-        // Cancella i messaggi decifrati da IndexedDB in background (fire-and-forget).
-        deleteAllMessages().catch(() => {})
         set({
           publicKey: '',
           loginMethod: 'generated',
@@ -57,6 +55,11 @@ export const useAuthStore = create<AuthStore>()(
           hasKey: false,
         })
         useAuthStore.persist.clearStorage()
+        // Wipe completo e ATTESO di tutti i dati locali (messaggi + gruppi + membri
+        // + chiavi). L'await chiude la race col login successivo (prima
+        // deleteAllMessages era fire-and-forget e poteva sovrapporsi alle scritture
+        // della nuova identità); include le tabelle di gruppo, prima mai pulite.
+        await deleteAllData().catch(() => {})
       },
     }),
     {
