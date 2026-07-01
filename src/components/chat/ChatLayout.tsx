@@ -527,7 +527,7 @@ export function ChatLayout() {
       client.enableRemoteAuth(getSigner(loginMethod ?? 'generated'), loginMethod === 'nip46' ? 'nip46' : 'nip07')
     }
 
-    const monitor = new RelayMonitor(setStatus)
+    const monitor = new RelayMonitor(setStatus, () => client.getConnectionStatus())
     monitor.watch(relays)
     monitorRef.current = monitor
 

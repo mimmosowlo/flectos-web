@@ -109,6 +109,13 @@ export class NostrClient {
     this.relays = relays
   }
 
+  // Stato di connessione REALE dei relay nel pool (WebSocket viva della
+  // subscription persistente), non una sonda separata. url → true se connesso.
+  // Un relay non ancora contattato dal pool non compare nella mappa.
+  getConnectionStatus(): Map<string, boolean> {
+    return this.pool.listConnectionStatus()
+  }
+
   // Abilita AUTH NIP-42 con chiave locale (Worker).
   // Chiamare PRIMA di subscribeToMessages().
   setWorkerAuth() {
