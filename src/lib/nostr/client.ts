@@ -290,7 +290,16 @@ export class NostrClient {
       subRelays.forEach((url) => {
         this._ensureRelayWithTimeout(url)
           .then((relay) => this._registerAuth(relay, pubkey, onEvent, since))
-          .catch((e) => console.warn('[NostrClient] ensureRelay/pre-AUTH fallito per', url, e))
+          .catch((e) => {
+            // I DISCOVERY_RELAYS sono best-effort (intercettano gift wrap da client
+            // esterni via outbox): un loro fallimento pre-AUTH è atteso e non
+            // azionabile → debug. Per i relay configurati dall'utente resta warn.
+            if (this.relays.includes(url)) {
+              console.warn('[NostrClient] ensureRelay/pre-AUTH fallito per', url, e)
+            } else {
+              console.debug('[NostrClient] discovery relay non raggiunto (best-effort):', url)
+            }
+          })
       })
     } else {
       console.warn('[NostrClient] nessun metodo AUTH attivo — i relay NIP-42 non serviranno kind:1059')
