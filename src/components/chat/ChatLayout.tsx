@@ -222,6 +222,47 @@ export function ChatLayout() {
         return
       }
 
+      // --- kind:39100 (metadata gruppo Tipo B: nome, foto, access) ---
+      // Come il 39101: addressable cifrato con la group key. Aggiorna nome/foto
+      // del gruppo lato membro (il group_key porta solo il nome iniziale, e un
+      // rename dell'admin non si vedrebbe altrimenti).
+      if (event.kind === 39100) {
+        const groupId = event.tags.find(t => t[0] === 'g')?.[1] ?? event.tags.find(t => t[0] === 'd')?.[1]
+        if (!groupId) return
+        const keys = await getAllGroupKeys(groupId)
+        if (keys.length === 0) {
+          const buf = pendingGroupEventsRef.current
+          const list = buf.get(groupId) ?? []
+          if (!list.some(e => e.id === event.id)) { list.push(event); buf.set(groupId, list) }
+          return
+        }
+        let json: string | null = null
+        for (const k of keys) {
+          try { json = decryptGroupMessage(event.content, k.keyHex); break } catch { /* prossima versione */ }
+        }
+        if (json == null) return
+        try {
+          const parsed = JSON.parse(json)
+          // Applica SOLO se il publisher è admin del gruppo (anti-spoofing).
+          const currentMembers = await getMembersForGroup(groupId)
+          const isFromAdmin = currentMembers.some(m => m.pubkey === event.pubkey && m.role === 'admin')
+          if (!isFromAdmin) return
+          const existingRec = await getGroupById(groupId)
+          if (!existingRec) return
+          const merged = { ...existingRec }
+          let changed = false
+          if (typeof parsed.name === 'string' && parsed.name.trim() && parsed.name.trim() !== merged.name) { merged.name = parsed.name.trim(); changed = true }
+          // stringa = nuova foto; null = rimossa; chiave assente = invariata.
+          if (typeof parsed.picture === 'string' && parsed.picture !== merged.picture) { merged.picture = parsed.picture; changed = true }
+          else if (parsed.picture === null && merged.picture !== undefined) { merged.picture = undefined; changed = true }
+          if ((parsed.access === 'open' || parsed.access === 'closed') && parsed.access !== merged.access) { merged.access = parsed.access; changed = true }
+          if (!changed) return
+          await upsertGroup(merged)
+          updateGroup({ groupId, name: merged.name, picture: merged.picture, access: merged.access })
+        } catch { /* JSON malformato */ }
+        return
+      }
+
       // --- kind:1059 (DM o messaggio gruppo Tipo A) ---
       const cached = await getMessageById(event.id)
       if (cached?.rumorId) return
@@ -333,6 +374,11 @@ export function ChatLayout() {
                   /^[0-9a-f]{64}$/i.test((m as { pubkey: string }).pubkey))
                 .map((m: { pubkey: string; role?: string }) => ({ pubkey: m.pubkey.toLowerCase(), role: (m.role === 'admin' ? 'admin' : 'member') as GroupRole }))
             : null
+          // Tri-stato: stringa = nuova foto, null = rimossa, undefined = invariata.
+          const incomingPicture: string | null | undefined =
+            payload.picture === null ? null
+              : typeof payload.picture === 'string' ? payload.picture
+              : undefined
 
           const existing = await getGroupById(payload.groupId)
           const now = Math.floor(Date.now() / 1000)
@@ -345,6 +391,7 @@ export function ChatLayout() {
             const groupRecord = {
               groupId: payload.groupId,
               name: payload.groupName,
+              picture: typeof incomingPicture === 'string' ? incomingPicture : undefined,
               groupType: 'small' as const,
               access: 'closed' as const,
               myRole,
@@ -354,14 +401,20 @@ export function ChatLayout() {
             await upsertGroupMembers(members.map(m => ({ groupId: payload.groupId, pubkey: m.pubkey, role: m.role, addedAt: now })))
             addGroup({ ...groupRecord, members })
           } else if (existing && incoming && incoming.length && publicKey) {
-            // Aggiornamento membership (es. dopo addMember): applichiamo la lista
+            // Aggiornamento (addMember o rinomina/foto): applichiamo lista + metadata
             // SOLO se il mittente è admin del gruppo — un membro qualsiasi non può
-            // riscrivere la membership altrui (anti-spoofing).
+            // riscrivere membership/metadata altrui (anti-spoofing).
             const currentMembers = await getMembersForGroup(payload.groupId)
             const isFromAdmin = currentMembers.some(m => m.pubkey === senderPubkey && m.role === 'admin')
             if (isFromAdmin) {
+              const name = typeof payload.groupName === 'string' && payload.groupName.trim() ? payload.groupName : existing.name
+              // undefined = invariata → tieni; null = rimossa → undefined; stringa = nuova.
+              const picture = incomingPicture === undefined ? existing.picture
+                : incomingPicture === null ? undefined
+                : incomingPicture
               await upsertGroupMembers(incoming.map(m => ({ groupId: payload.groupId, pubkey: m.pubkey, role: m.role, addedAt: now })))
-              updateGroup({ groupId: payload.groupId, members: incoming })
+              await upsertGroup({ ...existing, name, picture })
+              updateGroup({ groupId: payload.groupId, members: incoming, name, picture })
             }
           }
           return

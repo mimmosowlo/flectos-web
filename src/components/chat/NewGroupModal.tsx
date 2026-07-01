@@ -4,6 +4,7 @@ import { resolvePubkeyInput } from '../../lib/nostr/nip05'
 import { useAuthStore } from '../../store/authStore'
 import { useGroupStore } from '../../store/groupStore'
 import { createGroup } from '../../lib/nostr/groupService'
+import { GroupPicturePicker } from '../ui/GroupPicturePicker'
 import type { NostrClient } from '../../lib/nostr/client'
 import type { GroupType, GroupAccess } from '../../types/nostr'
 
@@ -19,6 +20,7 @@ export function NewGroupModal({ onClose, onCreated, nostrClient, onBack }: Props
   const { publicKey, loginMethod } = useAuthStore()
   const { addGroup, setGroupKey } = useGroupStore()
   const [name, setName] = useState('')
+  const [picture, setPicture] = useState<string | undefined>(undefined)
   const [npubInput, setNpubInput] = useState('')
   const [members, setMembers] = useState<string[]>([])
   const [npubError, setNpubError] = useState('')
@@ -60,6 +62,7 @@ export function NewGroupModal({ onClose, onCreated, nostrClient, onBack }: Props
     try {
       const { group, groupKey } = await createGroup({
         name: name.trim(),
+        picture,
         memberPubkeys: members,
         groupType,
         access,
@@ -106,6 +109,15 @@ export function NewGroupModal({ onClose, onCreated, nostrClient, onBack }: Props
       }
     >
       <div className="p-5 space-y-4">
+        {/* Foto (opzionale) */}
+        <div className="flex justify-center">
+          <GroupPicturePicker
+            picture={picture}
+            name={name || '?'}
+            loginMethod={loginMethod ?? 'generated'}
+            onChange={setPicture}
+          />
+        </div>
         {/* Nome */}
         <input
           type="text"
