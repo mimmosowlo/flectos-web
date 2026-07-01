@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useAuthStore } from '../../store/authStore'
 import { useRelayStore } from '../../store/relayStore'
 import { useChatStore } from '../../store/chatStore'
@@ -27,11 +27,6 @@ import { SettingsPanel } from '../settings/SettingsPanel'
 import { SearchPanel } from '../search/SearchPanel'
 import { ThemeToggle } from '../ui/ThemeToggle'
 import { RelayStatusBar } from '../ui/RelayStatusBar'
-// Caricato solo in DEV: Rollup elimina il dynamic import in produzione
-// quando import.meta.env.DEV è false, escludendo il codice dal bundle.
-const DebugPanel = import.meta.env.DEV
-  ? lazy(() => import('../debug/DebugPanel').then(m => ({ default: m.DebugPanel })))
-  : null
 import { RestoreKeyBanner } from '../auth/RestoreKeyBanner'
 import { InstallBanner } from '../ui/InstallBanner'
 import { NotificationBanner } from '../ui/NotificationBanner'
@@ -39,7 +34,7 @@ import { useNotifications } from '../../hooks/useNotifications'
 import { useProfileStore } from '../../store/profileStore'
 import logoSvg from '../../assets/logo.svg'
 import type { Event } from 'nostr-tools'
-import type { DecryptedMessage } from '../../types/nostr'
+import type { DecryptedMessage, GroupMember, GroupRole } from '../../types/nostr'
 
 export function ChatLayout() {
   const { publicKey, hasKey, loginMethod, needsPrivateKey } = useAuthStore()
@@ -50,7 +45,7 @@ export function ChatLayout() {
     markConversationRead
   } = useChatStore()
   const {
-    activeGroup, setActiveGroup, addGroup, addGroupMessage,
+    activeGroup, setActiveGroup, addGroup, updateGroup, addGroupMessage,
     upsertGroupConversation, markGroupRead, setGroupKey,
     addJoinRequest
   } = useGroupStore()
@@ -83,7 +78,6 @@ export function ChatLayout() {
   const [showSettings, setShowSettings] = useState(false)
   const [showSidebar, setShowSidebar] = useState(true)
   const [showSearch, setShowSearch] = useState(false)
-  const [showDebug, setShowDebug] = useState(false)
   const [initialUnreadCount, setInitialUnreadCount] = useState(0)
   const [scrollToMessageId, setScrollToMessageId] = useState<string | null>(null)
 
@@ -276,29 +270,46 @@ export function ChatLayout() {
           typeof payload.groupId === 'string' &&
           typeof payload.groupName === 'string'
         ) {
+          // Lista membri completa dall'invito (retrocompat: invito vecchio senza
+          // `members` → fallback a [creatore, sé]). Validiamo le pubkey: è un DM
+          // decifrato ma resta input esterno.
+          const incoming: GroupMember[] | null = Array.isArray(payload.members)
+            ? payload.members
+                .filter((m: unknown): m is { pubkey: string; role?: string } =>
+                  !!m && typeof (m as { pubkey?: unknown }).pubkey === 'string' &&
+                  /^[0-9a-f]{64}$/i.test((m as { pubkey: string }).pubkey))
+                .map((m: { pubkey: string; role?: string }) => ({ pubkey: m.pubkey.toLowerCase(), role: (m.role === 'admin' ? 'admin' : 'member') as GroupRole }))
+            : null
+
           const existing = await getGroupById(payload.groupId)
+          const now = Math.floor(Date.now() / 1000)
+
           if (!existing && publicKey) {
-            const now = Math.floor(Date.now() / 1000)
+            const members: GroupMember[] = incoming && incoming.length
+              ? incoming
+              : [{ pubkey: senderPubkey, role: 'admin' }, { pubkey: publicKey, role: 'member' }]
+            const myRole = (members.find(m => m.pubkey === publicKey)?.role ?? 'member') as GroupRole
             const groupRecord = {
               groupId: payload.groupId,
               name: payload.groupName,
               groupType: 'small' as const,
               access: 'closed' as const,
-              myRole: 'member' as const,
+              myRole,
               createdAt: now, lastMessageAt: now, unreadCount: 0
             }
             await upsertGroup(groupRecord)
-            await upsertGroupMembers([
-              { groupId: payload.groupId, pubkey: senderPubkey, role: 'admin', addedAt: now },
-              { groupId: payload.groupId, pubkey: publicKey, role: 'member', addedAt: now }
-            ])
-            addGroup({
-              ...groupRecord,
-              members: [
-                { pubkey: senderPubkey, role: 'admin' },
-                { pubkey: publicKey, role: 'member' }
-              ]
-            })
+            await upsertGroupMembers(members.map(m => ({ groupId: payload.groupId, pubkey: m.pubkey, role: m.role, addedAt: now })))
+            addGroup({ ...groupRecord, members })
+          } else if (existing && incoming && incoming.length && publicKey) {
+            // Aggiornamento membership (es. dopo addMember): applichiamo la lista
+            // SOLO se il mittente è admin del gruppo — un membro qualsiasi non può
+            // riscrivere la membership altrui (anti-spoofing).
+            const currentMembers = await getMembersForGroup(payload.groupId)
+            const isFromAdmin = currentMembers.some(m => m.pubkey === senderPubkey && m.role === 'admin')
+            if (isFromAdmin) {
+              await upsertGroupMembers(incoming.map(m => ({ groupId: payload.groupId, pubkey: m.pubkey, role: m.role, addedAt: now })))
+              updateGroup({ groupId: payload.groupId, members: incoming })
+            }
           }
           return
         }
@@ -730,15 +741,6 @@ export function ChatLayout() {
               >
                 🪪
               </button>
-              {import.meta.env.DEV && (
-                <button
-                  onClick={() => setShowDebug(true)}
-                  title="Debug ricezione"
-                  className="w-8 h-8 rounded-lg text-gray-500 dark:text-gray-400 text-sm flex items-center justify-center hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors"
-                >
-                  🐞
-                </button>
-              )}
               <ThemeToggle />
               <button
                 onClick={() => setShowNewChat(true)}
@@ -851,11 +853,6 @@ export function ChatLayout() {
       {showNip05 && <Nip05Page variant="modal" onClose={() => setShowNip05(false)} />}
       {showSettings && (
         <SettingsPanel onClose={() => setShowSettings(false)} />
-      )}
-      {showDebug && import.meta.env.DEV && DebugPanel && (
-        <Suspense fallback={null}>
-          <DebugPanel onClose={() => setShowDebug(false)} />
-        </Suspense>
       )}
     </div>
   )

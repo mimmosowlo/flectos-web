@@ -75,8 +75,13 @@ export async function createGroup(params: {
     }
   } else {
     if (nostrClient) {
+      // La lista membri COMPLETA va nell'invito: nei gruppi Tipo A ogni messaggio
+      // è un gift wrap per-membro, quindi un membro che non conosce tutti gli altri
+      // non riesce a scrivergli. Senza `members` il ricevente conosceva solo
+      // [creatore, sé] e i suoi messaggi non arrivavano agli altri.
       const invitePayload = JSON.stringify({
-        type: 'group_invite', groupId, groupName: name.trim()
+        type: 'group_invite', groupId, groupName: name.trim(),
+        members: members.map(m => ({ pubkey: m.pubkey, role: m.role }))
       })
       for (const recipient of memberPubkeys) {
         const { toRecipient } = await createGiftWrapsAny(invitePayload, publicKey, recipient, loginMethod)
@@ -118,11 +123,22 @@ export async function addMember(params: {
     await nostrClient.publish(toSelf)
     await _publishMemberList(group, currentGroupKey, loginMethod, nostrClient)
   } else {
+    // Tipo A: notifichiamo TUTTI i membri (esistenti + nuovo) con la lista
+    // completa aggiornata, non solo il nuovo. Altrimenti i vecchi membri non
+    // conoscono il nuovo e i loro messaggi (wrap per-membro) non gli arrivano.
+    // Il ricevente applica la lista solo se il mittente è admin (anti-spoofing).
+    const memberMap = new Map<string, 'admin' | 'member'>()
+    for (const m of group.members) memberMap.set(m.pubkey, m.role)
+    memberMap.set(newPubkey, memberMap.get(newPubkey) ?? 'member')
+    const fullMembers = [...memberMap].map(([pubkey, role]) => ({ pubkey, role }))
     const invitePayload = JSON.stringify({
-      type: 'group_invite', groupId: group.groupId, groupName: group.name
+      type: 'group_invite', groupId: group.groupId, groupName: group.name, members: fullMembers
     })
-    const { toRecipient } = await createGiftWrapsAny(invitePayload, publicKey, newPubkey, loginMethod)
-    await nostrClient.publish(toRecipient)
+    const recipients = [...new Set([...fullMembers.map(m => m.pubkey), publicKey])]
+    for (const recipient of recipients) {
+      const { toRecipient } = await createGiftWrapsAny(invitePayload, publicKey, recipient, loginMethod)
+      await nostrClient.publish(toRecipient)
+    }
   }
 }
 
