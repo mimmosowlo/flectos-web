@@ -1,3 +1,5 @@
+import { normalizeURL } from 'nostr-tools/utils'
+
 type RelayStatus = 'connecting' | 'connected' | 'error'
 type StatusCallback = (url: string, status: RelayStatus) => void
 // Fornitore dello stato reale del pool (SimplePool.listConnectionStatus).
@@ -50,7 +52,11 @@ export class RelayMonitor {
     const status = this.getPoolStatus()
     const now = Date.now()
     for (const url of this.relays) {
-      if (status.get(url) === true) {
+      // Il pool indicizza i relay sotto normalizeURL() (aggiunge lo slash finale:
+      // "wss://nos.lol" → "wss://nos.lol/"), quindi la ricerca va normalizzata o
+      // il contatore resta a 0/N pur con i messaggi che passano. Lo stato però lo
+      // riportiamo sotto l'URL originale, che è quello atteso dalla UI.
+      if (status.get(normalizeURL(url)) === true) {
         this.pendingSince.delete(url)
         this.onStatus(url, 'connected')
         continue
