@@ -181,6 +181,47 @@ export function ChatLayout() {
         return
       }
 
+      // --- kind:39101 (lista membri gruppo Tipo B) ---
+      // Evento addressable cifrato con la group key. Il membro che entra via
+      // group_key ha inizialmente solo [admin, sé]: questa lista lo completa.
+      if (event.kind === 39101) {
+        const groupId = event.tags.find(t => t[0] === 'g')?.[1] ?? event.tags.find(t => t[0] === 'd')?.[1]
+        if (!groupId) return
+        const keys = await getAllGroupKeys(groupId)
+        if (keys.length === 0) {
+          // Chiave non ancora disponibile: bufferizza come per i kind:1060 e
+          // riprocessa quando arriva il group_key.
+          const buf = pendingGroupEventsRef.current
+          const list = buf.get(groupId) ?? []
+          if (!list.some(e => e.id === event.id)) { list.push(event); buf.set(groupId, list) }
+          return
+        }
+        let json: string | null = null
+        for (const k of keys) {
+          try { json = decryptGroupMessage(event.content, k.keyHex); break } catch { /* prossima versione */ }
+        }
+        if (json == null) return
+        try {
+          const parsed = JSON.parse(json)
+          if (!Array.isArray(parsed.members)) return
+          // Applica la lista SOLO se il publisher è admin del gruppo (anti-spoofing:
+          // un membro qualsiasi non può riscrivere la membership).
+          const currentMembers = await getMembersForGroup(groupId)
+          const isFromAdmin = currentMembers.some(m => m.pubkey === event.pubkey && m.role === 'admin')
+          if (!isFromAdmin) return
+          const members: GroupMember[] = parsed.members
+            .filter((m: unknown): m is { pubkey: string; role?: string } =>
+              !!m && typeof (m as { pubkey?: unknown }).pubkey === 'string' &&
+              /^[0-9a-f]{64}$/i.test((m as { pubkey: string }).pubkey))
+            .map((m: { pubkey: string; role?: string }) => ({ pubkey: m.pubkey.toLowerCase(), role: (m.role === 'admin' ? 'admin' : 'member') as GroupRole }))
+          if (members.length === 0) return
+          const now = Math.floor(Date.now() / 1000)
+          await upsertGroupMembers(members.map(m => ({ groupId, pubkey: m.pubkey, role: m.role, addedAt: now })))
+          updateGroup({ groupId, members })
+        } catch { /* JSON malformato */ }
+        return
+      }
+
       // --- kind:1059 (DM o messaggio gruppo Tipo A) ---
       const cached = await getMessageById(event.id)
       if (cached?.rumorId) return
@@ -241,13 +282,6 @@ export function ChatLayout() {
           const keyRecord = { groupId: payload.groupId, keyVersion: payload.keyVersion, keyHex: payload.keyHex }
           await upsertGroupKey(keyRecord)
           setGroupKey(keyRecord)
-          // Riprocessa i kind:1060 bufferizzati che erano arrivati prima di questa
-          // chiave: ora il decrypt può andare a buon fine.
-          const buffered = pendingGroupEventsRef.current.get(payload.groupId)
-          if (buffered?.length) {
-            pendingGroupEventsRef.current.delete(payload.groupId)
-            buffered.forEach(e => onEventRef.current(e))
-          }
           const existing = await getGroupById(payload.groupId)
           if (!existing && publicKey) {
             const now = Math.floor(Date.now() / 1000)
@@ -260,8 +294,27 @@ export function ChatLayout() {
               createdAt: now, lastMessageAt: now, unreadCount: 0
             }
             await upsertGroup(groupRecord)
-            await upsertGroupMembers([{ groupId: payload.groupId, pubkey: publicKey, role: 'member', addedAt: now }])
-            addGroup({ ...groupRecord, members: [{ pubkey: publicKey, role: 'member' }] })
+            // Registra ANCHE l'admin (chi ha inviato il group_key): senza, il
+            // membro conosce solo sé stesso e non può validare la lista membri
+            // kind:39101 (che accetta solo se dall'admin). La lista completa
+            // arriva poi col 39101.
+            await upsertGroupMembers([
+              { groupId: payload.groupId, pubkey: senderPubkey, role: 'admin', addedAt: now },
+              { groupId: payload.groupId, pubkey: publicKey, role: 'member', addedAt: now }
+            ])
+            addGroup({ ...groupRecord, members: [
+              { pubkey: senderPubkey, role: 'admin' },
+              { pubkey: publicKey, role: 'member' }
+            ] })
+          }
+          // Riprocessa gli eventi di gruppo bufferizzati (kind:1060 e 39101) che
+          // erano arrivati prima della chiave. DOPO la creazione del gruppo: il
+          // 39101 valida contro i membri (serve l'admin già registrato sopra),
+          // il 1060 decifra con la chiave appena salvata.
+          const buffered = pendingGroupEventsRef.current.get(payload.groupId)
+          if (buffered?.length) {
+            pendingGroupEventsRef.current.delete(payload.groupId)
+            buffered.forEach(e => onEventRef.current(e))
           }
           return
         }
