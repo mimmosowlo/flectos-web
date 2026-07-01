@@ -142,7 +142,7 @@ function BackupScreen({ publicKey, privateKey, onConfirm, onBack }: BackupScreen
                 Attivazione…
               </>
             ) : (
-              <>🔐 Proteggi con Face ID e entra</>
+              <>🔐 Proteggi con biometria (Face ID / impronta) e entra</>
             )}
           </button>
           <button
