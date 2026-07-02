@@ -22,8 +22,8 @@ export class NostrDB extends Dexie {
   groupMembers!: Table<GroupMemberRecord, [string, string]>
   groupKeys!: Table<GroupKeyRecord, [string, number]>
 
-  constructor() {
-    super('nostr-chat-v1')
+  constructor(name: string) {
+    super(name)
     this.version(1).stores({
       messages: 'id, conversationId, senderPubkey, createdAt'
     })
@@ -41,7 +41,107 @@ export class NostrDB extends Dexie {
   }
 }
 
-export const db = new NostrDB()
+// --- Partizionamento del DB per identità ---
+// Un IndexedDB per pubkey (nostr-chat-v1-<pubkey>) invece di uno condiviso: elimina
+// alla radice la comingling cross-identità (crash da decrypt, gruppi di un'identità
+// visibili in un'altra, grafo sociale in chiaro condiviso). Il partizionamento è
+// puro storage locale: nessun impatto sul protocollo Nostr (i gift wrap restano
+// per-pubkey e si ri-sincronizzano dai relay).
+const LEGACY_DB_NAME = 'nostr-chat-v1'
+const ANON_DB_NAME = 'nostr-chat-anon' // sessione non autenticata (nessun dato sensibile)
+const DB_PREFIX = 'nostr-chat-v1-'
+const MIGRATION_FLAG = 'flectos-db-partitioned-v1'
+
+function dbNameForPubkey(pubkey: string | null): string {
+  return pubkey ? DB_PREFIX + pubkey : ANON_DB_NAME
+}
+
+// Legge la pubkey persistita da zustand ('nostr-auth') così, già all'import, il DB
+// punta all'identità giusta: al reload non c'è finestra in cui le query colpiscono
+// un DB sbagliato prima che il lifecycle esplicito parta.
+function persistedPubkey(): string | null {
+  try {
+    const raw = localStorage.getItem('nostr-auth')
+    if (!raw) return null
+    const pk = JSON.parse(raw)?.state?.publicKey
+    return typeof pk === 'string' && /^[0-9a-f]{64}$/.test(pk) ? pk : null
+  } catch {
+    return null
+  }
+}
+
+// Costruisce un'istanza DB registrando la migrazione legacy come handler 'ready':
+// se il callback ritorna una Promise, Dexie mette in coda TUTTE le query finché la
+// migrazione non è completata → gate di readiness senza toccare le singole funzioni.
+function makeDb(name: string): NostrDB {
+  const instance = new NostrDB(name)
+  if (name.startsWith(DB_PREFIX)) {
+    instance.on('ready', () => migrateLegacyIfNeeded(instance))
+  }
+  return instance
+}
+
+// Migrazione one-time: il vecchio 'nostr-chat-v1' conteneva i dati di TUTTE le
+// identità mescolati. Alla prima apertura di un DB per-identità copiamo il legacy
+// nella prima identità e lo eliminiamo (flag globale, gira una volta sola). I record
+// di altre identità restano illeggibili (chiave diversa) ma il guard
+// _tryDecryptMessage li scarta; per i single-identity (caso comune) nessuna perdita.
+async function migrateLegacyIfNeeded(target: NostrDB): Promise<void> {
+  if (localStorage.getItem(MIGRATION_FLAG)) return
+  try {
+    if (!(await Dexie.exists(LEGACY_DB_NAME))) return
+    const legacy = new NostrDB(LEGACY_DB_NAME)
+    await legacy.open()
+    const [msgs, groups, members, keys] = await Promise.all([
+      legacy.messages.toArray(),
+      legacy.groups.toArray(),
+      legacy.groupMembers.toArray(),
+      legacy.groupKeys.toArray(),
+    ])
+    await target.transaction('rw', target.messages, target.groups, target.groupMembers, target.groupKeys, async () => {
+      if (msgs.length) await target.messages.bulkPut(msgs)
+      if (groups.length) await target.groups.bulkPut(groups)
+      if (members.length) await target.groupMembers.bulkPut(members)
+      if (keys.length) await target.groupKeys.bulkPut(keys)
+    })
+    legacy.close()
+    await Dexie.delete(LEGACY_DB_NAME)
+  } catch (e) {
+    console.warn('[db] migrazione legacy fallita (i dati si ricostruiranno dai relay):', e)
+  } finally {
+    localStorage.setItem(MIGRATION_FLAG, '1')
+  }
+}
+
+let db = makeDb(dbNameForPubkey(persistedPubkey()))
+
+// Attiva il DB dell'identità `pubkey` (login/switch). Idempotente.
+export async function openDbForIdentity(pubkey: string): Promise<void> {
+  const name = dbNameForPubkey(pubkey)
+  if (db.name === name) {
+    if (!db.isOpen()) await db.open()
+    return
+  }
+  db.close()
+  db = makeDb(name)
+  await db.open()
+}
+
+// Chiude il DB attivo (logout/blocco) SENZA cancellare dati: passa a un DB anonimo
+// vuoto così eventuali query residue non toccano i dati dell'identità uscita. I dati
+// dell'identità restano nel suo DB per il prossimo accesso.
+export async function closeDb(): Promise<void> {
+  db.close()
+  db = makeDb(ANON_DB_NAME)
+  await db.open()
+}
+
+// Elimina completamente il DB di una specifica identità (rimuovi account).
+export async function deleteIdentityDb(pubkey: string): Promise<void> {
+  const name = dbNameForPubkey(pubkey)
+  if (db.name === name) await closeDb()
+  await Dexie.delete(name)
+}
 
 // --- helpers base64 senza spread (evita stack overflow su array grandi) ---
 

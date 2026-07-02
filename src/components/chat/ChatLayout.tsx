@@ -58,6 +58,9 @@ export function ChatLayout() {
   const subRef = useRef<{ close: () => void } | null>(null)
   const groupSubRef = useRef<{ close: () => void } | null>(null)
   const monitorRef = useRef<RelayMonitor | null>(null)
+  // Traccia l'identità attiva per resettare gli store in-memory quando cambia
+  // (switch multi-account / logout) — vedi effetto subscription.
+  const prevPubkeyRef = useRef<string | undefined>(undefined)
 
   // S31 FIX RICEZIONE LIVE: onEvent come ref stabile invece di useCallback.
   // Problema precedente: useCallback ricreava onEvent quando cambiavano le sue
@@ -509,6 +512,16 @@ export function ChatLayout() {
   }
 
   useEffect(() => {
+    // Reset dello stato in-memory al cambio identità (switch multi-account o logout):
+    // il DB è ora partizionato per identità, ma chatStore/groupStore sono singleton —
+    // senza reset, conversazioni e gruppi dell'identità precedente resterebbero
+    // visibili finché non vengono sovrascritti dal caricamento del nuovo DB.
+    if (prevPubkeyRef.current !== publicKey) {
+      useChatStore.setState({ conversations: [], messages: {}, activeConversation: null })
+      useGroupStore.setState({ groups: [], groupMessages: {}, groupKeys: {}, joinRequests: {}, activeGroup: null })
+      prevPubkeyRef.current = publicKey
+    }
+
     if (!publicKey) return
 
     // BUG-25 FIX (S25): non aprire la subscription finché la chiave privata
