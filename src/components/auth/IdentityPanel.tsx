@@ -8,6 +8,7 @@ import { nip19 } from 'nostr-tools'
 import { getCryptoWorker } from '../../lib/crypto/workerClient'
 import { importFromNsec } from '../../lib/crypto/keys'
 import { enrollPasskey, clearPasskey, deletePasskeyBackup, hasPasskey, isPasskeySupported } from '../../lib/auth/passkey'
+import { AccountSwitcher } from './AccountSwitcher'
 
 interface Props {
   onClose: () => void
@@ -277,13 +278,19 @@ export function IdentityPanel({ onClose, onOpenNip05 }: Props) {
           </div>
         )}
 
+        {/* Switch multi-account */}
+        <div className="border-t border-gray-100 dark:border-amoled-border pt-4">
+          <AccountSwitcher onClose={onClose} />
+        </div>
+
         {/* Logout */}
         {confirmLogout ? (
           <div className="rounded-xl border border-red-200 dark:border-red-900/50 bg-red-50 dark:bg-red-950/20 p-4 space-y-3">
             <p className="text-sm font-medium text-red-700 dark:text-red-300">Conferma logout</p>
             <ul className="text-xs text-red-600 dark:text-red-400 space-y-1 list-disc list-inside">
-              <li>Rimuove la chiave privata</li>
-              <li>Elimina tutti i messaggi locali</li>
+              <li>Rimuove la chiave privata dalla sessione</li>
+              <li>I dati locali restano per il prossimo accesso</li>
+              <li>L'account resta nello switcher per rientrare</li>
               <li>Chiude le connessioni ai relay</li>
             </ul>
             <div className="flex gap-2 pt-1">

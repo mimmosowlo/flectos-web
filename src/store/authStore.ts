@@ -1,7 +1,8 @@
 import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
 import { storeKeyBytes, zeroizeKeyBytes } from '../lib/crypto/keys'
-import { deleteAllData } from '../lib/db/database'
+import { openDbForIdentity, closeDb } from '../lib/db/database'
+import { useAccountsStore } from './accountsStore'
 import { restoreBunkerSession, disconnectBunker } from '../lib/nostr/remoteSigner'
 
 export type LoginMethod = 'generated' | 'nsec' | 'nip07' | 'nip46'
@@ -17,12 +18,12 @@ interface AuthStore extends AuthState {
   hasKey: boolean
   setAuth: (state: AuthState & { privateKey?: string | null }) => Promise<void>
   restorePrivateKey: (privateKey: string) => Promise<void>
-  logout: () => void
+  logout: () => Promise<void>
 }
 
 export const useAuthStore = create<AuthStore>()(
   persist(
-    (set) => ({
+    (set, get) => ({
       publicKey: '',
       loginMethod: 'generated',
       isAuthenticated: false,
@@ -30,16 +31,24 @@ export const useAuthStore = create<AuthStore>()(
       hasKey: false,
 
       setAuth: async (state) => {
-        if (state.privateKey) {
-          await storeKeyBytes(state.privateKey)
-          set({ publicKey: state.publicKey, loginMethod: state.loginMethod, isAuthenticated: true, needsPrivateKey: false, hasKey: true })
-        } else {
-          set({ publicKey: state.publicKey, loginMethod: state.loginMethod, isAuthenticated: true, needsPrivateKey: false, hasKey: false })
-        }
+        if (state.privateKey) await storeKeyBytes(state.privateKey)
+        // Attiva il DB partizionato dell'identità PRIMA di segnalare l'auth, così le
+        // query di ChatLayout colpiscono già il DB giusto (e non quello precedente).
+        await openDbForIdentity(state.publicKey)
+        useAccountsStore.getState().upsertAccount({ pubkey: state.publicKey, loginMethod: state.loginMethod })
+        set({
+          publicKey: state.publicKey,
+          loginMethod: state.loginMethod,
+          isAuthenticated: true,
+          needsPrivateKey: false,
+          hasKey: !!state.privateKey,
+        })
       },
 
       restorePrivateKey: async (privateKey) => {
         await storeKeyBytes(privateKey)
+        const pk = get().publicKey
+        if (pk) await openDbForIdentity(pk)
         set({ needsPrivateKey: false, hasKey: true })
       },
 
@@ -55,11 +64,11 @@ export const useAuthStore = create<AuthStore>()(
           hasKey: false,
         })
         useAuthStore.persist.clearStorage()
-        // Wipe completo e ATTESO di tutti i dati locali (messaggi + gruppi + membri
-        // + chiavi). L'await chiude la race col login successivo (prima
-        // deleteAllMessages era fire-and-forget e poteva sovrapporsi alle scritture
-        // della nuova identità); include le tabelle di gruppo, prima mai pulite.
-        await deleteAllData().catch(() => {})
+        // Con il partizionamento NON si wipe: chiude soltanto il DB dell'identità,
+        // i cui dati restano per il prossimo accesso (switch/rientro). Niente
+        // re-sync forzato né rischio di perdere gruppi con kind:1059 scaduti.
+        // L'account resta nel registry (accountsStore) per lo switch rapido.
+        await closeDb().catch(() => {})
       },
     }),
     {
@@ -73,6 +82,9 @@ export const useAuthStore = create<AuthStore>()(
       onRehydrateStorage: () => (state) => {
         if (!state || !state.publicKey) return
         state.isAuthenticated = true
+        // Assicura che l'identità attiva compaia nello switcher anche per gli utenti
+        // esistenti (che non sono ancora passati da setAuth su questo device).
+        useAccountsStore.getState().upsertAccount({ pubkey: state.publicKey, loginMethod: state.loginMethod })
         if (state.loginMethod === 'nip07') {
           state.hasKey = false // NIP-07 non ha una key locale
         } else if (state.loginMethod === 'nip46') {

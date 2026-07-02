@@ -288,6 +288,34 @@ async function getPrf(
   return { prf, credId: abToB64(assertion.rawId), userHandle }
 }
 
+// Sblocca una SPECIFICA identità protetta da passkey (per lo switch multi-account:
+// l'utente conferma col biometrico l'account scelto, non uno qualsiasi). Se il blob
+// locale manca ricade sullo sblocco discoverable e verifica che la pubkey combaci.
+export async function unlockWithPasskeyFor(pubkey: string): Promise<{
+  pubkey: string
+  privkeyHex: string
+  loginMethod: LoginMethod
+}> {
+  if (!isPasskeySupported()) throw new Error(PRF_UNSUPPORTED)
+  const blob = readBlob(pubkey)
+  if (!blob) {
+    const res = await unlockWithPasskey()
+    if (res.pubkey !== pubkey) throw new Error('La passkey non corrisponde all\'account selezionato')
+    return res
+  }
+  const got = await getPrf([b64ToBytes(blob.credentialId)])
+  if (!got) throw new Error(PRF_UNSUPPORTED)
+  const aesKey = await deriveAesKey(got.prf)
+  const plain = await crypto.subtle.decrypt(
+    { name: 'AES-GCM', iv: b64ToBytes(blob.iv) },
+    aesKey,
+    b64ToBytes(blob.ct)
+  )
+  const privkeyHex = bytesToHex(new Uint8Array(plain))
+  if (getPublicKey(hexToBytes(privkeyHex)) !== pubkey) throw new Error('Chiave decifrata incoerente')
+  return { pubkey, privkeyHex, loginMethod: blob.loginMethod }
+}
+
 // Sblocca una identità protetta da passkey (l'utente sceglie col biometrico).
 // Funziona sia sul device che l'ha creata (blob in locale) sia su un NUOVO device (blob
 // recuperato dai relay via NIP-78). Ritorna privkey + pubkey + loginMethod originale.
