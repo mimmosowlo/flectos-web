@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { nip19 } from 'nostr-tools'
 import { useAuthStore } from '../../store/authStore'
 import { useAccountsStore } from '../../store/accountsStore'
@@ -12,6 +13,7 @@ interface Props {
 }
 
 export function AccountSwitcher({ onClose }: Props) {
+  const navigate = useNavigate()
   const activePubkey = useAuthStore((s) => s.publicKey)
   const logout = useAuthStore((s) => s.logout)
   const accounts = useAccountsStore((s) => s.accounts)
@@ -41,6 +43,7 @@ export function AccountSwitcher({ onClose }: Props) {
         // Account senza passkey: nessuna chiave recuperabile in sicurezza →
         // esci (i dati restano) e manda l'utente alla schermata di accesso.
         await logout()
+        navigate('/login')
         onClose()
         return
       }
@@ -69,6 +72,7 @@ export function AccountSwitcher({ onClose }: Props) {
     // Aggiungere un account = uscire (i dati dell'attivo restano nel suo DB) e
     // accedere con una nuova identità dalla schermata di login.
     await logout()
+    navigate('/login')
     onClose()
   }
 

@@ -10,10 +10,12 @@ import type { NostrSigner } from './remoteSigner'
 // in aggiunta ai relay configurati dall'utente. Serve a intercettare i
 // Gift Wrap inviati da client esterni (Amethyst, ecc.) che seguono
 // l'Outbox Model e pubblicano sui relay popolari del destinatario.
+// relay.nostr.band rimosso: spesso irraggiungibile/con AUTH dal browser utente →
+// il browser logga ripetutamente "WebSocket connection failed" (non sopprimibile da
+// JS). Gli altri big-relay coprono l'intercettazione outbox dei gift wrap.
 const DISCOVERY_RELAYS = [
   'wss://relay.damus.io',
   'wss://nos.lol',
-  'wss://relay.nostr.band',
   'wss://relay.primal.net',
   'wss://relay.snort.social'
 ]
@@ -371,11 +373,10 @@ export class NostrClient {
   // Relay dedicati al fetch kind:0: aggregano profili da tutta la rete e rispondono
   // in < 1s, evitando la race con le connectionPromise pendenti di subscribeToMessages.
   // purplepag.es: aggregatore specializzato in kind:0 — copre profili che
-  // big-relay generici non hanno. Mitiga anche i fail di relay.nostr.band
-  // dal browser utente (visti nei log).
+  // big-relay generici non hanno. relay.nostr.band rimosso: falliva ripetutamente
+  // dal browser utente (WS error nativo nei log), purplepag.es lo rimpiazza per i kind:0.
   private static readonly PROFILE_RELAYS = [
     'wss://purplepag.es',
-    'wss://relay.nostr.band',
     'wss://relay.primal.net',
     'wss://relay.damus.io',
   ]
