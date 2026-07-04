@@ -3,3 +3,6 @@ dist
 *.tsbuildinfo
 .DS_Store
 .wrangler
+# Harness di test locale (diagnostica gruppi Tipo B) + bundle generato da esbuild
+scripts/test-typeb.ts
+scripts/test-typeb.mjs
