@@ -605,10 +605,11 @@ export function ChatLayout() {
           // key non disponibile — verrà recuperata al prossimo messaggio kind:1060
         }
       }
-      const groupIds = groups.map(g => g.groupId)
-      const groupSub = await client.subscribeToGroupMessages(groupIds, onEventStable, 0)
-      if (cancelled) { groupSub?.close(); return }
-      if (groupSub) groupSubRef.current = groupSub
+      // La subscription kind:1060 NON si apre più qui: la gestisce l'effect
+      // reattivo su groupIdsKey (sotto), che la (ri)apre ogni volta che l'insieme
+      // dei gruppi nello store cambia. Così un gruppo Tipo B entrato durante la
+      // sessione (ricevuto via group_key, creato o join via link) riceve i
+      // messaggi subito, senza dover attendere un reload.
     }).catch(err => console.warn('[ChatLayout] group load failed:', err))
 
     if (hasKey) {
@@ -635,6 +636,31 @@ export function ChatLayout() {
       monitorRef.current = null
     }
   }, [relays, publicKey, hasKey, loginMethod]) // eslint-disable-line
+
+  // Subscription kind:1060 REATTIVA all'insieme dei gruppi (BUG: messaggi Tipo B
+  // non arrivano senza reload). L'effect di mount apriva la sub una volta sola coi
+  // gruppi già in DB, ma quando un gruppo Tipo B entra DURANTE la sessione
+  // (group_key ricevuto, gruppo creato, o join via link) nessuno riapriva la sub:
+  // i kind:1060 di quel gruppo non venivano mai richiesti ai relay finché non si
+  // ricaricava la pagina. Ora la chiave di dipendenza è l'elenco ordinato dei
+  // groupId nello store: a ogni variazione (ri)apriamo la sub con l'insieme
+  // completo. Chiudiamo la sub precedente DOPO l'apertura della nuova per non
+  // lasciare finestre senza copertura.
+  const groupIdsKey = useGroupStore(s => [...new Set(s.groups.map(g => g.groupId))].sort().join(','))
+  useEffect(() => {
+    const client = clientRef.current
+    if (!client || !publicKey || !groupIdsKey) return
+    if (!isRemoteLogin(loginMethod ?? 'generated') && !hasKey) return
+    let cancelled = false
+    client.subscribeToGroupMessages(groupIdsKey.split(','), onEventStable, 0)
+      .then(sub => {
+        if (cancelled || !sub) { sub?.close(); return }
+        groupSubRef.current?.close()
+        groupSubRef.current = sub
+      })
+      .catch(err => console.warn('[ChatLayout] subscription gruppi (reattiva) fallita:', err))
+    return () => { cancelled = true }
+  }, [groupIdsKey, publicKey, hasKey, loginMethod, onEventStable])
 
   // BUG-RECONNECT FIX: riconnessione periodica mentre la tab è visibile.
   // nostr-tools SimplePool NON ri-invia le REQ quando un WebSocket si riconnette:
