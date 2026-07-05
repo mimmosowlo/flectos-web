@@ -57,16 +57,13 @@ export async function createGiftWraps(
   content: string,
   senderPubkey: string,
   recipientPubkeyHex: string,
-  replyToId?: string,
-  extraTags: string[][] = []
+  replyToId?: string
 ): Promise<{ toRecipient: Event; toSelf: Event; rumorId: string }> {
   const tags: string[][] = [['p', recipientPubkeyHex]]
   if (replyToId) {
     // NIP-17: ["e", "<kind-14-id>", "<relay-url>", "reply"] nel rumor kind:14
     tags.push(['e', replyToId, '', 'reply'])
   }
-  // Tag extra sul rumor kind:14 (es. ["g", geohash] per la condivisione posizione).
-  if (extraTags.length) tags.push(...extraTags)
 
   const rumorBase = {
     kind: 14,
@@ -211,12 +208,10 @@ export async function createGiftWrapsNip07(
   senderPubkey: string,
   recipientPubkeyHex: string,
   signer: NostrSigner,
-  replyToId?: string,
-  extraTags: string[][] = []
+  replyToId?: string
 ): Promise<{ toRecipient: Event; toSelf: Event; rumorId: string }> {
   const tags: string[][] = [['p', recipientPubkeyHex]]
   if (replyToId) tags.push(['e', replyToId, '', 'reply'])
-  if (extraTags.length) tags.push(...extraTags)
 
   const rumorBase = {
     kind: 14,
@@ -247,12 +242,10 @@ async function createGiftWrapsNip46(
   senderPubkey: string,
   recipientPubkeyHex: string,
   signer: NostrSigner,
-  replyToId?: string,
-  extraTags: string[][] = []
+  replyToId?: string
 ): Promise<{ toRecipient: Event; toSelf: Event; rumorId: string }> {
   const tags: string[][] = [['p', recipientPubkeyHex]]
   if (replyToId) tags.push(['e', replyToId, '', 'reply'])
-  if (extraTags.length) tags.push(...extraTags)
 
   const rumorBase = {
     kind: 14,
@@ -276,16 +269,15 @@ export async function createGiftWrapsAny(
   senderPubkey: string,
   recipientPubkeyHex: string,
   loginMethod: LoginMethod,
-  replyToId?: string,
-  extraTags: string[][] = []
+  replyToId?: string
 ): Promise<{ toRecipient: Event; toSelf: Event; rumorId: string }> {
   if (isRemoteLogin(loginMethod)) {
     if (loginMethod === 'nip46') {
-      return createGiftWrapsNip46(content, senderPubkey, recipientPubkeyHex, await getFreshNip46Signer(), replyToId, extraTags)
+      return createGiftWrapsNip46(content, senderPubkey, recipientPubkeyHex, await getFreshNip46Signer(), replyToId)
     }
-    return createGiftWrapsNip07(content, senderPubkey, recipientPubkeyHex, getSigner(loginMethod), replyToId, extraTags)
+    return createGiftWrapsNip07(content, senderPubkey, recipientPubkeyHex, getSigner(loginMethod), replyToId)
   }
-  return createGiftWraps(content, senderPubkey, recipientPubkeyHex, replyToId, extraTags)
+  return createGiftWraps(content, senderPubkey, recipientPubkeyHex, replyToId)
 }
 
 // Entry point unificato: sceglie automaticamente il metodo in base al loginMethod

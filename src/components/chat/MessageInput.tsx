@@ -19,8 +19,8 @@ function getMediaType(file: File): 'image' | 'audio' | 'video' | 'file' {
 interface Props {
   onSend: (text: string) => void
   onSendMedia?: (url: string, mediaType: 'image' | 'audio' | 'video' | 'file') => void
-  /** Invio posizione: content = etichetta + geo: URI; geohash per il tag ["g", ...]. */
-  onSendLocation?: (content: string, geohash: string) => void
+  /** Invio posizione: content = etichetta + geo: URI (già troncato alla precisione). */
+  onSendLocation?: (content: string) => void
   disabled?: boolean
   storageKey?: string
   replyTo?: DecryptedMessage | null
