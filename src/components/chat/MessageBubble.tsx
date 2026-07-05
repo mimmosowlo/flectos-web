@@ -2,6 +2,8 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { format } from 'date-fns'
 import { it } from 'date-fns/locale'
 import type { DecryptedMessage } from '../../types/nostr'
+import { parseGeoUri } from '../../lib/geo/geohash'
+import { LocationCard } from './LocationCard'
 
 const MarkdownMessage = lazy(() => import('./MarkdownMessage'))
 
@@ -341,13 +343,18 @@ export function MessageBubble({ message, replyToSenderLabel, onForward, onDelete
             </span>
           )}
 
-          {/* Testo con Markdown */}
+          {/* Posizione (geo: URI nel content) → card dedicata, altrimenti Markdown.
+              Rileva anche i geo: URI in arrivo da client Nostr esterni. */}
           {content && (
-            <div className={`text-sm leading-relaxed break-words bubble-md ${isOwn ? 'bubble-md-sent' : 'bubble-md-received'}`}>
-              <Suspense fallback={<p className="whitespace-pre-wrap">{content}</p>}>
-                <MarkdownMessage content={content} components={markdownComponents} />
-              </Suspense>
-            </div>
+            parseGeoUri(content) ? (
+              <LocationCard content={content} isOwn={isOwn} />
+            ) : (
+              <div className={`text-sm leading-relaxed break-words bubble-md ${isOwn ? 'bubble-md-sent' : 'bubble-md-received'}`}>
+                <Suspense fallback={<p className="whitespace-pre-wrap">{content}</p>}>
+                  <MarkdownMessage content={content} components={markdownComponents} />
+                </Suspense>
+              </div>
+            )
           )}
 
           {/* Orario + stato invio. La spunta singola = "inviato": un messaggio

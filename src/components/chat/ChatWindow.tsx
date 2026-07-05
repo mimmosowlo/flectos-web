@@ -255,6 +255,35 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
     }
   }
 
+  // Invio posizione: il content è già l'etichetta + geo: URI (troncato alla
+  // precisione scelta nel modale). Aggiunge il tag ["g", geohash] al rumor kind:14.
+  const handleSendLocation = async (content: string, geohash: string) => {
+    if ((!hasKey && !isRemoteLogin(loginMethod ?? 'generated')) || !nostrClient || !publicKey) return
+    setSendError(null)
+    try {
+      const wraps = await createGiftWrapsAny(
+        content, publicKey, contactPubkey, loginMethod ?? 'generated',
+        undefined, [['g', geohash]]
+      )
+      await Promise.all([
+        nostrClient.publish(wraps.toRecipient),
+        nostrClient.publish(wraps.toSelf),
+      ])
+      await persistAndDispatch({
+        id: wraps.toSelf.id,
+        conversationId: contactPubkey,
+        senderPubkey: publicKey,
+        content,
+        createdAt: Math.floor(Date.now() / 1000),
+        isOwn: true,
+        rumorId: wraps.rumorId,
+      })
+    } catch (e) {
+      setSendError('Invio posizione fallito. Controlla la connessione e riprova.')
+      console.error('Invio posizione fallito:', e)
+    }
+  }
+
   const handleDeleteMessage = async (id: string) => {
     await deleteMessageById(id)
     removeMessage(id)
@@ -529,6 +558,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
       <MessageInput
         onSend={handleSend}
         onSendMedia={handleSendMedia}
+        onSendLocation={handleSendLocation}
         disabled={!hasKey && !isRemoteLogin(loginMethod ?? 'generated')}
         storageKey={contactPubkey}
         replyTo={replyTo}
