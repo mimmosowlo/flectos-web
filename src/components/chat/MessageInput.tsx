@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect } from 'react'
 import { VoiceRecorder } from './VoiceRecorder'
+import { LocationShareModal } from './LocationShareModal'
 import { uploadFileAny } from '../../lib/nostr/nip96'
 import { useAuthStore } from '../../store/authStore'
 import { isRemoteLogin } from '../../lib/nostr/remoteSigner'
@@ -18,6 +19,8 @@ function getMediaType(file: File): 'image' | 'audio' | 'video' | 'file' {
 interface Props {
   onSend: (text: string) => void
   onSendMedia?: (url: string, mediaType: 'image' | 'audio' | 'video' | 'file') => void
+  /** Invio posizione: content = etichetta + geo: URI; geohash per il tag ["g", ...]. */
+  onSendLocation?: (content: string, geohash: string) => void
   disabled?: boolean
   storageKey?: string
   replyTo?: DecryptedMessage | null
@@ -25,7 +28,7 @@ interface Props {
   onCancelReply?: () => void
 }
 
-export function MessageInput({ onSend, onSendMedia, disabled, storageKey, replyTo, replyToSenderLabel, onCancelReply }: Props) {
+export function MessageInput({ onSend, onSendMedia, onSendLocation, disabled, storageKey, replyTo, replyToSenderLabel, onCancelReply }: Props) {
   const { hasKey, loginMethod } = useAuthStore()
   const { uploadServer } = useSettingsStore()
   const [text, setText] = useState(() =>
@@ -33,6 +36,7 @@ export function MessageInput({ onSend, onSendMedia, disabled, storageKey, replyT
   )
   const [uploading, setUploading] = useState(false)
   const [uploadError, setUploadError] = useState<string | null>(null)
+  const [showLocation, setShowLocation] = useState(false)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
@@ -169,6 +173,18 @@ export function MessageInput({ onSend, onSendMedia, disabled, storageKey, replyT
           📎
         </button>
 
+        {onSendLocation && (
+          <button
+            onClick={() => setShowLocation(true)}
+            disabled={disabled || uploading || !canUpload}
+            className="w-10 h-10 rounded-full bg-gray-100 dark:bg-amoled-elevated text-gray-500 dark:text-gray-400 flex items-center justify-center hover:bg-gray-200 dark:hover:bg-amoled-muted transition-colors disabled:opacity-40 shrink-0"
+            aria-label="Condividi posizione"
+            title="Condividi posizione"
+          >
+            📍
+          </button>
+        )}
+
         <textarea
           ref={textareaRef}
           value={text}
@@ -211,6 +227,13 @@ export function MessageInput({ onSend, onSendMedia, disabled, storageKey, replyT
           ➤
         </button>
       </div>
+
+      {showLocation && onSendLocation && (
+        <LocationShareModal
+          onClose={() => setShowLocation(false)}
+          onConfirm={onSendLocation}
+        />
+      )}
     </div>
   )
 }
