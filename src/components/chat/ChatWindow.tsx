@@ -255,6 +255,38 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
     }
   }
 
+  // Invio posizione: il content è già l'etichetta + geo: URI (troncato alla
+  // precisione scelta nel modale). Viaggia come un NORMALE messaggio DM — niente tag
+  // ["g", ...]: su Flectos quel tag instrada i messaggi di GRUPPO (unwrapGiftWrap lo
+  // legge come groupId), quindi il destinatario scambierebbe la posizione per un
+  // messaggio di gruppo e non comparirebbe nella conversazione. Il rilevamento lato
+  // ricezione avviene sul geo: URI nel content (vedi MessageBubble/LocationCard).
+  const handleSendLocation = async (content: string) => {
+    if ((!hasKey && !isRemoteLogin(loginMethod ?? 'generated')) || !nostrClient || !publicKey) return
+    setSendError(null)
+    try {
+      const wraps = await createGiftWrapsAny(
+        content, publicKey, contactPubkey, loginMethod ?? 'generated'
+      )
+      await Promise.all([
+        nostrClient.publish(wraps.toRecipient),
+        nostrClient.publish(wraps.toSelf),
+      ])
+      await persistAndDispatch({
+        id: wraps.toSelf.id,
+        conversationId: contactPubkey,
+        senderPubkey: publicKey,
+        content,
+        createdAt: Math.floor(Date.now() / 1000),
+        isOwn: true,
+        rumorId: wraps.rumorId,
+      })
+    } catch (e) {
+      setSendError('Invio posizione fallito. Controlla la connessione e riprova.')
+      console.error('Invio posizione fallito:', e)
+    }
+  }
+
   const handleDeleteMessage = async (id: string) => {
     await deleteMessageById(id)
     removeMessage(id)
@@ -529,6 +561,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
       <MessageInput
         onSend={handleSend}
         onSendMedia={handleSendMedia}
+        onSendLocation={handleSendLocation}
         disabled={!hasKey && !isRemoteLogin(loginMethod ?? 'generated')}
         storageKey={contactPubkey}
         replyTo={replyTo}
