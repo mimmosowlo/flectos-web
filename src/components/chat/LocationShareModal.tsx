@@ -6,8 +6,8 @@ import {
 
 interface Props {
   onClose: () => void
-  /** content = etichetta + geo: URI; geohash = per il tag ["g", ...] sul rumor. */
-  onConfirm: (content: string, geohash: string) => void
+  /** content = etichetta + geo: URI (già troncato alla precisione scelta). */
+  onConfirm: (content: string) => void
 }
 
 type Status = 'locating' | 'located' | 'error'
@@ -62,7 +62,7 @@ export function LocationShareModal({ onClose, onConfirm }: Props) {
     const geoUri = buildGeoUri(p)
     const trimmed = label.trim()
     const content = trimmed ? `${trimmed}\n${geoUri}` : geoUri
-    onConfirm(content, p.geohash)
+    onConfirm(content)
     onClose()
   }
 

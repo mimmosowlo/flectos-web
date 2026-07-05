@@ -256,14 +256,17 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
   }
 
   // Invio posizione: il content è già l'etichetta + geo: URI (troncato alla
-  // precisione scelta nel modale). Aggiunge il tag ["g", geohash] al rumor kind:14.
-  const handleSendLocation = async (content: string, geohash: string) => {
+  // precisione scelta nel modale). Viaggia come un NORMALE messaggio DM — niente tag
+  // ["g", ...]: su Flectos quel tag instrada i messaggi di GRUPPO (unwrapGiftWrap lo
+  // legge come groupId), quindi il destinatario scambierebbe la posizione per un
+  // messaggio di gruppo e non comparirebbe nella conversazione. Il rilevamento lato
+  // ricezione avviene sul geo: URI nel content (vedi MessageBubble/LocationCard).
+  const handleSendLocation = async (content: string) => {
     if ((!hasKey && !isRemoteLogin(loginMethod ?? 'generated')) || !nostrClient || !publicKey) return
     setSendError(null)
     try {
       const wraps = await createGiftWrapsAny(
-        content, publicKey, contactPubkey, loginMethod ?? 'generated',
-        undefined, [['g', geohash]]
+        content, publicKey, contactPubkey, loginMethod ?? 'generated'
       )
       await Promise.all([
         nostrClient.publish(wraps.toRecipient),
