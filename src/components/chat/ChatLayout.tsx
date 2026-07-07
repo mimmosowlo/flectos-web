@@ -378,7 +378,8 @@ export function ChatLayout() {
               groupId: payload.groupId,
               name: payload.groupName ?? payload.groupId.slice(0, 8),
               groupType: 'large' as const,
-              access: 'closed' as const,
+              // Accesso reale dal payload (retrocompat: invito vecchio senza campo → 'closed').
+              access: payload.access === 'open' ? 'open' as const : 'closed' as const,
               myRole: 'member' as const,
               createdAt: now, lastMessageAt: now, unreadCount: 0
             }
@@ -443,7 +444,8 @@ export function ChatLayout() {
               name: payload.groupName,
               picture: typeof incomingPicture === 'string' ? incomingPicture : undefined,
               groupType: 'small' as const,
-              access: 'closed' as const,
+              // Accesso reale dal payload (retrocompat: invito vecchio senza campo → 'closed').
+              access: payload.access === 'open' ? 'open' as const : 'closed' as const,
               myRole,
               createdAt: now, lastMessageAt: now, unreadCount: 0
             }
