@@ -4,6 +4,7 @@ import { storeKeyBytes, zeroizeKeyBytes } from '../lib/crypto/keys'
 import { openDbForIdentity, closeDb } from '../lib/db/database'
 import { useAccountsStore } from './accountsStore'
 import { restoreBunkerSession, disconnectBunker } from '../lib/nostr/remoteSigner'
+import { revokeAllDecryptedMedia } from '../lib/media/mediaCrypto'
 
 export type LoginMethod = 'generated' | 'nsec' | 'nip07' | 'nip46'
 
@@ -54,6 +55,9 @@ export const useAuthStore = create<AuthStore>()(
 
       logout: async () => {
         zeroizeKeyBytes().catch(() => {})
+        // Revoca i blob dei media decifrati in sessione: sono plaintext in memoria,
+        // non devono sopravvivere al cambio identità.
+        revokeAllDecryptedMedia()
         // Chiude e dimentica un'eventuale sessione NIP-46 (no-op se assente).
         disconnectBunker()
         set({

@@ -191,6 +191,9 @@ async function _encryptMessage(msg: DecryptedMessage, key: CryptoKey): Promise<D
   out.content = await _encryptField(msg.content, key)
   if (msg.mediaUrl != null) out.mediaUrl = await _encryptField(msg.mediaUrl, key)
   if (msg.replyToContent != null) out.replyToContent = await _encryptField(msg.replyToContent, key)
+  // Media E2EE: chiave e nonce del file sono segreti quanto il contenuto.
+  if (msg.mediaKey != null) out.mediaKey = await _encryptField(msg.mediaKey, key)
+  if (msg.mediaNonce != null) out.mediaNonce = await _encryptField(msg.mediaNonce, key)
   return out
 }
 
@@ -199,6 +202,8 @@ async function _decryptMessage(msg: DecryptedMessage, key: CryptoKey): Promise<D
   out.content = await _decryptField(msg.content, key)
   if (msg.mediaUrl != null) out.mediaUrl = await _decryptField(msg.mediaUrl, key)
   if (msg.replyToContent != null) out.replyToContent = await _decryptField(msg.replyToContent, key)
+  if (msg.mediaKey != null) out.mediaKey = await _decryptField(msg.mediaKey, key)
+  if (msg.mediaNonce != null) out.mediaNonce = await _decryptField(msg.mediaNonce, key)
   return out
 }
 
@@ -409,16 +414,40 @@ export async function removeAllGroupMembers(groupId: string): Promise<void> {
 }
 
 // --- API chiavi di gruppo ---
+// Fix at-rest: keyHex viene cifrata con la DB key (stesso schema dei messaggi).
+// Prima le chiavi Tipo B giacevano in CHIARO in IndexedDB anche con login nsec:
+// chi legge il disco leggeva tutti i gruppi. Con NIP-07 (dbKey assente) resta il
+// comportamento in chiaro, coerente con i messaggi. Retrocompat: i record legacy
+// senza prefisso "enc:" vengono restituiti invariati da _decryptField.
+
+async function _maybeEncryptGroupKey(rec: GroupKeyRecord): Promise<GroupKeyRecord> {
+  const key = getDbKey()
+  if (!key) return rec
+  return { ...rec, keyHex: await _encryptField(rec.keyHex, key) }
+}
+
+async function _maybeDecryptGroupKey(rec: GroupKeyRecord | undefined): Promise<GroupKeyRecord | undefined> {
+  if (!rec) return undefined
+  const key = getDbKey()
+  if (!key) return rec
+  try {
+    return { ...rec, keyHex: await _decryptField(rec.keyHex, key) }
+  } catch {
+    // Record di un'altra identità (DB legacy condiviso) o chiave errata: scarta.
+    return undefined
+  }
+}
 
 export async function getCurrentGroupKey(groupId: string): Promise<GroupKeyRecord | undefined> {
-  return db.groupKeys
+  const rec = await db.groupKeys
     .where('groupId').equals(groupId)
     .sortBy('keyVersion')
     .then(keys => keys[keys.length - 1])
+  return _maybeDecryptGroupKey(rec)
 }
 
 export async function getGroupKey(groupId: string, keyVersion: number): Promise<GroupKeyRecord | undefined> {
-  return db.groupKeys.get([groupId, keyVersion])
+  return _maybeDecryptGroupKey(await db.groupKeys.get([groupId, keyVersion]))
 }
 
 // Tutte le versioni di chiave di un gruppo, dalla più recente alla più vecchia.
@@ -427,9 +456,10 @@ export async function getGroupKey(groupId: string, keyVersion: number): Promise<
 // precedente, quindi la sola getCurrentGroupKey non basta a leggerli.
 export async function getAllGroupKeys(groupId: string): Promise<GroupKeyRecord[]> {
   const keys = await db.groupKeys.where('groupId').equals(groupId).sortBy('keyVersion')
-  return keys.reverse()
+  const decrypted = await Promise.all(keys.map(k => _maybeDecryptGroupKey(k)))
+  return decrypted.filter((k): k is GroupKeyRecord => k !== undefined).reverse()
 }
 
 export async function upsertGroupKey(key: GroupKeyRecord): Promise<void> {
-  await db.groupKeys.put(key)
+  await db.groupKeys.put(await _maybeEncryptGroupKey(key))
 }
