@@ -34,6 +34,8 @@ import { InstallBanner } from '../ui/InstallBanner'
 import { NotificationBanner } from '../ui/NotificationBanner'
 import { useNotifications } from '../../hooks/useNotifications'
 import { useProfileStore } from '../../store/profileStore'
+import { useNicknameStore } from '../../store/nicknameStore'
+import { resolveDisplayName } from '../../lib/displayName'
 import logoSvg from '../../assets/logo.svg'
 import type { Event } from 'nostr-tools'
 import type { DecryptedMessage, GroupMember, GroupRole } from '../../types/nostr'
@@ -191,7 +193,7 @@ export function ChatLayout() {
           if (notificationsEnabled && !isOwn && !document.hasFocus()) {
             const grp = useGroupStore.getState().groups.find(g => g.groupId === groupId)
             const profile = useProfileStore.getState().getProfile(event.pubkey)
-            const senderName = profile?.display_name || profile?.name || shortPubkey(event.pubkey)
+            const senderName = resolveDisplayName(useNicknameStore.getState().getNickname(event.pubkey), profile, event.pubkey)
             const preview = parsed.file ? '📎 Allegato' : parsed.text
             showMessageNotification({
               senderPubkey: event.pubkey,
@@ -342,7 +344,7 @@ export function ChatLayout() {
         if (notificationsEnabled && !isOwn && !document.hasFocus()) {
           const grp = useGroupStore.getState().groups.find(g => g.groupId === groupId)
           const profile = useProfileStore.getState().getProfile(senderPubkey)
-          const senderName = profile?.display_name || profile?.name || shortPubkey(senderPubkey)
+          const senderName = resolveDisplayName(useNicknameStore.getState().getNickname(senderPubkey), profile, senderPubkey)
           showMessageNotification({
             senderPubkey,
             displayName: grp?.name ?? groupId.slice(0, 8),
@@ -574,7 +576,7 @@ export function ChatLayout() {
 
       if (notificationsEnabled && !isOwn && !document.hasFocus()) {
         const profile = useProfileStore.getState().getProfile(senderPubkey)
-        const displayName = profile?.display_name || profile?.name || shortPubkey(senderPubkey)
+        const displayName = resolveDisplayName(useNicknameStore.getState().getNickname(senderPubkey), profile, senderPubkey)
         showMessageNotification({
           senderPubkey,
           displayName,
