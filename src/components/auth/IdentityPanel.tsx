@@ -9,6 +9,7 @@ import { getCryptoWorker } from '../../lib/crypto/workerClient'
 import { importFromNsec } from '../../lib/crypto/keys'
 import { enrollPasskey, clearPasskey, deletePasskeyBackup, hasPasskey, isPasskeySupported } from '../../lib/auth/passkey'
 import { AccountSwitcher } from './AccountSwitcher'
+import { ProfileEditor } from './ProfileEditor'
 
 interface Props {
   onClose: () => void
@@ -26,6 +27,7 @@ export function IdentityPanel({ onClose, onOpenNip05 }: Props) {
   const [showNsec, setShowNsec] = useState(false)
   const [nsec, setNsec] = useState<string | null>(null)
   const [confirmLogout, setConfirmLogout] = useState(false)
+  const [showEditor, setShowEditor] = useState(false)
   const [passkeyOn, setPasskeyOn] = useState(() => hasPasskey(publicKey))
   const [pkBusy, setPkBusy] = useState(false)
   const [pkMsg, setPkMsg] = useState<string | null>(null)
@@ -132,17 +134,32 @@ export function IdentityPanel({ onClose, onOpenNip05 }: Props) {
   }
 
   return (
+    <>
     <Modal onClose={onClose} title="La mia identità">
       <div className="p-6 space-y-5">
 
-        {/* Avatar placeholder */}
+        {/* Avatar + nome del profilo + modifica */}
         <div className="flex flex-col items-center gap-2 py-2">
-          <div className="w-16 h-16 rounded-full bg-purple-100 text-primary text-2xl flex items-center justify-center">
-            🧑
+          <div
+            className="w-16 h-16 rounded-full bg-purple-100 dark:bg-amoled-elevated text-primary text-2xl flex items-center justify-center bg-cover bg-center overflow-hidden"
+            style={myProfile?.picture ? { backgroundImage: `url(${myProfile.picture})` } : undefined}
+          >
+            {!myProfile?.picture && '🧑'}
           </div>
+          {(myProfile?.display_name || myProfile?.name) && (
+            <span className="text-sm font-semibold text-gray-900 dark:text-gray-100">
+              {myProfile.display_name || myProfile.name}
+            </span>
+          )}
           <span className="text-xs text-gray-500 dark:text-gray-400">
             Login via {loginMethod === 'generated' ? 'chiave generata' : loginMethod === 'nsec' ? 'nsec importato' : 'estensione NIP-07'}
           </span>
+          <button
+            onClick={() => setShowEditor(true)}
+            className="mt-1 px-4 py-1.5 text-xs rounded-full bg-purple-100 dark:bg-purple-900/40 text-purple-700 dark:text-purple-300 hover:bg-purple-200 dark:hover:bg-purple-900/60 transition-colors font-medium"
+          >
+            ✏️ Modifica profilo
+          </button>
         </div>
 
         {/* QR Code npub */}
@@ -318,5 +335,7 @@ export function IdentityPanel({ onClose, onOpenNip05 }: Props) {
         )}
       </div>
     </Modal>
+    {showEditor && <ProfileEditor onClose={() => setShowEditor(false)} />}
+    </>
   )
 }
