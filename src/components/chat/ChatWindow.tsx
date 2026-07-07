@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useChatStore } from '../../store/chatStore'
+import { resolveDisplayName } from '../../lib/displayName'
 import { useAuthStore } from '../../store/authStore'
 import { useProfileStore } from '../../store/profileStore'
 import { useNicknameStore } from '../../store/nicknameStore'
@@ -79,11 +80,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
   const convMessages = messages[contactPubkey] ?? []
   const npub = nip19.npubEncode(contactPubkey)
   const nickname = getNickname(contactPubkey)
-  const effectiveName =
-    nickname ||
-    profile?.display_name ||
-    profile?.name ||
-    contactPubkey.slice(0, 8) + '…' + contactPubkey.slice(-4)
+  const effectiveName = resolveDisplayName(nickname, profile, contactPubkey)
 
   // Reset UI state locale al cambio di conversazione (il componente viene riusato,
   // non rimontato, quindi il modal di inoltro o il nick editor resterebbero aperti)
@@ -588,7 +585,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
             {conversations.filter(c => c.contactPubkey !== contactPubkey).map(conv => {
               const p = getProfile(conv.contactPubkey)
               const nick = getNickname(conv.contactPubkey)
-              const name = nick || p?.display_name || p?.name || nip19.npubEncode(conv.contactPubkey).slice(0, 12) + '…'
+              const name = resolveDisplayName(nick, p, conv.contactPubkey)
               return (
                 <button
                   key={conv.contactPubkey}

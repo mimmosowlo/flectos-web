@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { nip19 } from 'nostr-tools'
 import { useGroupStore } from '../../store/groupStore'
+import { resolveDisplayName } from '../../lib/displayName'
 import { useAuthStore } from '../../store/authStore'
 import { useProfileStore } from '../../store/profileStore'
 import { useNicknameStore } from '../../store/nicknameStore'
@@ -47,20 +47,9 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
   const { getProfile, isStale } = useProfileStore()
   const { getNickname } = useNicknameStore()
 
-  // Nome visualizzato di un mittente, stesso ordine della chat 1-a-1 + nip05:
-  // etichetta locale (nickname) → display_name → name → nip05 (solo se verificato,
-  // anti-spoofing) → npub abbreviato. Mai la pubkey hex grezza.
-  const resolveSenderName = (pubkey: string): string => {
-    const p = getProfile(pubkey)
-    const npub = nip19.npubEncode(pubkey)
-    return (
-      getNickname(pubkey) ||
-      p?.display_name ||
-      p?.name ||
-      (p?.nip05Verified ? p.nip05 : undefined) ||
-      npub.slice(0, 12) + '…' + npub.slice(-4)
-    )
-  }
+  // Ordine nomi UNICO (nickname → display_name → name → nip05 verificato → npub).
+  const resolveSenderName = (pubkey: string): string =>
+    resolveDisplayName(getNickname(pubkey), getProfile(pubkey), pubkey)
   const [loading, setLoading] = useState(true)
   const [sendError, setSendError] = useState<string | null>(null)
   const [optimisticText, setOptimisticText] = useState<string | null>(null)
