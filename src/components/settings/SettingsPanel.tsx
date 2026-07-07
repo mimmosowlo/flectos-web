@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Modal } from '../ui/Modal'
 import { RelayManager } from './RelayManager'
 import { useNotificationStore } from '../../store/notificationStore'
-import { useSettingsStore, DEFAULT_UPLOAD_SERVER } from '../../store/settingsStore'
+import { useSettingsStore, DEFAULT_UPLOAD_SERVER, DEFAULT_BLOSSOM_SERVER } from '../../store/settingsStore'
 import { useNotifications } from '../../hooks/useNotifications'
 import { useAuthStore } from '../../store/authStore'
 import { isRemoteLogin } from '../../lib/nostr/remoteSigner'
@@ -101,9 +101,10 @@ function Nip46LogPanel() {
 export function SettingsPanel({ onClose }: SettingsPanelProps) {
   const { enabled, setEnabled, showPreview, setShowPreview } = useNotificationStore()
   const { permissionStatus, requestPermission, canNotify } = useNotifications()
-  const { showExternalAvatars, setShowExternalAvatars, showConversationPreview, setShowConversationPreview, uploadServer, setUploadServer, resetUploadServer } = useSettingsStore()
+  const { showExternalAvatars, setShowExternalAvatars, showConversationPreview, setShowConversationPreview, uploadServer, setUploadServer, resetUploadServer, blossomServer, setBlossomServer, resetBlossomServer } = useSettingsStore()
   const { loginMethod } = useAuthStore()
   const [uploadServerInput, setUploadServerInput] = useState(uploadServer)
+  const [blossomServerInput, setBlossomServerInput] = useState(blossomServer)
 
   return (
     <Modal onClose={onClose} title="Impostazioni" maxWidth="max-w-md">
@@ -202,6 +203,9 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
               <label className="text-sm text-gray-700 dark:text-gray-300 block">
                 Server upload NIP-96
               </label>
+              <p className="text-xs text-gray-400 dark:text-gray-600 -mt-1">
+                Media pubblici in chiaro (foto gruppo, avatar).
+              </p>
               <input
                 type="url"
                 value={uploadServerInput}
@@ -230,6 +234,47 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
                   onClick={() => {
                     resetUploadServer()
                     setUploadServerInput(DEFAULT_UPLOAD_SERVER)
+                  }}
+                  className="flex-1 py-1.5 rounded-xl border border-gray-200 dark:border-amoled-border text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-amoled-elevated text-sm transition-colors"
+                >
+                  Ripristina
+                </button>
+              </div>
+
+              <label className="text-sm text-gray-700 dark:text-gray-300 block pt-3">
+                Server Blossom
+              </label>
+              <p className="text-xs text-gray-400 dark:text-gray-600 -mt-1">
+                Media CIFRATI end-to-end delle chat (il server vede solo ciphertext).
+              </p>
+              <input
+                type="url"
+                value={blossomServerInput}
+                onChange={(e) => setBlossomServerInput(e.target.value)}
+                placeholder={DEFAULT_BLOSSOM_SERVER}
+                className="
+                  w-full rounded-xl border border-gray-200 dark:border-amoled-border
+                  px-3 py-2 text-sm
+                  bg-white dark:bg-amoled-elevated
+                  text-gray-900 dark:text-gray-100
+                  placeholder:text-gray-400 dark:placeholder:text-gray-600
+                  focus:outline-none focus:ring-2 focus:ring-primary
+                "
+              />
+              <div className="flex gap-2 pt-1">
+                <button
+                  onClick={() => {
+                    const trimmed = blossomServerInput.trim()
+                    if (trimmed) setBlossomServer(trimmed)
+                  }}
+                  className="flex-1 py-1.5 rounded-xl bg-purple-700 hover:bg-purple-600 active:bg-purple-800 text-white text-sm font-medium transition-colors"
+                >
+                  Salva
+                </button>
+                <button
+                  onClick={() => {
+                    resetBlossomServer()
+                    setBlossomServerInput(DEFAULT_BLOSSOM_SERVER)
                   }}
                   className="flex-1 py-1.5 rounded-xl border border-gray-200 dark:border-amoled-border text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-amoled-elevated text-sm transition-colors"
                 >

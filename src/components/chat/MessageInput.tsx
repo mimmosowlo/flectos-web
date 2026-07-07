@@ -2,6 +2,7 @@ import { useState, useRef, useEffect } from 'react'
 import { VoiceRecorder } from './VoiceRecorder'
 import { LocationShareModal } from './LocationShareModal'
 import { uploadFileAny } from '../../lib/nostr/nip96'
+import { uploadBlobBlossom } from '../../lib/nostr/blossom'
 import { encryptFileForUpload } from '../../lib/media/mediaCrypto'
 import type { FileMeta } from '../../lib/nostr/nip17'
 import { useAuthStore } from '../../store/authStore'
@@ -37,7 +38,7 @@ interface Props {
 
 export function MessageInput({ onSend, onSendMedia, onSendLocation, disabled, storageKey, replyTo, replyToSenderLabel, onCancelReply, encryptMedia }: Props) {
   const { hasKey, loginMethod } = useAuthStore()
-  const { uploadServer } = useSettingsStore()
+  const { uploadServer, blossomServer } = useSettingsStore()
   const [text, setText] = useState(() =>
     storageKey ? (sessionStorage.getItem(`draft:${storageKey}`) ?? '') : ''
   )
@@ -104,8 +105,10 @@ export function MessageInput({ onSend, onSendMedia, onSendLocation, disabled, st
       if (encryptMedia && onSendMedia) {
         // Media E2EE: cifra il file, carica SOLO il ciphertext; chiave/nonce/hash
         // viaggeranno nei tag del rumor kind:15 (cifrato), mai al server.
+        // Destinazione Blossom, NON NIP-96: i media host NIP-96 rifiutano il
+        // ciphertext octet-stream, Blossom lo accetta (store di blob per hash).
         const { encryptedFile, meta } = await encryptFileForUpload(file)
-        const url = await uploadFileAny(encryptedFile, uploadServer, loginMethod)
+        const url = await uploadBlobBlossom(encryptedFile, blossomServer, loginMethod)
         onSendMedia(url, mediaType, meta)
       } else {
         const url = await uploadFileAny(file, uploadServer, loginMethod)
