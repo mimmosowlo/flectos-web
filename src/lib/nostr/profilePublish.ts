@@ -18,8 +18,19 @@ export interface ProfileMeta {
   picture?: string
   about?: string
   nip05?: string
+  banner?: string
+  lud16?: string
+  website?: string
   [k: string]: unknown
 }
+
+// Campi modificabili dall'editor di profilo. L'ordine/insieme è quello standard
+// dei client Nostr (Primal, Iris, ...). I campi NON elencati qui presenti nel
+// kind:0 remoto vengono PRESERVATI (merge) invece di essere cancellati.
+export const PROFILE_EDIT_FIELDS = [
+  'display_name', 'name', 'about', 'picture', 'banner', 'nip05', 'lud16', 'website',
+] as const
+export type ProfileEditField = typeof PROFILE_EDIT_FIELDS[number]
 
 // Firma un EventTemplate instradando per metodo di login (stesso schema di
 // buildAuthEvent in nip05Register, ma per eventi da pubblicare sui relay).
@@ -85,6 +96,76 @@ export async function setProfileNip05(params: {
     const signed = await signEventAny(tmpl, params.loginMethod)
 
     // Pubblica su tutti i relay; basta che ALMENO uno accetti.
+    const results = await Promise.allSettled(pool.publish(relays, signed))
+    if (!results.some((r) => r.status === 'fulfilled')) {
+      throw new Error("Nessun relay ha accettato l'aggiornamento del profilo.")
+    }
+    return meta
+  } finally {
+    pool.close(relays)
+  }
+}
+
+/**
+ * Fetcha l'ultimo kind:0 dell'utente e ne restituisce i metadati COMPLETI (tutti
+ * i campi, inclusi banner/lud16/website che il profileStore non memorizza). Usato
+ * dall'editor per pre-compilare il form. Null se nessun kind:0 o errore.
+ */
+export async function getProfileMeta(pubkey: string): Promise<ProfileMeta | null> {
+  const relays = useRelayStore.getState().relays
+  if (relays.length === 0) return null
+  const pool = new SimplePool()
+  try {
+    const ev = await pool.get(relays, { kinds: [0], authors: [pubkey] })
+    if (!ev?.content) return null
+    const parsed = JSON.parse(ev.content)
+    return parsed && typeof parsed === 'object' ? (parsed as ProfileMeta) : null
+  } catch {
+    return null
+  } finally {
+    pool.close(relays)
+  }
+}
+
+/**
+ * Pubblica un aggiornamento del profilo (kind:0) con i campi dell'editor,
+ * PRESERVANDO gli altri metadati remoti (merge sull'ultimo kind:0). Un campo
+ * vuoto RIMUOVE la chiave dal profilo. Ritorna i metadati risultanti così il
+ * chiamante aggiorna il profileStore. Azione esplicita dell'utente.
+ */
+export async function publishProfile(params: {
+  pubkey: string
+  fields: Partial<Record<ProfileEditField, string>>
+  loginMethod: LoginMethod
+}): Promise<ProfileMeta> {
+  const relays = useRelayStore.getState().relays
+  if (relays.length === 0) throw new Error('Nessun relay configurato.')
+
+  const pool = new SimplePool()
+  try {
+    // Parte dall'ultimo kind:0 per non perdere campi non gestiti dall'editor.
+    const existing = await pool.get(relays, { kinds: [0], authors: [params.pubkey] })
+    let meta: ProfileMeta = {}
+    if (existing?.content) {
+      try {
+        const parsed = JSON.parse(existing.content)
+        if (parsed && typeof parsed === 'object') meta = parsed as ProfileMeta
+      } catch { /* content non-JSON: si riparte pulito */ }
+    }
+    // Applica i campi dell'editor: valore non vuoto = set, vuoto = rimozione.
+    for (const key of PROFILE_EDIT_FIELDS) {
+      const v = params.fields[key]?.trim()
+      if (v) meta[key] = v
+      else delete meta[key]
+    }
+
+    const tmpl: EventTemplate = {
+      kind: 0,
+      content: JSON.stringify(meta),
+      created_at: Math.floor(Date.now() / 1000),
+      tags: [],
+    }
+    const signed = await signEventAny(tmpl, params.loginMethod)
     const results = await Promise.allSettled(pool.publish(relays, signed))
     if (!results.some((r) => r.status === 'fulfilled')) {
       throw new Error("Nessun relay ha accettato l'aggiornamento del profilo.")
