@@ -86,7 +86,7 @@ export function GroupInfoPanel({ groupId, onClose, nostrClient }: Props) {
   }
 
   const copyInviteLink = () => {
-    const url = generateInviteLink(group, groupKey)
+    const url = generateInviteLink(group)
     navigator.clipboard.writeText(url)
     setCopied(true)
     setTimeout(() => setCopied(false), 2000)

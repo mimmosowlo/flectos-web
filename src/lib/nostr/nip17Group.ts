@@ -1,7 +1,8 @@
 import { getEventHash } from 'nostr-tools'
 import type { Event, EventTemplate } from 'nostr-tools'
 import { encrypt, decrypt } from 'nostr-tools/nip44'
-import { createSingleGiftWrapWorker, createSingleGiftWrapNip07 } from './nip17'
+import { createSingleGiftWrapWorker, createSingleGiftWrapNip07, fileMetaToTags } from './nip17'
+import type { FileMeta } from './nip17'
 import { getCryptoWorker } from '../crypto/workerClient'
 import { getSigner, isRemoteLogin } from './remoteSigner'
 
@@ -11,7 +12,10 @@ export type LoginMethod = 'generated' | 'nsec' | 'nip07' | 'nip46'
 
 /**
  * Crea N gift wrap — uno per ogni membro in memberPubkeys (incluso il mittente).
- * Il rumor kind:14 ha tag ["g", groupId] + ["p", pubkey] per ogni membro.
+ * Il rumor kind:14 (testo) o kind:15 (file cifrato) ha tag ["g", groupId] +
+ * ["p", pubkey] per ogni membro. Media E2EE: come nei DM, il file è cifrato
+ * AES-GCM e la chiave/nonce/hash viaggiano nei tag del rumor (cifrato per ogni
+ * membro), mai in chiaro. Il ciphertext su NIP-96 è unico e condiviso.
  * Usa gli helper di singolo gift wrap di nip17.ts — nessun nuovo primitivo.
  */
 export async function createGroupGiftWraps(
@@ -20,16 +24,18 @@ export async function createGroupGiftWraps(
   memberPubkeys: string[],    // tutti i membri incluso il mittente
   senderPubkey: string,
   loginMethod: LoginMethod,
-  replyToId?: string
+  replyToId?: string,
+  file?: FileMeta
 ): Promise<{ wraps: Event[]; rumorId: string }> {
   const tags: string[][] = [
     ['g', groupId],
     ...memberPubkeys.map(pk => ['p', pk])
   ]
   if (replyToId) tags.push(['e', replyToId, '', 'reply'])
+  if (file) tags.push(...fileMetaToTags(file))
 
   const rumorBase = {
-    kind: 14,
+    kind: file ? 15 : 14,
     content,
     created_at: Math.floor(Date.now() / 1000),
     tags,
@@ -63,6 +69,35 @@ function _hexToConvKey(groupKeyHex: string): Uint8Array {
 
 export function encryptGroupMessage(content: string, groupKeyHex: string): string {
   return encrypt(content, _hexToConvKey(groupKeyHex))
+}
+
+// ── Media E2EE Tipo B: envelope dentro il content cifrato del kind:1060 ────────
+// I tag del kind:1060 sono PUBBLICI (evento firmato), quindi la chiave del file
+// NON può stare nei tag come nel Tipo A. Va invece nel content, che è già cifrato
+// con la group key. Envelope = JSON { __flectosFile, url, file } cifrato insieme
+// al resto. Il testo normale resta una stringa grezza → retrocompat totale con i
+// messaggi storici (un messaggio di testo non è mai il nostro envelope).
+
+interface GroupFileEnvelope { __flectosFile: 1; url: string; file: FileMeta }
+
+/** Serializza un messaggio-file di gruppo Tipo B (poi passato a encryptGroupMessage). */
+export function encodeGroupFileContent(url: string, file: FileMeta): string {
+  return JSON.stringify({ __flectosFile: 1, url, file } satisfies GroupFileEnvelope)
+}
+
+/** Interpreta il content decifrato di un kind:1060: testo semplice oppure media. */
+export function parseGroupContent(plaintext: string): { text: string; url?: string; file?: FileMeta } {
+  // Fast-path: solo se sembra il nostro envelope tentiamo il parse (il testo
+  // normale non inizia con '{' + marker, quindi niente costo per i messaggi comuni).
+  if (plaintext.charCodeAt(0) === 123 /* { */ && plaintext.includes('"__flectosFile"')) {
+    try {
+      const p = JSON.parse(plaintext) as Partial<GroupFileEnvelope>
+      if (p.__flectosFile === 1 && p.url && p.file?.decryptionKey) {
+        return { text: '', url: p.url, file: p.file }
+      }
+    } catch { /* non è il nostro envelope: cade nel path testo */ }
+  }
+  return { text: plaintext }
 }
 
 export function decryptGroupMessage(ciphertext: string, groupKeyHex: string): string {

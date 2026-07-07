@@ -10,12 +10,13 @@ import { Avatar } from '../ui/Avatar'
 import { GroupInfoPanel } from './GroupInfoPanel'
 import { format, isSameDay } from 'date-fns'
 import { it } from 'date-fns/locale'
-import { createGroupGiftWraps, buildAndPublishGroupEvent } from '../../lib/nostr/nip17Group'
+import { createGroupGiftWraps, buildAndPublishGroupEvent, encodeGroupFileContent } from '../../lib/nostr/nip17Group'
 import { fetchAndStoreProfile } from '../../lib/nostr/profile'
 import { getMessagesByConversation, saveMessage, getCurrentGroupKey } from '../../lib/db/database'
 import type { NostrClient } from '../../lib/nostr/client'
 import type { DecryptedMessage } from '../../types/nostr'
 import type { LoginMethod } from '../../lib/nostr/nip17Group'
+import type { FileMeta } from '../../lib/nostr/nip17'
 
 interface Props {
   groupId: string
@@ -182,6 +183,62 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
     }
   }
 
+  // Media E2EE di gruppo. Tipo A: rumor kind:15 per ogni membro (chiave nei tag
+  // cifrati del rumor). Tipo B: envelope { url, file } dentro il content cifrato
+  // del kind:1060 (i tag del 1060 sono pubblici, la chiave non può starci). In
+  // entrambi i casi su NIP-96 finisce solo ciphertext.
+  const handleSendMedia = async (
+    mediaUrl: string,
+    mediaType: 'image' | 'audio' | 'video' | 'file',
+    meta?: FileMeta
+  ) => {
+    if (!publicKey || !group) return
+    setSendError(null)
+    const now = Math.floor(Date.now() / 1000)
+    const mediaFields: Partial<DecryptedMessage> = {
+      mediaUrl, mediaType,
+      mediaKey: meta?.decryptionKey,
+      mediaNonce: meta?.decryptionNonce,
+      mediaHash: meta?.hash,
+      mediaMime: meta?.fileType,
+    }
+    try {
+      if (group.groupType === 'small') {
+        const memberPubkeys = group.members.map(m => m.pubkey)
+        const { wraps, rumorId } = await createGroupGiftWraps(
+          mediaUrl, groupId, memberPubkeys, publicKey, loginMethod, undefined, meta
+        )
+        const msg: DecryptedMessage = {
+          id: rumorId, conversationId: groupId, groupId, senderPubkey: publicKey,
+          content: '', ...mediaFields, createdAt: now, isOwn: true, rumorId
+        }
+        await saveMessage(msg)
+        addGroupMessage(msg)
+        upsertGroupConversation(msg)
+        await Promise.all(wraps.map(w => nostrClient?.publish(w)))
+      } else {
+        const key = groupKey ?? await getCurrentGroupKey(groupId)
+        if (!key) throw new Error('Nessuna group key disponibile')
+        if (!meta) throw new Error('Media non cifrato')
+        const envelope = encodeGroupFileContent(mediaUrl, meta)
+        const event = await buildAndPublishGroupEvent(envelope, groupId, key.keyHex, loginMethod, key.keyVersion)
+        const msg: DecryptedMessage = {
+          id: event.id ?? crypto.randomUUID(), conversationId: groupId, groupId,
+          senderPubkey: publicKey, content: '', ...mediaFields, createdAt: now, isOwn: true
+        }
+        await saveMessage(msg)
+        addGroupMessage(msg)
+        upsertGroupConversation(msg)
+        nostrClient?.publishGroupEvent(event as any)?.catch(err => { // eslint-disable-line
+          console.warn('[GroupChatWindow] publish media kind:1060 fallita:', err)
+          setSendError('Invio ai relay non riuscito, riprova')
+        })
+      }
+    } catch (e) {
+      setSendError(e instanceof Error ? e.message : 'Invio media fallito')
+    }
+  }
+
   if (!group) {
     return (
       <div className="flex-1 flex items-center justify-center text-gray-400 dark:text-gray-600">
@@ -285,7 +342,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
         </div>
       )}
 
-      <MessageInput onSend={handleSend} />
+      <MessageInput onSend={handleSend} onSendMedia={handleSendMedia} encryptMedia />
 
       {showInfo && (
         <GroupInfoPanel groupId={groupId} onClose={() => setShowInfo(false)} nostrClient={nostrClient} />

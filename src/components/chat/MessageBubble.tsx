@@ -3,6 +3,7 @@ import { format } from 'date-fns'
 import { it } from 'date-fns/locale'
 import type { DecryptedMessage } from '../../types/nostr'
 import { parseGeoUri } from '../../lib/geo/geohash'
+import { decryptMediaToObjectUrl } from '../../lib/media/mediaCrypto'
 import { LocationCard } from './LocationCard'
 
 const MarkdownMessage = lazy(() => import('./MarkdownMessage'))
@@ -68,7 +69,7 @@ function InlineImage({ src, alt }: { src?: string; alt?: string }) {
 }
 
 export function MessageBubble({ message, replyToSenderLabel, onForward, onDelete, onReply }: Props) {
-  const { content, createdAt, isOwn, mediaUrl, mediaType, id } = message
+  const { content, createdAt, isOwn, mediaUrl, mediaType, id, mediaKey, mediaNonce, mediaHash, mediaMime } = message
   const time = format(createdAt * 1000, 'HH:mm', { locale: it })
 
   const [menuPos, setMenuPos] = useState<{ x: number; y: number } | null>(null)
@@ -153,7 +154,31 @@ export function MessageBubble({ message, replyToSenderLabel, onForward, onDelete
   const menuHeight = menuItemCount * 44 + 16
 
   // Valida mediaUrl prima di renderizzare elementi media
-  const safeMediaUrl = isSafeUrl(mediaUrl) ? mediaUrl : null
+  const remoteMediaUrl = isSafeUrl(mediaUrl) ? mediaUrl : null
+
+  // Media E2EE (kind:15): il file remoto è ciphertext. Al consenso dell'utente
+  // (o subito per i propri messaggi) lo scarichiamo, verifichiamo lo SHA-256
+  // contro il tag "x" e lo decifriamo in un object URL locale. I renderer
+  // sottostanti (<img>/<audio>/<video>/<a>) ricevono il blob: URL decifrato.
+  const isEncryptedMedia = Boolean(remoteMediaUrl && mediaKey && mediaNonce)
+  const [decryptedUrl, setDecryptedUrl] = useState<string | null>(null)
+  const [mediaError, setMediaError] = useState<string | null>(null)
+  useEffect(() => {
+    if (!isEncryptedMedia || !mediaConsented || decryptedUrl) return
+    let cancelled = false
+    decryptMediaToObjectUrl(remoteMediaUrl!, mediaKey!, mediaNonce!, mediaHash ?? '', mediaMime ?? '')
+      .then(url => { if (!cancelled) setDecryptedUrl(url) })
+      .catch(e => {
+        if (!cancelled) setMediaError(e instanceof Error ? e.message : 'Decrittazione media fallita')
+      })
+    return () => { cancelled = true }
+  }, [isEncryptedMedia, mediaConsented, decryptedUrl, remoteMediaUrl, mediaKey, mediaNonce, mediaHash, mediaMime])
+
+  // URL effettivo per il rendering: blob decifrato per i media E2EE (null finché
+  // il decrypt non è pronto → resta visibile il bottone/spinner), URL remoto per
+  // i media legacy in chiaro.
+  const safeMediaUrl = isEncryptedMedia ? decryptedUrl : remoteMediaUrl
+  const mediaPending = isEncryptedMedia && mediaConsented && !decryptedUrl && !mediaError
 
   // components deve essere stabile (useMemo) per evitare che ReactMarkdown
   // smontimRemontare InlineImage ad ogni re-render, perdendone lo state `loaded`.
@@ -261,6 +286,27 @@ export function MessageBubble({ message, replyToSenderLabel, onForward, onDelete
                 }`}>{message.replyToContent}</p>
               </div>
             </div>
+          )}
+
+          {/* Media E2EE: stato decrypt / errore integrità */}
+          {mediaError && (
+            <span className="block text-xs italic text-red-500 dark:text-red-400 mb-2">
+              ⚠️ {mediaError}
+            </span>
+          )}
+          {mediaPending && (
+            <span className="block text-xs italic text-gray-400 dark:text-gray-500 mb-2 animate-pulse">
+              🔐 Decifro l'allegato…
+            </span>
+          )}
+          {/* Consenso per media E2EE non ancora decifrati (messaggi ricevuti) */}
+          {isEncryptedMedia && !mediaConsented && (
+            <button
+              onClick={() => setMediaConsented(true)}
+              className="inline-flex items-center gap-1 text-xs text-purple-500 dark:text-purple-400 underline underline-offset-2 hover:text-purple-700 dark:hover:text-purple-300 transition-colors mb-2"
+            >
+              🔐 {mediaType === 'image' ? 'Carica immagine' : mediaType === 'audio' ? 'Carica audio' : mediaType === 'video' ? 'Carica video' : 'Scarica allegato'} (cifrato)
+            </button>
           )}
 
           {/* Immagine media (da upload NIP-96) */}

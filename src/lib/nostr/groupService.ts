@@ -207,16 +207,19 @@ export async function rotateGroupKey(params: {
   return _rotateKey({ group, publicKey, loginMethod, nostrClient })
 }
 
-export function generateInviteLink(group: Group, groupKey?: GroupKey): string {
+export function generateInviteLink(group: Group): string {
   const adminPubkey = group.members.find(m => m.role === 'admin')?.pubkey
   const namePart = `&name=${encodeURIComponent(group.name)}`
   const adminPart = adminPubkey ? `&admin=${adminPubkey}` : ''
   // HashRouter: la rotta sta dopo il '#' → /#/group/join?... (vedi main.tsx).
-  const base = `${window.location.origin}/#/group/join?id=${group.groupId}${namePart}${adminPart}`
-  if (group.access === 'open' && group.groupType === 'large' && groupKey?.keyHex) {
-    return `${base}&key=${groupKey.keyHex}`
-  }
-  return base
+  //
+  // Fix privacy: la group key NON viaggia più nel link (&key=...). Un URL finisce
+  // in cronologia browser (spesso sincronizzata su cloud), screenshot, preview
+  // delle app di condivisione: chiunque lo veda leggeva TUTTI i messaggi del
+  // gruppo. Ora anche i gruppi "open" passano dal flusso join_request → l'admin
+  // approva e la chiave arriva in un gift wrap NIP-17 cifrato per il nuovo
+  // membro. GroupJoinPage resta compatibile con i vecchi link contenenti &key.
+  return `${window.location.origin}/#/group/join?id=${group.groupId}${namePart}${adminPart}`
 }
 
 // --- Helpers privati ---

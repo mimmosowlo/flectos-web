@@ -2,6 +2,8 @@ import { useState, useRef, useEffect } from 'react'
 import { VoiceRecorder } from './VoiceRecorder'
 import { LocationShareModal } from './LocationShareModal'
 import { uploadFileAny } from '../../lib/nostr/nip96'
+import { encryptFileForUpload } from '../../lib/media/mediaCrypto'
+import type { FileMeta } from '../../lib/nostr/nip17'
 import { useAuthStore } from '../../store/authStore'
 import { isRemoteLogin } from '../../lib/nostr/remoteSigner'
 import { useSettingsStore } from '../../store/settingsStore'
@@ -18,7 +20,12 @@ function getMediaType(file: File): 'image' | 'audio' | 'video' | 'file' {
 
 interface Props {
   onSend: (text: string) => void
-  onSendMedia?: (url: string, mediaType: 'image' | 'audio' | 'video' | 'file') => void
+  /** `meta` presente = file cifrato E2E prima dell'upload (kind:15). */
+  onSendMedia?: (url: string, mediaType: 'image' | 'audio' | 'video' | 'file', meta?: FileMeta) => void
+  /** true (DM): il file viene cifrato AES-GCM PRIMA dell'upload NIP-96;
+   *  il server vede solo ciphertext. false/assente (gruppi legacy): upload in
+   *  chiaro come prima — i destinatari di gruppo non ricevono la chiave. */
+  encryptMedia?: boolean
   /** Invio posizione: content = etichetta + geo: URI (già troncato alla precisione). */
   onSendLocation?: (content: string) => void
   disabled?: boolean
@@ -28,7 +35,7 @@ interface Props {
   onCancelReply?: () => void
 }
 
-export function MessageInput({ onSend, onSendMedia, onSendLocation, disabled, storageKey, replyTo, replyToSenderLabel, onCancelReply }: Props) {
+export function MessageInput({ onSend, onSendMedia, onSendLocation, disabled, storageKey, replyTo, replyToSenderLabel, onCancelReply, encryptMedia }: Props) {
   const { hasKey, loginMethod } = useAuthStore()
   const { uploadServer } = useSettingsStore()
   const [text, setText] = useState(() =>
@@ -93,12 +100,20 @@ export function MessageInput({ onSend, onSendMedia, onSendLocation, disabled, st
     setUploading(true)
     setUploadError(null)
     try {
-      const url = await uploadFileAny(file, uploadServer, loginMethod)
       const mediaType = getMediaType(file)
-      if (onSendMedia) {
-        onSendMedia(url, mediaType)
+      if (encryptMedia && onSendMedia) {
+        // Media E2EE: cifra il file, carica SOLO il ciphertext; chiave/nonce/hash
+        // viaggeranno nei tag del rumor kind:15 (cifrato), mai al server.
+        const { encryptedFile, meta } = await encryptFileForUpload(file)
+        const url = await uploadFileAny(encryptedFile, uploadServer, loginMethod)
+        onSendMedia(url, mediaType, meta)
       } else {
-        onSend(url)
+        const url = await uploadFileAny(file, uploadServer, loginMethod)
+        if (onSendMedia) {
+          onSendMedia(url, mediaType)
+        } else {
+          onSend(url)
+        }
       }
     } catch (e) {
       const label = getMediaType(file) === 'audio' ? 'audio' : 'allegato'
