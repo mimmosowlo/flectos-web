@@ -85,11 +85,12 @@ The output in `dist/` is a static site — serve it with any web server
 
 Flectos implements the following Nostr Improvement Proposals:
 
-| NIP    | Purpose                               |
-|--------|---------------------------------------|
-| NIP-01 | Base protocol, profiles, event kinds  |
-| NIP-17 | Sealed-sender private direct messages |
-| NIP-05 | DNS-based identity verification       |
+| NIP    | Purpose                                              |
+|--------|------------------------------------------------------|
+| NIP-01 | Base protocol, profiles, event kinds                 |
+| NIP-17 | Sealed-sender private direct messages                |
+| NIP-17 | kind:15 — end-to-end encrypted file messages (media) |
+| NIP-05 | DNS-based identity verification                      |
 
 ---
 
