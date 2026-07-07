@@ -9,7 +9,8 @@ import { useNotificationStore } from '../../store/notificationStore'
 import { NostrClient } from '../../lib/nostr/client'
 import { unwrapGiftWrapAny, createGiftWrapsAny } from '../../lib/nostr/nip17'
 import { getSigner, isRemoteLogin } from '../../lib/nostr/remoteSigner'
-import { decryptGroupMessage } from '../../lib/nostr/nip17Group'
+import { decryptGroupMessage, parseGroupContent } from '../../lib/nostr/nip17Group'
+import { addMember } from '../../lib/nostr/groupService'
 import { RelayMonitor } from '../../lib/nostr/relayMonitor'
 import {
   saveMessage, getLatestMessagePerConversation, getMessageById,
@@ -33,9 +34,19 @@ import { InstallBanner } from '../ui/InstallBanner'
 import { NotificationBanner } from '../ui/NotificationBanner'
 import { useNotifications } from '../../hooks/useNotifications'
 import { useProfileStore } from '../../store/profileStore'
+import { useNicknameStore } from '../../store/nicknameStore'
+import { resolveDisplayName } from '../../lib/displayName'
 import logoSvg from '../../assets/logo.svg'
 import type { Event } from 'nostr-tools'
 import type { DecryptedMessage, GroupMember, GroupRole } from '../../types/nostr'
+
+// MIME → categoria di rendering della bolla (stessa logica di MessageInput).
+function mediaTypeFromMime(mime: string): 'image' | 'audio' | 'video' | 'file' {
+  if (mime.startsWith('image/')) return 'image'
+  if (mime.startsWith('audio/')) return 'audio'
+  if (mime.startsWith('video/')) return 'video'
+  return 'file'
+}
 
 export function ChatLayout() {
   const { publicKey, hasKey, loginMethod, needsPrivateKey } = useAuthStore()
@@ -153,12 +164,26 @@ export function ChatLayout() {
           }
           if (content == null) throw new Error('nessuna versione di chiave decifra l\'evento')
           const isOwn = event.pubkey === publicKey
+          // Il content decifrato è testo semplice oppure l'envelope media
+          // { url, file } (Tipo B): parseGroupContent li distingue.
+          const parsed = parseGroupContent(content)
+          const mediaFields: Partial<DecryptedMessage> = parsed.file
+            ? {
+                mediaUrl: parsed.url,
+                mediaType: mediaTypeFromMime(parsed.file.fileType),
+                mediaKey: parsed.file.decryptionKey,
+                mediaNonce: parsed.file.decryptionNonce,
+                mediaHash: parsed.file.hash,
+                mediaMime: parsed.file.fileType,
+              }
+            : {}
           const msg: DecryptedMessage = {
             id: event.id,
             conversationId: groupId,
             groupId,
             senderPubkey: event.pubkey,
-            content,
+            content: parsed.text,
+            ...mediaFields,
             createdAt: event.created_at,
             isOwn
           }
@@ -168,11 +193,12 @@ export function ChatLayout() {
           if (notificationsEnabled && !isOwn && !document.hasFocus()) {
             const grp = useGroupStore.getState().groups.find(g => g.groupId === groupId)
             const profile = useProfileStore.getState().getProfile(event.pubkey)
-            const senderName = profile?.display_name || profile?.name || shortPubkey(event.pubkey)
+            const senderName = resolveDisplayName(useNicknameStore.getState().getNickname(event.pubkey), profile, event.pubkey)
+            const preview = parsed.file ? '📎 Allegato' : parsed.text
             showMessageNotification({
               senderPubkey: event.pubkey,
               displayName: grp?.name ?? groupId.slice(0, 8),
-              messagePreview: `${senderName}: ${content}`,
+              messagePreview: `${senderName}: ${preview}`,
               conversationId: groupId
             })
           }
@@ -272,9 +298,23 @@ export function ChatLayout() {
       if (cached?.rumorId) return
 
       console.debug('[onEvent] tentativo unwrap — event.id:', event.id.slice(0, 8))
-      const { content, senderPubkey, createdAt, rumorId, replyToId, groupId } =
+      const { content, senderPubkey, createdAt, rumorId, replyToId, groupId, recipientPubkey, file } =
         await unwrapGiftWrapAny(event, loginMethod ?? 'generated')
       console.debug('[onEvent] unwrap ok — sender:', senderPubkey.slice(0, 8), 'group:', groupId ?? 'DM')
+
+      // Rumor kind:15 (file cifrato): l'URL del ciphertext è nel content,
+      // chiave/nonce/hash/MIME nei tag del rumor → campi media del messaggio.
+      const mediaFields: Partial<DecryptedMessage> = file
+        ? {
+            mediaUrl: content,
+            mediaType: mediaTypeFromMime(file.fileType),
+            mediaKey: file.decryptionKey,
+            mediaNonce: file.decryptionNonce,
+            mediaHash: file.hash,
+            mediaMime: file.fileType,
+          }
+        : {}
+      const textContent = file ? '' : content
 
       // Messaggio di gruppo Tipo A
       if (groupId) {
@@ -291,7 +331,8 @@ export function ChatLayout() {
           conversationId: groupId,
           groupId,
           senderPubkey,
-          content,
+          content: textContent,
+          ...mediaFields,
           createdAt,
           isOwn,
           rumorId: rumorId || undefined,
@@ -303,11 +344,11 @@ export function ChatLayout() {
         if (notificationsEnabled && !isOwn && !document.hasFocus()) {
           const grp = useGroupStore.getState().groups.find(g => g.groupId === groupId)
           const profile = useProfileStore.getState().getProfile(senderPubkey)
-          const senderName = profile?.display_name || profile?.name || shortPubkey(senderPubkey)
+          const senderName = resolveDisplayName(useNicknameStore.getState().getNickname(senderPubkey), profile, senderPubkey)
           showMessageNotification({
             senderPubkey,
             displayName: grp?.name ?? groupId.slice(0, 8),
-            messagePreview: `${senderName}: ${content}`,
+            messagePreview: `${senderName}: ${file ? 'Allegato' : content}`,
             conversationId: groupId
           })
         }
@@ -317,6 +358,7 @@ export function ChatLayout() {
       // Payload speciali distribuiti via DM NIP-17: group_key e group_invite.
       // Questi non hanno tag ["g"] nel rumor, quindi groupId è undefined qui.
       try {
+        if (file) throw new Error('skip') // kind:15 = file, mai payload di controllo
         const payload = JSON.parse(content)
         if (
           payload.type === 'group_key' &&
@@ -338,7 +380,8 @@ export function ChatLayout() {
               groupId: payload.groupId,
               name: payload.groupName ?? payload.groupId.slice(0, 8),
               groupType: 'large' as const,
-              access: 'closed' as const,
+              // Accesso reale dal payload (retrocompat: invito vecchio senza campo → 'closed').
+              access: payload.access === 'open' ? 'open' as const : 'closed' as const,
               myRole: 'member' as const,
               createdAt: now, lastMessageAt: now, unreadCount: 0
             }
@@ -403,7 +446,8 @@ export function ChatLayout() {
               name: payload.groupName,
               picture: typeof incomingPicture === 'string' ? incomingPicture : undefined,
               groupType: 'small' as const,
-              access: 'closed' as const,
+              // Accesso reale dal payload (retrocompat: invito vecchio senza campo → 'closed').
+              access: payload.access === 'open' ? 'open' as const : 'closed' as const,
               myRole,
               createdAt: now, lastMessageAt: now, unreadCount: 0
             }
@@ -435,14 +479,43 @@ export function ChatLayout() {
         ) {
           const group = useGroupStore.getState().groups.find(g => g.groupId === payload.groupId)
           if (group?.myRole === 'admin') {
-            addJoinRequest(payload.groupId, senderPubkey, createdAt)
-            if (notificationsEnabled && !document.hasFocus()) {
-              showMessageNotification({
-                senderPubkey,
-                displayName: group.name,
-                messagePreview: `Richiesta di accesso da ${shortPubkey(senderPubkey)}`,
-                conversationId: payload.groupId
-              })
+            const alreadyMember = group.members.some(m => m.pubkey === senderPubkey)
+            if (alreadyMember) return  // richiesta duplicata / eco relay
+            if (group.access === 'open' && clientRef.current) {
+              // Gruppo APERTO: approvazione automatica, senza intervento dell'admin.
+              // addMember consegna al richiedente la group key (Tipo B) o l'invito
+              // con la lista membri (Tipo A) in un gift wrap NIP-17 cifrato, così
+              // l'apertura del gruppo resta istantanea anche senza la key nel link.
+              try {
+                const currentGroupKey = group.groupType === 'large'
+                  ? (await getCurrentGroupKey(group.groupId)) ?? undefined
+                  : undefined
+                await addMember({
+                  group, newPubkey: senderPubkey, publicKey,
+                  loginMethod: loginMethod ?? 'generated',
+                  nostrClient: clientRef.current, currentGroupKey
+                })
+                updateGroup({
+                  groupId: group.groupId,
+                  members: [...group.members, { pubkey: senderPubkey, role: 'member' as const }]
+                })
+              } catch (e) {
+                // Se l'auto-approvazione fallisce (es. key non disponibile), ricadi
+                // sulla coda manuale invece di perdere la richiesta.
+                console.warn('[join_request] auto-approvazione gruppo aperto fallita:', e)
+                addJoinRequest(payload.groupId, senderPubkey, createdAt)
+              }
+            } else {
+              // Gruppo CHIUSO: coda di approvazione manuale (GroupInfoPanel).
+              addJoinRequest(payload.groupId, senderPubkey, createdAt)
+              if (notificationsEnabled && !document.hasFocus()) {
+                showMessageNotification({
+                  senderPubkey,
+                  displayName: group.name,
+                  messagePreview: `Richiesta di accesso da ${shortPubkey(senderPubkey)}`,
+                  conversationId: payload.groupId
+                })
+              }
             }
           }
           return
@@ -451,8 +524,12 @@ export function ChatLayout() {
 
       // DM normale
       const isOwn = senderPubkey === publicKey
+      // Self-copy: il destinatario reale arriva dal tag "p" DEL RUMOR (cifrato),
+      // estratto in unwrap. Il fallback sul vecchio tag esterno "intended" serve
+      // solo per gli eventi storici pre-fix già pubblicati sui relay — i nuovi
+      // wrap non lo contengono più (era un leak di metadata in chiaro).
       const conversationId = isOwn
-        ? (event.tags.find(t => t[0] === 'intended')?.[1] ?? senderPubkey)
+        ? (recipientPubkey ?? event.tags.find(t => t[0] === 'intended')?.[1] ?? senderPubkey)
         : senderPubkey
 
       let replyToContent: string | undefined
@@ -471,7 +548,8 @@ export function ChatLayout() {
         id: event.id,
         conversationId,
         senderPubkey,
-        content,
+        content: textContent,
+        ...mediaFields,
         createdAt,
         isOwn,
         rumorId: rumorId || undefined,
@@ -498,11 +576,11 @@ export function ChatLayout() {
 
       if (notificationsEnabled && !isOwn && !document.hasFocus()) {
         const profile = useProfileStore.getState().getProfile(senderPubkey)
-        const displayName = profile?.display_name || profile?.name || shortPubkey(senderPubkey)
+        const displayName = resolveDisplayName(useNicknameStore.getState().getNickname(senderPubkey), profile, senderPubkey)
         showMessageNotification({
           senderPubkey,
           displayName,
-          messagePreview: content,
+          messagePreview: file ? 'Allegato' : content,
           conversationId,
         })
       }

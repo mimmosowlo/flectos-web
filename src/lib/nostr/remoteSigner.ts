@@ -61,11 +61,12 @@ const STORAGE_KEY = 'flectos-nip46'
 const NOSTRCONNECT_RELAYS = ['wss://relay.nsec.app']
 // Permessi richiesti al signer: NIP-44 + firma dei kind usati da flectos
 // (1059 gift wrap, 13 seal, 1060 gruppo Tipo B, 10050 relay list, 27235 HTTP
-// auth NIP-96, 22242 AUTH relay NIP-42).
+// auth NIP-96, 22242 AUTH relay NIP-42, 24242 auth upload Blossom media E2EE).
 const PERMS = [
   'nip44_encrypt', 'nip44_decrypt',
   'sign_event:1059', 'sign_event:13', 'sign_event:1060',
   'sign_event:10050', 'sign_event:27235', 'sign_event:22242',
+  'sign_event:24242',
 ]
 
 let activeBunker: BunkerSigner | null = null

@@ -63,7 +63,7 @@ export async function createGroup(params: {
 
     if (nostrClient) {
       const keyPayload = JSON.stringify({
-        type: 'group_key', groupId, keyHex, keyVersion: 1, groupName: name.trim()
+        type: 'group_key', groupId, keyHex, keyVersion: 1, groupName: name.trim(), access
       })
       for (const recipient of memberPubkeys) {
         const { toRecipient, toSelf } = await createGiftWrapsAny(keyPayload, publicKey, recipient, loginMethod)
@@ -80,7 +80,7 @@ export async function createGroup(params: {
       // non riesce a scrivergli. Senza `members` il ricevente conosceva solo
       // [creatore, sé] e i suoi messaggi non arrivavano agli altri.
       const invitePayload = JSON.stringify({
-        type: 'group_invite', groupId, groupName: name.trim(), picture,
+        type: 'group_invite', groupId, groupName: name.trim(), picture, access,
         members: members.map(m => ({ pubkey: m.pubkey, role: m.role }))
       })
       for (const recipient of memberPubkeys) {
@@ -116,7 +116,8 @@ export async function addMember(params: {
       groupId: group.groupId,
       keyHex: currentGroupKey.keyHex,
       keyVersion: currentGroupKey.keyVersion,
-      groupName: group.name
+      groupName: group.name,
+      access: group.access
     })
     const { toRecipient, toSelf } = await createGiftWrapsAny(keyPayload, publicKey, newPubkey, loginMethod)
     await nostrClient.publish(toRecipient)
@@ -133,7 +134,7 @@ export async function addMember(params: {
     const fullMembers = [...memberMap].map(([pubkey, role]) => ({ pubkey, role }))
     const invitePayload = JSON.stringify({
       type: 'group_invite', groupId: group.groupId, groupName: group.name,
-      picture: group.picture, members: fullMembers
+      picture: group.picture, access: group.access, members: fullMembers
     })
     const recipients = [...new Set([...fullMembers.map(m => m.pubkey), publicKey])]
     for (const recipient of recipients) {
@@ -207,16 +208,19 @@ export async function rotateGroupKey(params: {
   return _rotateKey({ group, publicKey, loginMethod, nostrClient })
 }
 
-export function generateInviteLink(group: Group, groupKey?: GroupKey): string {
+export function generateInviteLink(group: Group): string {
   const adminPubkey = group.members.find(m => m.role === 'admin')?.pubkey
   const namePart = `&name=${encodeURIComponent(group.name)}`
   const adminPart = adminPubkey ? `&admin=${adminPubkey}` : ''
   // HashRouter: la rotta sta dopo il '#' → /#/group/join?... (vedi main.tsx).
-  const base = `${window.location.origin}/#/group/join?id=${group.groupId}${namePart}${adminPart}`
-  if (group.access === 'open' && group.groupType === 'large' && groupKey?.keyHex) {
-    return `${base}&key=${groupKey.keyHex}`
-  }
-  return base
+  //
+  // Fix privacy: la group key NON viaggia più nel link (&key=...). Un URL finisce
+  // in cronologia browser (spesso sincronizzata su cloud), screenshot, preview
+  // delle app di condivisione: chiunque lo veda leggeva TUTTI i messaggi del
+  // gruppo. Ora anche i gruppi "open" passano dal flusso join_request → l'admin
+  // approva e la chiave arriva in un gift wrap NIP-17 cifrato per il nuovo
+  // membro. GroupJoinPage resta compatibile con i vecchi link contenenti &key.
+  return `${window.location.origin}/#/group/join?id=${group.groupId}${namePart}${adminPart}`
 }
 
 // --- Helpers privati ---

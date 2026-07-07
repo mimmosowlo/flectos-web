@@ -1,6 +1,8 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { searchMessages } from '../../lib/db/database'
 import { useProfileStore } from '../../store/profileStore'
+import { useNicknameStore } from '../../store/nicknameStore'
+import { resolveDisplayName } from '../../lib/displayName'
 import { useGroupStore } from '../../store/groupStore'
 import { Avatar } from '../ui/Avatar'
 import { formatDistanceToNow } from 'date-fns'
@@ -54,6 +56,7 @@ export function SearchPanel({ onSelectResult, onSelectGroup, onClose }: Props) {
   const inputRef = useRef<HTMLInputElement>(null)
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const profiles = useProfileStore((s) => s.profiles)
+  const getNickname = useNicknameStore((s) => s.getNickname)
   const groups = useGroupStore((s) => s.groups)
 
   useEffect(() => {
@@ -107,11 +110,8 @@ export function SearchPanel({ onSelectResult, onSelectGroup, onClose }: Props) {
 
   const grouped = groupByConversation(results)
 
-  const getDmDisplayName = (pubkey: string) => {
-    const p = profiles[pubkey]
-    if (!p) return `${pubkey.slice(0, 8)}…${pubkey.slice(-4)}`
-    return p.display_name || p.name || `${pubkey.slice(0, 8)}…${pubkey.slice(-4)}`
-  }
+  const getDmDisplayName = (pubkey: string) =>
+    resolveDisplayName(getNickname(pubkey), profiles[pubkey], pubkey)
 
   const getGroupDisplayName = (groupId: string) => {
     const g = groups.find(gr => gr.groupId === groupId)

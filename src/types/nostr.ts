@@ -18,6 +18,11 @@ export interface DecryptedMessage {
   content: string
   mediaUrl?: string
   mediaType?: 'image' | 'audio' | 'video' | 'file'
+  // --- Media E2EE (NIP-17 kind:15): presenti solo se il file è cifrato ---
+  mediaKey?: string        // AES-GCM key hex (monouso per file) — cifrata at-rest
+  mediaNonce?: string      // AES-GCM nonce hex — cifrato at-rest
+  mediaHash?: string       // SHA-256 hex del ciphertext (tag "x", verifica integrità)
+  mediaMime?: string       // MIME del file originale (tag "file-type")
   createdAt: number        // unix timestamp
   isOwn: boolean
   rumorId?: string         // id del kind:14 rumor — uguale per mittente e destinatario, usato per i tag "e" di reply

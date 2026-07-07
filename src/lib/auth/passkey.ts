@@ -225,18 +225,42 @@ export async function deletePasskeyBackup(privkeyHex: string): Promise<void> {
   try {
     const relays = useRelayStore.getState().relays
     if (relays.length === 0) return
-    const evt = finalizeEvent(
+    const sk = hexToBytes(privkeyHex)
+    // 1) Tombstone: il kind:30078 è replaceable → un evento vuoto con lo stesso
+    //    d-tag sostituisce il blob cifrato sui relay che rispettano NIP-33.
+    const tombstone = finalizeEvent(
       {
         kind: BACKUP_KIND,
         created_at: Math.floor(Date.now() / 1000),
         tags: [['d', BACKUP_DTAG]],
         content: '', // tombstone: sostituisce il blob cifrato precedente
       },
-      hexToBytes(privkeyHex)
+      sk
+    )
+    // 2) NIP-09 (kind:5): richiesta esplicita di CANCELLAZIONE. Il tombstone
+    //    sostituisce, ma alcuni relay conservano le versioni precedenti dei
+    //    replaceable: il delete request chiede di eliminarle davvero. Il tag "a"
+    //    indirizza l'evento parametrizzato (kind:pubkey:d-tag), il tag "k" il kind.
+    const pk = getPublicKey(sk)
+    const deleteReq = finalizeEvent(
+      {
+        kind: 5,
+        created_at: Math.floor(Date.now() / 1000),
+        tags: [
+          ['a', `${BACKUP_KIND}:${pk}:${BACKUP_DTAG}`],
+          ['e', tombstone.id],
+          ['k', String(BACKUP_KIND)],
+        ],
+        content: 'Backup passkey revocato',
+      },
+      sk
     )
     const pool = new SimplePool()
     try {
-      await Promise.any(pool.publish(relays, evt))
+      await Promise.any(pool.publish(relays, tombstone))
+      // Best-effort: non tutti i relay onorano NIP-09, ma dove supportato
+      // rimuove anche le versioni storiche del 30078.
+      await Promise.any(pool.publish(relays, deleteReq)).catch(() => {})
     } finally {
       pool.close(relays)
     }

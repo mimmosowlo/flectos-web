@@ -1,0 +1,86 @@
+import { bytesToHex } from '@noble/hashes/utils'
+import { sha256 } from '@noble/hashes/sha256'
+import { getCryptoWorker } from '../crypto/workerClient'
+import { getSigner, isRemoteLogin } from './remoteSigner'
+import type { LoginMethod } from '../../store/authStore'
+
+// Blossom (BUD-01/02): upload di blob OPACHI indirizzati per SHA-256. A differenza
+// dei server NIP-96 — che processano/validano i media e rifiutano l'octet-stream
+// (nostr.build 500, nostrcheck.me 400 "mime not allowed") — Blossom memorizza
+// qualunque byte. È quindi la destinazione corretta per i media E2EE, che sono
+// ciphertext application/octet-stream. Autenticazione: evento kind:24242.
+
+async function sha256Hex(file: File): Promise<string> {
+  const buf = await file.arrayBuffer()
+  return bytesToHex(sha256(new Uint8Array(buf)))
+}
+
+// btoa su JSON ASCII (l'evento ha solo hex/numeri/ASCII): nessun problema di charset.
+function toBase64(obj: object): string {
+  return btoa(JSON.stringify(obj))
+}
+
+// Evento di autorizzazione Blossom (BUD-01): kind:24242 con verb "upload", il tag
+// "x" = SHA-256 del blob (lega il token al file) e una scadenza breve.
+async function buildAuthHeader(xHash: string, loginMethod: LoginMethod): Promise<string> {
+  const template = {
+    kind: 24242,
+    content: 'Upload media cifrato',
+    created_at: Math.floor(Date.now() / 1000),
+    tags: [
+      ['t', 'upload'],
+      ['x', xHash],
+      ['expiration', String(Math.floor(Date.now() / 1000) + 3600)],
+    ],
+  }
+  const event = isRemoteLogin(loginMethod)
+    ? await getSigner(loginMethod).signEvent(template)
+    : await getCryptoWorker().signEvent(template)
+  return `Nostr ${toBase64(event)}`
+}
+
+// Blocca schemi non-https nell'URL restituito (anti-XSS, come per NIP-96).
+function isHttpsUrl(url: unknown): url is string {
+  if (typeof url !== 'string') return false
+  try {
+    return new URL(url).protocol === 'https:'
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Carica un blob su un server Blossom (PUT <server>/upload) e restituisce l'URL
+ * https del blob (content-addressed per SHA-256). Usato per i media E2EE: il file
+ * passato è già ciphertext.
+ */
+export async function uploadBlobBlossom(
+  file: File,
+  server: string,
+  loginMethod: LoginMethod
+): Promise<string> {
+  const xHash = await sha256Hex(file)
+  const authHeader = await buildAuthHeader(xHash, loginMethod)
+  const endpoint = server.replace(/\/+$/, '') + '/upload'
+
+  const res = await fetch(endpoint, {
+    method: 'PUT',
+    headers: {
+      'Authorization': authHeader,
+      'Content-Type': file.type || 'application/octet-stream',
+    },
+    body: file,
+  })
+
+  if (!res.ok) {
+    const body = await res.text().catch(() => '')
+    throw new Error(`Upload Blossom fallito: ${res.status} — ${body.slice(0, 200)}`)
+  }
+
+  // BUD-02: la risposta è un "blob descriptor" { url, sha256, size, type, ... }.
+  const data = await res.json().catch(() => null)
+  if (!isHttpsUrl(data?.url)) {
+    throw new Error(`Risposta Blossom senza URL valido: ${JSON.stringify(data).slice(0, 200)}`)
+  }
+  return data.url
+}

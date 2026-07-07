@@ -1,10 +1,11 @@
 import { useState } from 'react'
-import { nip19 } from 'nostr-tools'
 import { Modal } from '../ui/Modal'
 import { useGroupStore } from '../../store/groupStore'
+import { resolveDisplayName } from '../../lib/displayName'
 import { useAuthStore } from '../../store/authStore'
 import { useLeftGroupsStore } from '../../store/leftGroupsStore'
 import { useProfileStore } from '../../store/profileStore'
+import { useNicknameStore } from '../../store/nicknameStore'
 import { Avatar } from '../ui/Avatar'
 import { deleteGroup } from '../../lib/db/database'
 import {
@@ -29,6 +30,7 @@ export function GroupInfoPanel({ groupId, onClose, nostrClient }: Props) {
   const { groups, activeGroup, setActiveGroup, deleteGroup: deleteGroupStore, updateGroup, groupKeys, setGroupKey, joinRequests, removeJoinRequest } = useGroupStore()
   const { publicKey, loginMethod } = useAuthStore()
   const { getProfile } = useProfileStore()
+  const { getNickname } = useNicknameStore()
 
   const [confirmLeave, setConfirmLeave] = useState(false)
   const [addInput, setAddInput] = useState('')
@@ -86,7 +88,7 @@ export function GroupInfoPanel({ groupId, onClose, nostrClient }: Props) {
   }
 
   const copyInviteLink = () => {
-    const url = generateInviteLink(group, groupKey)
+    const url = generateInviteLink(group)
     navigator.clipboard.writeText(url)
     setCopied(true)
     setTimeout(() => setCopied(false), 2000)
@@ -301,8 +303,7 @@ export function GroupInfoPanel({ groupId, onClose, nostrClient }: Props) {
               {group.members.map(member => {
                 const profile = getProfile(member.pubkey)
                 const isSelf = member.pubkey === publicKey
-                const displayName = profile?.display_name || profile?.name ||
-                  nip19.npubEncode(member.pubkey).slice(0, 12) + '…'
+                const displayName = resolveDisplayName(getNickname(member.pubkey), profile, member.pubkey)
                 const isRemoving = removingPubkey === member.pubkey
                 return (
                   <li key={member.pubkey} className="flex items-center gap-3 py-1.5">
@@ -350,8 +351,7 @@ export function GroupInfoPanel({ groupId, onClose, nostrClient }: Props) {
               <ul className="space-y-1">
                 {pendingRequests.map(req => {
                   const profile = getProfile(req.pubkey)
-                  const displayName = profile?.display_name || profile?.name ||
-                    nip19.npubEncode(req.pubkey).slice(0, 12) + '…'
+                  const displayName = resolveDisplayName(getNickname(req.pubkey), profile, req.pubkey)
                   return (
                     <li key={req.pubkey} className="flex items-center gap-2 py-1.5">
                       <Avatar

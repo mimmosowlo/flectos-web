@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { useChatStore } from '../../store/chatStore'
+import { resolveDisplayName } from '../../lib/displayName'
 import { useGroupStore } from '../../store/groupStore'
 import { useProfileStore } from '../../store/profileStore'
 import { useNicknameStore } from '../../store/nicknameStore'
@@ -97,7 +98,7 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
     ? conversations.filter(conv => {
         const profile = getProfile(conv.contactPubkey)
         const nickname = getNickname(conv.contactPubkey)
-        const name = (nickname || profile?.display_name || profile?.name || '').toLowerCase()
+        const name = resolveDisplayName(nickname, profile, conv.contactPubkey).toLowerCase()
         const npub = nip19.npubEncode(conv.contactPubkey).toLowerCase()
         return name.includes(q) || npub.includes(q)
       })
@@ -261,11 +262,7 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
               {!collapsed.private && filtered.map((conv) => {
           const profile = getProfile(conv.contactPubkey)
           const nickname = getNickname(conv.contactPubkey)
-          const displayName =
-            nickname ||
-            profile?.display_name ||
-            profile?.name ||
-            nip19.npubEncode(conv.contactPubkey).slice(0, 12) + '…'
+          const displayName = resolveDisplayName(nickname, profile, conv.contactPubkey)
           const isActive = activeConversation === conv.contactPubkey
           const hasUnread = conv.unreadCount > 0
           const lastText = showConversationPreview ? (conv.lastMessage?.content ?? '') : ''
