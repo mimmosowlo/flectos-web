@@ -382,8 +382,11 @@ export function MessageBubble({ message, replyToSenderLabel, onForward, onDelete
             </a>
           )}
 
-          {/* URL non valido */}
-          {mediaUrl && !safeMediaUrl && (
+          {/* URL non valido — solo per media legacy in chiaro. Per i media cifrati
+              safeMediaUrl è null anche solo perché non ancora decifrato/consentito:
+              in quel caso lo stato è già mostrato da consenso/spinner/errore sopra,
+              e questo messaggio sarebbe fuorviante. */}
+          {mediaUrl && !safeMediaUrl && !isEncryptedMedia && (
             <span className="block text-xs italic text-gray-400 dark:text-gray-600 mb-2">
               [media rimosso: URL non valido]
             </span>
