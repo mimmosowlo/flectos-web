@@ -230,6 +230,61 @@ export async function listMyNames(loginMethod: LoginMethod): Promise<MyName[]> {
   return ((await res.json()) as MyNamesResult).names
 }
 
+// --- Audit dei reminder inviati (solo admin) --------------------------------
+
+/** Una riga del log dei promemoria di scadenza usciti (vista operatore). */
+export interface ReminderLogEntry {
+  id: number
+  name: string
+  pubkey_hex: string
+  stage: number // soglia: 30 | 7 | 1 (giorni)
+  days_left: number
+  expires_at: number
+  relays_ok: number
+  relays_tried: number
+  sent_at: number
+}
+
+export interface ReminderLogPage {
+  count: number
+  next_before: number | null // cursore per la pagina successiva, o null se finita
+  reminders: ReminderLogEntry[]
+}
+
+/**
+ * Legge il log dei reminder inviati. Firma NIP-98 su GET (body vuoto); il server
+ * ammette solo pubkey in ADMIN_PUBKEYS (403 altrimenti). Lettura idempotente:
+ * non brucia auth event. `before` pagina "più vecchi di" (next_before), `name`
+ * filtra un singolo nome.
+ */
+export async function listReminderLog(params: {
+  loginMethod: LoginMethod
+  name?: string
+  limit?: number
+  before?: number | null
+}): Promise<ReminderLogPage> {
+  const qs = new URLSearchParams()
+  if (params.name) qs.set('name', normalizeName(params.name))
+  if (params.limit) qs.set('limit', String(params.limit))
+  if (params.before != null) qs.set('before', String(params.before))
+  const query = qs.toString()
+  const url = `${location.origin}/api/nip05/reminders-log${query ? `?${query}` : ''}`
+
+  // Il tag `u` firmato include la query: il server confronta solo host+pathname
+  // (ignora la query), quindi la firma resta valida al variare dei filtri.
+  const authEvent = await buildAuthEvent(url, 'GET', EMPTY_PAYLOAD_HASH, params.loginMethod)
+  const authHeader = btoa(JSON.stringify(authEvent))
+
+  const res = await fetch(url, {
+    headers: { Accept: 'application/json', Authorization: `Nostr ${authHeader}` },
+  })
+  if (!res.ok) {
+    const err = (await res.json().catch(() => null)) as ApiError | null
+    throw new Error(err?.message || `Errore ${res.status}`)
+  }
+  return (await res.json()) as ReminderLogPage
+}
+
 export interface RenewResult {
   name: string
   status: 'active' | 'grace'
