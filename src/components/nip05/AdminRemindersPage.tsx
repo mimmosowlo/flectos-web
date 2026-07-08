@@ -1,17 +1,26 @@
-// Pagina operatore: audit dei promemoria di scadenza NIP-05 effettivamente
-// inviati (route /admin/reminders). I reminder partono come DM NIP-17 dal cron
-// SENZA self-copy, quindi l'account di servizio loggato NON li vede nella propria
-// mailbox: questa vista li legge da D1 via /api/nip05/reminders-log.
+// Pagina operatore: audit dei promemoria di scadenza NIP-05. I reminder partono
+// come DM NIP-17 dal cron SENZA self-copy, quindi l'account di servizio NON li
+// vede nella propria mailbox: questa vista li legge da D1 via
+// /api/nip05/reminders-log. Mostra: riepilogo, avvisi IN RITARDO/non consegnati,
+// e lo storico degli inviati/falliti.
 //
-// Gate: l'endpoint ammette solo pubkey in ADMIN_PUBKEYS (403 altrimenti). Qui
-// non replichiamo la lista admin lato client: proviamo a caricare e, se il
-// server risponde 403, mostriamo "accesso negato". Il server resta la verità.
+// Gate: l'endpoint ammette solo pubkey in ADMIN_PUBKEYS (403 altrimenti).
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { nip19 } from 'nostr-tools'
 import { useAuthStore } from '../../store/authStore'
+import { useProfileStore } from '../../store/profileStore'
 import { isRemoteLogin } from '../../lib/nostr/remoteSigner'
-import { listReminderLog, type ReminderLogEntry } from '../../lib/nostr/nip05Register'
+import { resolveDisplayName, shortNpub } from '../../lib/displayName'
+import { NostrClient } from '../../lib/nostr/client'
+import { fetchAndStoreProfile } from '../../lib/nostr/profile'
+import {
+  listReminderLog,
+  type ReminderLogEntry,
+  type PendingReminder,
+  type ReminderStats,
+} from '../../lib/nostr/nip05Register'
 import logoSvg from '../../assets/logo.svg'
 
 const DOMAIN = 'flectos.com'
@@ -27,8 +36,6 @@ function Shell({ children }: { children: React.ReactNode }) {
   )
 }
 
-// Data + ora locali: qui serve l'ora (non solo il giorno) per distinguere invii
-// ravvicinati e ricostruire il timing reale del cron.
 function fmtDateTime(sec: number): string {
   return new Date(sec * 1000).toLocaleString('it-IT', {
     day: '2-digit',
@@ -38,16 +45,73 @@ function fmtDateTime(sec: number): string {
     minute: '2-digit',
   })
 }
-
 function fmtDate(sec: number): string {
   return new Date(sec * 1000).toLocaleDateString('it-IT', { day: '2-digit', month: 'short', year: 'numeric' })
 }
-
-// Colore della soglia: 1 giorno = urgente (rosso), 7 = ambra, 30 = neutro.
+function stageLabel(stage: number): string {
+  return stage === 1 ? '1 giorno' : `${stage} giorni`
+}
 function stageTone(stage: number): string {
   if (stage <= 1) return 'text-red-600 dark:text-red-400'
   if (stage <= 7) return 'text-amber-600 dark:text-amber-400'
   return 'text-gray-500 dark:text-gray-400'
+}
+
+// Nome leggibile del titolare + npub copiabile (mai la hex grezza). Il nome
+// arriva dal profileStore (popolato in background); finché non c'è, npub corta.
+function OwnerCell({ pubkey }: { pubkey: string }) {
+  const profile = useProfileStore((s) => s.profiles[pubkey])
+  const [copied, setCopied] = useState(false)
+  const label = resolveDisplayName(null, profile, pubkey)
+  const npub = useMemo(() => {
+    try {
+      return nip19.npubEncode(pubkey)
+    } catch {
+      return ''
+    }
+  }, [pubkey])
+  const isNameKnown = label !== shortNpub(pubkey)
+
+  return (
+    <div className="min-w-0">
+      {isNameKnown && (
+        <span className="block text-gray-900 dark:text-gray-100 truncate max-w-[10rem]">{label}</span>
+      )}
+      <button
+        type="button"
+        title="Copia npub"
+        onClick={async () => {
+          if (!npub) return
+          try {
+            await navigator.clipboard?.writeText(npub)
+            setCopied(true)
+            setTimeout(() => setCopied(false), 1500)
+          } catch {
+            /* clipboard non disponibile */
+          }
+        }}
+        className="font-mono text-[10px] text-gray-400 dark:text-gray-500 hover:text-purple-500 transition-colors"
+      >
+        {copied ? '✓ copiato' : shortNpub(pubkey)}
+      </button>
+    </div>
+  )
+}
+
+function StatChip({ label, value, tone }: { label: string; value: number; tone: string }) {
+  return (
+    <div className="rounded-xl border border-gray-200 dark:border-amoled-muted bg-gray-50 dark:bg-amoled-elevated px-3 py-2">
+      <div className={`text-lg font-semibold ${tone}`}>{value}</div>
+      <div className="text-[11px] text-gray-500 dark:text-gray-400">{label}</div>
+    </div>
+  )
+}
+
+// Escape di un campo per CSV (RFC 4180): racchiude tra virgolette e raddoppia
+// eventuali virgolette interne.
+function csvCell(v: string | number): string {
+  const s = String(v)
+  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
 }
 
 export function AdminRemindersPage() {
@@ -56,6 +120,8 @@ export function AdminRemindersPage() {
   const canSign = isRemoteLogin(loginMethod ?? 'generated') || hasKey
 
   const [rows, setRows] = useState<ReminderLogEntry[]>([])
+  const [pending, setPending] = useState<PendingReminder[]>([])
+  const [stats, setStats] = useState<ReminderStats | null>(null)
   const [nextBefore, setNextBefore] = useState<number | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -63,9 +129,12 @@ export function AdminRemindersPage() {
   const [nameFilter, setNameFilter] = useState('')
   const [appliedFilter, setAppliedFilter] = useState('')
 
-  // Carica una pagina. `before=null` = prima pagina (rimpiazza), altrimenti
-  // appende (paginazione "carica altri"). `filter` passato esplicito per evitare
-  // la race con lo stato appena settato.
+  // Client Nostr dedicato solo alla risoluzione dei nomi profilo (kind:0). Non
+  // tocca la chat; chiuso allo smontaggio.
+  const clientRef = useRef<NostrClient | null>(null)
+  if (!clientRef.current) clientRef.current = new NostrClient([])
+  useEffect(() => () => clientRef.current?.close(), [])
+
   const load = useCallback(
     async (before: number | null, filter: string) => {
       setLoading(true)
@@ -80,9 +149,12 @@ export function AdminRemindersPage() {
         setForbidden(false)
         setNextBefore(page.next_before)
         setRows((prev) => (before == null ? page.reminders : [...prev, ...page.reminders]))
+        if (before == null) {
+          setPending(page.pending ?? [])
+          setStats(page.stats ?? null)
+        }
       } catch (e) {
         const msg = e instanceof Error ? e.message : 'Caricamento non riuscito.'
-        // 403 dal server = pubkey non in ADMIN_PUBKEYS.
         if (/negato|admin|403|forbidden/i.test(msg)) setForbidden(true)
         else setError(msg)
       } finally {
@@ -92,10 +164,29 @@ export function AdminRemindersPage() {
     [loginMethod],
   )
 
-  // Primo caricamento quando login e chiave sono pronti.
   useEffect(() => {
     if (isAuthenticated && canSign) void load(null, '')
   }, [isAuthenticated, canSign, load])
+
+  // Risolve in background i nomi dei titolari mostrati (log + in ritardo).
+  const { getProfile, isStale } = useProfileStore()
+  useEffect(() => {
+    const client = clientRef.current
+    if (!client) return
+    const pubkeys = new Set<string>()
+    for (const r of rows) pubkeys.add(r.pubkey_hex)
+    for (const p of pending) pubkeys.add(p.pubkey_hex)
+    const signal = { cancelled: false }
+    for (const pk of pubkeys) {
+      if (isStale(pk) || !getProfile(pk)) {
+        fetchAndStoreProfile(client, pk, signal).catch(() => {})
+      }
+    }
+    return () => {
+      signal.cancelled = true
+    }
+    // getProfile/isStale sono stabili (zustand); dipendiamo dai dati mostrati.
+  }, [rows, pending]) // eslint-disable-line react-hooks/exhaustive-deps
 
   function applyFilter() {
     const f = nameFilter.trim().toLowerCase()
@@ -103,6 +194,39 @@ export function AdminRemindersPage() {
     setRows([])
     setNextBefore(null)
     void load(null, f)
+  }
+
+  function exportCsv() {
+    const header = ['nome', 'npub', 'esito', 'soglia_giorni', 'giorni_alla_scadenza', 'inviato', 'scadenza', 'relay_ok', 'relay_tentati', 'tentativi']
+    const lines = rows.map((r) => {
+      let npub = ''
+      try {
+        npub = nip19.npubEncode(r.pubkey_hex)
+      } catch {
+        npub = r.pubkey_hex
+      }
+      return [
+        `${r.name}@${DOMAIN}`,
+        npub,
+        r.outcome === 'sent' ? 'inviato' : 'fallito',
+        r.stage,
+        r.days_left,
+        new Date(r.sent_at * 1000).toISOString(),
+        new Date(r.expires_at * 1000).toISOString(),
+        r.relays_ok,
+        r.relays_tried,
+        r.attempts,
+      ]
+        .map(csvCell)
+        .join(',')
+    })
+    const csv = [header.join(','), ...lines].join('\n')
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `reminder-log-${new Date().toISOString().slice(0, 10)}.csv`
+    a.click()
+    URL.revokeObjectURL(url)
   }
 
   // --- non autenticato ------------------------------------------------------
@@ -130,10 +254,10 @@ export function AdminRemindersPage() {
     <Shell>
       <div className="flex items-center gap-3">
         <img src={logoSvg} alt="Flectos" className="w-8 h-8" />
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           <h1 className="text-lg font-semibold text-gray-900 dark:text-gray-100">Audit reminder NIP-05</h1>
           <p className="text-xs text-gray-500 dark:text-gray-400">
-            Promemoria di scadenza usciti dal servizio. Non visibili nella mailbox (nessuna self-copy).
+            Promemoria di scadenza del servizio. Non visibili nella mailbox (nessuna self-copy).
           </p>
         </div>
       </div>
@@ -147,22 +271,68 @@ export function AdminRemindersPage() {
         </div>
       ) : (
         <>
-          {/* filtro per nome */}
+          {/* riepilogo */}
+          {stats && (
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <StatChip label="Inviati (totale)" value={stats.sent_total} tone="text-gray-900 dark:text-gray-100" />
+              <StatChip label="Ultimi 30 giorni" value={stats.sent_30d} tone="text-gray-900 dark:text-gray-100" />
+              <StatChip label="In ritardo" value={pending.length} tone={pending.length ? 'text-amber-600 dark:text-amber-400' : 'text-gray-400'} />
+              <StatChip label="Falliti" value={stats.failing} tone={stats.failing ? 'text-red-600 dark:text-red-400' : 'text-gray-400'} />
+            </div>
+          )}
+
+          {/* IN RITARDO / non consegnati */}
+          {pending.length > 0 && (
+            <div className="space-y-2">
+              <h2 className="text-sm font-medium text-amber-700 dark:text-amber-400">
+                ⚠️ In ritardo / non ancora consegnati ({pending.length})
+              </h2>
+              <p className="text-[11px] text-gray-400 dark:text-gray-500">
+                Nomi in scadenza il cui avviso dovuto non risulta consegnato. Se una voce resta qui oltre un'ora, il cron non riesce a raggiungere il destinatario (nessun relay OK).
+              </p>
+              <div className="space-y-1.5">
+                {pending.map((p) => (
+                  <div
+                    key={`${p.name}:${p.due_stage}`}
+                    className="rounded-xl border border-amber-200 dark:border-amber-800/40 bg-amber-50 dark:bg-amber-900/15 p-2.5 flex items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <span className="font-mono text-sm text-gray-900 dark:text-gray-100 break-all">
+                        {p.name}@{DOMAIN}
+                      </span>
+                      <OwnerCell pubkey={p.pubkey_hex} />
+                    </div>
+                    <div className="text-right shrink-0">
+                      <div className={`text-xs font-medium ${stageTone(p.due_stage)}`}>
+                        avviso {stageLabel(p.due_stage)}
+                      </div>
+                      <div className="text-[11px] text-gray-500 dark:text-gray-400">scade {fmtDate(p.expires_at)}</div>
+                      {p.attempts > 0 && (
+                        <div className="text-[11px] text-red-600 dark:text-red-400">
+                          {p.attempts} tentativ{p.attempts === 1 ? 'o' : 'i'} falliti
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div className="border-t border-gray-100 dark:border-amoled-muted pt-1" />
+            </div>
+          )}
+
+          {/* filtro + export */}
           <div className="flex items-center gap-2">
             <div className="flex flex-1 items-center rounded-xl border border-gray-200 dark:border-amoled-muted bg-gray-50 dark:bg-amoled-elevated overflow-hidden focus-within:border-purple-500">
               <input
                 value={nameFilter}
                 onChange={(e) => setNameFilter(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && applyFilter()}
-                placeholder="Filtra per nome (es. mario)"
+                placeholder="Filtra per nome"
                 autoCapitalize="none"
                 autoCorrect="off"
                 spellCheck={false}
                 className="min-w-0 flex-1 bg-transparent px-3 py-2 text-sm text-gray-900 dark:text-gray-100 outline-none"
               />
-              <span className="shrink-0 px-3 py-2 text-sm text-gray-400 dark:text-gray-500 font-mono select-none">
-                @{DOMAIN}
-              </span>
             </div>
             <button
               onClick={applyFilter}
@@ -170,6 +340,14 @@ export function AdminRemindersPage() {
               className="px-4 py-2 bg-purple-600 text-white rounded-xl text-sm font-medium hover:bg-purple-700 transition-colors disabled:opacity-50"
             >
               Filtra
+            </button>
+            <button
+              onClick={exportCsv}
+              disabled={rows.length === 0}
+              title="Esporta in CSV le righe caricate"
+              className="px-3 py-2 border border-gray-200 dark:border-amoled-muted rounded-xl text-sm text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-amoled-elevated transition-colors disabled:opacity-40"
+            >
+              ↓ CSV
             </button>
           </div>
 
@@ -179,59 +357,53 @@ export function AdminRemindersPage() {
             </p>
           )}
 
-          {/* stato vuoto */}
           {!loading && rows.length === 0 && !error && (
             <p className="text-sm text-gray-400 dark:text-gray-500 text-center py-6">
               {appliedFilter
-                ? `Nessun reminder inviato per "${appliedFilter}@${DOMAIN}".`
+                ? `Nessun reminder registrato per "${appliedFilter}@${DOMAIN}".`
                 : 'Nessun reminder inviato finora.'}
             </p>
           )}
 
-          {/* tabella */}
+          {/* storico inviati/falliti */}
           {rows.length > 0 && (
             <div className="overflow-x-auto -mx-1">
               <table className="w-full text-left text-sm border-collapse">
                 <thead>
                   <tr className="text-xs text-gray-400 dark:text-gray-500 border-b border-gray-100 dark:border-amoled-muted">
-                    <th className="py-2 pr-3 font-medium">Nome</th>
+                    <th className="py-2 pr-3 font-medium">Nome / titolare</th>
+                    <th className="py-2 pr-3 font-medium">Esito</th>
                     <th className="py-2 pr-3 font-medium">Soglia</th>
-                    <th className="py-2 pr-3 font-medium">Inviato</th>
-                    <th className="py-2 pr-3 font-medium">Scadenza</th>
+                    <th className="py-2 pr-3 font-medium">Aggiornato</th>
                     <th className="py-2 pr-3 font-medium whitespace-nowrap">Relay</th>
                   </tr>
                 </thead>
                 <tbody>
                   {rows.map((r) => (
-                    <tr
-                      key={r.id}
-                      className="border-b border-gray-50 dark:border-amoled-elevated align-top"
-                    >
+                    <tr key={r.id} className="border-b border-gray-50 dark:border-amoled-elevated align-top">
                       <td className="py-2 pr-3">
                         <span className="font-mono text-gray-900 dark:text-gray-100 break-all">
                           {r.name}@{DOMAIN}
                         </span>
-                        <span className="block font-mono text-[10px] text-gray-400 dark:text-gray-500 break-all">
-                          {r.pubkey_hex.slice(0, 16)}…
-                        </span>
+                        <OwnerCell pubkey={r.pubkey_hex} />
+                      </td>
+                      <td className="py-2 pr-3 whitespace-nowrap">
+                        {r.outcome === 'sent' ? (
+                          <span className="text-green-600 dark:text-green-400">✓ inviato</span>
+                        ) : (
+                          <span className="text-red-600 dark:text-red-400">
+                            ✗ fallito{r.attempts > 1 ? ` ×${r.attempts}` : ''}
+                          </span>
+                        )}
                       </td>
                       <td className={`py-2 pr-3 whitespace-nowrap font-medium ${stageTone(r.stage)}`}>
-                        {r.stage === 1 ? '1 giorno' : `${r.stage} giorni`}
+                        {stageLabel(r.stage)}
                       </td>
                       <td className="py-2 pr-3 whitespace-nowrap text-gray-600 dark:text-gray-300">
                         {fmtDateTime(r.sent_at)}
                       </td>
-                      <td className="py-2 pr-3 whitespace-nowrap text-gray-500 dark:text-gray-400">
-                        {fmtDate(r.expires_at)}
-                      </td>
                       <td className="py-2 pr-3 whitespace-nowrap">
-                        <span
-                          className={
-                            r.relays_ok > 0
-                              ? 'text-green-600 dark:text-green-400'
-                              : 'text-red-600 dark:text-red-400'
-                          }
-                        >
+                        <span className={r.relays_ok > 0 ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'}>
                           {r.relays_ok}/{r.relays_tried}
                         </span>
                       </td>
@@ -242,7 +414,6 @@ export function AdminRemindersPage() {
             </div>
           )}
 
-          {/* carica altri / spinner */}
           <div className="flex items-center justify-center pt-1">
             {loading ? (
               <div className="w-6 h-6 rounded-full border-2 border-purple-500 border-t-transparent animate-spin" />
