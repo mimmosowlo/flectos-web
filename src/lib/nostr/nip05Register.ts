@@ -243,12 +243,33 @@ export interface ReminderLogEntry {
   relays_ok: number
   relays_tried: number
   sent_at: number
+  outcome: 'sent' | 'failed'
+  attempts: number
+}
+
+/** Un nome in scadenza il cui reminder dovuto non risulta ancora consegnato. */
+export interface PendingReminder {
+  name: string
+  pubkey_hex: string
+  expires_at: number
+  days_left: number
+  due_stage: number
+  attempts: number // ritentativi falliti (0 = mai tentato / appena entrato in finestra)
+  relays_tried: number
+}
+
+export interface ReminderStats {
+  sent_total: number
+  sent_30d: number
+  failing: number
 }
 
 export interface ReminderLogPage {
   count: number
   next_before: number | null // cursore per la pagina successiva, o null se finita
   reminders: ReminderLogEntry[]
+  pending?: PendingReminder[] // solo alla prima pagina (snapshot globale)
+  stats?: ReminderStats // solo alla prima pagina
 }
 
 /**

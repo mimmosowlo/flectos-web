@@ -13,10 +13,19 @@ import { buildGiftWrap } from './nip17'
 import { publishToRelays } from './relayPublish'
 import { fetchDmRelayList } from './relayQuery'
 
-const DAY = 24 * 60 * 60
-const STAGES = [30, 7, 1] as const // giorni prima della scadenza
+export const DAY = 24 * 60 * 60
+export const STAGES = [30, 7, 1] as const // giorni prima della scadenza
 const SITE = 'https://flectos.com'
 const MAX_PER_RUN = 50
+
+/**
+ * Soglia (in giorni) del reminder DOVUTO per un dato `secsLeft` alla scadenza:
+ * la più urgente già attraversata (la più piccola tra 30/7/1). `undefined` se
+ * mancano più di 30 giorni. Usata sia dall'invio sia dalla vista "in ritardo".
+ */
+export function dueStage(secsLeft: number): number | undefined {
+  return STAGES.filter((s) => secsLeft <= s * DAY).sort((a, b) => a - b)[0]
+}
 
 export interface ReminderSummary {
   reminders_checked: number
@@ -58,8 +67,7 @@ async function sendOne(
   now: number,
 ): Promise<boolean> {
   const secsLeft = (row.expires_at as number) - now
-  // Soglia bersaglio = la più urgente già attraversata (la più piccola).
-  const target = STAGES.filter((s) => secsLeft <= s * DAY).sort((a, b) => a - b)[0]
+  const target = dueStage(secsLeft)
   if (target === undefined) return false
   // Già avvisato a questa soglia (o a una più urgente)? Niente duplicati.
   if (row.reminded_stage !== null && row.reminded_stage <= target) return false
@@ -86,14 +94,22 @@ async function sendOne(
   if (pub.ok === 0 && dmRelays.length) {
     pub = await publishToRelays(fallbackRelays, wrap)
   }
-  if (pub.ok === 0) return false
+  if (pub.ok === 0) {
+    // Nessun relay ha accettato: registra il FALLIMENTO (una riga 'failed' per
+    // name+stage, aggiornata ad ogni ritentativo) SENZA avanzare reminded_stage
+    // → il giro dopo si riprova. Dà all'operatore visibilità sui reminder che
+    // NON arrivano, altrimenti del tutto invisibili.
+    await recordFailure(db, row, target, days, pub.tried, now)
+    return false
+  }
 
-  // Atomico: avanza la soglia di dedup E scrive la riga di audit. Il log è la
-  // sola vista operatore di "cosa è partito" (l'account di servizio non riceve
-  // self-copy dei propri reminder). Solo invii riusciti → il log = ciò che è
-  // uscito davvero; un target fallito si ritenta al giro dopo senza sporcarlo.
+  // Consegnato. Atomico: avanza la soglia di dedup, cancella l'eventuale riga di
+  // fallimento pregressa per questa soglia (ora risolta) e scrive la riga 'sent'.
+  // Il log è la sola vista operatore di "cosa è partito" (il servizio non riceve
+  // self-copy dei propri reminder).
   await db.batch([
     db.prepare('UPDATE names SET reminded_stage=?, updated_at=? WHERE name=?').bind(target, now, row.name),
+    db.prepare("DELETE FROM reminder_log WHERE name=? AND stage=? AND outcome='failed'").bind(row.name, target),
     db
       .prepare(
         'INSERT INTO reminder_log (name, pubkey_hex, stage, days_left, expires_at, relays_ok, relays_tried, sent_at) ' +
@@ -102,6 +118,37 @@ async function sendOne(
       .bind(row.name, row.pubkey_hex, target, days, row.expires_at as number, pub.ok, pub.tried, now),
   ])
   return true
+}
+
+// Registra o aggiorna la riga di fallimento per (name, stage): una sola riga per
+// soglia, con contatore tentativi e timestamp dell'ultimo tentativo — così un
+// destinatario irraggiungibile non genera una riga nuova ad ogni giro orario.
+async function recordFailure(
+  db: D1Database,
+  row: NameRow,
+  stage: number,
+  days: number,
+  tried: number,
+  now: number,
+): Promise<void> {
+  const existing = await db
+    .prepare("SELECT id, attempts FROM reminder_log WHERE name=? AND stage=? AND outcome='failed'")
+    .bind(row.name, stage)
+    .first<{ id: number; attempts: number }>()
+  if (existing) {
+    await db
+      .prepare('UPDATE reminder_log SET days_left=?, expires_at=?, relays_tried=?, attempts=?, sent_at=? WHERE id=?')
+      .bind(days, row.expires_at as number, tried, existing.attempts + 1, now, existing.id)
+      .run()
+  } else {
+    await db
+      .prepare(
+        'INSERT INTO reminder_log (name, pubkey_hex, stage, days_left, expires_at, relays_ok, relays_tried, sent_at, outcome, attempts) ' +
+          "VALUES (?, ?, ?, ?, ?, 0, ?, ?, 'failed', 1)",
+      )
+      .bind(row.name, row.pubkey_hex, stage, days, row.expires_at as number, tried, now)
+      .run()
+  }
 }
 
 function buildMessage(name: string, days: number): string {
