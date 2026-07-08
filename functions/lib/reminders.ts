@@ -88,10 +88,19 @@ async function sendOne(
   }
   if (pub.ok === 0) return false
 
-  await db
-    .prepare('UPDATE names SET reminded_stage=?, updated_at=? WHERE name=?')
-    .bind(target, now, row.name)
-    .run()
+  // Atomico: avanza la soglia di dedup E scrive la riga di audit. Il log è la
+  // sola vista operatore di "cosa è partito" (l'account di servizio non riceve
+  // self-copy dei propri reminder). Solo invii riusciti → il log = ciò che è
+  // uscito davvero; un target fallito si ritenta al giro dopo senza sporcarlo.
+  await db.batch([
+    db.prepare('UPDATE names SET reminded_stage=?, updated_at=? WHERE name=?').bind(target, now, row.name),
+    db
+      .prepare(
+        'INSERT INTO reminder_log (name, pubkey_hex, stage, days_left, expires_at, relays_ok, relays_tried, sent_at) ' +
+          'VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      )
+      .bind(row.name, row.pubkey_hex, target, days, row.expires_at as number, pub.ok, pub.tried, now),
+  ])
   return true
 }
 
