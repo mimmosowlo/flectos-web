@@ -191,10 +191,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
     if ((!hasKey && !isRemoteLogin(loginMethod ?? 'generated')) || !nostrClient || !publicKey) return undefined
     const expiration = computeExpiration()
     const { toRecipient, toSelf, rumorId } = await createGiftWrapsAny(text, publicKey, targetPubkey, loginMethod, replyToId, file, expiration)
-    await Promise.all([
-      nostrClient.publish(toRecipient),
-      nostrClient.publish(toSelf)
-    ])
+    await nostrClient.publishDmPair(toRecipient, toSelf, targetPubkey)
     return { event: toSelf, rumorId, expiresAt: expiration }
   }
 
@@ -219,10 +216,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
       // Fase 2 — pubblica. Se il relay echeggia toSelf durante questa await,
       // onEvent → addMessage → convMessages contiene già rumorId → la bolla
       // ottimistica si nasconde automaticamente tramite il check nel JSX.
-      await Promise.all([
-        nostrClient.publish(wraps.toRecipient),
-        nostrClient.publish(wraps.toSelf),
-      ])
+      await nostrClient.publishDmPair(wraps.toRecipient, wraps.toSelf, contactPubkey)
 
       // Fase 3 — persiste e aggiunge allo store (se l'echo non l'ha già fatto).
       await persistAndDispatch({
@@ -305,10 +299,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
         content, publicKey, contactPubkey, loginMethod ?? 'generated',
         undefined, undefined, expiration
       )
-      await Promise.all([
-        nostrClient.publish(wraps.toRecipient),
-        nostrClient.publish(wraps.toSelf),
-      ])
+      await nostrClient.publishDmPair(wraps.toRecipient, wraps.toSelf, contactPubkey)
       await persistAndDispatch({
         id: wraps.toSelf.id,
         conversationId: contactPubkey,
@@ -343,7 +334,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
         loginMethod: loginMethod ?? 'generated',
       })
       useReactionStore.getState().setReaction(message.rumorId, publicKey, emoji)
-      await Promise.all([nostrClient.publish(toRecipient), nostrClient.publish(toSelf)])
+      await nostrClient.publishDmPair(toRecipient, toSelf, contactPubkey)
     } catch (e) {
       console.error('Reazione fallita:', e)
     }
@@ -365,7 +356,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
       useDeletedMessagesStore.getState().markDeleted(publicKey, message.rumorId, publicKey)
       await deleteMessageById(message.id)
       removeMessage(message.id)
-      await Promise.all([nostrClient.publish(toRecipient), nostrClient.publish(toSelf)])
+      await nostrClient.publishDmPair(toRecipient, toSelf, contactPubkey)
     } catch (e) {
       console.error('Elimina per tutti fallito:', e)
     }
@@ -386,7 +377,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
         recipientPubkeyHex: contactPubkey,
         loginMethod: loginMethod ?? 'generated',
       })
-      await Promise.all([nostrClient.publish(toRecipient), nostrClient.publish(toSelf)])
+      await nostrClient.publishDmPair(toRecipient, toSelf, contactPubkey)
     } catch (e) {
       console.error('Invio timer effimero fallito:', e)
     }
