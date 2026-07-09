@@ -1,0 +1,151 @@
+import { useEffect, useState } from 'react'
+import { nip19 } from 'nostr-tools'
+import { Modal } from '../ui/Modal'
+import { Avatar } from '../ui/Avatar'
+import { useProfile } from '../../hooks/useProfile'
+import { getProfileMeta, type ProfileMeta } from '../../lib/nostr/profilePublish'
+import { resolveDisplayName } from '../../lib/displayName'
+import { useAuthStore } from '../../store/authStore'
+import { useNicknameStore } from '../../store/nicknameStore'
+import { useContactsStore } from '../../store/contactsStore'
+import { pushContactList } from '../../lib/nostr/nip51Contacts'
+import type { NostrClient } from '../../lib/nostr/client'
+
+interface Props {
+  pubkey: string
+  nostrClient: NostrClient | null
+  onClose: () => void
+}
+
+// Vista in sola lettura del profilo Nostr (kind:0) di un utente, aperta cliccando
+// il suo avatar in chat. Usa la cache profileStore (nome/nip05/verifica) + un fetch
+// dei metadati completi (about/website/lud16). Azioni: copia npub, apri chat, salva
+// in rubrica. Rispetta showExternalAvatars (via Avatar) per non rivelare l'IP.
+export function ProfileModal({ pubkey, nostrClient, onClose }: Props) {
+  const publicKey = useAuthStore((s) => s.publicKey)
+  const loginMethod = useAuthStore((s) => s.loginMethod)
+  const cached = useProfile(pubkey, nostrClient) // nome, picture, nip05, nip05Verified
+  const getNickname = useNicknameStore((s) => s.getNickname)
+  const contactsByOwner = useContactsStore((s) => s.contacts)
+  const addContact = useContactsStore((s) => s.addContact)
+  const removeContact = useContactsStore((s) => s.removeContact)
+
+  const [meta, setMeta] = useState<ProfileMeta | null>(null)
+  const [copied, setCopied] = useState(false)
+
+  const isSelf = pubkey === publicKey
+  const isContact = publicKey ? (contactsByOwner[publicKey] ?? []).includes(pubkey) : false
+  const npub = nip19.npubEncode(pubkey)
+  const name = resolveDisplayName(getNickname(pubkey), cached, pubkey)
+
+  // Metadati completi (about/website/lud16) non presenti nella cache profileStore.
+  useEffect(() => {
+    let cancelled = false
+    getProfileMeta(pubkey).then(m => { if (!cancelled) setMeta(m) }).catch(() => {})
+    return () => { cancelled = true }
+  }, [pubkey])
+
+  const about = meta?.about?.trim()
+  const website = meta?.website?.trim()
+  const lud16 = meta?.lud16?.trim()
+  const websiteOk = website && /^https:\/\//i.test(website)
+
+  const copyNpub = () => {
+    navigator.clipboard.writeText(npub).then(() => {
+      setCopied(true)
+      setTimeout(() => setCopied(false), 1500)
+    }).catch(() => {})
+  }
+
+  const openChat = () => {
+    onClose()
+    // Riusa l'handler globale di ChatLayout (naviga alla conversazione DM).
+    window.dispatchEvent(new CustomEvent('nostr:open-conversation', { detail: { conversationId: pubkey } }))
+  }
+
+  const toggleContact = () => {
+    if (!publicKey) return
+    if (isContact) removeContact(publicKey, pubkey)
+    else addContact(publicKey, pubkey)
+    pushContactList(publicKey, loginMethod ?? 'generated')
+  }
+
+  return (
+    <Modal onClose={onClose} title="Profilo" maxWidth="max-w-sm">
+      <div className="p-5 flex flex-col items-center text-center gap-3">
+        <Avatar pubkey={pubkey} picture={cached?.picture} name={cached?.display_name ?? cached?.name} size="lg" />
+
+        <div className="min-w-0 w-full">
+          <p className="text-base font-semibold text-gray-900 dark:text-gray-100 truncate">
+            {name}{isSelf && <span className="text-gray-400 dark:text-gray-500 font-normal"> (tu)</span>}
+          </p>
+          {cached?.nip05 && (
+            <p className="text-xs mt-0.5 flex items-center justify-center gap-1">
+              <span className={
+                cached.nip05Verified === true ? 'text-emerald-600 dark:text-emerald-400'
+                  : cached.nip05Verified === false ? 'text-gray-400 dark:text-gray-600 line-through'
+                  : 'text-gray-500 dark:text-gray-400'
+              }>
+                {cached.nip05.replace(/^_@/, '')}
+              </span>
+              {cached.nip05Verified === true && <span className="text-emerald-600 dark:text-emerald-400" aria-label="verificato">✓</span>}
+            </p>
+          )}
+        </div>
+
+        {about && (
+          <p className="text-sm text-gray-600 dark:text-gray-300 whitespace-pre-wrap break-words max-h-40 overflow-y-auto w-full">
+            {about}
+          </p>
+        )}
+
+        <div className="w-full space-y-1.5 text-left">
+          <button
+            onClick={copyNpub}
+            className="w-full flex items-center gap-2 px-3 py-2 rounded-lg bg-gray-50 dark:bg-amoled-elevated hover:bg-gray-100 dark:hover:bg-amoled-muted transition-colors"
+            title="Copia npub"
+          >
+            <span className="text-xs text-gray-400 dark:text-gray-600 shrink-0">npub</span>
+            <span className="text-xs font-mono text-gray-600 dark:text-gray-300 truncate flex-1">{npub}</span>
+            <span className="text-xs text-primary shrink-0">{copied ? 'copiato ✓' : 'copia'}</span>
+          </button>
+          {websiteOk && (
+            <a
+              href={website}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="w-full flex items-center gap-2 px-3 py-2 rounded-lg bg-gray-50 dark:bg-amoled-elevated hover:bg-gray-100 dark:hover:bg-amoled-muted transition-colors"
+            >
+              <span className="text-xs text-gray-400 dark:text-gray-600 shrink-0">🔗</span>
+              <span className="text-xs text-primary truncate flex-1">{website}</span>
+            </a>
+          )}
+          {lud16 && (
+            <div className="w-full flex items-center gap-2 px-3 py-2 rounded-lg bg-gray-50 dark:bg-amoled-elevated">
+              <span className="text-xs shrink-0">⚡</span>
+              <span className="text-xs font-mono text-gray-600 dark:text-gray-300 truncate flex-1">{lud16}</span>
+            </div>
+          )}
+        </div>
+
+        {!isSelf && (
+          <div className="w-full flex gap-2 pt-1">
+            <button
+              onClick={openChat}
+              className="flex-1 py-2 rounded-xl bg-primary text-white text-sm font-medium hover:bg-primary-light transition-colors"
+            >
+              Apri chat
+            </button>
+            <button
+              onClick={toggleContact}
+              className="px-4 py-2 rounded-xl bg-gray-100 dark:bg-amoled-muted text-gray-700 dark:text-gray-300 text-sm font-medium hover:bg-gray-200 dark:hover:bg-amoled-border transition-colors"
+              title={isContact ? 'Rimuovi dalla rubrica' : 'Salva in rubrica'}
+            >
+              {isContact ? '★ In rubrica' : '☆ Salva'}
+            </button>
+          </div>
+        )}
+      </div>
+    </Modal>
+  )
+}
