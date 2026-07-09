@@ -1,5 +1,7 @@
 import { create } from 'zustand'
-import { persist } from 'zustand/middleware'
+import { persist, createJSONStorage } from 'zustand/middleware'
+import { createEncryptedStorage } from '../lib/crypto/encryptedStorage'
+import { registerRehydrate } from '../lib/crypto/dbKeyEvents'
 
 interface NicknameStore {
   nicknames: Record<string, string>
@@ -23,6 +25,12 @@ export const useNicknameStore = create<NicknameStore>()(
       },
       getNickname: (pubkey) => get().nicknames[pubkey],
     }),
-    { name: 'flectos-nicknames' }
+    {
+      name: 'flectos-nicknames',
+      storage: createJSONStorage(createEncryptedStorage),
+    }
   )
 )
+
+// Ricarica quando la DB key diventa disponibile (cifratura at-rest #11).
+registerRehydrate(() => { useNicknameStore.persist.rehydrate() })

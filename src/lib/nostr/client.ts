@@ -445,6 +445,58 @@ export class NostrClient {
     return result ?? 'no-profile'
   }
 
+  // Cache dei DM-relay (kind:10050) per destinatario, stesso schema del nip65Cache.
+  private readonly dmRelayCache = new Map<string, { relays: string[], fetchedAt: number }>()
+
+  // Scopre i DM-relay (kind:10050 NIP-17) di un pubkey via profilePool (no AUTH).
+  // Ritorna [] se assenti/timeout. Cache 24h. I relay scoperti vengono registrati
+  // in profileRelaysOpened così close() li chiude.
+  async fetchDmRelays(pubkey: string): Promise<string[]> {
+    const cached = this.dmRelayCache.get(pubkey)
+    if (cached && Date.now() - cached.fetchedAt < NostrClient.NIP65_TTL_MS) return cached.relays
+    const userReadRelays = await this.fetchUserReadRelays(pubkey).catch(() => [])
+    const searchRelays = [...new Set([...NostrClient.PROFILE_RELAYS, ...userReadRelays])]
+      .slice(0, NostrClient.MAX_PROFILE_FANOUT)
+    const event = await Promise.race([
+      this.profilePool.get(searchRelays, { kinds: [10050], authors: [pubkey] }),
+      new Promise<null>(resolve => setTimeout(() => resolve(null), 2_000))
+    ])
+    const relays: string[] = []
+    if (event) {
+      for (const tag of event.tags) {
+        if (tag[0] !== 'relay' || typeof tag[1] !== 'string') continue
+        try {
+          const url = new URL(tag[1])
+          if (url.protocol === 'wss:' && url.hostname.length > 0) relays.push(tag[1])
+        } catch { /* URL malformati ignorati */ }
+        if (relays.length >= 6) break
+      }
+    }
+    for (const url of relays) this.profileRelaysOpened.add(url)
+    this.dmRelayCache.set(pubkey, { relays, fetchedAt: Date.now() })
+    return relays
+  }
+
+  // Invia i due gift wrap di un DM riducendo la correlazione mittente↔destinatario
+  // (#1). toRecipient → DM-relay del destinatario ∪ i propri (unione: consegna sempre
+  // garantita dai propri relay anche se i 10050 sono assenti/irraggiungibili);
+  // toSelf → SOLO i propri relay, così i DM-relay esclusivi del destinatario non
+  // vedono la self-copy. Routing basato SOLO sulla cache (nessun fetch bloccante →
+  // nessuna latenza in invio); la cache si popola in background per il prossimo invio.
+  // Fallback: senza DM-relay noti, entrambi ai propri relay (comportamento pre-#1).
+  async publishDmPair(toRecipient: Event, toSelf: Event, recipientPubkey: string): Promise<void> {
+    const cached = this.dmRelayCache.get(recipientPubkey)?.relays ?? []
+    // Popola la cache per i prossimi invii (fire-and-forget, non blocca questo invio).
+    if (!this.dmRelayCache.has(recipientPubkey)) {
+      this.fetchDmRelays(recipientPubkey).catch(() => { /* best-effort */ })
+    }
+    const recipientTargets = cached.length ? [...new Set([...cached, ...this.relays])] : this.relays
+    await Promise.all([
+      this.publish(toRecipient, recipientTargets),
+      this.publish(toSelf, this.relays),
+    ])
+  }
+
   async publishDmRelayList(retries = 3): Promise<void> {
     const tags = this.relays.map(url => ['relay', url])
     const event = await getCryptoWorker().signEvent(

@@ -30,6 +30,7 @@ export interface DecryptedMessage {
   replyToContent?: string  // anteprima del messaggio citato (max 100 char)
   replyToIsOwn?: boolean   // true se il messaggio citato è del mittente corrente
   groupId?: string         // undefined per DM, valorizzato per messaggi di gruppo
+  expiresAt?: number       // NIP-40: unix di scadenza (dal tag "expiration" del gift wrap). Purge client-side dopo questo ts
 }
 
 export interface Conversation {

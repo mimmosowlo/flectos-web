@@ -1,6 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { useAuthStore } from '../../store/authStore'
 import { useLeftGroupsStore } from '../../store/leftGroupsStore'
+import { useBlockStore } from '../../store/blockStore'
+import { useReactionStore } from '../../store/reactionStore'
+import { useDeletedMessagesStore } from '../../store/deletedMessagesStore'
+import { useEphemeralTimerStore } from '../../store/ephemeralTimerStore'
+import { pullMuteList } from '../../lib/nostr/nip51Mute'
+import { pullContactList } from '../../lib/nostr/nip51Contacts'
+import { ensureRemoteDbKeyReady } from '../../lib/nostr/remoteDbKey'
 import { useRelayStore } from '../../store/relayStore'
 import { useChatStore } from '../../store/chatStore'
 import { useGroupStore } from '../../store/groupStore'
@@ -14,7 +21,7 @@ import { addMember } from '../../lib/nostr/groupService'
 import { RelayMonitor } from '../../lib/nostr/relayMonitor'
 import {
   saveMessage, getLatestMessagePerConversation, getMessageById,
-  getMessageByRumorId, getPendingRepliesForRumorId,
+  getMessageByRumorId, getPendingRepliesForRumorId, deleteMessageById,
   getAllGroups, getMembersForGroup, getCurrentGroupKey, getAllGroupKeys,
   getGroupById, upsertGroup, upsertGroupMembers, upsertGroupKey
 } from '../../lib/db/database'
@@ -23,6 +30,7 @@ import { ConversationList } from './ConversationList'
 import { ChatWindow } from './ChatWindow'
 import { GroupChatWindow } from './GroupChatWindow'
 import { NewChatModal } from './NewChatModal'
+import { ContactsPanel } from './ContactsPanel'
 import { IdentityPanel } from '../auth/IdentityPanel'
 import { Nip05Page } from '../nip05/Nip05Page'
 import { SettingsPanel } from '../settings/SettingsPanel'
@@ -90,6 +98,7 @@ export function ChatLayout() {
   const [showNewChat, setShowNewChat] = useState(false)
   const [showIdentity, setShowIdentity] = useState(false)
   const [showNip05, setShowNip05] = useState(false)
+  const [showContacts, setShowContacts] = useState(false)
   const [showSettings, setShowSettings] = useState(false)
   const [showSidebar, setShowSidebar] = useState(true)
   const [showSearch, setShowSearch] = useState(false)
@@ -298,9 +307,60 @@ export function ChatLayout() {
       if (cached?.rumorId) return
 
       console.debug('[onEvent] tentativo unwrap — event.id:', event.id.slice(0, 8))
-      const { content, senderPubkey, createdAt, rumorId, replyToId, groupId, recipientPubkey, file } =
+      const { kind: rumorKind, content, senderPubkey, createdAt, rumorId, replyToId, groupId, recipientPubkey, file } =
         await unwrapGiftWrapAny(event, loginMethod ?? 'generated')
       console.debug('[onEvent] unwrap ok — sender:', senderPubkey.slice(0, 8), 'group:', groupId ?? 'DM')
+
+      // Block locale: scarta tutto ciò che arriva da un mittente bloccato — DM,
+      // messaggi di gruppo Tipo A e inviti — prima di persistere o notificare.
+      // Le self-copy (senderPubkey === publicKey) non vengono mai filtrate.
+      if (publicKey && senderPubkey !== publicKey &&
+          useBlockStore.getState().isBlocked(publicKey, senderPubkey)) {
+        console.debug('[onEvent] mittente bloccato, ignorato:', senderPubkey.slice(0, 8))
+        return
+      }
+
+      // --- Rumor di CONTROLLO: reazioni (kind:7) e delete (kind:5) ---
+      // Vedi docs/wire-format.md. Il target è nel tag "e" (= replyToId qui).
+      if (rumorKind === 7 || rumorKind === 5) {
+        const targetRumorId = replyToId
+        if (!targetRumorId || !publicKey) return
+        if (rumorKind === 7) {
+          // Reazione: applica l'emoji per autore sul messaggio target, ordinando per
+          // created_at reale del rumor (i wrap arrivano fuori ordine dai relay).
+          if (content) useReactionStore.getState().setReaction(targetRumorId, senderPubkey, content, createdAt)
+          return
+        }
+        // kind:5 — elimina per tutti (best-effort). Solo l'AUTORE del messaggio può
+        // eliminarlo: verifichiamo senderPubkey del delete == autore del target.
+        const target = await getMessageByRumorId(targetRumorId)
+        if (target && target.senderPubkey === senderPubkey) {
+          await deleteMessageById(target.id)
+          useChatStore.getState().removeMessage(target.id)
+        }
+        // Tombstone (anche se il messaggio non è ancora arrivato): registra chi ha
+        // chiesto la cancellazione; il messaggio verrà soppresso all'arrivo solo se
+        // il suo autore coincide col richiedente.
+        useDeletedMessagesStore.getState().markDeleted(publicKey, targetRumorId, senderPubkey)
+        return
+      }
+
+      // Tombstone: un messaggio già eliminato "per tutti" dal suo autore non va
+      // ri-mostrato quando il suo gift wrap viene ri-consegnato dai relay.
+      if (rumorKind !== 7 && rumorKind !== 5 && rumorId && publicKey &&
+          useDeletedMessagesStore.getState().deleterOf(publicKey, rumorId) === senderPubkey) {
+        console.debug('[onEvent] messaggio eliminato (tombstone), ignorato:', rumorId.slice(0, 8))
+        return
+      }
+
+      // NIP-40: scadenza dal tag "expiration" del gift wrap esterno. Se già scaduto
+      // non lo salviamo nemmeno; altrimenti lo memorizziamo per il purge client-side.
+      const expTag = event.tags.find(t => t[0] === 'expiration')?.[1]
+      const expiresAt = expTag && /^\d+$/.test(expTag) ? parseInt(expTag, 10) : undefined
+      if (expiresAt && expiresAt <= Math.floor(Date.now() / 1000)) {
+        console.debug('[onEvent] messaggio effimero già scaduto, ignorato')
+        return
+      }
 
       // Rumor kind:15 (file cifrato): l'URL del ciphertext è nel content,
       // chiave/nonce/hash/MIME nei tag del rumor → campi media del messaggio.
@@ -336,7 +396,8 @@ export function ChatLayout() {
           createdAt,
           isOwn,
           rumorId: rumorId || undefined,
-          replyToId
+          replyToId,
+          expiresAt
         }
         await saveMessage(msg)
         addGroupMessage(msg)
@@ -360,6 +421,13 @@ export function ChatLayout() {
       try {
         if (file) throw new Error('skip') // kind:15 = file, mai payload di controllo
         const payload = JSON.parse(content)
+        // Timer effimero (NIP-40): il peer ha impostato/cambiato la durata di scadenza
+        // per la conversazione. Non è un messaggio da mostrare. Vedi docs/wire-format.md.
+        if (payload.type === 'ephemeral_timer' && typeof payload.seconds === 'number' && publicKey) {
+          const peer = senderPubkey === publicKey ? (recipientPubkey ?? senderPubkey) : senderPubkey
+          useEphemeralTimerStore.getState().setTimer(publicKey, peer, Math.max(0, Math.floor(payload.seconds)), createdAt)
+          return
+        }
         if (
           payload.type === 'group_key' &&
           typeof payload.groupId === 'string' &&
@@ -555,7 +623,8 @@ export function ChatLayout() {
         rumorId: rumorId || undefined,
         replyToId,
         replyToContent,
-        replyToIsOwn
+        replyToIsOwn,
+        expiresAt
       }
       await saveMessage(msg)
       addMessage(msg)
@@ -597,6 +666,7 @@ export function ChatLayout() {
     if (prevPubkeyRef.current !== publicKey) {
       useChatStore.setState({ conversations: [], messages: {}, activeConversation: null })
       useGroupStore.setState({ groups: [], groupMessages: {}, groupKeys: {}, joinRequests: {}, activeGroup: null })
+      useReactionStore.getState().reset()
       prevPubkeyRef.current = publicKey
     }
 
@@ -624,6 +694,15 @@ export function ChatLayout() {
 
     console.debug('[ChatLayout] apertura subscription per', publicKey.slice(0, 8))
 
+    // Sync opt-in della block list: adotta la mute list remota cifrata (NIP-51)
+    // come sorgente di verità. No-op se il sync è disabilitato. Fire-and-forget.
+    pullMuteList(publicKey, loginMethod ?? 'generated').catch((e) =>
+      console.debug('[ChatLayout] pull mute list fallito:', e)
+    )
+    pullContactList(publicKey, loginMethod ?? 'generated').catch((e) =>
+      console.debug('[ChatLayout] pull rubrica fallito:', e)
+    )
+
     // S31: subscribeToMessages è async (attende ensureRelay + _onauth su tutti i
     // relay prima della REQ). Flag cancelled: se il cleanup gira prima che la
     // Promise si risolva, la subscription appena creata viene chiusa subito.
@@ -634,6 +713,12 @@ export function ChatLayout() {
     // Questo evita di perdere messaggi storici se l'IndexedDB è integra e permette
     // di recuperare il massimo possibile se invece è stata svuotata.
     let cancelled = false
+    // #12: per i signer remoti (NIP-07/46) attende lo sblocco della DB key at-rest
+    // PRIMA di leggere/scrivere i messaggi, così non li si legge in chiaro né si
+    // mostra "enc:" spazzatura. No-op per chiave locale o at-rest disattivato; con
+    // timeout interno non blocca mai (al peggio degrada in chiaro).
+    ensureRemoteDbKeyReady(publicKey, loginMethod ?? 'generated').finally(() => {
+      if (cancelled) return
     // .catch(() => []): su iOS Safari, orderBy().uniqueKeys() lancia
     // "unable to open cursor" → promise non gestita che blocca la subscription.
     // Con il fallback a [], la lista conversazioni parte vuota ma la sub apre.
@@ -689,6 +774,7 @@ export function ChatLayout() {
       // sessione (ricevuto via group_key, creato o join via link) riceve i
       // messaggi subito, senza dover attendere un reload.
     }).catch(err => console.warn('[ChatLayout] group load failed:', err))
+    }) // fine gate ensureRemoteDbKeyReady
 
     if (hasKey) {
       client.publishDmRelayList().catch(err =>
@@ -965,6 +1051,14 @@ export function ChatLayout() {
                 🔍
               </button>
               <button
+                onClick={() => setShowContacts(true)}
+                title="Rubrica"
+                aria-label="Apri la rubrica contatti"
+                className="w-8 h-8 rounded-lg text-gray-500 dark:text-gray-400 text-sm flex items-center justify-center hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors"
+              >
+                📇
+              </button>
+              <button
                 onClick={() => setShowIdentity(true)}
                 title="La mia identità"
                 className="w-8 h-8 rounded-lg text-gray-500 dark:text-gray-400 text-sm flex items-center justify-center hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors"
@@ -1081,6 +1175,13 @@ export function ChatLayout() {
         />
       )}
       {showNip05 && <Nip05Page variant="modal" onClose={() => setShowNip05(false)} />}
+      {showContacts && (
+        <ContactsPanel
+          onClose={() => setShowContacts(false)}
+          onStartChat={(pubkey) => { setShowContacts(false); handleSelectConversation(pubkey) }}
+          nostrClient={clientRef.current}
+        />
+      )}
       {showSettings && (
         <SettingsPanel onClose={() => setShowSettings(false)} />
       )}

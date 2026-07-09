@@ -99,7 +99,15 @@ export const useChatStore = create<ChatStore>((set) => ({
     for (const [key, msgs] of Object.entries(state.messages)) {
       newMessages[key] = msgs.filter(m => m.id !== id)
     }
-    return { messages: newMessages }
+    // Se il messaggio rimosso era l'anteprima di una conversazione (es. "elimina per
+    // tutti"), ricalcola lastMessage dall'ultimo rimasto, così il testo eliminato non
+    // resta visibile nell'anteprima in sidebar. I messaggi sono già ordinati per createdAt.
+    const conversations = state.conversations.map(c => {
+      if (c.lastMessage?.id !== id) return c
+      const remaining = newMessages[c.contactPubkey] ?? []
+      return { ...c, lastMessage: remaining.length ? remaining[remaining.length - 1] : undefined }
+    })
+    return { messages: newMessages, conversations }
   }),
 
   deleteConversation: (pubkey) => set((state) => {
