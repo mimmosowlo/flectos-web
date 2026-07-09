@@ -23,6 +23,9 @@ interface BlockStore {
   unblock: (owner: string, target: string) => void
   isBlocked: (owner: string, target: string) => boolean
   listBlocked: (owner: string) => string[]
+  // Rimpiazza l'intera lista di un'identità — usato dal pull della mute list
+  // remota (NIP-51) come sorgente di verità replaceable, vedi nip51Mute.
+  setBlocked: (owner: string, list: string[]) => void
 }
 
 export const useBlockStore = create<BlockStore>()(
@@ -43,6 +46,14 @@ export const useBlockStore = create<BlockStore>()(
         }),
       isBlocked: (owner, target) => (get().blocked[owner] ?? []).includes(target),
       listBlocked: (owner) => get().blocked[owner] ?? [],
+      setBlocked: (owner, list) =>
+        set((state) => {
+          const cur = state.blocked[owner] ?? []
+          const next = Array.from(new Set(list))
+          // No-op se identica (evita re-render/loop inutili).
+          if (cur.length === next.length && cur.every((p) => next.includes(p))) return state
+          return { blocked: { ...state.blocked, [owner]: next } }
+        }),
     }),
     {
       name: 'flectos-blocked-users',

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useAuthStore } from '../../store/authStore'
 import { useLeftGroupsStore } from '../../store/leftGroupsStore'
 import { useBlockStore } from '../../store/blockStore'
+import { pullMuteList } from '../../lib/nostr/nip51Mute'
 import { useRelayStore } from '../../store/relayStore'
 import { useChatStore } from '../../store/chatStore'
 import { useGroupStore } from '../../store/groupStore'
@@ -633,6 +634,12 @@ export function ChatLayout() {
     monitorRef.current = monitor
 
     console.debug('[ChatLayout] apertura subscription per', publicKey.slice(0, 8))
+
+    // Sync opt-in della block list: adotta la mute list remota cifrata (NIP-51)
+    // come sorgente di verità. No-op se il sync è disabilitato. Fire-and-forget.
+    pullMuteList(publicKey, loginMethod ?? 'generated').catch((e) =>
+      console.debug('[ChatLayout] pull mute list fallito:', e)
+    )
 
     // S31: subscribeToMessages è async (attende ensureRelay + _onauth su tutti i
     // relay prima della REQ). Flag cancelled: se il cleanup gira prima che la
