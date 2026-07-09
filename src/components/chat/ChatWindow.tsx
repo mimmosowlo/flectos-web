@@ -4,6 +4,7 @@ import { resolveDisplayName } from '../../lib/displayName'
 import { useAuthStore } from '../../store/authStore'
 import { useProfileStore } from '../../store/profileStore'
 import { useNicknameStore } from '../../store/nicknameStore'
+import { useContactsStore } from '../../store/contactsStore'
 import { nip19 } from 'nostr-tools'
 import { MessageBubble } from './MessageBubble'
 import { MessageInput } from './MessageInput'
@@ -55,6 +56,9 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
   const { messages, addMessage, upsertConversation, removeMessage, conversations } = useChatStore()
   const { getProfile } = useProfileStore()
   const { getNickname, setNickname } = useNicknameStore()
+  const addContact = useContactsStore((s) => s.addContact)
+  const removeContact = useContactsStore((s) => s.removeContact)
+  const isContact = useContactsStore((s) => (publicKey ? (s.contacts[publicKey] ?? []).includes(contactPubkey) : false))
   const [loading, setLoading] = useState(true)
   const [sendError, setSendError] = useState<string | null>(null)
   const [optimisticText, setOptimisticText] = useState<string | null>(null)
@@ -481,6 +485,14 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
             <p className="text-xs text-gray-400 dark:text-gray-600 truncate font-mono">{npub.slice(0, 20)}…</p>
           )}
         </div>
+        <button
+          onClick={() => publicKey && (isContact ? removeContact(publicKey, contactPubkey) : addContact(publicKey, contactPubkey))}
+          title={isContact ? 'Rimuovi dalla rubrica' : 'Salva in rubrica'}
+          aria-label={isContact ? 'Rimuovi dalla rubrica' : 'Salva in rubrica'}
+          className="shrink-0 w-8 h-8 rounded-lg text-lg flex items-center justify-center hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors leading-none"
+        >
+          {isContact ? '★' : '☆'}
+        </button>
       </div>
 
       {/* Area messaggi — wrapper relativo per posizionare il bottone scroll-in-fondo */}

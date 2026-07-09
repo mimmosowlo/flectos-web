@@ -25,6 +25,7 @@ import { ConversationList } from './ConversationList'
 import { ChatWindow } from './ChatWindow'
 import { GroupChatWindow } from './GroupChatWindow'
 import { NewChatModal } from './NewChatModal'
+import { ContactsPanel } from './ContactsPanel'
 import { IdentityPanel } from '../auth/IdentityPanel'
 import { Nip05Page } from '../nip05/Nip05Page'
 import { SettingsPanel } from '../settings/SettingsPanel'
@@ -92,6 +93,7 @@ export function ChatLayout() {
   const [showNewChat, setShowNewChat] = useState(false)
   const [showIdentity, setShowIdentity] = useState(false)
   const [showNip05, setShowNip05] = useState(false)
+  const [showContacts, setShowContacts] = useState(false)
   const [showSettings, setShowSettings] = useState(false)
   const [showSidebar, setShowSidebar] = useState(true)
   const [showSearch, setShowSearch] = useState(false)
@@ -982,6 +984,14 @@ export function ChatLayout() {
                 🔍
               </button>
               <button
+                onClick={() => setShowContacts(true)}
+                title="Rubrica"
+                aria-label="Apri la rubrica contatti"
+                className="w-8 h-8 rounded-lg text-gray-500 dark:text-gray-400 text-sm flex items-center justify-center hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors"
+              >
+                📇
+              </button>
+              <button
                 onClick={() => setShowIdentity(true)}
                 title="La mia identità"
                 className="w-8 h-8 rounded-lg text-gray-500 dark:text-gray-400 text-sm flex items-center justify-center hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors"
@@ -1098,6 +1108,13 @@ export function ChatLayout() {
         />
       )}
       {showNip05 && <Nip05Page variant="modal" onClose={() => setShowNip05(false)} />}
+      {showContacts && (
+        <ContactsPanel
+          onClose={() => setShowContacts(false)}
+          onStartChat={(pubkey) => { setShowContacts(false); handleSelectConversation(pubkey) }}
+          nostrClient={clientRef.current}
+        />
+      )}
       {showSettings && (
         <SettingsPanel onClose={() => setShowSettings(false)} />
       )}
