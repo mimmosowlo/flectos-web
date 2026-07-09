@@ -6,12 +6,15 @@ import { useProfileStore } from '../../store/profileStore'
 import { useNicknameStore } from '../../store/nicknameStore'
 import { useContactsStore } from '../../store/contactsStore'
 import { pushContactList } from '../../lib/nostr/nip51Contacts'
+import { useReactionStore } from '../../store/reactionStore'
+import { useEphemeralTimerStore } from '../../store/ephemeralTimerStore'
+import { useDeletedMessagesStore } from '../../store/deletedMessagesStore'
 import { nip19 } from 'nostr-tools'
 import { MessageBubble } from './MessageBubble'
 import { MessageInput } from './MessageInput'
 import type { FileMeta } from '../../lib/nostr/nip17'
 import { getMessagesByConversation, saveMessage, deleteMessageById } from '../../lib/db/database'
-import { createGiftWrapsAny } from '../../lib/nostr/nip17'
+import { createGiftWrapsAny, createControlGiftWrapsAny } from '../../lib/nostr/nip17'
 import { isRemoteLogin } from '../../lib/nostr/remoteSigner'
 import { useDebugStore } from '../../store/debugStore'
 import { useProfile } from '../../hooks/useProfile'
@@ -30,6 +33,14 @@ interface Props {
   scrollToMessageId?: string | null
   onScrollHandled?: () => void
 }
+
+// Durate del timer effimero (NIP-40). 0 = disattivato.
+const EPHEMERAL_OPTIONS: { label: string; seconds: number }[] = [
+  { label: 'Disattivato', seconds: 0 },
+  { label: '1 ora', seconds: 3600 },
+  { label: '1 giorno', seconds: 86400 },
+  { label: '1 settimana', seconds: 604800 },
+]
 
 function DateSeparator({ timestamp }: { timestamp: number }) {
   const date = new Date(timestamp * 1000)
@@ -60,6 +71,9 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
   const addContact = useContactsStore((s) => s.addContact)
   const removeContact = useContactsStore((s) => s.removeContact)
   const isContact = useContactsStore((s) => (publicKey ? (s.contacts[publicKey] ?? []).includes(contactPubkey) : false))
+  const reactionsByRumor = useReactionStore((s) => s.byRumor)
+  const ephemeralSeconds = useEphemeralTimerStore((s) => (publicKey ? s.timers[publicKey]?.[contactPubkey]?.seconds ?? 0 : 0))
+  const setEphemeralTimer = useEphemeralTimerStore((s) => s.setTimer)
   const [loading, setLoading] = useState(true)
   const [sendError, setSendError] = useState<string | null>(null)
   const [optimisticText, setOptimisticText] = useState<string | null>(null)
@@ -68,6 +82,8 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
   // frame in cui spinner e messaggio reale coesistono, indipendentemente da quale
   // path vince la gara.
   const [optimisticRumorId, setOptimisticRumorId] = useState<string | null>(null)
+  const [showTimerMenu, setShowTimerMenu] = useState(false)
+  const timerMenuRef = useRef<HTMLDivElement>(null)
   const [editingNickname, setEditingNickname] = useState(false)
   const [nicknameInput, setNicknameInput] = useState('')
   const [replyTo, setReplyTo] = useState<DecryptedMessage | null>(null)
@@ -166,14 +182,20 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
     upsertConversation(msg)
   }
 
+  // Scadenza NIP-40 per un nuovo messaggio in questa conversazione (undefined se il
+  // timer effimero è disattivato). now + secondi.
+  const computeExpiration = (): number | undefined =>
+    ephemeralSeconds > 0 ? Math.floor(Date.now() / 1000) + ephemeralSeconds : undefined
+
   const sendToContact = async (text: string, targetPubkey: string, replyToId?: string, file?: FileMeta) => {
     if ((!hasKey && !isRemoteLogin(loginMethod ?? 'generated')) || !nostrClient || !publicKey) return undefined
-    const { toRecipient, toSelf, rumorId } = await createGiftWrapsAny(text, publicKey, targetPubkey, loginMethod, replyToId, file)
+    const expiration = computeExpiration()
+    const { toRecipient, toSelf, rumorId } = await createGiftWrapsAny(text, publicKey, targetPubkey, loginMethod, replyToId, file, expiration)
     await Promise.all([
       nostrClient.publish(toRecipient),
       nostrClient.publish(toSelf)
     ])
-    return { event: toSelf, rumorId }
+    return { event: toSelf, rumorId, expiresAt: expiration }
   }
 
   const handleSend = async (text: string) => {
@@ -187,9 +209,10 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
       // A questo punto abbiamo già il rumorId: lo settiamo PRIMA di pubblicare,
       // così il controllo di visibilità della bolla ottimistica è attivo nel
       // momento esatto in cui il relay potrebbe echeggiare l'evento.
+      const expiration = computeExpiration()
       const wraps = await createGiftWrapsAny(
         text, publicKey, contactPubkey, loginMethod ?? 'generated',
-        currentReplyTo?.rumorId
+        currentReplyTo?.rumorId, undefined, expiration
       )
       setOptimisticRumorId(wraps.rumorId)
 
@@ -214,7 +237,8 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
         replyToContent: currentReplyTo
           ? (currentReplyTo.content.trim() || currentReplyTo.mediaUrl || undefined)?.slice(0, 100)
           : undefined,
-        replyToIsOwn: currentReplyTo?.isOwn
+        replyToIsOwn: currentReplyTo?.isOwn,
+        expiresAt: expiration
       })
     } catch (e) {
       setSendError('Invio fallito. Controlla la connessione e riprova.')
@@ -257,7 +281,8 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
         replyToContent: currentReplyTo
           ? (currentReplyTo.content.trim() || currentReplyTo.mediaUrl || undefined)?.slice(0, 100)
           : undefined,
-        replyToIsOwn: currentReplyTo?.isOwn
+        replyToIsOwn: currentReplyTo?.isOwn,
+        expiresAt: result.expiresAt
       })
     } catch (e) {
       setSendError('Invio media fallito. Controlla la connessione e riprova.')
@@ -275,8 +300,10 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
     if ((!hasKey && !isRemoteLogin(loginMethod ?? 'generated')) || !nostrClient || !publicKey) return
     setSendError(null)
     try {
+      const expiration = computeExpiration()
       const wraps = await createGiftWrapsAny(
-        content, publicKey, contactPubkey, loginMethod ?? 'generated'
+        content, publicKey, contactPubkey, loginMethod ?? 'generated',
+        undefined, undefined, expiration
       )
       await Promise.all([
         nostrClient.publish(wraps.toRecipient),
@@ -290,6 +317,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
         createdAt: Math.floor(Date.now() / 1000),
         isOwn: true,
         rumorId: wraps.rumorId,
+        expiresAt: expiration,
       })
     } catch (e) {
       setSendError('Invio posizione fallito. Controlla la connessione e riprova.')
@@ -300,6 +328,68 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
   const handleDeleteMessage = async (id: string) => {
     await deleteMessageById(id)
     removeMessage(id)
+  }
+
+  // Reazione (kind:7 wrappato): invia l'emoji e aggiorna subito la UI locale.
+  const handleReact = async (message: DecryptedMessage, emoji: string) => {
+    if (!nostrClient || !publicKey || !message.rumorId) return
+    try {
+      const { toRecipient, toSelf } = await createControlGiftWrapsAny({
+        kind: 7,
+        content: emoji,
+        extraTags: [['e', message.rumorId]],
+        senderPubkey: publicKey,
+        recipientPubkeyHex: contactPubkey,
+        loginMethod: loginMethod ?? 'generated',
+      })
+      useReactionStore.getState().setReaction(message.rumorId, publicKey, emoji)
+      await Promise.all([nostrClient.publish(toRecipient), nostrClient.publish(toSelf)])
+    } catch (e) {
+      console.error('Reazione fallita:', e)
+    }
+  }
+
+  // Elimina per tutti (kind:5 wrappato, NIP-09). Best-effort: richiede al peer di
+  // cancellare la sua copia. Rimuove subito la copia locale + tombstone.
+  const handleDeleteForEveryone = async (message: DecryptedMessage) => {
+    if (!nostrClient || !publicKey || !message.rumorId) return
+    try {
+      const { toRecipient, toSelf } = await createControlGiftWrapsAny({
+        kind: 5,
+        content: '',
+        extraTags: [['e', message.rumorId]],
+        senderPubkey: publicKey,
+        recipientPubkeyHex: contactPubkey,
+        loginMethod: loginMethod ?? 'generated',
+      })
+      useDeletedMessagesStore.getState().markDeleted(publicKey, message.rumorId, publicKey)
+      await deleteMessageById(message.id)
+      removeMessage(message.id)
+      await Promise.all([nostrClient.publish(toRecipient), nostrClient.publish(toSelf)])
+    } catch (e) {
+      console.error('Elimina per tutti fallito:', e)
+    }
+  }
+
+  // Imposta il timer effimero della conversazione e lo comunica al peer con un
+  // rumor di controllo (type:"ephemeral_timer"). Vedi docs/wire-format.md.
+  const handleSetEphemeralTimer = async (seconds: number) => {
+    if (!publicKey) return
+    setEphemeralTimer(publicKey, contactPubkey, seconds, Math.floor(Date.now() / 1000))
+    if (!nostrClient) return
+    try {
+      const { toRecipient, toSelf } = await createControlGiftWrapsAny({
+        kind: 14,
+        content: JSON.stringify({ type: 'ephemeral_timer', seconds }),
+        extraTags: [],
+        senderPubkey: publicKey,
+        recipientPubkeyHex: contactPubkey,
+        loginMethod: loginMethod ?? 'generated',
+      })
+      await Promise.all([nostrClient.publish(toRecipient), nostrClient.publish(toSelf)])
+    } catch (e) {
+      console.error('Invio timer effimero fallito:', e)
+    }
   }
 
   const handleForward = (content: string) => {
@@ -354,10 +444,40 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
     ? Math.max(0, convMessages.length - initialUnreadCount)
     : -1
 
+  // Purge dei messaggi effimeri scaduti (NIP-40) da DB e store. Gira al mount, ad
+  // ogni cambio di convMessages e ogni 30s (per le scadenze che maturano a chat aperta).
+  useEffect(() => {
+    const purge = () => {
+      const now = Math.floor(Date.now() / 1000)
+      for (const m of convMessages) {
+        if (m.expiresAt && m.expiresAt <= now) {
+          deleteMessageById(m.id).catch(() => {})
+          removeMessage(m.id)
+        }
+      }
+    }
+    purge()
+    const iv = setInterval(purge, 30000)
+    return () => clearInterval(iv)
+  }, [convMessages]) // eslint-disable-line
+
+  useEffect(() => {
+    if (!showTimerMenu) return
+    const handler = (e: MouseEvent) => {
+      if (timerMenuRef.current && !timerMenuRef.current.contains(e.target as Node)) setShowTimerMenu(false)
+    }
+    document.addEventListener('mousedown', handler)
+    return () => document.removeEventListener('mousedown', handler)
+  }, [showTimerMenu])
+
   const messageNodes: React.ReactNode[] = []
   let lastDateKey: string | null = null
+  const nowSec = Math.floor(Date.now() / 1000)
   for (let i = 0; i < convMessages.length; i++) {
     const msg = convMessages[i]
+    // Messaggi effimeri (NIP-40) già scaduti: non renderizzarli (il purge in DB
+    // avviene nell'effetto dedicato).
+    if (msg.expiresAt && msg.expiresAt <= nowSec) continue
     const dateKey = format(msg.createdAt * 1000, 'yyyy-MM-dd')
     if (dateKey !== lastDateKey) {
       lastDateKey = dateKey
@@ -398,9 +518,13 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
               ? (msg.replyToIsOwn ? 'Tu' : effectiveName)
               : undefined
           }
+          reactions={msg.rumorId ? reactionsByRumor[msg.rumorId] : undefined}
+          myPubkey={publicKey ?? undefined}
           onForward={handleForward}
           onDelete={handleDeleteMessage}
           onReply={handleSetReplyTo}
+          onReact={msg.rumorId ? (emoji) => handleReact(msg, emoji) : undefined}
+          onDeleteForEveryone={msg.isOwn && msg.rumorId ? () => handleDeleteForEveryone(msg) : undefined}
         />
       </div>
     )
@@ -499,6 +623,38 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
         >
           {isContact ? '★' : '☆'}
         </button>
+        <div ref={timerMenuRef} className="relative shrink-0">
+          <button
+            onClick={() => setShowTimerMenu(v => !v)}
+            title="Messaggi effimeri"
+            aria-label="Imposta messaggi effimeri"
+            className={`w-8 h-8 rounded-lg text-base flex items-center justify-center transition-colors ${
+              ephemeralSeconds > 0
+                ? 'text-primary bg-primary/10'
+                : 'text-gray-400 dark:text-gray-500 hover:bg-gray-100 dark:hover:bg-amoled-elevated'
+            }`}
+          >
+            ⏲
+          </button>
+          {showTimerMenu && (
+            <div
+              className="absolute right-0 mt-1 z-50 bg-white dark:bg-amoled-elevated border border-gray-200 dark:border-amoled-border rounded-xl shadow-xl py-1 min-w-[180px]"
+            >
+              <p className="px-3 py-1.5 text-xs text-gray-400 dark:text-gray-600">Messaggi effimeri</p>
+              {EPHEMERAL_OPTIONS.map(opt => (
+                <button
+                  key={opt.seconds}
+                  onClick={() => { handleSetEphemeralTimer(opt.seconds); setShowTimerMenu(false) }}
+                  className={`w-full text-left px-3 py-2 text-sm transition-colors hover:bg-gray-50 dark:hover:bg-amoled-muted ${
+                    ephemeralSeconds === opt.seconds ? 'text-primary font-medium' : 'text-gray-700 dark:text-gray-200'
+                  }`}
+                >
+                  {ephemeralSeconds === opt.seconds ? '✓ ' : ''}{opt.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Area messaggi — wrapper relativo per posizionare il bottone scroll-in-fondo */}
