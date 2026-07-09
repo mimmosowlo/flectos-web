@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useAuthStore } from '../../store/authStore'
 import { useLeftGroupsStore } from '../../store/leftGroupsStore'
+import { useBlockStore } from '../../store/blockStore'
 import { useRelayStore } from '../../store/relayStore'
 import { useChatStore } from '../../store/chatStore'
 import { useGroupStore } from '../../store/groupStore'
@@ -301,6 +302,15 @@ export function ChatLayout() {
       const { content, senderPubkey, createdAt, rumorId, replyToId, groupId, recipientPubkey, file } =
         await unwrapGiftWrapAny(event, loginMethod ?? 'generated')
       console.debug('[onEvent] unwrap ok — sender:', senderPubkey.slice(0, 8), 'group:', groupId ?? 'DM')
+
+      // Block locale: scarta tutto ciò che arriva da un mittente bloccato — DM,
+      // messaggi di gruppo Tipo A e inviti — prima di persistere o notificare.
+      // Le self-copy (senderPubkey === publicKey) non vengono mai filtrate.
+      if (publicKey && senderPubkey !== publicKey &&
+          useBlockStore.getState().isBlocked(publicKey, senderPubkey)) {
+        console.debug('[onEvent] mittente bloccato, ignorato:', senderPubkey.slice(0, 8))
+        return
+      }
 
       // Rumor kind:15 (file cifrato): l'URL del ciphertext è nel content,
       // chiave/nonce/hash/MIME nei tag del rumor → campi media del messaggio.

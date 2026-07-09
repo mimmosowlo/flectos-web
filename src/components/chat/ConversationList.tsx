@@ -1,5 +1,7 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { useChatStore } from '../../store/chatStore'
+import { useAuthStore } from '../../store/authStore'
+import { useBlockStore } from '../../store/blockStore'
 import { resolveDisplayName } from '../../lib/displayName'
 import { useGroupStore } from '../../store/groupStore'
 import { useProfileStore } from '../../store/profileStore'
@@ -29,6 +31,8 @@ interface CtxMenu {
 
 export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewChat }: Props) {
   const { conversations, activeConversation, deleteConversation } = useChatStore()
+  const publicKey = useAuthStore((s) => s.publicKey)
+  const blocked = useBlockStore((s) => (publicKey ? s.blocked[publicKey] ?? [] : []))
   const { groups, activeGroup } = useGroupStore()
   const { getProfile, isStale } = useProfileStore()
   const { getNickname } = useNicknameStore()
@@ -93,18 +97,35 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
     deleteConversation(pubkey)
   }
 
+  const handleBlock = (pubkey: string) => {
+    setCtxMenu(null)
+    setConfirmDeleteFor(null)
+    if (!publicKey) return
+    useBlockStore.getState().block(publicKey, pubkey)
+    // Se la conversazione bloccata è quella aperta, chiudila.
+    if (useChatStore.getState().activeConversation === pubkey) {
+      useChatStore.getState().clearActiveConversation()
+    }
+  }
+
+  // Nascondi le conversazioni con utenti bloccati (block locale). I dati restano
+  // in DB: sbloccare ripristina la conversazione senza perdere la cronologia.
+  const visibleConversations = blocked.length > 0
+    ? conversations.filter(conv => !blocked.includes(conv.contactPubkey))
+    : conversations
+
   const q = search.trim().toLowerCase()
   const filtered = q
-    ? conversations.filter(conv => {
+    ? visibleConversations.filter(conv => {
         const profile = getProfile(conv.contactPubkey)
         const nickname = getNickname(conv.contactPubkey)
         const name = resolveDisplayName(nickname, profile, conv.contactPubkey).toLowerCase()
         const npub = nip19.npubEncode(conv.contactPubkey).toLowerCase()
         return name.includes(q) || npub.includes(q)
       })
-    : conversations
+    : visibleConversations
 
-  if (conversations.length === 0 && groups.length === 0) {
+  if (visibleConversations.length === 0 && groups.length === 0) {
     return (
       <div className="flex flex-col items-center justify-center h-full text-center px-6 py-12 gap-4">
         <div className="text-4xl">📭</div>
@@ -127,7 +148,7 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
   }
 
   const hasGroups = groups.length > 0
-  const hasPrivate = conversations.length > 0
+  const hasPrivate = visibleConversations.length > 0
   const bothSections = hasGroups && hasPrivate
 
   // Intestazione di sezione: il titolo collassa/espande la sezione; la freccia
@@ -253,7 +274,7 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
           if (!hasPrivate) return null
           return (
             <Fragment key="private">
-              {sectionHeader('private', 'Chat private', conversations.length)}
+              {sectionHeader('private', 'Chat private', visibleConversations.length)}
               {!collapsed.private && filtered.length === 0 && (
                 <li className="px-4 py-8 text-center text-xs text-gray-400 dark:text-gray-600">
                   Nessuna conversazione trovata per "{search}"
@@ -365,13 +386,22 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
               </div>
             </div>
           ) : (
-            <button
-              onClick={() => setConfirmDeleteFor(ctxMenu.pubkey)}
-              className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors text-left"
-            >
-              <span>🗑️</span>
-              <span>Elimina conversazione</span>
-            </button>
+            <>
+              <button
+                onClick={() => handleBlock(ctxMenu.pubkey)}
+                className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-amoled-muted transition-colors text-left"
+              >
+                <span>🚫</span>
+                <span>Blocca utente</span>
+              </button>
+              <button
+                onClick={() => setConfirmDeleteFor(ctxMenu.pubkey)}
+                className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors text-left"
+              >
+                <span>🗑️</span>
+                <span>Elimina conversazione</span>
+              </button>
+            </>
           )}
         </div>
       )}
