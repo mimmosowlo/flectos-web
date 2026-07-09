@@ -326,8 +326,9 @@ export function ChatLayout() {
         const targetRumorId = replyToId
         if (!targetRumorId || !publicKey) return
         if (rumorKind === 7) {
-          // Reazione: memorizza l'ultima emoji per autore sul messaggio target.
-          if (content) useReactionStore.getState().setReaction(targetRumorId, senderPubkey, content)
+          // Reazione: applica l'emoji per autore sul messaggio target, ordinando per
+          // created_at reale del rumor (i wrap arrivano fuori ordine dai relay).
+          if (content) useReactionStore.getState().setReaction(targetRumorId, senderPubkey, content, createdAt)
           return
         }
         // kind:5 — elimina per tutti (best-effort). Solo l'AUTORE del messaggio può

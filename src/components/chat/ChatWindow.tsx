@@ -34,6 +34,14 @@ interface Props {
   onScrollHandled?: () => void
 }
 
+// Mappa le reazioni {sender: {emoji, ts}} → {sender: emoji} per MessageBubble.
+function emojiMap(entries?: Record<string, { emoji: string; ts: number }>): Record<string, string> | undefined {
+  if (!entries) return undefined
+  const out: Record<string, string> = {}
+  for (const [sender, e] of Object.entries(entries)) out[sender] = e.emoji
+  return out
+}
+
 // Durate del timer effimero (NIP-40). 0 = disattivato.
 const EPHEMERAL_OPTIONS: { label: string; seconds: number }[] = [
   { label: 'Disattivato', seconds: 0 },
@@ -333,7 +341,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
         recipientPubkeyHex: contactPubkey,
         loginMethod: loginMethod ?? 'generated',
       })
-      useReactionStore.getState().setReaction(message.rumorId, publicKey, emoji)
+      useReactionStore.getState().setReaction(message.rumorId, publicKey, emoji, Math.floor(Date.now() / 1000))
       await nostrClient.publishDmPair(toRecipient, toSelf, contactPubkey)
     } catch (e) {
       console.error('Reazione fallita:', e)
@@ -509,7 +517,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
               ? (msg.replyToIsOwn ? 'Tu' : effectiveName)
               : undefined
           }
-          reactions={msg.rumorId ? reactionsByRumor[msg.rumorId] : undefined}
+          reactions={msg.rumorId ? emojiMap(reactionsByRumor[msg.rumorId]) : undefined}
           myPubkey={publicKey ?? undefined}
           onForward={handleForward}
           onDelete={handleDeleteMessage}
