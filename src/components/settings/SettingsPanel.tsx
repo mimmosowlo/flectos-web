@@ -5,6 +5,15 @@ import { useNotificationStore } from '../../store/notificationStore'
 import { useSettingsStore, DEFAULT_UPLOAD_SERVER, DEFAULT_BLOSSOM_SERVER } from '../../store/settingsStore'
 import { useNotifications } from '../../hooks/useNotifications'
 import { useAuthStore } from '../../store/authStore'
+import { useBlockStore } from '../../store/blockStore'
+import { useProfileStore } from '../../store/profileStore'
+import { useNicknameStore } from '../../store/nicknameStore'
+import { resolveDisplayName } from '../../lib/displayName'
+import { pushMuteList, mergeAndPublishMuteList } from '../../lib/nostr/nip51Mute'
+import { mergeAndPublishContactList } from '../../lib/nostr/nip51Contacts'
+import { ensureRemoteDbKeyReady, downgradeRemoteAtRest } from '../../lib/nostr/remoteDbKey'
+import { Avatar } from '../ui/Avatar'
+import { nip19 } from 'nostr-tools'
 import { isRemoteLogin } from '../../lib/nostr/remoteSigner'
 import { useDebugStore } from '../../store/debugStore'
 
@@ -98,11 +107,65 @@ function Nip46LogPanel() {
   )
 }
 
+// Elenco degli utenti bloccati localmente, con sblocco. Il block è locale a
+// questo device (mai pubblicato sui relay) — vedi blockStore.
+function BlockedUsersSection() {
+  const publicKey = useAuthStore((s) => s.publicKey)
+  const loginMethod = useAuthStore((s) => s.loginMethod)
+  // Mappa stabile + derivazione in render (un selettore `?? []` → loop React #185).
+  const blockedByOwner = useBlockStore((s) => s.blocked)
+  const blocked = publicKey ? blockedByOwner[publicKey] ?? [] : []
+  const unblock = useBlockStore((s) => s.unblock)
+  const { getProfile } = useProfileStore()
+  const { getNickname } = useNicknameStore()
+
+  const handleUnblock = (pubkey: string) => {
+    if (!publicKey) return
+    unblock(publicKey, pubkey)
+    // Sync opt-in: ripubblica la lista aggiornata (no-op se disabilitato).
+    pushMuteList(publicKey, loginMethod ?? 'generated')
+  }
+
+  if (blocked.length === 0) return null
+
+  return (
+    <div className="border-t border-gray-100 dark:border-amoled-border pt-5">
+      <h3 className="text-xs font-semibold text-gray-400 dark:text-gray-600 uppercase tracking-wider mb-1">
+        🚫 Utenti bloccati
+      </h3>
+      <p className="text-xs text-gray-400 dark:text-gray-600 mb-3">
+        Il blocco è locale a questo dispositivo e non viene pubblicato sui relay.
+      </p>
+      <ul className="space-y-2">
+        {blocked.map((pubkey) => {
+          const profile = getProfile(pubkey)
+          const name = resolveDisplayName(getNickname(pubkey), profile, pubkey)
+          return (
+            <li key={pubkey} className="flex items-center gap-3">
+              <Avatar pubkey={pubkey} picture={profile?.picture} name={profile?.display_name ?? profile?.name} size="sm" />
+              <div className="flex-1 min-w-0">
+                <p className="text-sm text-gray-800 dark:text-gray-200 truncate">{name}</p>
+                <p className="text-xs text-gray-400 dark:text-gray-600 truncate font-mono">{nip19.npubEncode(pubkey).slice(0, 20)}…</p>
+              </div>
+              <button
+                onClick={() => handleUnblock(pubkey)}
+                className="shrink-0 px-3 py-1.5 text-xs rounded-lg bg-gray-100 dark:bg-amoled-muted text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-amoled-border transition-colors font-medium"
+              >
+                Sblocca
+              </button>
+            </li>
+          )
+        })}
+      </ul>
+    </div>
+  )
+}
+
 export function SettingsPanel({ onClose }: SettingsPanelProps) {
   const { enabled, setEnabled, showPreview, setShowPreview } = useNotificationStore()
   const { permissionStatus, requestPermission, canNotify } = useNotifications()
-  const { showExternalAvatars, setShowExternalAvatars, showConversationPreview, setShowConversationPreview, uploadServer, setUploadServer, resetUploadServer, blossomServer, setBlossomServer, resetBlossomServer } = useSettingsStore()
-  const { loginMethod } = useAuthStore()
+  const { showExternalAvatars, setShowExternalAvatars, showConversationPreview, setShowConversationPreview, uploadServer, setUploadServer, resetUploadServer, blossomServer, setBlossomServer, resetBlossomServer, syncBlocks, setSyncBlocks, syncContacts, setSyncContacts, encryptAtRestRemote, setEncryptAtRestRemote } = useSettingsStore()
+  const { loginMethod, publicKey } = useAuthStore()
   const [uploadServerInput, setUploadServerInput] = useState(uploadServer)
   const [blossomServerInput, setBlossomServerInput] = useState(blossomServer)
 
@@ -184,15 +247,64 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
                   onChange={setShowExternalAvatars}
                 />
               </div>
+              <div className="border-t border-gray-100 dark:border-amoled-border pt-4">
+                <ToggleRow
+                  label="Sincronizza i blocchi tra dispositivi"
+                  description="Disabilitato per default: pubblica una lista CIFRATA (NIP-51) dei tuoi blocchi sui relay, leggibile solo da te. Se spento, i blocchi restano solo su questo dispositivo."
+                  checked={syncBlocks}
+                  onChange={(v) => {
+                    setSyncBlocks(v)
+                    // All'attivazione: UNION locale+remota e ripubblica, così non
+                    // si azzera una lista già presente su un altro dispositivo.
+                    if (v && publicKey) {
+                      mergeAndPublishMuteList(publicKey, loginMethod ?? 'generated')
+                        .catch((e) => console.debug('[nip51] merge on enable fallito:', e))
+                    }
+                  }}
+                />
+              </div>
+              <div className="border-t border-gray-100 dark:border-amoled-border pt-4">
+                <ToggleRow
+                  label="Sincronizza la rubrica tra dispositivi"
+                  description="Disabilitato per default: pubblica una rubrica CIFRATA (NIP-51) sui relay, leggibile solo da te. Non usa una contact list pubblica: il tuo grafo sociale resta privato."
+                  checked={syncContacts}
+                  onChange={(v) => {
+                    setSyncContacts(v)
+                    if (v && publicKey) {
+                      mergeAndPublishContactList(publicKey, loginMethod ?? 'generated')
+                        .catch((e) => console.debug('[nip51] merge rubrica on enable fallito:', e))
+                    }
+                  }}
+                />
+              </div>
               {isRemoteLogin(loginMethod ?? 'generated') && (
                 <div className="border-t border-gray-100 dark:border-amoled-border pt-4">
-                  <p className="text-xs text-amber-600 dark:text-amber-400 leading-relaxed">
-                    ⚠️ Con un signer esterno (NIP-07 / NIP-46) la chiave privata non è accessibile all'app: i messaggi vengono salvati <strong>in chiaro</strong> nel browser. Per cifratura locale usa il login con nsec.
-                  </p>
+                  <ToggleRow
+                    label="Cifra i dati anche con signer esterno"
+                    description="Attivo per default. Cifra messaggi e metadati locali (IndexedDB) usando una chiave custodita cifrata dal tuo signer NIP-07/NIP-46 — richiede un'operazione col signer all'avvio (possibile richiesta di conferma). Se disattivi, i dati vengono riportati in chiaro."
+                    checked={encryptAtRestRemote}
+                    onChange={(v) => {
+                      if (!publicKey) return
+                      if (v) {
+                        setEncryptAtRestRemote(true)
+                        ensureRemoteDbKeyReady(publicKey, loginMethod ?? 'generated')
+                          .catch((e) => console.debug('[at-rest] setup on enable fallito:', e))
+                      } else {
+                        // Opt-out: downgrade dei dati in chiaro MENTRE la key è ancora
+                        // disponibile, poi spegni. Se fallisce, resta attivo (coerente).
+                        downgradeRemoteAtRest(publicKey)
+                          .then(() => setEncryptAtRestRemote(false))
+                          .catch((e) => console.warn('[at-rest] downgrade fallito, resto cifrato:', e))
+                      }
+                    }}
+                  />
                 </div>
               )}
             </div>
           </div>
+
+          {/* Sezione Utenti bloccati */}
+          <BlockedUsersSection />
 
           {/* Sezione Media */}
           <div className="border-t border-gray-100 dark:border-amoled-border pt-5">

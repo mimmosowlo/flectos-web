@@ -11,10 +11,20 @@ const MarkdownMessage = lazy(() => import('./MarkdownMessage'))
 interface Props {
   message: DecryptedMessage
   replyToSenderLabel?: string
+  /** Reazioni sul messaggio: senderPubkey → emoji. */
+  reactions?: Record<string, string>
+  /** Pubkey dell'utente corrente (per evidenziare la propria reazione). */
+  myPubkey?: string
   onForward?: (content: string) => void
   onDelete?: (id: string) => void
   onReply?: (message: DecryptedMessage) => void
+  onReact?: (emoji: string) => void
+  /** Elimina per tutti (best-effort, NIP-09): presente solo sui messaggi propri. */
+  onDeleteForEveryone?: () => void
 }
+
+// Set di emoji del picker rapido delle reazioni.
+const QUICK_REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏']
 
 function isSafeUrl(url: unknown): url is string {
   if (typeof url !== 'string') return false
@@ -68,7 +78,7 @@ function InlineImage({ src, alt }: { src?: string; alt?: string }) {
   )
 }
 
-export function MessageBubble({ message, replyToSenderLabel, onForward, onDelete, onReply }: Props) {
+export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey, onForward, onDelete, onReply, onReact, onDeleteForEveryone }: Props) {
   const { content, createdAt, isOwn, mediaUrl, mediaType, id, mediaKey, mediaNonce, mediaHash, mediaMime } = message
   const time = format(createdAt * 1000, 'HH:mm', { locale: it })
 
@@ -147,11 +157,26 @@ export function MessageBubble({ message, replyToSenderLabel, onForward, onDelete
     onDelete?.(id)
   }
 
+  const handleReactClick = (emoji: string) => {
+    setMenuPos(null)
+    onReact?.(emoji)
+  }
+
+  const handleDeleteForEveryone = () => {
+    setMenuPos(null)
+    onDeleteForEveryone?.()
+  }
+
   const hasForward = Boolean(onForward && content)
   const hasReply = Boolean(onReply)
   const hasDelete = Boolean(onDelete)
-  const menuItemCount = (content ? 1 : 0) + (hasReply ? 1 : 0) + (hasForward ? 1 : 0) + (hasDelete ? 1 : 0)
-  const menuHeight = menuItemCount * 44 + 16
+  const hasReact = Boolean(onReact)
+  const hasDeleteEveryone = Boolean(onDeleteForEveryone)
+  const menuItemCount = (content ? 1 : 0) + (hasReply ? 1 : 0) + (hasForward ? 1 : 0) + (hasDelete ? 1 : 0) + (hasDeleteEveryone ? 1 : 0)
+  const menuHeight = menuItemCount * 44 + (hasReact ? 52 : 0) + 16
+
+  // Emoji delle reazioni presenti (in un DM: al massimo tu + peer). Evidenzia la propria.
+  const reactionEntries = reactions ? Object.entries(reactions) : []
 
   // Valida mediaUrl prima di renderizzare elementi media
   const remoteMediaUrl = isSafeUrl(mediaUrl) ? mediaUrl : null
@@ -418,6 +443,25 @@ export function MessageBubble({ message, replyToSenderLabel, onForward, onDelete
               <span aria-label="Inviato" title="Inviato" className="leading-none">✓</span>
             )}
           </p>
+
+          {/* Reazioni (NIP-25). In un DM al massimo due (tu + peer). */}
+          {reactionEntries.length > 0 && (
+            <div className="flex flex-wrap gap-1 mt-1">
+              {reactionEntries.map(([sender, emoji]) => (
+                <span
+                  key={sender}
+                  title={sender === myPubkey ? 'La tua reazione' : 'Reazione del contatto'}
+                  className={`inline-flex items-center rounded-full px-1.5 py-0.5 text-xs leading-none ${
+                    sender === myPubkey
+                      ? (isOwn ? 'bg-purple-700/50' : 'bg-purple-100 dark:bg-purple-900/40')
+                      : (isOwn ? 'bg-purple-800/40' : 'bg-gray-100 dark:bg-amoled-muted')
+                  }`}
+                >
+                  {emoji}
+                </span>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* Bottone opzioni — lato destro per i messaggi altrui */}
@@ -444,6 +488,20 @@ export function MessageBubble({ message, replyToSenderLabel, onForward, onDelete
             top: Math.min(menuPos.y, window.innerHeight - menuHeight),
           }}
         >
+          {hasReact && (
+            <div className="flex justify-between px-2 py-1.5 border-b border-gray-100 dark:border-amoled-border">
+              {QUICK_REACTIONS.map(emoji => (
+                <button
+                  key={emoji}
+                  onClick={() => handleReactClick(emoji)}
+                  className="w-8 h-8 rounded-full text-lg flex items-center justify-center hover:bg-gray-100 dark:hover:bg-amoled-muted transition-colors"
+                  aria-label={`Reagisci con ${emoji}`}
+                >
+                  {emoji}
+                </button>
+              ))}
+            </div>
+          )}
           {content && (
             <button
               onClick={handleCopy}
@@ -502,6 +560,16 @@ export function MessageBubble({ message, replyToSenderLabel, onForward, onDelete
                 </button>
               )}
             </>
+          )}
+          {hasDeleteEveryone && (
+            <button
+              onClick={handleDeleteForEveryone}
+              title="Chiede al destinatario di eliminare la sua copia. Non è garantito."
+              className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors text-left"
+            >
+              <span>🗑️</span>
+              <span>Elimina per tutti</span>
+            </button>
           )}
         </div>
       )}

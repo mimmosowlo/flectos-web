@@ -231,13 +231,16 @@ async function _maybeEncrypt(msg: DecryptedMessage): Promise<DecryptedMessage> {
 
 async function _maybeDecrypt(msg: DecryptedMessage): Promise<DecryptedMessage | undefined> {
   const key = getDbKey()
-  if (!key) return msg
+  // Chiave assente ma record cifrato: NON restituirlo in chiaro (mostrerebbe "enc:…"
+  // spazzatura). Succede nella finestra di degrado del signer at-rest (#12): il record
+  // ricompare appena la chiave viene sbloccata.
+  if (!key) return msg.content.startsWith(ENC_PREFIX) ? undefined : msg
   return (await _tryDecryptMessage(msg, key)) ?? undefined
 }
 
 async function _maybeDecryptAll(msgs: DecryptedMessage[]): Promise<DecryptedMessage[]> {
   const key = getDbKey()
-  if (!key) return msgs
+  if (!key) return msgs.filter(m => !m.content.startsWith(ENC_PREFIX))
   const decrypted = await Promise.all(msgs.map(m => _tryDecryptMessage(m, key)))
   return decrypted.filter((m): m is DecryptedMessage => m !== null)
 }
@@ -323,6 +326,24 @@ export async function deleteMessagesByConversation(contactPubkey: string): Promi
 
 export async function deleteAllMessages(): Promise<void> {
   await db.messages.clear()
+}
+
+// Downgrade at-rest → plaintext (#12 opt-out): decifra tutti i messaggi e le chiavi
+// di gruppo con la DB key CORRENTE e li riscrive in chiaro. Va chiamata MENTRE la
+// chiave è ancora disponibile; il chiamante poi azzera la key + il blob del signer.
+// I record di altre identità (non decifrabili) vengono lasciati intatti.
+export async function rewriteAllPlaintext(): Promise<void> {
+  const key = getDbKey()
+  if (!key) return
+  const [rows, gks] = await Promise.all([db.messages.toArray(), db.groupKeys.toArray()])
+  const decMsgs = (await Promise.all(rows.map(r => _tryDecryptMessage(r, key))))
+    .filter((m): m is DecryptedMessage => m !== null)
+  const decGks = (await Promise.all(gks.map(k => _maybeDecryptGroupKey(k))))
+    .filter((k): k is GroupKeyRecord => k !== undefined)
+  await db.transaction('rw', db.messages, db.groupKeys, async () => {
+    if (decMsgs.length) await db.messages.bulkPut(decMsgs) // bulkPut scrive as-is = in chiaro
+    if (decGks.length) await db.groupKeys.bulkPut(decGks)
+  })
 }
 
 // Cancella TUTTI i dati locali dell'identità (messaggi + gruppi + membri + chiavi)
