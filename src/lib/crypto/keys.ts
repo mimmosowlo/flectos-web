@@ -22,10 +22,26 @@ export async function zeroizeKeyBytes(): Promise<void> {
   flushDbKeyReady()
 }
 
-// Restituisce la chiave di cifratura DB se disponibile (login con chiave locale).
-// Null con login NIP-07: la privkey non è mai accessibile a JS, impossibile derivare.
+// Restituisce la chiave di cifratura DB se disponibile.
+// Null se non impostata (login NIP-07/46 con at-rest disattivato o non ancora sbloccato).
 export function getDbKey(): CryptoKey | null {
   return _dbKey
+}
+
+// Imposta la DB key da 32 byte hex grezzi. Usato dal percorso at-rest per signer
+// remoti (#12): la key è casuale e custodita cifrata verso sé dal signer, non
+// derivata da una privkey locale. Non estraibile.
+export async function setDbKeyFromRawHex(hex: string): Promise<void> {
+  if (!/^[0-9a-f]{64}$/.test(hex)) throw new Error('DB key non valida (attesi 32 byte hex)')
+  _dbKey = await crypto.subtle.importKey('raw', new Uint8Array(hexToBytes(hex)), { name: 'AES-GCM' }, false, ['encrypt', 'decrypt'])
+  flushDbKeyReady()
+}
+
+// Azzera la DB key senza toccare il worker (percorso signer remoto: non c'è privkey
+// locale da zeroizzare). Usato dall'opt-out del downgrade at-rest.
+export function clearDbKey(): void {
+  _dbKey = null
+  flushDbKeyReady()
 }
 
 export function generateKeyPair() {

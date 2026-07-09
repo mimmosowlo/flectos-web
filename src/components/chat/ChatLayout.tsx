@@ -7,6 +7,7 @@ import { useDeletedMessagesStore } from '../../store/deletedMessagesStore'
 import { useEphemeralTimerStore } from '../../store/ephemeralTimerStore'
 import { pullMuteList } from '../../lib/nostr/nip51Mute'
 import { pullContactList } from '../../lib/nostr/nip51Contacts'
+import { ensureRemoteDbKeyReady } from '../../lib/nostr/remoteDbKey'
 import { useRelayStore } from '../../store/relayStore'
 import { useChatStore } from '../../store/chatStore'
 import { useGroupStore } from '../../store/groupStore'
@@ -711,6 +712,12 @@ export function ChatLayout() {
     // Questo evita di perdere messaggi storici se l'IndexedDB è integra e permette
     // di recuperare il massimo possibile se invece è stata svuotata.
     let cancelled = false
+    // #12: per i signer remoti (NIP-07/46) attende lo sblocco della DB key at-rest
+    // PRIMA di leggere/scrivere i messaggi, così non li si legge in chiaro né si
+    // mostra "enc:" spazzatura. No-op per chiave locale o at-rest disattivato; con
+    // timeout interno non blocca mai (al peggio degrada in chiaro).
+    ensureRemoteDbKeyReady(publicKey, loginMethod ?? 'generated').finally(() => {
+      if (cancelled) return
     // .catch(() => []): su iOS Safari, orderBy().uniqueKeys() lancia
     // "unable to open cursor" → promise non gestita che blocca la subscription.
     // Con il fallback a [], la lista conversazioni parte vuota ma la sub apre.
@@ -766,6 +773,7 @@ export function ChatLayout() {
       // sessione (ricevuto via group_key, creato o join via link) riceve i
       // messaggi subito, senza dover attendere un reload.
     }).catch(err => console.warn('[ChatLayout] group load failed:', err))
+    }) // fine gate ensureRemoteDbKeyReady
 
     if (hasKey) {
       client.publishDmRelayList().catch(err =>

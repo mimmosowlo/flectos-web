@@ -11,6 +11,7 @@ import { useNicknameStore } from '../../store/nicknameStore'
 import { resolveDisplayName } from '../../lib/displayName'
 import { pushMuteList, mergeAndPublishMuteList } from '../../lib/nostr/nip51Mute'
 import { mergeAndPublishContactList } from '../../lib/nostr/nip51Contacts'
+import { ensureRemoteDbKeyReady, downgradeRemoteAtRest } from '../../lib/nostr/remoteDbKey'
 import { Avatar } from '../ui/Avatar'
 import { nip19 } from 'nostr-tools'
 import { isRemoteLogin } from '../../lib/nostr/remoteSigner'
@@ -163,7 +164,7 @@ function BlockedUsersSection() {
 export function SettingsPanel({ onClose }: SettingsPanelProps) {
   const { enabled, setEnabled, showPreview, setShowPreview } = useNotificationStore()
   const { permissionStatus, requestPermission, canNotify } = useNotifications()
-  const { showExternalAvatars, setShowExternalAvatars, showConversationPreview, setShowConversationPreview, uploadServer, setUploadServer, resetUploadServer, blossomServer, setBlossomServer, resetBlossomServer, syncBlocks, setSyncBlocks, syncContacts, setSyncContacts } = useSettingsStore()
+  const { showExternalAvatars, setShowExternalAvatars, showConversationPreview, setShowConversationPreview, uploadServer, setUploadServer, resetUploadServer, blossomServer, setBlossomServer, resetBlossomServer, syncBlocks, setSyncBlocks, syncContacts, setSyncContacts, encryptAtRestRemote, setEncryptAtRestRemote } = useSettingsStore()
   const { loginMethod, publicKey } = useAuthStore()
   const [uploadServerInput, setUploadServerInput] = useState(uploadServer)
   const [blossomServerInput, setBlossomServerInput] = useState(blossomServer)
@@ -278,9 +279,25 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
               </div>
               {isRemoteLogin(loginMethod ?? 'generated') && (
                 <div className="border-t border-gray-100 dark:border-amoled-border pt-4">
-                  <p className="text-xs text-amber-600 dark:text-amber-400 leading-relaxed">
-                    ⚠️ Con un signer esterno (NIP-07 / NIP-46) la chiave privata non è accessibile all'app: i messaggi vengono salvati <strong>in chiaro</strong> nel browser. Per cifratura locale usa il login con nsec.
-                  </p>
+                  <ToggleRow
+                    label="Cifra i dati anche con signer esterno"
+                    description="Attivo per default. Cifra messaggi e metadati locali (IndexedDB) usando una chiave custodita cifrata dal tuo signer NIP-07/NIP-46 — richiede un'operazione col signer all'avvio (possibile richiesta di conferma). Se disattivi, i dati vengono riportati in chiaro."
+                    checked={encryptAtRestRemote}
+                    onChange={(v) => {
+                      if (!publicKey) return
+                      if (v) {
+                        setEncryptAtRestRemote(true)
+                        ensureRemoteDbKeyReady(publicKey, loginMethod ?? 'generated')
+                          .catch((e) => console.debug('[at-rest] setup on enable fallito:', e))
+                      } else {
+                        // Opt-out: downgrade dei dati in chiaro MENTRE la key è ancora
+                        // disponibile, poi spegni. Se fallisce, resta attivo (coerente).
+                        downgradeRemoteAtRest(publicKey)
+                          .then(() => setEncryptAtRestRemote(false))
+                          .catch((e) => console.warn('[at-rest] downgrade fallito, resto cifrato:', e))
+                      }
+                    }}
+                  />
                 </div>
               )}
             </div>
