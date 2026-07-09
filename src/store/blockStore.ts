@@ -1,5 +1,7 @@
 import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
+import { createEncryptedStorage } from '../lib/crypto/encryptedStorage'
+import { registerRehydrate } from '../lib/crypto/dbKeyEvents'
 
 // Block list locale — vive SOLO su questo device, mai pubblicata sui relay.
 //
@@ -57,7 +59,10 @@ export const useBlockStore = create<BlockStore>()(
     }),
     {
       name: 'flectos-blocked-users',
-      storage: createJSONStorage(() => localStorage),
+      storage: createJSONStorage(createEncryptedStorage),
     }
   )
 )
+
+// Ricarica quando la DB key diventa disponibile (cifratura at-rest #11).
+registerRehydrate(() => { useBlockStore.persist.rehydrate() })
