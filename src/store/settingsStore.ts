@@ -18,6 +18,11 @@ interface SettingsState {
   // Sync cross-device della rubrica via NIP-51 kind:30000 cifrato (opt-in, default
   // OFF): stesso trade-off privacy di syncBlocks. Vedi lib/nostr/nip51Contacts.
   syncContacts: boolean
+  // Cifratura at-rest dei dati locali (IndexedDB) anche con signer esterno NIP-07/46
+  // (#12). Default ON (opt-out): la DB key casuale è cifrata verso sé via signer, il
+  // che richiede un'op col signer all'avvio (possibile popup NIP-07 / round-trip
+  // bunker NIP-46). Spegnere fa il downgrade dei dati in chiaro. Vedi lib/nostr/remoteDbKey.
+  encryptAtRestRemote: boolean
   setShowExternalAvatars: (v: boolean) => void
   setShowConversationPreview: (v: boolean) => void
   setUploadServer: (url: string) => void
@@ -26,6 +31,7 @@ interface SettingsState {
   resetBlossomServer: () => void
   setSyncBlocks: (v: boolean) => void
   setSyncContacts: (v: boolean) => void
+  setEncryptAtRestRemote: (v: boolean) => void
 }
 
 export const useSettingsStore = create<SettingsState>()(
@@ -37,6 +43,7 @@ export const useSettingsStore = create<SettingsState>()(
       blossomServer: DEFAULT_BLOSSOM_SERVER,
       syncBlocks: false,
       syncContacts: false,
+      encryptAtRestRemote: true,
       setShowExternalAvatars: (showExternalAvatars) => set({ showExternalAvatars }),
       setShowConversationPreview: (showConversationPreview) => set({ showConversationPreview }),
       setUploadServer: (uploadServer) => set({ uploadServer }),
@@ -45,6 +52,7 @@ export const useSettingsStore = create<SettingsState>()(
       resetBlossomServer: () => set({ blossomServer: DEFAULT_BLOSSOM_SERVER }),
       setSyncBlocks: (syncBlocks) => set({ syncBlocks }),
       setSyncContacts: (syncContacts) => set({ syncContacts }),
+      setEncryptAtRestRemote: (encryptAtRestRemote) => set({ encryptAtRestRemote }),
     }),
     { name: 'nostr-settings' }
   )
