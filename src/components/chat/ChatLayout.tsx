@@ -2,6 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import { useAuthStore } from '../../store/authStore'
 import { useLeftGroupsStore } from '../../store/leftGroupsStore'
 import { useBlockStore } from '../../store/blockStore'
+import { useReactionStore } from '../../store/reactionStore'
+import { useDeletedMessagesStore } from '../../store/deletedMessagesStore'
+import { useEphemeralTimerStore } from '../../store/ephemeralTimerStore'
 import { pullMuteList } from '../../lib/nostr/nip51Mute'
 import { pullContactList } from '../../lib/nostr/nip51Contacts'
 import { useRelayStore } from '../../store/relayStore'
@@ -17,7 +20,7 @@ import { addMember } from '../../lib/nostr/groupService'
 import { RelayMonitor } from '../../lib/nostr/relayMonitor'
 import {
   saveMessage, getLatestMessagePerConversation, getMessageById,
-  getMessageByRumorId, getPendingRepliesForRumorId,
+  getMessageByRumorId, getPendingRepliesForRumorId, deleteMessageById,
   getAllGroups, getMembersForGroup, getCurrentGroupKey, getAllGroupKeys,
   getGroupById, upsertGroup, upsertGroupMembers, upsertGroupKey
 } from '../../lib/db/database'
@@ -303,7 +306,7 @@ export function ChatLayout() {
       if (cached?.rumorId) return
 
       console.debug('[onEvent] tentativo unwrap — event.id:', event.id.slice(0, 8))
-      const { content, senderPubkey, createdAt, rumorId, replyToId, groupId, recipientPubkey, file } =
+      const { kind: rumorKind, content, senderPubkey, createdAt, rumorId, replyToId, groupId, recipientPubkey, file } =
         await unwrapGiftWrapAny(event, loginMethod ?? 'generated')
       console.debug('[onEvent] unwrap ok — sender:', senderPubkey.slice(0, 8), 'group:', groupId ?? 'DM')
 
@@ -313,6 +316,47 @@ export function ChatLayout() {
       if (publicKey && senderPubkey !== publicKey &&
           useBlockStore.getState().isBlocked(publicKey, senderPubkey)) {
         console.debug('[onEvent] mittente bloccato, ignorato:', senderPubkey.slice(0, 8))
+        return
+      }
+
+      // --- Rumor di CONTROLLO: reazioni (kind:7) e delete (kind:5) ---
+      // Vedi docs/wire-format.md. Il target è nel tag "e" (= replyToId qui).
+      if (rumorKind === 7 || rumorKind === 5) {
+        const targetRumorId = replyToId
+        if (!targetRumorId || !publicKey) return
+        if (rumorKind === 7) {
+          // Reazione: memorizza l'ultima emoji per autore sul messaggio target.
+          if (content) useReactionStore.getState().setReaction(targetRumorId, senderPubkey, content)
+          return
+        }
+        // kind:5 — elimina per tutti (best-effort). Solo l'AUTORE del messaggio può
+        // eliminarlo: verifichiamo senderPubkey del delete == autore del target.
+        const target = await getMessageByRumorId(targetRumorId)
+        if (target && target.senderPubkey === senderPubkey) {
+          await deleteMessageById(target.id)
+          useChatStore.getState().removeMessage(target.id)
+        }
+        // Tombstone (anche se il messaggio non è ancora arrivato): registra chi ha
+        // chiesto la cancellazione; il messaggio verrà soppresso all'arrivo solo se
+        // il suo autore coincide col richiedente.
+        useDeletedMessagesStore.getState().markDeleted(publicKey, targetRumorId, senderPubkey)
+        return
+      }
+
+      // Tombstone: un messaggio già eliminato "per tutti" dal suo autore non va
+      // ri-mostrato quando il suo gift wrap viene ri-consegnato dai relay.
+      if (rumorKind !== 7 && rumorKind !== 5 && rumorId && publicKey &&
+          useDeletedMessagesStore.getState().deleterOf(publicKey, rumorId) === senderPubkey) {
+        console.debug('[onEvent] messaggio eliminato (tombstone), ignorato:', rumorId.slice(0, 8))
+        return
+      }
+
+      // NIP-40: scadenza dal tag "expiration" del gift wrap esterno. Se già scaduto
+      // non lo salviamo nemmeno; altrimenti lo memorizziamo per il purge client-side.
+      const expTag = event.tags.find(t => t[0] === 'expiration')?.[1]
+      const expiresAt = expTag && /^\d+$/.test(expTag) ? parseInt(expTag, 10) : undefined
+      if (expiresAt && expiresAt <= Math.floor(Date.now() / 1000)) {
+        console.debug('[onEvent] messaggio effimero già scaduto, ignorato')
         return
       }
 
@@ -350,7 +394,8 @@ export function ChatLayout() {
           createdAt,
           isOwn,
           rumorId: rumorId || undefined,
-          replyToId
+          replyToId,
+          expiresAt
         }
         await saveMessage(msg)
         addGroupMessage(msg)
@@ -374,6 +419,13 @@ export function ChatLayout() {
       try {
         if (file) throw new Error('skip') // kind:15 = file, mai payload di controllo
         const payload = JSON.parse(content)
+        // Timer effimero (NIP-40): il peer ha impostato/cambiato la durata di scadenza
+        // per la conversazione. Non è un messaggio da mostrare. Vedi docs/wire-format.md.
+        if (payload.type === 'ephemeral_timer' && typeof payload.seconds === 'number' && publicKey) {
+          const peer = senderPubkey === publicKey ? (recipientPubkey ?? senderPubkey) : senderPubkey
+          useEphemeralTimerStore.getState().setTimer(publicKey, peer, Math.max(0, Math.floor(payload.seconds)), createdAt)
+          return
+        }
         if (
           payload.type === 'group_key' &&
           typeof payload.groupId === 'string' &&
@@ -569,7 +621,8 @@ export function ChatLayout() {
         rumorId: rumorId || undefined,
         replyToId,
         replyToContent,
-        replyToIsOwn
+        replyToIsOwn,
+        expiresAt
       }
       await saveMessage(msg)
       addMessage(msg)
@@ -611,6 +664,7 @@ export function ChatLayout() {
     if (prevPubkeyRef.current !== publicKey) {
       useChatStore.setState({ conversations: [], messages: {}, activeConversation: null })
       useGroupStore.setState({ groups: [], groupMessages: {}, groupKeys: {}, joinRequests: {}, activeGroup: null })
+      useReactionStore.getState().reset()
       prevPubkeyRef.current = publicKey
     }
 

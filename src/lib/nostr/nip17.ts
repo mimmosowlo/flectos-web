@@ -70,14 +70,19 @@ export function tagsToFileMeta(tags: string[][] | undefined): FileMeta | undefin
   }
 }
 
-// Risultato unificato dell'unwrap (kind:14 testo, kind:15 file).
+// Risultato unificato dell'unwrap. kind:14 testo, kind:15 file, kind:7 reazione
+// (NIP-25), kind:5 delete (NIP-09). Vedi docs/wire-format.md.
 export interface UnwrappedMessage {
+  /** kind del rumor interno: 14 | 15 | 7 | 5. */
+  kind: number
   content: string
   senderPubkey: string
   createdAt: number
   rumorId: string
   replyToId?: string
   groupId?: string
+  /** Tutti i tag del rumor (per reazioni/delete: l'"e" target è già in replyToId). */
+  tags: string[][]
   /** Primo tag "p" del rumor: il destinatario reale. Serve alle self-copy per
    *  risalire alla conversazione SENZA metadata in chiaro sul wrap esterno. */
   recipientPubkey?: string
@@ -85,7 +90,19 @@ export interface UnwrappedMessage {
   file?: FileMeta
 }
 
-// Costruisce il rumor (kind:14 testo o kind:15 file) con id calcolato.
+// Costruisce un rumor di kind arbitrario con id calcolato.
+function buildRumorRaw(kind: number, content: string, senderPubkey: string, tags: string[][]) {
+  const rumorBase = {
+    kind,
+    content,
+    created_at: Math.floor(Date.now() / 1000),
+    tags,
+    pubkey: senderPubkey,
+  }
+  return { ...rumorBase, id: getEventHash(rumorBase) }
+}
+
+// Costruisce il rumor messaggio (kind:14 testo o kind:15 file) con id calcolato.
 function buildRumor(
   content: string,
   senderPubkey: string,
@@ -99,14 +116,13 @@ function buildRumor(
     tags.push(['e', replyToId, '', 'reply'])
   }
   if (file) tags.push(...fileMetaToTags(file))
-  const rumorBase = {
-    kind: file ? 15 : 14,
-    content,
-    created_at: Math.floor(Date.now() / 1000),
-    tags,
-    pubkey: senderPubkey
-  }
-  return { ...rumorBase, id: getEventHash(rumorBase) }
+  return buildRumorRaw(file ? 15 : 14, content, senderPubkey, tags)
+}
+
+// Tag NIP-40 da apporre sui gift wrap esterni per i messaggi effimeri (undefined
+// se la conversazione non ha timer). Esposto per il chiamante che calcola la scadenza.
+export function expirationWrapTags(expiration?: number): string[][] {
+  return expiration && expiration > 0 ? [['expiration', String(Math.floor(expiration))]] : []
 }
 
 // Crea un singolo Gift Wrap verso recipientPubkeyHex usando il Worker (login nsec/generated).
@@ -118,7 +134,8 @@ function buildRumor(
 // L'informazione vive già nel tag "p" del rumor, che è cifrato.
 export async function createSingleGiftWrapWorker(
   rumorJson: string,
-  recipientPubkeyHex: string
+  recipientPubkeyHex: string,
+  wrapTags: string[][] = []
 ): Promise<Event> {
   // Seal (kind:13) — cifra e firma tramite Worker (la privkey non lascia mai il Worker)
   const sealContent = await getCryptoWorker().nip44Encrypt(rumorJson, recipientPubkeyHex)
@@ -126,7 +143,9 @@ export async function createSingleGiftWrapWorker(
     { kind: 13, content: sealContent, created_at: randomTimestamp(), tags: [] }
   )
 
-  // Gift Wrap (kind:1059) — chiave effimera monouso (non è l'identità dell'utente)
+  // Gift Wrap (kind:1059) — chiave effimera monouso (non è l'identità dell'utente).
+  // wrapTags: tag NIP-40 ["expiration", ...] per i messaggi effimeri (visibili al
+  // relay, ma non rivelano nulla di sensibile — solo che il wrap scade).
   const ephemeralKey = generateSecretKey()
   const ephemeralConvKey = getConversationKey(ephemeralKey, recipientPubkeyHex)
   const wrapContent = encrypt(JSON.stringify(seal), ephemeralConvKey)
@@ -135,7 +154,7 @@ export async function createSingleGiftWrapWorker(
       kind: 1059,
       content: wrapContent,
       created_at: randomTimestamp(),
-      tags: [['p', recipientPubkeyHex]]
+      tags: [['p', recipientPubkeyHex], ...wrapTags]
     },
     ephemeralKey
   )
@@ -150,14 +169,16 @@ export async function createGiftWraps(
   senderPubkey: string,
   recipientPubkeyHex: string,
   replyToId?: string,
-  file?: FileMeta
+  file?: FileMeta,
+  expiration?: number
 ): Promise<{ toRecipient: Event; toSelf: Event; rumorId: string }> {
   const rumor = buildRumor(content, senderPubkey, recipientPubkeyHex, replyToId, file)
   const rumorJson = JSON.stringify(rumor)
+  const wrapTags = expirationWrapTags(expiration)
 
   const [toRecipient, toSelf] = await Promise.all([
-    createSingleGiftWrapWorker(rumorJson, recipientPubkeyHex),
-    createSingleGiftWrapWorker(rumorJson, senderPubkey)
+    createSingleGiftWrapWorker(rumorJson, recipientPubkeyHex, wrapTags),
+    createSingleGiftWrapWorker(rumorJson, senderPubkey, wrapTags)
   ])
 
   return { toRecipient, toSelf, rumorId: rumor.id }
@@ -179,8 +200,9 @@ function parseRumor(seal: Event, rumorJson: string): UnwrappedMessage {
 
   // Fix SEC-7: valida kind e coerenza pubkey; l'id è opzionale (rumor non firmato) —
   // lo verifichiamo solo se presente per compatibilità con client che non lo impostano.
-  if (rumor.kind !== 14 && rumor.kind !== 15) {
-    throw new Error(`Rumor kind non valido: ${rumor.kind} (atteso 14 o 15)`)
+  // 14 testo, 15 file, 7 reazione (NIP-25), 5 delete (NIP-09). Vedi docs/wire-format.md.
+  if (rumor.kind !== 14 && rumor.kind !== 15 && rumor.kind !== 7 && rumor.kind !== 5) {
+    throw new Error(`Rumor kind non valido: ${rumor.kind} (atteso 14, 15, 7 o 5)`)
   }
   if (rumor.pubkey !== seal.pubkey) throw new Error('Rumor pubkey ≠ Seal pubkey')
   if (rumor.id && rumor.id !== getEventHash(rumor)) throw new Error('Rumor hash non valido')
@@ -195,12 +217,14 @@ function parseRumor(seal: Event, rumorJson: string): UnwrappedMessage {
   const file = rumor.kind === 15 ? tagsToFileMeta(tags) : undefined
 
   return {
+    kind: rumor.kind,
     content: rumor.content,
     senderPubkey: seal.pubkey,
     createdAt: rumor.created_at,
     rumorId: rumor.id ?? '',
     replyToId,
     groupId,
+    tags: tags ?? [],
     recipientPubkey,
     file
   }
@@ -243,7 +267,8 @@ export async function unwrapGiftWrapNip07(
 export async function createSingleGiftWrapNip07(
   rumorJson: string,
   recipientPubkeyHex: string,
-  signer: NostrSigner
+  signer: NostrSigner,
+  wrapTags: string[][] = []
 ): Promise<Event> {
   const sealContent = await signer.nip44.encrypt(recipientPubkeyHex, rumorJson)
   const sealTemplate = {
@@ -261,7 +286,7 @@ export async function createSingleGiftWrapNip07(
       kind: 1059,
       content: wrapContent,
       created_at: randomTimestamp(),
-      tags: [['p', recipientPubkeyHex]]
+      tags: [['p', recipientPubkeyHex], ...wrapTags]
     },
     ephemeralKey
   )
@@ -276,14 +301,16 @@ export async function createGiftWrapsNip07(
   recipientPubkeyHex: string,
   signer: NostrSigner,
   replyToId?: string,
-  file?: FileMeta
+  file?: FileMeta,
+  expiration?: number
 ): Promise<{ toRecipient: Event; toSelf: Event; rumorId: string }> {
   const rumor = buildRumor(content, senderPubkey, recipientPubkeyHex, replyToId, file)
   const rumorJson = JSON.stringify(rumor)
+  const wrapTags = expirationWrapTags(expiration)
 
   const [toRecipient, toSelf] = await Promise.all([
-    createSingleGiftWrapNip07(rumorJson, recipientPubkeyHex, signer),
-    createSingleGiftWrapNip07(rumorJson, senderPubkey, signer)
+    createSingleGiftWrapNip07(rumorJson, recipientPubkeyHex, signer, wrapTags),
+    createSingleGiftWrapNip07(rumorJson, senderPubkey, signer, wrapTags)
   ])
 
   return { toRecipient, toSelf, rumorId: rumor.id }
@@ -301,13 +328,15 @@ async function createGiftWrapsNip46(
   recipientPubkeyHex: string,
   signer: NostrSigner,
   replyToId?: string,
-  file?: FileMeta
+  file?: FileMeta,
+  expiration?: number
 ): Promise<{ toRecipient: Event; toSelf: Event; rumorId: string }> {
   const rumor = buildRumor(content, senderPubkey, recipientPubkeyHex, replyToId, file)
   const rumorJson = JSON.stringify(rumor)
+  const wrapTags = expirationWrapTags(expiration)
 
-  const toRecipient = await createSingleGiftWrapNip07(rumorJson, recipientPubkeyHex, signer)
-  const toSelf = await createSingleGiftWrapNip07(rumorJson, senderPubkey, signer)
+  const toRecipient = await createSingleGiftWrapNip07(rumorJson, recipientPubkeyHex, signer, wrapTags)
+  const toSelf = await createSingleGiftWrapNip07(rumorJson, senderPubkey, signer, wrapTags)
 
   return { toRecipient, toSelf, rumorId: rumor.id }
 }
@@ -320,15 +349,46 @@ export async function createGiftWrapsAny(
   recipientPubkeyHex: string,
   loginMethod: LoginMethod,
   replyToId?: string,
-  file?: FileMeta
+  file?: FileMeta,
+  expiration?: number
 ): Promise<{ toRecipient: Event; toSelf: Event; rumorId: string }> {
   if (isRemoteLogin(loginMethod)) {
     if (loginMethod === 'nip46') {
-      return createGiftWrapsNip46(content, senderPubkey, recipientPubkeyHex, await getFreshNip46Signer(), replyToId, file)
+      return createGiftWrapsNip46(content, senderPubkey, recipientPubkeyHex, await getFreshNip46Signer(), replyToId, file, expiration)
     }
-    return createGiftWrapsNip07(content, senderPubkey, recipientPubkeyHex, getSigner(loginMethod), replyToId, file)
+    return createGiftWrapsNip07(content, senderPubkey, recipientPubkeyHex, getSigner(loginMethod), replyToId, file, expiration)
   }
-  return createGiftWraps(content, senderPubkey, recipientPubkeyHex, replyToId, file)
+  return createGiftWraps(content, senderPubkey, recipientPubkeyHex, replyToId, file, expiration)
+}
+
+// Entry point per i rumor di CONTROLLO (kind:7 reazione, kind:5 delete). Costruisce
+// un rumor del kind dato con tag ["p", peer] + extraTags (es. ["e", targetRumorId]),
+// lo cifra e crea i due gift wrap (peer + self). Vedi docs/wire-format.md.
+export async function createControlGiftWrapsAny(params: {
+  kind: number
+  content: string
+  extraTags: string[][]
+  senderPubkey: string
+  recipientPubkeyHex: string
+  loginMethod: LoginMethod
+}): Promise<{ toRecipient: Event; toSelf: Event; rumorId: string }> {
+  const { kind, content, extraTags, senderPubkey, recipientPubkeyHex, loginMethod } = params
+  const tags: string[][] = [['p', recipientPubkeyHex], ...extraTags]
+  const rumor = buildRumorRaw(kind, content, senderPubkey, tags)
+  const rumorJson = JSON.stringify(rumor)
+
+  if (isRemoteLogin(loginMethod)) {
+    const signer = loginMethod === 'nip46' ? await getFreshNip46Signer() : getSigner(loginMethod)
+    // Sequenziale per NIP-46 (vedi nota in createGiftWrapsNip46); per NIP-07 va bene comunque.
+    const toRecipient = await createSingleGiftWrapNip07(rumorJson, recipientPubkeyHex, signer)
+    const toSelf = await createSingleGiftWrapNip07(rumorJson, senderPubkey, signer)
+    return { toRecipient, toSelf, rumorId: rumor.id }
+  }
+  const [toRecipient, toSelf] = await Promise.all([
+    createSingleGiftWrapWorker(rumorJson, recipientPubkeyHex),
+    createSingleGiftWrapWorker(rumorJson, senderPubkey),
+  ])
+  return { toRecipient, toSelf, rumorId: rumor.id }
 }
 
 // Entry point unificato: sceglie automaticamente il metodo in base al loginMethod
