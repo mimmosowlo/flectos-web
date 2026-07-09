@@ -4,6 +4,7 @@ import { Modal } from '../ui/Modal'
 import { Avatar } from '../ui/Avatar'
 import { lookupNip05 } from '../../lib/nostr/nip05'
 import { fetchAndStoreProfile } from '../../lib/nostr/profile'
+import { pushContactList } from '../../lib/nostr/nip51Contacts'
 import { resolveDisplayName } from '../../lib/displayName'
 import { useAuthStore } from '../../store/authStore'
 import { useContactsStore } from '../../store/contactsStore'
@@ -21,6 +22,7 @@ interface Props {
 // chat, per poi aprirle al volo. Nessun dato lascia il device (vedi contactsStore).
 export function ContactsPanel({ onClose, onStartChat, nostrClient }: Props) {
   const publicKey = useAuthStore((s) => s.publicKey)
+  const loginMethod = useAuthStore((s) => s.loginMethod)
   const contacts = useContactsStore((s) => (publicKey ? s.contacts[publicKey] ?? [] : []))
   const addContact = useContactsStore((s) => s.addContact)
   const removeContact = useContactsStore((s) => s.removeContact)
@@ -64,6 +66,7 @@ export function ContactsPanel({ onClose, onStartChat, nostrClient }: Props) {
         return
       }
       addContact(publicKey, pubkey)
+      pushContactList(publicKey, loginMethod ?? 'generated')
       setInput('')
     } catch {
       setError('Errore durante la ricerca. Controlla la connessione o l\'identificativo.')
@@ -124,7 +127,11 @@ export function ContactsPanel({ onClose, onStartChat, nostrClient }: Props) {
                     Chat
                   </button>
                   <button
-                    onClick={() => publicKey && removeContact(publicKey, pubkey)}
+                    onClick={() => {
+                      if (!publicKey) return
+                      removeContact(publicKey, pubkey)
+                      pushContactList(publicKey, loginMethod ?? 'generated')
+                    }}
                     title="Rimuovi dalla rubrica"
                     className="shrink-0 w-8 h-8 rounded-lg text-gray-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors flex items-center justify-center"
                   >

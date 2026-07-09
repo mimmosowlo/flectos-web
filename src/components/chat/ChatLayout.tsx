@@ -3,6 +3,7 @@ import { useAuthStore } from '../../store/authStore'
 import { useLeftGroupsStore } from '../../store/leftGroupsStore'
 import { useBlockStore } from '../../store/blockStore'
 import { pullMuteList } from '../../lib/nostr/nip51Mute'
+import { pullContactList } from '../../lib/nostr/nip51Contacts'
 import { useRelayStore } from '../../store/relayStore'
 import { useChatStore } from '../../store/chatStore'
 import { useGroupStore } from '../../store/groupStore'
@@ -641,6 +642,9 @@ export function ChatLayout() {
     // come sorgente di verità. No-op se il sync è disabilitato. Fire-and-forget.
     pullMuteList(publicKey, loginMethod ?? 'generated').catch((e) =>
       console.debug('[ChatLayout] pull mute list fallito:', e)
+    )
+    pullContactList(publicKey, loginMethod ?? 'generated').catch((e) =>
+      console.debug('[ChatLayout] pull rubrica fallito:', e)
     )
 
     // S31: subscribeToMessages è async (attende ensureRelay + _onauth su tutti i

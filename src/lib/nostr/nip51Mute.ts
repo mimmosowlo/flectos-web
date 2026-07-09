@@ -29,20 +29,21 @@ import type { LoginMethod } from '../../store/authStore'
 const MUTE_KIND = 10000
 
 // Firma un EventTemplate instradando per metodo di login (come profilePublish).
-async function signEventAny(tmpl: EventTemplate, loginMethod: LoginMethod): Promise<Event> {
+// Esportati e riusati da nip51Contacts (stesso schema self-encrypt NIP-44).
+export async function signEventAny(tmpl: EventTemplate, loginMethod: LoginMethod): Promise<Event> {
   if (loginMethod === 'nip46') return (await getFreshNip46Signer()).signEvent(tmpl)
   if (loginMethod === 'nip07') return getSigner('nip07').signEvent(tmpl)
   return getCryptoWorker().signEvent(tmpl)
 }
 
 // NIP-44 self-encrypt/decrypt: il "peer" è la propria pubkey.
-async function encryptSelf(plaintext: string, ownPubkey: string, loginMethod: LoginMethod): Promise<string> {
+export async function encryptSelf(plaintext: string, ownPubkey: string, loginMethod: LoginMethod): Promise<string> {
   if (loginMethod === 'nip46') return (await getFreshNip46Signer()).nip44.encrypt(ownPubkey, plaintext)
   if (loginMethod === 'nip07') return getSigner('nip07').nip44.encrypt(ownPubkey, plaintext)
   return getCryptoWorker().nip44Encrypt(plaintext, ownPubkey)
 }
 
-async function decryptSelf(ciphertext: string, ownPubkey: string, loginMethod: LoginMethod): Promise<string> {
+export async function decryptSelf(ciphertext: string, ownPubkey: string, loginMethod: LoginMethod): Promise<string> {
   if (loginMethod === 'nip46') return (await getFreshNip46Signer()).nip44.decrypt(ownPubkey, ciphertext)
   if (loginMethod === 'nip07') return getSigner('nip07').nip44.decrypt(ownPubkey, ciphertext)
   return getCryptoWorker().nip44Decrypt(ciphertext, ownPubkey)

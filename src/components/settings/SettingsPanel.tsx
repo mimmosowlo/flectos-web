@@ -10,6 +10,7 @@ import { useProfileStore } from '../../store/profileStore'
 import { useNicknameStore } from '../../store/nicknameStore'
 import { resolveDisplayName } from '../../lib/displayName'
 import { pushMuteList, mergeAndPublishMuteList } from '../../lib/nostr/nip51Mute'
+import { mergeAndPublishContactList } from '../../lib/nostr/nip51Contacts'
 import { Avatar } from '../ui/Avatar'
 import { nip19 } from 'nostr-tools'
 import { isRemoteLogin } from '../../lib/nostr/remoteSigner'
@@ -160,7 +161,7 @@ function BlockedUsersSection() {
 export function SettingsPanel({ onClose }: SettingsPanelProps) {
   const { enabled, setEnabled, showPreview, setShowPreview } = useNotificationStore()
   const { permissionStatus, requestPermission, canNotify } = useNotifications()
-  const { showExternalAvatars, setShowExternalAvatars, showConversationPreview, setShowConversationPreview, uploadServer, setUploadServer, resetUploadServer, blossomServer, setBlossomServer, resetBlossomServer, syncBlocks, setSyncBlocks } = useSettingsStore()
+  const { showExternalAvatars, setShowExternalAvatars, showConversationPreview, setShowConversationPreview, uploadServer, setUploadServer, resetUploadServer, blossomServer, setBlossomServer, resetBlossomServer, syncBlocks, setSyncBlocks, syncContacts, setSyncContacts } = useSettingsStore()
   const { loginMethod, publicKey } = useAuthStore()
   const [uploadServerInput, setUploadServerInput] = useState(uploadServer)
   const [blossomServerInput, setBlossomServerInput] = useState(blossomServer)
@@ -255,6 +256,20 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
                     if (v && publicKey) {
                       mergeAndPublishMuteList(publicKey, loginMethod ?? 'generated')
                         .catch((e) => console.debug('[nip51] merge on enable fallito:', e))
+                    }
+                  }}
+                />
+              </div>
+              <div className="border-t border-gray-100 dark:border-amoled-border pt-4">
+                <ToggleRow
+                  label="Sincronizza la rubrica tra dispositivi"
+                  description="Disabilitato per default: pubblica una rubrica CIFRATA (NIP-51) sui relay, leggibile solo da te. Non usa una contact list pubblica: il tuo grafo sociale resta privato."
+                  checked={syncContacts}
+                  onChange={(v) => {
+                    setSyncContacts(v)
+                    if (v && publicKey) {
+                      mergeAndPublishContactList(publicKey, loginMethod ?? 'generated')
+                        .catch((e) => console.debug('[nip51] merge rubrica on enable fallito:', e))
                     }
                   }}
                 />
