@@ -7,6 +7,7 @@ import { useNicknameStore } from '../../store/nicknameStore'
 import { MessageBubble } from './MessageBubble'
 import { MessageInput } from './MessageInput'
 import { Avatar } from '../ui/Avatar'
+import { ProfileModal } from './ProfileModal'
 import { GroupInfoPanel } from './GroupInfoPanel'
 import { format, isSameDay } from 'date-fns'
 import { it } from 'date-fns/locale'
@@ -55,6 +56,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
   const [optimisticText, setOptimisticText] = useState<string | null>(null)
   const [optimisticRumorId, setOptimisticRumorId] = useState<string | null>(null)
   const [showInfo, setShowInfo] = useState(false)
+  const [profilePubkey, setProfilePubkey] = useState<string | null>(null)
   const bottomRef = useRef<HTMLDivElement>(null)
   const [isAtBottom, setIsAtBottom] = useState(true)
 
@@ -300,6 +302,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
                         picture={senderProfile?.picture}
                         name={senderProfile?.display_name ?? senderProfile?.name}
                         size="sm"
+                        onClick={() => setProfilePubkey(msg.senderPubkey)}
                       />
                     )}
                     <MessageBubble
@@ -335,6 +338,9 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
 
       {showInfo && (
         <GroupInfoPanel groupId={groupId} onClose={() => setShowInfo(false)} nostrClient={nostrClient} />
+      )}
+      {profilePubkey && (
+        <ProfileModal pubkey={profilePubkey} nostrClient={nostrClient} onClose={() => setProfilePubkey(null)} />
       )}
     </div>
   )
