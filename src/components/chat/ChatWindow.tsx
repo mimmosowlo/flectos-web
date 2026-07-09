@@ -19,6 +19,7 @@ import { isRemoteLogin } from '../../lib/nostr/remoteSigner'
 import { useDebugStore } from '../../store/debugStore'
 import { useProfile } from '../../hooks/useProfile'
 import { Avatar } from '../ui/Avatar'
+import { ProfileModal } from './ProfileModal'
 import { Modal } from '../ui/Modal'
 import { format, isSameDay } from 'date-fns'
 import { it } from 'date-fns/locale'
@@ -91,6 +92,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
   // path vince la gara.
   const [optimisticRumorId, setOptimisticRumorId] = useState<string | null>(null)
   const [showTimerMenu, setShowTimerMenu] = useState(false)
+  const [profilePubkey, setProfilePubkey] = useState<string | null>(null)
   const timerMenuRef = useRef<HTMLDivElement>(null)
   const [editingNickname, setEditingNickname] = useState(false)
   const [nicknameInput, setNicknameInput] = useState('')
@@ -548,6 +550,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
           picture={profile?.picture}
           name={profile?.display_name ?? profile?.name}
           size="md"
+          onClick={() => setProfilePubkey(contactPubkey)}
         />
         <div className="flex-1 min-w-0">
           {editingNickname ? (
@@ -772,6 +775,10 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
             })}
           </div>
         </Modal>
+      )}
+
+      {profilePubkey && (
+        <ProfileModal pubkey={profilePubkey} nostrClient={nostrClient} onClose={() => setProfilePubkey(null)} />
       )}
     </div>
   )
