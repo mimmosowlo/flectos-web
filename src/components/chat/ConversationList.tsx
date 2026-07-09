@@ -34,7 +34,11 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
   const { conversations, activeConversation, deleteConversation } = useChatStore()
   const publicKey = useAuthStore((s) => s.publicKey)
   const loginMethod = useAuthStore((s) => s.loginMethod)
-  const blocked = useBlockStore((s) => (publicKey ? s.blocked[publicKey] ?? [] : []))
+  // NB: selezionare la mappa stabile e derivare l'array in render. Un selettore che
+  // ritorna `?? []` crea un nuovo riferimento a ogni chiamata → loop infinito di
+  // render con useSyncExternalStore (React #185).
+  const blockedByOwner = useBlockStore((s) => s.blocked)
+  const blocked = publicKey ? blockedByOwner[publicKey] ?? [] : []
   const { groups, activeGroup } = useGroupStore()
   const { getProfile, isStale } = useProfileStore()
   const { getNickname } = useNicknameStore()
