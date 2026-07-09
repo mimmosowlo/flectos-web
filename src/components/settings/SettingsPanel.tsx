@@ -5,6 +5,12 @@ import { useNotificationStore } from '../../store/notificationStore'
 import { useSettingsStore, DEFAULT_UPLOAD_SERVER, DEFAULT_BLOSSOM_SERVER } from '../../store/settingsStore'
 import { useNotifications } from '../../hooks/useNotifications'
 import { useAuthStore } from '../../store/authStore'
+import { useBlockStore } from '../../store/blockStore'
+import { useProfileStore } from '../../store/profileStore'
+import { useNicknameStore } from '../../store/nicknameStore'
+import { resolveDisplayName } from '../../lib/displayName'
+import { Avatar } from '../ui/Avatar'
+import { nip19 } from 'nostr-tools'
 import { isRemoteLogin } from '../../lib/nostr/remoteSigner'
 import { useDebugStore } from '../../store/debugStore'
 
@@ -94,6 +100,50 @@ function Nip46LogPanel() {
           ))
         )}
       </div>
+    </div>
+  )
+}
+
+// Elenco degli utenti bloccati localmente, con sblocco. Il block è locale a
+// questo device (mai pubblicato sui relay) — vedi blockStore.
+function BlockedUsersSection() {
+  const publicKey = useAuthStore((s) => s.publicKey)
+  const blocked = useBlockStore((s) => (publicKey ? s.blocked[publicKey] ?? [] : []))
+  const unblock = useBlockStore((s) => s.unblock)
+  const { getProfile } = useProfileStore()
+  const { getNickname } = useNicknameStore()
+
+  if (blocked.length === 0) return null
+
+  return (
+    <div className="border-t border-gray-100 dark:border-amoled-border pt-5">
+      <h3 className="text-xs font-semibold text-gray-400 dark:text-gray-600 uppercase tracking-wider mb-1">
+        🚫 Utenti bloccati
+      </h3>
+      <p className="text-xs text-gray-400 dark:text-gray-600 mb-3">
+        Il blocco è locale a questo dispositivo e non viene pubblicato sui relay.
+      </p>
+      <ul className="space-y-2">
+        {blocked.map((pubkey) => {
+          const profile = getProfile(pubkey)
+          const name = resolveDisplayName(getNickname(pubkey), profile, pubkey)
+          return (
+            <li key={pubkey} className="flex items-center gap-3">
+              <Avatar pubkey={pubkey} picture={profile?.picture} name={profile?.display_name ?? profile?.name} size="sm" />
+              <div className="flex-1 min-w-0">
+                <p className="text-sm text-gray-800 dark:text-gray-200 truncate">{name}</p>
+                <p className="text-xs text-gray-400 dark:text-gray-600 truncate font-mono">{nip19.npubEncode(pubkey).slice(0, 20)}…</p>
+              </div>
+              <button
+                onClick={() => publicKey && unblock(publicKey, pubkey)}
+                className="shrink-0 px-3 py-1.5 text-xs rounded-lg bg-gray-100 dark:bg-amoled-muted text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-amoled-border transition-colors font-medium"
+              >
+                Sblocca
+              </button>
+            </li>
+          )
+        })}
+      </ul>
     </div>
   )
 }
@@ -193,6 +243,9 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
               )}
             </div>
           </div>
+
+          {/* Sezione Utenti bloccati */}
+          <BlockedUsersSection />
 
           {/* Sezione Media */}
           <div className="border-t border-gray-100 dark:border-amoled-border pt-5">
