@@ -9,6 +9,7 @@ import { useBlockStore } from '../../store/blockStore'
 import { useProfileStore } from '../../store/profileStore'
 import { useNicknameStore } from '../../store/nicknameStore'
 import { resolveDisplayName } from '../../lib/displayName'
+import { pushMuteList, mergeAndPublishMuteList } from '../../lib/nostr/nip51Mute'
 import { Avatar } from '../ui/Avatar'
 import { nip19 } from 'nostr-tools'
 import { isRemoteLogin } from '../../lib/nostr/remoteSigner'
@@ -108,10 +109,18 @@ function Nip46LogPanel() {
 // questo device (mai pubblicato sui relay) — vedi blockStore.
 function BlockedUsersSection() {
   const publicKey = useAuthStore((s) => s.publicKey)
+  const loginMethod = useAuthStore((s) => s.loginMethod)
   const blocked = useBlockStore((s) => (publicKey ? s.blocked[publicKey] ?? [] : []))
   const unblock = useBlockStore((s) => s.unblock)
   const { getProfile } = useProfileStore()
   const { getNickname } = useNicknameStore()
+
+  const handleUnblock = (pubkey: string) => {
+    if (!publicKey) return
+    unblock(publicKey, pubkey)
+    // Sync opt-in: ripubblica la lista aggiornata (no-op se disabilitato).
+    pushMuteList(publicKey, loginMethod ?? 'generated')
+  }
 
   if (blocked.length === 0) return null
 
@@ -135,7 +144,7 @@ function BlockedUsersSection() {
                 <p className="text-xs text-gray-400 dark:text-gray-600 truncate font-mono">{nip19.npubEncode(pubkey).slice(0, 20)}…</p>
               </div>
               <button
-                onClick={() => publicKey && unblock(publicKey, pubkey)}
+                onClick={() => handleUnblock(pubkey)}
                 className="shrink-0 px-3 py-1.5 text-xs rounded-lg bg-gray-100 dark:bg-amoled-muted text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-amoled-border transition-colors font-medium"
               >
                 Sblocca
@@ -151,8 +160,8 @@ function BlockedUsersSection() {
 export function SettingsPanel({ onClose }: SettingsPanelProps) {
   const { enabled, setEnabled, showPreview, setShowPreview } = useNotificationStore()
   const { permissionStatus, requestPermission, canNotify } = useNotifications()
-  const { showExternalAvatars, setShowExternalAvatars, showConversationPreview, setShowConversationPreview, uploadServer, setUploadServer, resetUploadServer, blossomServer, setBlossomServer, resetBlossomServer } = useSettingsStore()
-  const { loginMethod } = useAuthStore()
+  const { showExternalAvatars, setShowExternalAvatars, showConversationPreview, setShowConversationPreview, uploadServer, setUploadServer, resetUploadServer, blossomServer, setBlossomServer, resetBlossomServer, syncBlocks, setSyncBlocks } = useSettingsStore()
+  const { loginMethod, publicKey } = useAuthStore()
   const [uploadServerInput, setUploadServerInput] = useState(uploadServer)
   const [blossomServerInput, setBlossomServerInput] = useState(blossomServer)
 
@@ -232,6 +241,22 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
                   description="Disabilitato per default: gli avatar remoti possono rivelare il tuo IP al server che li ospita"
                   checked={showExternalAvatars}
                   onChange={setShowExternalAvatars}
+                />
+              </div>
+              <div className="border-t border-gray-100 dark:border-amoled-border pt-4">
+                <ToggleRow
+                  label="Sincronizza i blocchi tra dispositivi"
+                  description="Disabilitato per default: pubblica una lista CIFRATA (NIP-51) dei tuoi blocchi sui relay, leggibile solo da te. Se spento, i blocchi restano solo su questo dispositivo."
+                  checked={syncBlocks}
+                  onChange={(v) => {
+                    setSyncBlocks(v)
+                    // All'attivazione: UNION locale+remota e ripubblica, così non
+                    // si azzera una lista già presente su un altro dispositivo.
+                    if (v && publicKey) {
+                      mergeAndPublishMuteList(publicKey, loginMethod ?? 'generated')
+                        .catch((e) => console.debug('[nip51] merge on enable fallito:', e))
+                    }
+                  }}
                 />
               </div>
               {isRemoteLogin(loginMethod ?? 'generated') && (

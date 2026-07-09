@@ -2,6 +2,7 @@ import { Fragment, useEffect, useRef, useState } from 'react'
 import { useChatStore } from '../../store/chatStore'
 import { useAuthStore } from '../../store/authStore'
 import { useBlockStore } from '../../store/blockStore'
+import { pushMuteList } from '../../lib/nostr/nip51Mute'
 import { resolveDisplayName } from '../../lib/displayName'
 import { useGroupStore } from '../../store/groupStore'
 import { useProfileStore } from '../../store/profileStore'
@@ -32,6 +33,7 @@ interface CtxMenu {
 export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewChat }: Props) {
   const { conversations, activeConversation, deleteConversation } = useChatStore()
   const publicKey = useAuthStore((s) => s.publicKey)
+  const loginMethod = useAuthStore((s) => s.loginMethod)
   const blocked = useBlockStore((s) => (publicKey ? s.blocked[publicKey] ?? [] : []))
   const { groups, activeGroup } = useGroupStore()
   const { getProfile, isStale } = useProfileStore()
@@ -102,6 +104,8 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
     setConfirmDeleteFor(null)
     if (!publicKey) return
     useBlockStore.getState().block(publicKey, pubkey)
+    // Sync opt-in della mute list cifrata (no-op se disabilitato).
+    pushMuteList(publicKey, loginMethod ?? 'generated')
     // Se la conversazione bloccata è quella aperta, chiudila.
     if (useChatStore.getState().activeConversation === pubkey) {
       useChatStore.getState().clearActiveConversation()
