@@ -23,7 +23,10 @@ interface Props {
 export function ContactsPanel({ onClose, onStartChat, nostrClient }: Props) {
   const publicKey = useAuthStore((s) => s.publicKey)
   const loginMethod = useAuthStore((s) => s.loginMethod)
-  const contacts = useContactsStore((s) => (publicKey ? s.contacts[publicKey] ?? [] : []))
+  // Selezionare la mappa stabile e derivare in render: un selettore `?? []` crea un
+  // nuovo riferimento a ogni chiamata → loop di render (React #185).
+  const contactsByOwner = useContactsStore((s) => s.contacts)
+  const contacts = publicKey ? contactsByOwner[publicKey] ?? [] : []
   const addContact = useContactsStore((s) => s.addContact)
   const removeContact = useContactsStore((s) => s.removeContact)
   const { getProfile } = useProfileStore()

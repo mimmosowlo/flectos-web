@@ -111,7 +111,9 @@ function Nip46LogPanel() {
 function BlockedUsersSection() {
   const publicKey = useAuthStore((s) => s.publicKey)
   const loginMethod = useAuthStore((s) => s.loginMethod)
-  const blocked = useBlockStore((s) => (publicKey ? s.blocked[publicKey] ?? [] : []))
+  // Mappa stabile + derivazione in render (un selettore `?? []` → loop React #185).
+  const blockedByOwner = useBlockStore((s) => s.blocked)
+  const blocked = publicKey ? blockedByOwner[publicKey] ?? [] : []
   const unblock = useBlockStore((s) => s.unblock)
   const { getProfile } = useProfileStore()
   const { getNickname } = useNicknameStore()
