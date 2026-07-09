@@ -5,6 +5,7 @@ import { useAuthStore } from '../../store/authStore'
 import { useProfileStore } from '../../store/profileStore'
 import { useNicknameStore } from '../../store/nicknameStore'
 import { useContactsStore } from '../../store/contactsStore'
+import { pushContactList } from '../../lib/nostr/nip51Contacts'
 import { nip19 } from 'nostr-tools'
 import { MessageBubble } from './MessageBubble'
 import { MessageInput } from './MessageInput'
@@ -486,7 +487,12 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
           )}
         </div>
         <button
-          onClick={() => publicKey && (isContact ? removeContact(publicKey, contactPubkey) : addContact(publicKey, contactPubkey))}
+          onClick={() => {
+            if (!publicKey) return
+            if (isContact) removeContact(publicKey, contactPubkey)
+            else addContact(publicKey, contactPubkey)
+            pushContactList(publicKey, loginMethod ?? 'generated')
+          }}
           title={isContact ? 'Rimuovi dalla rubrica' : 'Salva in rubrica'}
           aria-label={isContact ? 'Rimuovi dalla rubrica' : 'Salva in rubrica'}
           className="shrink-0 w-8 h-8 rounded-lg text-lg flex items-center justify-center hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors leading-none"
