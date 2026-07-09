@@ -1,5 +1,7 @@
 import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
+import { createEncryptedStorage } from '../lib/crypto/encryptedStorage'
+import { registerRehydrate } from '../lib/crypto/dbKeyEvents'
 
 // Rubrica contatti — SOLO locale a questo device (come blockStore, mai pubblicata
 // sui relay in questa fase). Salvare un contatto non deve rivelare il tuo grafo
@@ -49,7 +51,10 @@ export const useContactsStore = create<ContactsStore>()(
     }),
     {
       name: 'flectos-contacts',
-      storage: createJSONStorage(() => localStorage),
+      storage: createJSONStorage(createEncryptedStorage),
     }
   )
 )
+
+// Ricarica quando la DB key diventa disponibile (cifratura at-rest #11).
+registerRehydrate(() => { useContactsStore.persist.rehydrate() })

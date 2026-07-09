@@ -1,5 +1,7 @@
 import { create } from 'zustand'
-import { persist } from 'zustand/middleware'
+import { persist, createJSONStorage } from 'zustand/middleware'
+import { createEncryptedStorage } from '../lib/crypto/encryptedStorage'
+import { registerRehydrate } from '../lib/crypto/dbKeyEvents'
 import type { NostrProfile } from '../types/nostr'
 
 const PROFILE_TTL_SECONDS = 600        // 10 min per profili con dati
@@ -38,6 +40,12 @@ export const useProfileStore = create<ProfileStore>()(
         return now - profile.fetchedAt > ttl
       }
     }),
-    { name: 'nostr-profiles' }
+    {
+      name: 'nostr-profiles',
+      storage: createJSONStorage(createEncryptedStorage),
+    }
   )
 )
+
+// Ricarica quando la DB key diventa disponibile (cifratura at-rest #11).
+registerRehydrate(() => { useProfileStore.persist.rehydrate() })
