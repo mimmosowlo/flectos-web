@@ -53,6 +53,38 @@ export async function createGroupGiftWraps(
   return { wraps, rumorId: rumor.id }
 }
 
+/**
+ * Rumor di CONTROLLO di gruppo Tipo A (kind:7 reazione, kind:5 delete) wrappato a
+ * tutti i membri. tag ["g", groupId] + ["p", membro]* + extraTags (es. ["e", target]).
+ * In ricezione è gestito dal dispatch kind:7/5 di ChatLayout (per rumorId). Vedi
+ * docs/wire-format.md. Solo Tipo A (i gruppi Tipo B usano kind:1060, non wrap NIP-59).
+ */
+export async function createGroupControlGiftWraps(
+  kind: number,
+  content: string,
+  groupId: string,
+  memberPubkeys: string[],
+  senderPubkey: string,
+  loginMethod: LoginMethod,
+  extraTags: string[][]
+): Promise<{ wraps: Event[]; rumorId: string }> {
+  const tags: string[][] = [
+    ['g', groupId],
+    ...memberPubkeys.map(pk => ['p', pk]),
+    ...extraTags,
+  ]
+  const rumorBase = { kind, content, created_at: Math.floor(Date.now() / 1000), tags, pubkey: senderPubkey }
+  const rumor = { ...rumorBase, id: getEventHash(rumorBase) }
+  const rumorJson = JSON.stringify(rumor)
+
+  const createWrap = isRemoteLogin(loginMethod)
+    ? (rj: string, pk: string) => createSingleGiftWrapNip07(rj, pk, getSigner(loginMethod))
+    : createSingleGiftWrapWorker
+
+  const wraps = await Promise.all(memberPubkeys.map(pk => createWrap(rumorJson, pk)))
+  return { wraps, rumorId: rumor.id }
+}
+
 // ── Tipo B: gruppi grandi (chiave simmetrica NIP-44) ─────────────────────────
 
 /** Genera una group key a 32 byte. */
