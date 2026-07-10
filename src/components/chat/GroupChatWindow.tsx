@@ -11,7 +11,8 @@ import { ProfileModal } from './ProfileModal'
 import { GroupInfoPanel } from './GroupInfoPanel'
 import { format, isSameDay } from 'date-fns'
 import { it } from 'date-fns/locale'
-import { createGroupGiftWraps, buildAndPublishGroupEvent, encodeGroupFileContent } from '../../lib/nostr/nip17Group'
+import { createGroupGiftWraps, createGroupControlGiftWraps, buildAndPublishGroupEvent, encodeGroupFileContent } from '../../lib/nostr/nip17Group'
+import { useReactionStore } from '../../store/reactionStore'
 import { fetchAndStoreProfile } from '../../lib/nostr/profile'
 import { getMessagesByConversation, saveMessage, getCurrentGroupKey } from '../../lib/db/database'
 import type { NostrClient } from '../../lib/nostr/client'
@@ -24,6 +25,14 @@ interface Props {
   nostrClient: NostrClient | null
   onBack?: () => void
   loginMethod: LoginMethod
+}
+
+// Mappa {sender: {emoji, ts}} → {sender: emoji} per MessageBubble.
+function emojiMap(entries?: Record<string, { emoji: string; ts: number }>): Record<string, string> | undefined {
+  if (!entries) return undefined
+  const out: Record<string, string> = {}
+  for (const [s, e] of Object.entries(entries)) out[s] = e.emoji
+  return out
 }
 
 function DateSep({ timestamp }: { timestamp: number }) {
@@ -47,6 +56,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
   const { groups, groupMessages, setGroupMessages, addGroupMessage, upsertGroupConversation, groupKeys } = useGroupStore()
   const { getProfile, isStale } = useProfileStore()
   const { getNickname } = useNicknameStore()
+  const reactionsByRumor = useReactionStore((s) => s.byRumor)
 
   // Ordine nomi UNICO (nickname → display_name → name → nip05 verificato → npub).
   const resolveSenderName = (pubkey: string): string =>
@@ -99,6 +109,23 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
   const handleScroll = (e: React.UIEvent<HTMLDivElement>) => {
     const el = e.currentTarget
     setIsAtBottom(el.scrollHeight - el.scrollTop - el.clientHeight < 60)
+  }
+
+  // Reazione di gruppo (kind:7 wrappato a tutti i membri). Solo Tipo A (small): i
+  // gruppi Tipo B usano kind:1060, le reazioni lì sono un follow-up. Ricezione già
+  // gestita dal dispatch kind:7 di ChatLayout (per rumorId).
+  const handleReact = async (message: DecryptedMessage, emoji: string) => {
+    if (!nostrClient || !publicKey || !group || group.groupType !== 'small' || !message.rumorId) return
+    try {
+      const memberPubkeys = group.members.map(m => m.pubkey)
+      const { wraps } = await createGroupControlGiftWraps(
+        7, emoji, groupId, memberPubkeys, publicKey, loginMethod, [['e', message.rumorId]]
+      )
+      useReactionStore.getState().setReaction(message.rumorId, publicKey, emoji, Math.floor(Date.now() / 1000))
+      await Promise.all(wraps.map(w => nostrClient.publish(w)))
+    } catch (e) {
+      console.error('Reazione gruppo fallita:', e)
+    }
   }
 
   const handleSend = async (content: string) => {
@@ -307,9 +334,12 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
                     )}
                     <MessageBubble
                       message={msg}
+                      reactions={msg.rumorId ? emojiMap(reactionsByRumor[msg.rumorId]) : undefined}
+                      myPubkey={publicKey ?? undefined}
                       onReply={() => {}}
                       onDelete={() => {}}
                       onForward={() => {}}
+                      onReact={group?.groupType === 'small' && msg.rumorId ? (emoji) => handleReact(msg, emoji) : undefined}
                     />
                   </div>
                 </div>
