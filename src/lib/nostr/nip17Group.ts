@@ -25,7 +25,8 @@ export async function createGroupGiftWraps(
   senderPubkey: string,
   loginMethod: LoginMethod,
   replyToId?: string,
-  file?: FileMeta
+  file?: FileMeta,
+  expiration?: number      // NIP-40: scadenza sui gift wrap esterni (effimeri)
 ): Promise<{ wraps: Event[]; rumorId: string }> {
   const tags: string[][] = [
     ['g', groupId],
@@ -44,9 +45,10 @@ export async function createGroupGiftWraps(
   const rumor = { ...rumorBase, id: getEventHash(rumorBase) }
   const rumorJson = JSON.stringify(rumor)
 
+  const wrapTags: string[][] = expiration && expiration > 0 ? [['expiration', String(Math.floor(expiration))]] : []
   const createWrap = isRemoteLogin(loginMethod)
-    ? (rj: string, pk: string) => createSingleGiftWrapNip07(rj, pk, getSigner(loginMethod))
-    : createSingleGiftWrapWorker
+    ? (rj: string, pk: string) => createSingleGiftWrapNip07(rj, pk, getSigner(loginMethod), wrapTags)
+    : (rj: string, pk: string) => createSingleGiftWrapWorker(rj, pk, wrapTags)
 
   const wraps = await Promise.all(memberPubkeys.map(pk => createWrap(rumorJson, pk)))
 
@@ -144,12 +146,14 @@ export function buildGroupEventTemplate(
   content: string,
   groupId: string,
   groupKeyHex: string,
-  keyVersion?: number
+  keyVersion?: number,
+  expiration?: number      // NIP-40: scadenza dell'evento kind:1060 (effimeri Tipo B)
 ): EventTemplate {
   const tags: string[][] = [['g', groupId]]
   // Tag versione di chiave: permette al destinatario di scegliere subito la
   // chiave giusta dopo una rotazione, invece di provarle tutte a tentativi.
   if (keyVersion != null) tags.push(['v', String(keyVersion)])
+  if (expiration != null && expiration > 0) tags.push(['expiration', String(Math.floor(expiration))])
   return {
     kind: 1060,
     content: encryptGroupMessage(content, groupKeyHex),
@@ -164,9 +168,10 @@ export async function buildAndPublishGroupEvent(
   groupId: string,
   groupKeyHex: string,
   loginMethod: LoginMethod,
-  keyVersion?: number
+  keyVersion?: number,
+  expiration?: number
 ): Promise<Event> {
-  const template = buildGroupEventTemplate(content, groupId, groupKeyHex, keyVersion)
+  const template = buildGroupEventTemplate(content, groupId, groupKeyHex, keyVersion, expiration)
   if (isRemoteLogin(loginMethod)) {
     return getSigner(loginMethod).signEvent(template)
   }

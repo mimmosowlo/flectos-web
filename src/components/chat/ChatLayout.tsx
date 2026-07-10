@@ -143,6 +143,10 @@ export function ChatLayout() {
       if (event.kind === 1060) {
         const groupId = event.tags.find(t => t[0] === 'g')?.[1]
         if (!groupId) return
+        // NIP-40: scadenza dell'evento kind:1060 (effimeri Tipo B). Già scaduto → scarta.
+        const expTag1060 = event.tags.find(t => t[0] === 'expiration')?.[1]
+        const expiresAt1060 = expTag1060 && /^\d+$/.test(expTag1060) ? parseInt(expTag1060, 10) : undefined
+        if (expiresAt1060 && expiresAt1060 <= Math.floor(Date.now() / 1000)) return
         // Tutte le versioni di chiave note per il gruppo. Dopo una rotazione i
         // messaggi vecchi sono cifrati con una versione precedente, quindi non
         // basta la chiave corrente: le proviamo tutte (dalla più recente).
@@ -194,7 +198,8 @@ export function ChatLayout() {
             content: parsed.text,
             ...mediaFields,
             createdAt: event.created_at,
-            isOwn
+            isOwn,
+            expiresAt: expiresAt1060
           }
           await saveMessage(msg)
           addGroupMessage(msg)
