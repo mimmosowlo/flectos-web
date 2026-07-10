@@ -134,6 +134,35 @@ export function parseGroupContent(plaintext: string): { text: string; url?: stri
   return { text: plaintext }
 }
 
+// ── Controllo Tipo B: reazioni/delete dentro il content cifrato del kind:1060 ──
+// I gruppi Tipo B non usano gift wrap NIP-59, quindi reazioni (kind:7) ed
+// elimina-per-tutti (kind:5) del Tipo A qui non si applicano. Le veicoliamo come
+// un kind:1060 il cui content cifrato (con la group key) è un envelope di
+// controllo { __flectosCtrl, ctrl, target, emoji }. Il target è l'id del
+// messaggio kind:1060 bersaglio (i messaggi Tipo B si salvano con id=event.id,
+// senza rumorId). In ricezione ChatLayout lo intercetta PRIMA di trattarlo come
+// messaggio. Vedi docs/wire-format.md.
+
+interface GroupControlEnvelope { __flectosCtrl: 1; ctrl: 'reaction' | 'delete'; target: string; emoji?: string }
+
+/** Serializza un envelope di controllo di gruppo Tipo B (poi cifrato con la group key). */
+export function encodeGroupControl(ctrl: 'reaction' | 'delete', target: string, emoji?: string): string {
+  return JSON.stringify({ __flectosCtrl: 1, ctrl, target, ...(emoji ? { emoji } : {}) } satisfies GroupControlEnvelope)
+}
+
+/** Interpreta il content decifrato di un kind:1060: envelope di controllo o null (messaggio normale). */
+export function parseGroupControl(plaintext: string): { ctrl: 'reaction' | 'delete'; target: string; emoji?: string } | null {
+  if (plaintext.charCodeAt(0) === 123 /* { */ && plaintext.includes('"__flectosCtrl"')) {
+    try {
+      const p = JSON.parse(plaintext) as Partial<GroupControlEnvelope>
+      if (p.__flectosCtrl === 1 && (p.ctrl === 'reaction' || p.ctrl === 'delete') && typeof p.target === 'string') {
+        return { ctrl: p.ctrl, target: p.target, emoji: typeof p.emoji === 'string' ? p.emoji : undefined }
+      }
+    } catch { /* non è un envelope di controllo: messaggio normale */ }
+  }
+  return null
+}
+
 export function decryptGroupMessage(ciphertext: string, groupKeyHex: string): string {
   return decrypt(ciphertext, _hexToConvKey(groupKeyHex))
 }

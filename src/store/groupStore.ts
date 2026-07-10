@@ -22,6 +22,7 @@ interface GroupStore {
   setGroupMessages: (groupId: string, msgs: DecryptedMessage[]) => void
   addGroupMessage: (msg: DecryptedMessage) => void
   updateGroupMessage: (msg: DecryptedMessage) => void
+  removeGroupMessage: (id: string) => void
 
   // Aggiorna contatori e lastMessageAt nel record del gruppo
   upsertGroupConversation: (msg: DecryptedMessage) => void
@@ -86,6 +87,15 @@ export const useGroupStore = create<GroupStore>((set, get) => ({
     const existing = state.groupMessages[groupId] ?? []
     const updated = existing.map(m => m.id === msg.id ? msg : m)
     return { groupMessages: { ...state.groupMessages, [groupId]: updated } }
+  }),
+
+  // Rimuove un messaggio di gruppo per id (elimina-per-tutti / effimeri scaduti).
+  // Cerca in tutti i gruppi: chi elimina non sempre conosce il groupId a monte.
+  removeGroupMessage: (id) => set((state) => {
+    const entry = Object.entries(state.groupMessages).find(([, msgs]) => msgs.some(m => m.id === id))
+    if (!entry) return state
+    const [gid, msgs] = entry
+    return { groupMessages: { ...state.groupMessages, [gid]: msgs.filter(m => m.id !== id) } }
   }),
 
   upsertGroupConversation: (msg) => set((state) => {

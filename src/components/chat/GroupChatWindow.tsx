@@ -11,8 +11,9 @@ import { ProfileModal } from './ProfileModal'
 import { GroupInfoPanel } from './GroupInfoPanel'
 import { format, isSameDay } from 'date-fns'
 import { it } from 'date-fns/locale'
-import { createGroupGiftWraps, createGroupControlGiftWraps, buildAndPublishGroupEvent, encodeGroupFileContent } from '../../lib/nostr/nip17Group'
+import { createGroupGiftWraps, createGroupControlGiftWraps, buildAndPublishGroupEvent, encodeGroupFileContent, encodeGroupControl } from '../../lib/nostr/nip17Group'
 import { useReactionStore } from '../../store/reactionStore'
+import { useDeletedMessagesStore } from '../../store/deletedMessagesStore'
 import { useEphemeralTimerStore } from '../../store/ephemeralTimerStore'
 import { fetchAndStoreProfile } from '../../lib/nostr/profile'
 import { getMessagesByConversation, saveMessage, getCurrentGroupKey, deleteMessageById } from '../../lib/db/database'
@@ -62,7 +63,7 @@ function DateSep({ timestamp }: { timestamp: number }) {
 
 export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: Props) {
   const { publicKey } = useAuthStore()
-  const { groups, groupMessages, setGroupMessages, addGroupMessage, upsertGroupConversation, groupKeys } = useGroupStore()
+  const { groups, groupMessages, setGroupMessages, addGroupMessage, upsertGroupConversation, removeGroupMessage, groupKeys } = useGroupStore()
   const { getProfile, isStale } = useProfileStore()
   const { getNickname } = useNicknameStore()
   const reactionsByRumor = useReactionStore((s) => s.byRumor)
@@ -142,20 +143,70 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
     setIsAtBottom(el.scrollHeight - el.scrollTop - el.clientHeight < 60)
   }
 
-  // Reazione di gruppo (kind:7 wrappato a tutti i membri). Solo Tipo A (small): i
-  // gruppi Tipo B usano kind:1060, le reazioni lì sono un follow-up. Ricezione già
-  // gestita dal dispatch kind:7 di ChatLayout (per rumorId).
+  // Chiave della reazione: Tipo A → rumorId; Tipo B → id del messaggio kind:1060
+  // (i messaggi Tipo B si salvano con id=event.id, senza rumorId).
+  const reactionTargetId = (message: DecryptedMessage): string | undefined =>
+    group?.groupType === 'small' ? message.rumorId : message.id
+
+  // Reazione di gruppo. Tipo A (small): kind:7 wrappato a tutti i membri (ricezione
+  // via dispatch kind:7 di ChatLayout, per rumorId). Tipo B (large): envelope di
+  // controllo dentro un kind:1060 cifrato con la group key (ricezione via dispatch
+  // 1060 di ChatLayout). Vedi docs/wire-format.md.
   const handleReact = async (message: DecryptedMessage, emoji: string) => {
-    if (!nostrClient || !publicKey || !group || group.groupType !== 'small' || !message.rumorId) return
+    if (!nostrClient || !publicKey || !group) return
+    const target = reactionTargetId(message)
+    if (!target) return
     try {
-      const memberPubkeys = group.members.map(m => m.pubkey)
-      const { wraps } = await createGroupControlGiftWraps(
-        7, emoji, groupId, memberPubkeys, publicKey, loginMethod, [['e', message.rumorId]]
-      )
-      useReactionStore.getState().setReaction(message.rumorId, publicKey, emoji, Math.floor(Date.now() / 1000))
-      await Promise.all(wraps.map(w => nostrClient.publish(w)))
+      if (group.groupType === 'small') {
+        const memberPubkeys = group.members.map(m => m.pubkey)
+        const { wraps } = await createGroupControlGiftWraps(
+          7, emoji, groupId, memberPubkeys, publicKey, loginMethod, [['e', target]]
+        )
+        useReactionStore.getState().setReaction(target, publicKey, emoji, Math.floor(Date.now() / 1000))
+        await Promise.all(wraps.map(w => nostrClient.publish(w)))
+      } else {
+        const key = groupKey ?? await getCurrentGroupKey(groupId)
+        if (!key) throw new Error('Nessuna group key disponibile')
+        const event = await buildAndPublishGroupEvent(
+          encodeGroupControl('reaction', target, emoji), groupId, key.keyHex, loginMethod, key.keyVersion
+        )
+        useReactionStore.getState().setReaction(target, publicKey, emoji, Math.floor(Date.now() / 1000))
+        await nostrClient.publishGroupEvent(event as any)  // eslint-disable-line @typescript-eslint/no-explicit-any
+      }
     } catch (e) {
       console.error('Reazione gruppo fallita:', e)
+    }
+  }
+
+  // Elimina per tutti in un gruppo (best-effort, NIP-09). Tipo A: kind:5 wrappato a
+  // tutti i membri (target = rumorId). Tipo B: envelope di controllo delete in un
+  // kind:1060 (target = id del messaggio). Rimuove subito la copia locale + tombstone.
+  const handleDeleteForEveryone = async (message: DecryptedMessage) => {
+    if (!nostrClient || !publicKey || !group || !message.isOwn) return
+    try {
+      if (group.groupType === 'small') {
+        if (!message.rumorId) return
+        const memberPubkeys = group.members.map(m => m.pubkey)
+        const { wraps } = await createGroupControlGiftWraps(
+          5, '', groupId, memberPubkeys, publicKey, loginMethod, [['e', message.rumorId]]
+        )
+        useDeletedMessagesStore.getState().markDeleted(publicKey, message.rumorId, publicKey)
+        await deleteMessageById(message.id)
+        removeGroupMessage(message.id)
+        await Promise.all(wraps.map(w => nostrClient.publish(w)))
+      } else {
+        const key = groupKey ?? await getCurrentGroupKey(groupId)
+        if (!key) throw new Error('Nessuna group key disponibile')
+        const event = await buildAndPublishGroupEvent(
+          encodeGroupControl('delete', message.id), groupId, key.keyHex, loginMethod, key.keyVersion
+        )
+        useDeletedMessagesStore.getState().markDeleted(publicKey, message.id, publicKey)
+        await deleteMessageById(message.id)
+        removeGroupMessage(message.id)
+        await nostrClient.publishGroupEvent(event as any)  // eslint-disable-line @typescript-eslint/no-explicit-any
+      }
+    } catch (e) {
+      console.error('Elimina per tutti (gruppo) fallito:', e)
     }
   }
 
@@ -398,12 +449,13 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
                     )}
                     <MessageBubble
                       message={msg}
-                      reactions={msg.rumorId ? emojiMap(reactionsByRumor[msg.rumorId]) : undefined}
+                      reactions={emojiMap(reactionsByRumor[reactionTargetId(msg) ?? ''])}
                       myPubkey={publicKey ?? undefined}
                       onReply={() => {}}
                       onDelete={() => {}}
                       onForward={() => {}}
-                      onReact={group?.groupType === 'small' && msg.rumorId ? (emoji) => handleReact(msg, emoji) : undefined}
+                      onReact={reactionTargetId(msg) ? (emoji) => handleReact(msg, emoji) : undefined}
+                      onDeleteForEveryone={msg.isOwn ? () => handleDeleteForEveryone(msg) : undefined}
                     />
                   </div>
                 </div>
