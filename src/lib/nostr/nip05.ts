@@ -32,10 +32,14 @@ export interface Nip05ParseResult {
  * formato non rispetta la spec (impedisce verify su input arbitrari).
  */
 export function parseNip05(nip05: string): Nip05ParseResult | null {
-  const at = nip05.indexOf('@')
-  if (at <= 0 || at === nip05.length - 1) return null
-  const name = nip05.slice(0, at)
-  const domain = nip05.slice(at + 1)
+  const trimmed = nip05.trim()
+  const at = trimmed.indexOf('@')
+  if (at <= 0 || at === trimmed.length - 1) return null
+  // NIP-05: local-part e dominio sono case-insensitive. Normalizziamo a lowercase
+  // così la query `?name=` e il match della chiave in "names" combaciano coi server
+  // che listano i nomi in minuscolo (convenzione della spec).
+  const name = trimmed.slice(0, at).toLowerCase()
+  const domain = trimmed.slice(at + 1).toLowerCase()
   if (!NIP05_NAME_REGEX.test(name)) return null
   if (!NIP05_DOMAIN_REGEX.test(domain)) return null
   return { name, domain }
