@@ -46,6 +46,20 @@ export function parseNip05(nip05: string): Nip05ParseResult | null {
 }
 
 /**
+ * Estrae names[name] con match esatto e, in fallback, case-insensitive sulle
+ * chiavi: alcuni server rispondono con la chiave nel case di registrazione, non
+ * necessariamente lowercase.
+ */
+function extractName(names: Record<string, unknown>, name: string): string | null {
+  const exact = names[name]
+  if (typeof exact === 'string') return exact
+  for (const [k, v] of Object.entries(names)) {
+    if (k.toLowerCase() === name && typeof v === 'string') return v
+  }
+  return null
+}
+
+/**
  * Risolve un identificativo NIP-05 nella corrispondente pubkey hex.
  * Restituisce la pubkey (lowercase hex 64 char) o null se non trovata/errore.
  */
@@ -72,7 +86,7 @@ export async function lookupNip05(nip05: string): Promise<string | null> {
     const names = data?.names
     if (!names || typeof names !== 'object') return null
 
-    const pubkey = names[parsed.name]
+    const pubkey = extractName(names, parsed.name)
     if (typeof pubkey !== 'string') return null
     if (!/^[0-9a-f]{64}$/i.test(pubkey)) return null
     return pubkey.toLowerCase()
@@ -162,7 +176,7 @@ export async function verifyNip05(nip05: string, pubkey: string): Promise<boolea
     const names = data?.names
     if (!names || typeof names !== 'object') return false
 
-    const claimed = names[parsed.name]
+    const claimed = extractName(names, parsed.name)
     if (typeof claimed !== 'string') return false
     return claimed.toLowerCase() === pubkey.toLowerCase()
   } catch {
