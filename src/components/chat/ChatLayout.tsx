@@ -16,7 +16,7 @@ import { useNotificationStore } from '../../store/notificationStore'
 import { NostrClient } from '../../lib/nostr/client'
 import { unwrapGiftWrapAny, createGiftWrapsAny } from '../../lib/nostr/nip17'
 import { getSigner, isRemoteLogin } from '../../lib/nostr/remoteSigner'
-import { decryptGroupMessage, parseGroupContent } from '../../lib/nostr/nip17Group'
+import { decryptGroupMessage, parseGroupContent, parseGroupControl } from '../../lib/nostr/nip17Group'
 import { addMember } from '../../lib/nostr/groupService'
 import { RelayMonitor } from '../../lib/nostr/relayMonitor'
 import {
@@ -143,6 +143,10 @@ export function ChatLayout() {
       if (event.kind === 1060) {
         const groupId = event.tags.find(t => t[0] === 'g')?.[1]
         if (!groupId) return
+        // NIP-40: scadenza dell'evento kind:1060 (effimeri Tipo B). Già scaduto → scarta.
+        const expTag1060 = event.tags.find(t => t[0] === 'expiration')?.[1]
+        const expiresAt1060 = expTag1060 && /^\d+$/.test(expTag1060) ? parseInt(expTag1060, 10) : undefined
+        if (expiresAt1060 && expiresAt1060 <= Math.floor(Date.now() / 1000)) return
         // Tutte le versioni di chiave note per il gruppo. Dopo una rotazione i
         // messaggi vecchi sono cifrati con una versione precedente, quindi non
         // basta la chiave corrente: le proviamo tutte (dalla più recente).
@@ -172,6 +176,35 @@ export function ChatLayout() {
             try { content = decryptGroupMessage(event.content, k.keyHex); break } catch { /* prova la prossima versione */ }
           }
           if (content == null) throw new Error('nessuna versione di chiave decifra l\'evento')
+
+          // --- Controllo Tipo B: reazioni (ctrl:reaction) / delete (ctrl:delete) ---
+          // Veicolati come kind:1060 con content = envelope di controllo. Intercettati
+          // PRIMA di trattarli come messaggio. Il target è l'id del messaggio kind:1060.
+          const ctrl = parseGroupControl(content)
+          if (ctrl) {
+            if (!publicKey) return
+            if (ctrl.ctrl === 'reaction') {
+              if (ctrl.emoji) useReactionStore.getState().setReaction(ctrl.target, event.pubkey, ctrl.emoji, event.created_at)
+            } else {
+              // Elimina per tutti: solo l'AUTORE del messaggio target può eliminarlo.
+              const target = await getMessageById(ctrl.target)
+              if (target && target.senderPubkey === event.pubkey) {
+                await deleteMessageById(target.id)
+                useGroupStore.getState().removeGroupMessage(target.id)
+              }
+              useDeletedMessagesStore.getState().markDeleted(publicKey, ctrl.target, event.pubkey)
+            }
+            return
+          }
+
+          // Tombstone Tipo B: un kind:1060 già eliminato dal suo autore non va
+          // ri-mostrato quando i relay lo ri-consegnano (i messaggi Tipo B si
+          // salvano con id=event.id, quindi il tombstone è keyed su event.id).
+          if (publicKey && useDeletedMessagesStore.getState().deleterOf(publicKey, event.id) === event.pubkey) {
+            console.debug('[onEvent] kind:1060 eliminato (tombstone), ignorato:', event.id.slice(0, 8))
+            return
+          }
+
           const isOwn = event.pubkey === publicKey
           // Il content decifrato è testo semplice oppure l'envelope media
           // { url, file } (Tipo B): parseGroupContent li distingue.
@@ -194,7 +227,8 @@ export function ChatLayout() {
             content: parsed.text,
             ...mediaFields,
             createdAt: event.created_at,
-            isOwn
+            isOwn,
+            expiresAt: expiresAt1060
           }
           await saveMessage(msg)
           addGroupMessage(msg)
@@ -337,6 +371,9 @@ export function ChatLayout() {
         if (target && target.senderPubkey === senderPubkey) {
           await deleteMessageById(target.id)
           useChatStore.getState().removeMessage(target.id)
+          // Se il target è un messaggio di gruppo Tipo A, toglilo anche dallo store
+          // gruppi (chatStore.removeMessage riguarda solo i DM).
+          useGroupStore.getState().removeGroupMessage(target.id)
         }
         // Tombstone (anche se il messaggio non è ancora arrivato): registra chi ha
         // chiesto la cancellazione; il messaggio verrà soppresso all'arrivo solo se

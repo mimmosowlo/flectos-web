@@ -11,9 +11,12 @@ import { ProfileModal } from './ProfileModal'
 import { GroupInfoPanel } from './GroupInfoPanel'
 import { format, isSameDay } from 'date-fns'
 import { it } from 'date-fns/locale'
-import { createGroupGiftWraps, buildAndPublishGroupEvent, encodeGroupFileContent } from '../../lib/nostr/nip17Group'
+import { createGroupGiftWraps, createGroupControlGiftWraps, buildAndPublishGroupEvent, encodeGroupFileContent, encodeGroupControl } from '../../lib/nostr/nip17Group'
+import { useReactionStore } from '../../store/reactionStore'
+import { useDeletedMessagesStore } from '../../store/deletedMessagesStore'
+import { useEphemeralTimerStore } from '../../store/ephemeralTimerStore'
 import { fetchAndStoreProfile } from '../../lib/nostr/profile'
-import { getMessagesByConversation, saveMessage, getCurrentGroupKey } from '../../lib/db/database'
+import { getMessagesByConversation, saveMessage, getCurrentGroupKey, deleteMessageById } from '../../lib/db/database'
 import type { NostrClient } from '../../lib/nostr/client'
 import type { DecryptedMessage } from '../../types/nostr'
 import type { LoginMethod } from '../../lib/nostr/nip17Group'
@@ -24,6 +27,22 @@ interface Props {
   nostrClient: NostrClient | null
   onBack?: () => void
   loginMethod: LoginMethod
+}
+
+// Durate del timer effimero di gruppo (NIP-40). 0 = disattivato.
+const GROUP_EPHEMERAL_OPTIONS: { label: string; seconds: number }[] = [
+  { label: 'Disattivato', seconds: 0 },
+  { label: '1 ora', seconds: 3600 },
+  { label: '1 giorno', seconds: 86400 },
+  { label: '1 settimana', seconds: 604800 },
+]
+
+// Mappa {sender: {emoji, ts}} → {sender: emoji} per MessageBubble.
+function emojiMap(entries?: Record<string, { emoji: string; ts: number }>): Record<string, string> | undefined {
+  if (!entries) return undefined
+  const out: Record<string, string> = {}
+  for (const [s, e] of Object.entries(entries)) out[s] = e.emoji
+  return out
 }
 
 function DateSep({ timestamp }: { timestamp: number }) {
@@ -44,9 +63,16 @@ function DateSep({ timestamp }: { timestamp: number }) {
 
 export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: Props) {
   const { publicKey } = useAuthStore()
-  const { groups, groupMessages, setGroupMessages, addGroupMessage, upsertGroupConversation, groupKeys } = useGroupStore()
+  const { groups, groupMessages, setGroupMessages, addGroupMessage, upsertGroupConversation, removeGroupMessage, groupKeys } = useGroupStore()
   const { getProfile, isStale } = useProfileStore()
   const { getNickname } = useNicknameStore()
+  const reactionsByRumor = useReactionStore((s) => s.byRumor)
+  // Timer effimero per-gruppo (locale: ogni membro decide la scadenza dei PROPRI invii;
+  // ogni messaggio porta la sua expiration, quindi scade per tutti). Niente control sync.
+  const ephemeralSeconds = useEphemeralTimerStore((s) => (publicKey ? s.timers[publicKey]?.[groupId]?.seconds ?? 0 : 0))
+  const setGroupTimer = useEphemeralTimerStore((s) => s.setTimer)
+  const computeExpiration = (): number | undefined =>
+    ephemeralSeconds > 0 ? Math.floor(Date.now() / 1000) + ephemeralSeconds : undefined
 
   // Ordine nomi UNICO (nickname → display_name → name → nip05 verificato → npub).
   const resolveSenderName = (pubkey: string): string =>
@@ -56,6 +82,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
   const [optimisticText, setOptimisticText] = useState<string | null>(null)
   const [optimisticRumorId, setOptimisticRumorId] = useState<string | null>(null)
   const [showInfo, setShowInfo] = useState(false)
+  const [showTimerMenu, setShowTimerMenu] = useState(false)
   const [profilePubkey, setProfilePubkey] = useState<string | null>(null)
   const bottomRef = useRef<HTMLDivElement>(null)
   const [isAtBottom, setIsAtBottom] = useState(true)
@@ -72,6 +99,21 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
       setLoading(false)
     })
   }, [groupId]) // eslint-disable-line
+
+  // NIP-40: purge dei messaggi di gruppo effimeri scaduti (DB + store). Al mount, ad
+  // ogni cambio di msgs e ogni 30s (per le scadenze che maturano a gruppo aperto).
+  useEffect(() => {
+    const purge = () => {
+      const now = Math.floor(Date.now() / 1000)
+      const expired = msgs.filter(m => m.expiresAt != null && m.expiresAt <= now)
+      if (expired.length === 0) return
+      expired.forEach(m => { deleteMessageById(m.id).catch(() => {}) })
+      setGroupMessages(groupId, msgs.filter(m => m.expiresAt == null || m.expiresAt > now))
+    }
+    purge()
+    const iv = setInterval(purge, 30000)
+    return () => clearInterval(iv)
+  }, [msgs, groupId]) // eslint-disable-line
 
   // Scarica i profili (kind:0) dei mittenti del gruppo. Senza questo i nomi si
   // risolvono solo per chi è già nelle chat private (profilo già in cache):
@@ -101,16 +143,84 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
     setIsAtBottom(el.scrollHeight - el.scrollTop - el.clientHeight < 60)
   }
 
+  // Chiave della reazione: Tipo A → rumorId; Tipo B → id del messaggio kind:1060
+  // (i messaggi Tipo B si salvano con id=event.id, senza rumorId).
+  const reactionTargetId = (message: DecryptedMessage): string | undefined =>
+    group?.groupType === 'small' ? message.rumorId : message.id
+
+  // Reazione di gruppo. Tipo A (small): kind:7 wrappato a tutti i membri (ricezione
+  // via dispatch kind:7 di ChatLayout, per rumorId). Tipo B (large): envelope di
+  // controllo dentro un kind:1060 cifrato con la group key (ricezione via dispatch
+  // 1060 di ChatLayout). Vedi docs/wire-format.md.
+  const handleReact = async (message: DecryptedMessage, emoji: string) => {
+    if (!nostrClient || !publicKey || !group) return
+    const target = reactionTargetId(message)
+    if (!target) return
+    try {
+      if (group.groupType === 'small') {
+        const memberPubkeys = group.members.map(m => m.pubkey)
+        const { wraps } = await createGroupControlGiftWraps(
+          7, emoji, groupId, memberPubkeys, publicKey, loginMethod, [['e', target]]
+        )
+        useReactionStore.getState().setReaction(target, publicKey, emoji, Math.floor(Date.now() / 1000))
+        await Promise.all(wraps.map(w => nostrClient.publish(w)))
+      } else {
+        const key = groupKey ?? await getCurrentGroupKey(groupId)
+        if (!key) throw new Error('Nessuna group key disponibile')
+        const event = await buildAndPublishGroupEvent(
+          encodeGroupControl('reaction', target, emoji), groupId, key.keyHex, loginMethod, key.keyVersion
+        )
+        useReactionStore.getState().setReaction(target, publicKey, emoji, Math.floor(Date.now() / 1000))
+        await nostrClient.publishGroupEvent(event as any)  // eslint-disable-line @typescript-eslint/no-explicit-any
+      }
+    } catch (e) {
+      console.error('Reazione gruppo fallita:', e)
+    }
+  }
+
+  // Elimina per tutti in un gruppo (best-effort, NIP-09). Tipo A: kind:5 wrappato a
+  // tutti i membri (target = rumorId). Tipo B: envelope di controllo delete in un
+  // kind:1060 (target = id del messaggio). Rimuove subito la copia locale + tombstone.
+  const handleDeleteForEveryone = async (message: DecryptedMessage) => {
+    if (!nostrClient || !publicKey || !group || !message.isOwn) return
+    try {
+      if (group.groupType === 'small') {
+        if (!message.rumorId) return
+        const memberPubkeys = group.members.map(m => m.pubkey)
+        const { wraps } = await createGroupControlGiftWraps(
+          5, '', groupId, memberPubkeys, publicKey, loginMethod, [['e', message.rumorId]]
+        )
+        useDeletedMessagesStore.getState().markDeleted(publicKey, message.rumorId, publicKey)
+        await deleteMessageById(message.id)
+        removeGroupMessage(message.id)
+        await Promise.all(wraps.map(w => nostrClient.publish(w)))
+      } else {
+        const key = groupKey ?? await getCurrentGroupKey(groupId)
+        if (!key) throw new Error('Nessuna group key disponibile')
+        const event = await buildAndPublishGroupEvent(
+          encodeGroupControl('delete', message.id), groupId, key.keyHex, loginMethod, key.keyVersion
+        )
+        useDeletedMessagesStore.getState().markDeleted(publicKey, message.id, publicKey)
+        await deleteMessageById(message.id)
+        removeGroupMessage(message.id)
+        await nostrClient.publishGroupEvent(event as any)  // eslint-disable-line @typescript-eslint/no-explicit-any
+      }
+    } catch (e) {
+      console.error('Elimina per tutti (gruppo) fallito:', e)
+    }
+  }
+
   const handleSend = async (content: string) => {
     if (!publicKey || !group) return
     setSendError(null)
     setOptimisticText(content)
 
+    const expiration = computeExpiration()
     try {
       if (group.groupType === 'small') {
         const memberPubkeys = group.members.map(m => m.pubkey)
         const { wraps, rumorId } = await createGroupGiftWraps(
-          content, groupId, memberPubkeys, publicKey, loginMethod
+          content, groupId, memberPubkeys, publicKey, loginMethod, undefined, undefined, expiration
         )
         const msg: DecryptedMessage = {
           id: rumorId,
@@ -120,7 +230,8 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
           content,
           createdAt: Math.floor(Date.now() / 1000),
           isOwn: true,
-          rumorId
+          rumorId,
+          expiresAt: expiration
         }
         // Salva in DB prima di pubblicare: quando il relay echeggia il gift wrap,
         // getMessageByRumorId trova già il record e scarta il duplicato.
@@ -134,7 +245,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
         const key = groupKey ?? await getCurrentGroupKey(groupId)
         if (!key) throw new Error('Nessuna group key disponibile')
         // buildAndPublishGroupEvent firma soltanto (la publish è separata, sotto).
-        const event = await buildAndPublishGroupEvent(content, groupId, key.keyHex, loginMethod, key.keyVersion)
+        const event = await buildAndPublishGroupEvent(content, groupId, key.keyHex, loginMethod, key.keyVersion, expiration)
         const msg: DecryptedMessage = {
           id: event.id ?? crypto.randomUUID(),
           conversationId: groupId,
@@ -142,7 +253,8 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
           senderPubkey: publicKey,
           content,
           createdAt: Math.floor(Date.now() / 1000),
-          isOwn: true
+          isOwn: true,
+          expiresAt: expiration
         }
         // Salva PRIMA di pubblicare (come il Tipo A): publish() lancia se tutti i
         // relay rifiutano il kind:1060 (kind non standard o AUTH in scrittura) e
@@ -186,6 +298,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
     if (!publicKey || !group) return
     setSendError(null)
     const now = Math.floor(Date.now() / 1000)
+    const expiration = computeExpiration()
     const mediaFields: Partial<DecryptedMessage> = {
       mediaUrl, mediaType,
       mediaKey: meta?.decryptionKey,
@@ -197,11 +310,11 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
       if (group.groupType === 'small') {
         const memberPubkeys = group.members.map(m => m.pubkey)
         const { wraps, rumorId } = await createGroupGiftWraps(
-          mediaUrl, groupId, memberPubkeys, publicKey, loginMethod, undefined, meta
+          mediaUrl, groupId, memberPubkeys, publicKey, loginMethod, undefined, meta, expiration
         )
         const msg: DecryptedMessage = {
           id: rumorId, conversationId: groupId, groupId, senderPubkey: publicKey,
-          content: '', ...mediaFields, createdAt: now, isOwn: true, rumorId
+          content: '', ...mediaFields, createdAt: now, isOwn: true, rumorId, expiresAt: expiration
         }
         await saveMessage(msg)
         addGroupMessage(msg)
@@ -212,10 +325,10 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
         if (!key) throw new Error('Nessuna group key disponibile')
         if (!meta) throw new Error('Media non cifrato')
         const envelope = encodeGroupFileContent(mediaUrl, meta)
-        const event = await buildAndPublishGroupEvent(envelope, groupId, key.keyHex, loginMethod, key.keyVersion)
+        const event = await buildAndPublishGroupEvent(envelope, groupId, key.keyHex, loginMethod, key.keyVersion, expiration)
         const msg: DecryptedMessage = {
           id: event.id ?? crypto.randomUUID(), conversationId: groupId, groupId,
-          senderPubkey: publicKey, content: '', ...mediaFields, createdAt: now, isOwn: true
+          senderPubkey: publicKey, content: '', ...mediaFields, createdAt: now, isOwn: true, expiresAt: expiration
         }
         await saveMessage(msg)
         addGroupMessage(msg)
@@ -260,6 +373,35 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
           <p className="text-xs text-gray-400 dark:text-gray-500">
             {group.members.length} membri · {group.groupType === 'small' ? 'NIP-17' : 'Chiave simmetrica'}
           </p>
+        </div>
+        <div className="relative">
+          <button
+            onClick={() => setShowTimerMenu(v => !v)}
+            title="Messaggi effimeri"
+            className={`w-8 h-8 flex items-center justify-center rounded-lg transition-colors ${
+              ephemeralSeconds > 0 ? 'text-primary bg-primary/10' : 'text-gray-500 hover:bg-gray-100 dark:hover:bg-amoled-elevated'
+            }`}
+          >
+            ⏲
+          </button>
+          {showTimerMenu && (
+            <div className="absolute right-0 mt-1 z-50 bg-white dark:bg-amoled-elevated border border-gray-200 dark:border-amoled-border rounded-xl shadow-xl py-1 min-w-[160px]">
+              {GROUP_EPHEMERAL_OPTIONS.map(opt => (
+                <button
+                  key={opt.seconds}
+                  onClick={() => {
+                    if (publicKey) setGroupTimer(publicKey, groupId, opt.seconds, Math.floor(Date.now() / 1000))
+                    setShowTimerMenu(false)
+                  }}
+                  className={`w-full text-left px-3 py-2 text-sm hover:bg-gray-50 dark:hover:bg-amoled-muted ${
+                    ephemeralSeconds === opt.seconds ? 'text-primary font-medium' : 'text-gray-700 dark:text-gray-200'
+                  }`}
+                >
+                  {ephemeralSeconds === opt.seconds ? '✓ ' : ''}{opt.label}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
         <button
           onClick={() => setShowInfo(true)}
@@ -307,9 +449,13 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
                     )}
                     <MessageBubble
                       message={msg}
+                      reactions={emojiMap(reactionsByRumor[reactionTargetId(msg) ?? ''])}
+                      myPubkey={publicKey ?? undefined}
                       onReply={() => {}}
                       onDelete={() => {}}
                       onForward={() => {}}
+                      onReact={reactionTargetId(msg) ? (emoji) => handleReact(msg, emoji) : undefined}
+                      onDeleteForEveryone={msg.isOwn ? () => handleDeleteForEveryone(msg) : undefined}
                     />
                   </div>
                 </div>

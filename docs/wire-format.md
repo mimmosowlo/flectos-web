@@ -122,6 +122,35 @@ conversazione. Questi rumor non vengono mostrati come messaggi.
 
 ---
 
+## 5. Reazioni / elimina-per-tutti nei gruppi Tipo B — controllo `kind:1060`
+
+I gruppi Tipo B (grandi) **non** usano gift wrap NIP-59 ma `kind:1060` cifrati con
+la group key simmetrica. Reazioni ed elimina-per-tutti del Tipo A (kind:7/5 wrappati)
+lì non si applicano: si veicolano come un `kind:1060` il cui **content cifrato** (con
+la group key, come i normali messaggi Tipo B) è un envelope di controllo JSON:
+
+```jsonc
+// Reazione
+{ "__flectosCtrl": 1, "ctrl": "reaction", "target": "<messageId>", "emoji": "👍" }
+// Elimina per tutti
+{ "__flectosCtrl": 1, "ctrl": "delete", "target": "<messageId>" }
+```
+
+- `target` è l'**id del messaggio `kind:1060` bersaglio** (i messaggi Tipo B si
+  salvano con `id = event.id`, senza rumorId — a differenza del Tipo A che usa il
+  rumorId).
+- In ricezione il client decifra il content e, se riconosce `__flectosCtrl`, lo
+  intercetta **prima** di trattarlo come messaggio (non viene mai mostrato in chat).
+- `reaction`: applica l'emoji per autore (`event.pubkey`) sul target, ordinando per
+  `created_at` reale dell'evento (arrivi fuori ordine). Reazione vuota/nuova sostituisce.
+- `delete`: applicato **solo se** l'autore del controllo (`event.pubkey`) coincide con
+  l'autore del messaggio target — nessuno può eliminare i messaggi altrui. Registra un
+  tombstone su `target` per sopprimere l'eventuale ri-consegna del messaggio dai relay.
+- L'envelope di controllo **non** porta il tag `expiration` (non è effimero) e si
+  distingue dall'envelope media (`__flectosFile`) per il marker `__flectosCtrl`.
+
+---
+
 ## Versionamento
 
 Ogni modifica non retrocompatibile a queste shape va riflessa qui e nell'implementazione
