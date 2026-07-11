@@ -25,7 +25,8 @@ export async function createGroupGiftWraps(
   senderPubkey: string,
   loginMethod: LoginMethod,
   replyToId?: string,
-  file?: FileMeta
+  file?: FileMeta,
+  expiration?: number      // NIP-40: scadenza sui gift wrap esterni (effimeri)
 ): Promise<{ wraps: Event[]; rumorId: string }> {
   const tags: string[][] = [
     ['g', groupId],
@@ -44,12 +45,45 @@ export async function createGroupGiftWraps(
   const rumor = { ...rumorBase, id: getEventHash(rumorBase) }
   const rumorJson = JSON.stringify(rumor)
 
+  const wrapTags: string[][] = expiration && expiration > 0 ? [['expiration', String(Math.floor(expiration))]] : []
+  const createWrap = isRemoteLogin(loginMethod)
+    ? (rj: string, pk: string) => createSingleGiftWrapNip07(rj, pk, getSigner(loginMethod), wrapTags)
+    : (rj: string, pk: string) => createSingleGiftWrapWorker(rj, pk, wrapTags)
+
+  const wraps = await Promise.all(memberPubkeys.map(pk => createWrap(rumorJson, pk)))
+
+  return { wraps, rumorId: rumor.id }
+}
+
+/**
+ * Rumor di CONTROLLO di gruppo Tipo A (kind:7 reazione, kind:5 delete) wrappato a
+ * tutti i membri. tag ["g", groupId] + ["p", membro]* + extraTags (es. ["e", target]).
+ * In ricezione è gestito dal dispatch kind:7/5 di ChatLayout (per rumorId). Vedi
+ * docs/wire-format.md. Solo Tipo A (i gruppi Tipo B usano kind:1060, non wrap NIP-59).
+ */
+export async function createGroupControlGiftWraps(
+  kind: number,
+  content: string,
+  groupId: string,
+  memberPubkeys: string[],
+  senderPubkey: string,
+  loginMethod: LoginMethod,
+  extraTags: string[][]
+): Promise<{ wraps: Event[]; rumorId: string }> {
+  const tags: string[][] = [
+    ['g', groupId],
+    ...memberPubkeys.map(pk => ['p', pk]),
+    ...extraTags,
+  ]
+  const rumorBase = { kind, content, created_at: Math.floor(Date.now() / 1000), tags, pubkey: senderPubkey }
+  const rumor = { ...rumorBase, id: getEventHash(rumorBase) }
+  const rumorJson = JSON.stringify(rumor)
+
   const createWrap = isRemoteLogin(loginMethod)
     ? (rj: string, pk: string) => createSingleGiftWrapNip07(rj, pk, getSigner(loginMethod))
     : createSingleGiftWrapWorker
 
   const wraps = await Promise.all(memberPubkeys.map(pk => createWrap(rumorJson, pk)))
-
   return { wraps, rumorId: rumor.id }
 }
 
@@ -100,6 +134,35 @@ export function parseGroupContent(plaintext: string): { text: string; url?: stri
   return { text: plaintext }
 }
 
+// ── Controllo Tipo B: reazioni/delete dentro il content cifrato del kind:1060 ──
+// I gruppi Tipo B non usano gift wrap NIP-59, quindi reazioni (kind:7) ed
+// elimina-per-tutti (kind:5) del Tipo A qui non si applicano. Le veicoliamo come
+// un kind:1060 il cui content cifrato (con la group key) è un envelope di
+// controllo { __flectosCtrl, ctrl, target, emoji }. Il target è l'id del
+// messaggio kind:1060 bersaglio (i messaggi Tipo B si salvano con id=event.id,
+// senza rumorId). In ricezione ChatLayout lo intercetta PRIMA di trattarlo come
+// messaggio. Vedi docs/wire-format.md.
+
+interface GroupControlEnvelope { __flectosCtrl: 1; ctrl: 'reaction' | 'delete'; target: string; emoji?: string }
+
+/** Serializza un envelope di controllo di gruppo Tipo B (poi cifrato con la group key). */
+export function encodeGroupControl(ctrl: 'reaction' | 'delete', target: string, emoji?: string): string {
+  return JSON.stringify({ __flectosCtrl: 1, ctrl, target, ...(emoji ? { emoji } : {}) } satisfies GroupControlEnvelope)
+}
+
+/** Interpreta il content decifrato di un kind:1060: envelope di controllo o null (messaggio normale). */
+export function parseGroupControl(plaintext: string): { ctrl: 'reaction' | 'delete'; target: string; emoji?: string } | null {
+  if (plaintext.charCodeAt(0) === 123 /* { */ && plaintext.includes('"__flectosCtrl"')) {
+    try {
+      const p = JSON.parse(plaintext) as Partial<GroupControlEnvelope>
+      if (p.__flectosCtrl === 1 && (p.ctrl === 'reaction' || p.ctrl === 'delete') && typeof p.target === 'string') {
+        return { ctrl: p.ctrl, target: p.target, emoji: typeof p.emoji === 'string' ? p.emoji : undefined }
+      }
+    } catch { /* non è un envelope di controllo: messaggio normale */ }
+  }
+  return null
+}
+
 export function decryptGroupMessage(ciphertext: string, groupKeyHex: string): string {
   return decrypt(ciphertext, _hexToConvKey(groupKeyHex))
 }
@@ -112,12 +175,14 @@ export function buildGroupEventTemplate(
   content: string,
   groupId: string,
   groupKeyHex: string,
-  keyVersion?: number
+  keyVersion?: number,
+  expiration?: number      // NIP-40: scadenza dell'evento kind:1060 (effimeri Tipo B)
 ): EventTemplate {
   const tags: string[][] = [['g', groupId]]
   // Tag versione di chiave: permette al destinatario di scegliere subito la
   // chiave giusta dopo una rotazione, invece di provarle tutte a tentativi.
   if (keyVersion != null) tags.push(['v', String(keyVersion)])
+  if (expiration != null && expiration > 0) tags.push(['expiration', String(Math.floor(expiration))])
   return {
     kind: 1060,
     content: encryptGroupMessage(content, groupKeyHex),
@@ -132,9 +197,10 @@ export async function buildAndPublishGroupEvent(
   groupId: string,
   groupKeyHex: string,
   loginMethod: LoginMethod,
-  keyVersion?: number
+  keyVersion?: number,
+  expiration?: number
 ): Promise<Event> {
-  const template = buildGroupEventTemplate(content, groupId, groupKeyHex, keyVersion)
+  const template = buildGroupEventTemplate(content, groupId, groupKeyHex, keyVersion, expiration)
   if (isRemoteLogin(loginMethod)) {
     return getSigner(loginMethod).signEvent(template)
   }
