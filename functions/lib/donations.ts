@@ -58,6 +58,9 @@ export interface ParsedZap {
 export function parseZapRequest(
   raw: string,
   expectedAmountMsat: number,
+  // pubkey (hex) del servizio: se passata, il tag `p` del request DEVE puntare
+  // a noi. Difesa in profondità: evita di firmare receipt per destinatari terzi.
+  expectedRecipient?: string,
 ): { ok: true; zap: ParsedZap } | { ok: false; error: string } {
   let ev: Event
   try {
@@ -76,8 +79,13 @@ export function parseZapRequest(
   if (pTags.length !== 1 || !/^[0-9a-f]{64}$/i.test(pTags[0][1] || '')) {
     return { ok: false, error: 'tag p mancante o non valido' }
   }
+  if (expectedRecipient && pTags[0][1].toLowerCase() !== expectedRecipient.toLowerCase()) {
+    return { ok: false, error: 'destinatario non è il servizio' }
+  }
   const eTags = tags.filter((t) => t[0] === 'e')
   if (eTags.length > 1) return { ok: false, error: 'troppi tag e' }
+  // NIP-57 Appendix D: 0 o 1 tag `P` (pubkey mittente).
+  if (tags.filter((t) => t[0] === 'P').length > 1) return { ok: false, error: 'troppi tag P' }
 
   // Se il zap request dichiara un `amount`, deve combaciare con l'importo chiesto.
   const amountTag = tags.find((t) => t[0] === 'amount')
@@ -124,7 +132,9 @@ export function buildZapReceipt(
   const tmpl: EventTemplate = {
     kind: 9735,
     created_at: paidAtSec,
-    content: typeof zapEvent.content === 'string' ? zapEvent.content : '',
+    // NIP-57: il content della receipt SHOULD essere vuoto. Il commento del
+    // donatore resta nel zap request (tag `description`), non va duplicato qui.
+    content: '',
     tags,
   }
   return finalizeEvent(tmpl, service.sk)

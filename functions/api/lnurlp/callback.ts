@@ -10,6 +10,7 @@
 
 import { nowSec, type Env } from '../../lib/db'
 import { phoenixdConfigured, phoenixd } from '../../lib/lightning'
+import { parseServiceKey } from '../../lib/serviceKey'
 import {
   donationName,
   buildMetadata,
@@ -66,7 +67,12 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
   let descriptionHash: string
   let zapRaw: string | null = null
   if (nostrParam) {
-    const parsed = parseZapRequest(nostrParam, amountMsat)
+    // Senza service key non possiamo firmare la receipt: rifiuta lo zap invece
+    // di emettere un'invoice che resterebbe orfana (il client non vedrebbe mai
+    // arrivare la receipt). Coerente con allowsNostr annunciato solo se c'è.
+    const svc = parseServiceKey(env.FLECTOS_SERVICE_NSEC)
+    if (!svc) return lnurlError('Zap non supportati al momento.')
+    const parsed = parseZapRequest(nostrParam, amountMsat, svc.pk)
     if (!parsed.ok) return lnurlError(`Zap request non valida: ${parsed.error}.`)
     zapRaw = parsed.zap.raw
     // Hash del testo GREZZO del zap request: è ciò su cui il wallet verifica.
