@@ -1,0 +1,84 @@
+// POST /api/lnurlp/settled — webhook phoenixd per le donazioni-zap.
+// Quando un'invoice di donazione viene pagata, firma e pubblica la zap receipt
+// (kind:9735) sui relay del zap request. Vedi NIP-57.
+//
+// Come per il NIP-05: il webhook è solo un TRIGGER, la verità è phoenixd
+// (getIncomingPayment). Un webhook forgiato non può far pubblicare receipt per
+// pagamenti mai avvenuti. Idempotente: receipt_sent evita i doppioni.
+
+import { nowSec, type Env } from '../../lib/db'
+import { phoenixdConfigured, phoenixd } from '../../lib/lightning'
+import { parseServiceKey } from '../../lib/serviceKey'
+import { buildZapReceipt } from '../../lib/donations'
+import { publishToRelays } from '../../lib/relayPublish'
+import { DEFAULT_FLECTOS_RELAYS } from '../../lib/relays'
+import type { Event } from 'nostr-tools'
+
+const HEX64 = /^[0-9a-f]{64}$/i
+
+function json(body: unknown, status: number): Response {
+  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+}
+
+interface ZapPendingRow {
+  payment_hash: string
+  zap_request: string
+  amount_msat: number
+  bolt11: string
+}
+
+export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
+  const cfg = phoenixdConfigured(env)
+  if (!cfg) return json({ error: 'not_configured' }, 503)
+
+  let paymentHash: string | undefined
+  try {
+    const body = (await request.json()) as { paymentHash?: string; payment_hash?: string }
+    paymentHash = body.paymentHash ?? body.payment_hash
+  } catch {
+    return json({ error: 'bad_body' }, 400)
+  }
+  if (!paymentHash || !HEX64.test(paymentHash)) return json({ error: 'bad_payment_hash' }, 400)
+  paymentHash = paymentHash.toLowerCase()
+
+  // Ci interessano solo i pagamenti che sono zap in attesa di receipt.
+  const row = await env.DB.prepare(
+    'SELECT payment_hash, zap_request, amount_msat, bolt11 FROM zap_pending WHERE payment_hash = ? AND receipt_sent = 0',
+  )
+    .bind(paymentHash)
+    .first<ZapPendingRow>()
+  // Non è uno zap (o receipt già emessa): esito gestito, niente retry infiniti.
+  if (!row) return json({ ok: true, result: 'ignored' }, 200)
+
+  // Verità su phoenixd: mai fidarsi del solo webhook.
+  const pay = await phoenixd(cfg).getIncomingPayment(paymentHash)
+  if (!pay || !pay.isPaid) return json({ ok: true, result: 'not_paid' }, 200)
+
+  const svc = parseServiceKey(env.FLECTOS_SERVICE_NSEC)
+  if (!svc) return json({ ok: true, result: 'no_service_key' }, 200)
+
+  let zapEvent: Event
+  try {
+    zapEvent = JSON.parse(row.zap_request) as Event
+  } catch {
+    // zap request corrotto: marca come gestito così non riprova all'infinito.
+    await env.DB.prepare('UPDATE zap_pending SET receipt_sent = 1 WHERE payment_hash = ?').bind(paymentHash).run()
+    return json({ ok: true, result: 'bad_zap' }, 200)
+  }
+
+  const receipt = buildZapReceipt(svc, row.zap_request, zapEvent, row.bolt11, nowSec())
+
+  // Pubblica sui relay del zap request + i default Flectos (unione, dedup).
+  const relaysTag = (zapEvent.tags || []).find((t) => t[0] === 'relays')
+  const requested = relaysTag ? relaysTag.slice(1).filter((r) => typeof r === 'string' && r.startsWith('wss://')) : []
+  const relays = [...new Set([...requested, ...DEFAULT_FLECTOS_RELAYS])]
+  const pub = await publishToRelays(relays, receipt)
+
+  // Marca inviata solo se almeno un relay ha accettato: altrimenti si potrà
+  // riprovare (webhook ripetuto o riconciliazione manuale).
+  if (pub.ok > 0) {
+    await env.DB.prepare('UPDATE zap_pending SET receipt_sent = 1 WHERE payment_hash = ?').bind(paymentHash).run()
+  }
+
+  return json({ ok: true, result: 'receipt', relays_ok: pub.ok, relays_tried: pub.tried }, 200)
+}
