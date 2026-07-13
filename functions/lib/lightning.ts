@@ -50,6 +50,11 @@ export interface IncomingPayment {
   isPaid: boolean
   receivedSat: number
   externalId: string | null
+  // Epoch in SECONDI del saldo (da phoenixd completedAt). Serve alla zap receipt
+  // NIP-57: created_at SHOULD = paid_at, per idempotenza tra webhook ripetuti.
+  paidAtSec?: number
+  // Preimage del pagamento: tag opzionale della zap receipt (NIP-57).
+  preimage?: string
 }
 
 export interface LightningProvider {
@@ -126,11 +131,22 @@ export function phoenixd(cfg: PhoenixdConfig): LightningProvider {
       if (!res.ok) {
         throw new Error(`phoenixd lookup ${res.status}`)
       }
-      const j = (await res.json()) as { isPaid?: boolean; receivedSat?: number; externalId?: string | null }
+      const j = (await res.json()) as {
+        isPaid?: boolean
+        receivedSat?: number
+        externalId?: string | null
+        completedAt?: number // epoch in MILLISECONDI
+        preimage?: string
+      }
       return {
         isPaid: Boolean(j.isPaid),
         receivedSat: Number(j.receivedSat ?? 0),
         externalId: j.externalId ?? null,
+        paidAtSec:
+          typeof j.completedAt === 'number' && j.completedAt > 0
+            ? Math.floor(j.completedAt / 1000)
+            : undefined,
+        preimage: typeof j.preimage === 'string' && j.preimage ? j.preimage : undefined,
       }
     },
   }

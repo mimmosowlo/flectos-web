@@ -42,11 +42,21 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   paymentHash = paymentHash.toLowerCase()
 
   // Ci interessano solo i pagamenti che sono zap in attesa di receipt.
-  const row = await env.DB.prepare(
-    'SELECT payment_hash, zap_request, amount_msat, bolt11 FROM zap_pending WHERE payment_hash = ? AND receipt_sent = 0',
-  )
-    .bind(paymentHash)
-    .first<ZapPendingRow>()
+  // OGNI invoice di donazione (anche "nuda") chiama questo webhook: se la tabella
+  // zap_pending non c'è (migration 0006 non applicata) o il DB è momentaneamente
+  // giù, non facciamo saltare il webhook a ogni pagamento — logghiamo e usciamo
+  // in modo gestito. Le donazioni non-zap non hanno comunque nulla da fare qui.
+  let row: ZapPendingRow | null
+  try {
+    row = await env.DB.prepare(
+      'SELECT payment_hash, zap_request, amount_msat, bolt11 FROM zap_pending WHERE payment_hash = ? AND receipt_sent = 0',
+    )
+      .bind(paymentHash)
+      .first<ZapPendingRow>()
+  } catch (e) {
+    console.error('settled: lettura zap_pending fallita', e)
+    return json({ ok: true, result: 'db_unavailable' }, 200)
+  }
   // Non è uno zap (o receipt già emessa): esito gestito, niente retry infiniti.
   if (!row) return json({ ok: true, result: 'ignored' }, 200)
 
@@ -66,7 +76,15 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
     return json({ ok: true, result: 'bad_zap' }, 200)
   }
 
-  const receipt = buildZapReceipt(svc, row.zap_request, zapEvent, row.bolt11, nowSec())
+  // created_at = paid_at (NIP-57, idempotenza); preimage come tag opzionale.
+  const receipt = buildZapReceipt(
+    svc,
+    row.zap_request,
+    zapEvent,
+    row.bolt11,
+    pay.paidAtSec ?? nowSec(),
+    pay.preimage,
+  )
 
   // Pubblica sui relay del zap request + i default Flectos (unione, dedup).
   const relaysTag = (zapEvent.tags || []).find((t) => t[0] === 'relays')

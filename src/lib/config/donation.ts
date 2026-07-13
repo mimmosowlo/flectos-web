@@ -14,3 +14,14 @@ export const DONATION_LN_ADDRESS = 'donazioni@flectos.com'
 // sezione "zap da un client Nostr" nel modale non viene mostrata (il pagamento
 // via Lightning Address continua a funzionare comunque).
 export const FLECTOS_SERVICE_NPUB = ''
+
+// Importi preimpostati (in sats) mostrati come chip nel modale. 21k è un
+// riferimento affettuoso della cultura Nostr/Bitcoin. Personalizzabili.
+export const DONATION_PRESETS_SAT = [1_000, 5_000, 21_000, 100_000] as const
+
+// Limiti dell'importo personalizzato (in sats). Il tetto è allineato al backend
+// (DONATION_MAX_MSAT in functions/lib/donations.ts). Il minimo qui è più alto
+// del backend (1 sat) di proposito: importi da pochi sat spesso non sono
+// instradabili / sotto la soglia inbound di phoenixd → pagamenti falliti.
+export const DONATION_MIN_SAT = 21
+export const DONATION_MAX_SAT = 1_000_000
