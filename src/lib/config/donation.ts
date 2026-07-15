@@ -13,7 +13,7 @@ export const DONATION_LN_ADDRESS = 'donazioni@flectos.com'
 // TODO(pre-deploy): inserire l'npub reale del servizio. Se resta vuoto, la
 // sezione "zap da un client Nostr" nel modale non viene mostrata (il pagamento
 // via Lightning Address continua a funzionare comunque).
-export const FLECTOS_SERVICE_NPUB = ''
+export const FLECTOS_SERVICE_NPUB = 'npub192jvran3a7vvsvmzlschugz75hrnup6hhxg503llwaathnaw3w4qrmz4st'
 
 // Importi preimpostati (in sats) mostrati come chip nel modale. 21k è un
 // riferimento affettuoso della cultura Nostr/Bitcoin. Personalizzabili.
