@@ -18,7 +18,12 @@ export interface Env {
   PHOENIXD_PASSWORD?: string   // http-password-limited-access (NON la full)
   // nsec dell'account di servizio Flectos per i reminder NIP-17 (hex o nsec1...).
   // Se assente, i reminder si saltano. MAI nel codice/repo: solo Secret Pages.
+  // È anche la chiave che firma le zap receipt (kind:9735) delle donazioni e la
+  // cui pubkey viene esposta come `nostrPubkey` nell'endpoint LNURL.
   FLECTOS_SERVICE_NSEC?: string
+  // Local-part dell'indirizzo Lightning per le donazioni (default: "donazioni").
+  // L'indirizzo completo è <DONATION_LN_NAME>@<host>.
+  DONATION_LN_NAME?: string
 }
 
 export type NameStatus = 'pending' | 'active' | 'grace' | 'revoked'

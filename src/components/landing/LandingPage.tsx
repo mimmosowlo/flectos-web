@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom'
 import { ThemeToggle } from '../ui/ThemeToggle'
+import { DonateButton } from '../donate/DonateButton'
 import logoSvg from '../../assets/logo.svg'
 
 // Landing pubblica servita su "/" per i visitatori non autenticati.
@@ -64,6 +65,9 @@ export function LandingPage() {
           </Link>
           <div className="flex items-center gap-2">
             <ThemeToggle />
+            <DonateButton className="hidden sm:inline-flex px-4 py-2 rounded-xl border border-gray-300 dark:border-amoled-border text-sm font-medium hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors">
+              ⚡ Sostieni
+            </DonateButton>
             <Link
               to="/login"
               className="px-4 py-2 rounded-xl bg-primary text-white text-sm font-medium hover:bg-primary-light transition-colors"
@@ -179,6 +183,9 @@ export function LandingPage() {
             <span>© {new Date().getFullYear()} Flectos · Messaggistica privata su Nostr</span>
           </div>
           <nav aria-label="Collegamenti legali e progetto" className="flex flex-wrap gap-x-5 gap-y-2">
+            <DonateButton className="text-gray-600 dark:text-gray-400 hover:text-primary dark:hover:text-purple-400 transition-colors">
+              ⚡ Sostieni
+            </DonateButton>
             <Link to="/privacy" className="text-gray-600 dark:text-gray-400 hover:text-primary dark:hover:text-purple-400 transition-colors">
               Privacy
             </Link>
