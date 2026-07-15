@@ -13,6 +13,7 @@ import { pushMuteList, mergeAndPublishMuteList } from '../../lib/nostr/nip51Mute
 import { mergeAndPublishContactList } from '../../lib/nostr/nip51Contacts'
 import { ensureRemoteDbKeyReady, downgradeRemoteAtRest } from '../../lib/nostr/remoteDbKey'
 import { Avatar } from '../ui/Avatar'
+import { DonateButton } from '../donate/DonateButton'
 import { nip19 } from 'nostr-tools'
 import { isRemoteLogin } from '../../lib/nostr/remoteSigner'
 import { useDebugStore } from '../../store/debugStore'
@@ -409,6 +410,20 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
               <Nip46LogPanel />
             </div>
           )}
+
+          {/* Sostieni il progetto */}
+          <div className="border-t border-gray-100 dark:border-amoled-border pt-5">
+            <h3 className="text-xs font-semibold text-gray-400 dark:text-gray-600 uppercase tracking-wider mb-3">
+              ⚡ Sostieni Flectos
+            </h3>
+            <p className="text-xs text-gray-400 dark:text-gray-600 mb-3">
+              Flectos è gratuito e senza pubblicità. Se ti è utile, puoi sostenerlo
+              con dei sats via Lightning.
+            </p>
+            <DonateButton className="w-full py-2 rounded-xl bg-purple-700 hover:bg-purple-600 active:bg-purple-800 text-white text-sm font-medium transition-colors">
+              ⚡ Sostieni con dei sats
+            </DonateButton>
+          </div>
 
       </div>
     </Modal>

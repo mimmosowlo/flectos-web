@@ -50,12 +50,21 @@ export interface IncomingPayment {
   isPaid: boolean
   receivedSat: number
   externalId: string | null
+  // Epoch in SECONDI del saldo (da phoenixd completedAt). Serve alla zap receipt
+  // NIP-57: created_at SHOULD = paid_at, per idempotenza tra webhook ripetuti.
+  paidAtSec?: number
+  // Preimage del pagamento: tag opzionale della zap receipt (NIP-57).
+  preimage?: string
 }
 
 export interface LightningProvider {
   createInvoice(args: {
     amountSat: number
-    description: string
+    // Descrizione dell'invoice: OPPURE testo in chiaro (`description`, usato dal
+    // NIP-05), OPPURE hash SHA-256 esadecimale (`descriptionHash`, richiesto da
+    // LNURL-pay/LUD-06 e dagli zap NIP-57). Passarne esattamente uno.
+    description?: string
+    descriptionHash?: string
     externalId: string
     webhookUrl: string
     expirySeconds: number
@@ -84,14 +93,21 @@ function authHeader(password: string): string {
 
 export function phoenixd(cfg: PhoenixdConfig): LightningProvider {
   return {
-    async createInvoice({ amountSat, description, externalId, webhookUrl, expirySeconds }) {
+    async createInvoice({ amountSat, description, descriptionHash, externalId, webhookUrl, expirySeconds }) {
       const body = new URLSearchParams({
         amountSat: String(amountSat),
-        description,
         externalId,
         webhookUrl,
         expirySeconds: String(expirySeconds),
       })
+      // phoenixd accetta `description` XOR `descriptionHash`. Il secondo serve a
+      // LNURL/zap: il wallet verifica che l'h-tag dell'invoice combaci con
+      // l'hash dei metadata (o del zap request), quindi il testo NON viaggia.
+      if (descriptionHash) {
+        body.set('descriptionHash', descriptionHash)
+      } else {
+        body.set('description', description ?? '')
+      }
       const res = await fetch(`${cfg.url}/createinvoice`, {
         method: 'POST',
         headers: {
@@ -115,11 +131,22 @@ export function phoenixd(cfg: PhoenixdConfig): LightningProvider {
       if (!res.ok) {
         throw new Error(`phoenixd lookup ${res.status}`)
       }
-      const j = (await res.json()) as { isPaid?: boolean; receivedSat?: number; externalId?: string | null }
+      const j = (await res.json()) as {
+        isPaid?: boolean
+        receivedSat?: number
+        externalId?: string | null
+        completedAt?: number // epoch in MILLISECONDI
+        preimage?: string
+      }
       return {
         isPaid: Boolean(j.isPaid),
         receivedSat: Number(j.receivedSat ?? 0),
         externalId: j.externalId ?? null,
+        paidAtSec:
+          typeof j.completedAt === 'number' && j.completedAt > 0
+            ? Math.floor(j.completedAt / 1000)
+            : undefined,
+        preimage: typeof j.preimage === 'string' && j.preimage ? j.preimage : undefined,
       }
     },
   }
