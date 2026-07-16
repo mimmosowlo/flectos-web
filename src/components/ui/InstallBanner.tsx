@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Icon } from './Icon'
 import { usePWAInstall } from '../../hooks/usePWAInstall'
 
 // Scelta persistita: se l'utente nasconde il banner non lo riproponiamo.
@@ -36,7 +37,7 @@ export function InstallBanner() {
           aria-label="Nascondi"
           className="w-6 h-6 flex items-center justify-center text-purple-200 hover:text-white hover:bg-white/10 rounded-full transition-colors"
         >
-          ✕
+          <Icon name="close" className="w-4 h-4" />
         </button>
       </div>
     </div>

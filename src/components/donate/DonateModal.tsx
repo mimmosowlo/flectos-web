@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Modal } from '../ui/Modal'
+import { Icon } from '../ui/Icon'
 import { useThemeStore } from '../../store/themeStore'
 import {
   DONATION_LN_ADDRESS,
@@ -143,7 +144,7 @@ export function DonateModal({ onClose }: { onClose: () => void }) {
               onClick={() => copy(invoice, 'inv')}
               className="flex items-center gap-2 max-w-full px-3 py-2 rounded-xl border border-gray-200 dark:border-amoled-border hover:bg-gray-50 dark:hover:bg-amoled-elevated transition-colors"
             >
-              <span aria-hidden="true">⚡</span>
+              <span aria-hidden="true" className="text-amber-500"><Icon name="bolt" className="w-4 h-4" /></span>
               <span className="font-mono text-sm text-gray-700 dark:text-gray-300 truncate">
                 {invoice.slice(0, 24)}…
               </span>
@@ -242,7 +243,7 @@ export function DonateModal({ onClose }: { onClose: () => void }) {
                 onClick={() => copy(DONATION_LN_ADDRESS, 'ln')}
                 className="flex items-center gap-2 max-w-full px-3 py-2 rounded-xl border border-gray-200 dark:border-amoled-border hover:bg-gray-50 dark:hover:bg-amoled-elevated transition-colors"
               >
-                <span aria-hidden="true">⚡</span>
+                <span aria-hidden="true" className="text-amber-500"><Icon name="bolt" className="w-4 h-4" /></span>
                 <span className="font-mono text-sm text-gray-700 dark:text-gray-300 truncate">
                   {DONATION_LN_ADDRESS}
                 </span>

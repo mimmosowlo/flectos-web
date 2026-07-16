@@ -9,6 +9,7 @@ import { NostrClient } from '../../lib/nostr/client'
 import { createGiftWrapsAny } from '../../lib/nostr/nip17'
 import { getSigner, isRemoteLogin } from '../../lib/nostr/remoteSigner'
 import logoSvg from '../../assets/logo.svg'
+import { Icon } from '../ui/Icon'
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const HEX64_RE = /^[0-9a-f]{64}$/
@@ -171,7 +172,7 @@ export function GroupJoinPage() {
     return (
       <Shell>
         <div className="w-14 h-14 rounded-full bg-green-100 dark:bg-green-900/30 flex items-center justify-center mx-auto">
-          <span className="text-green-600 dark:text-green-400 text-2xl">✓</span>
+          <span className="text-green-600 dark:text-green-400"><Icon name="check" className="w-7 h-7" /></span>
         </div>
         <p className="text-sm text-gray-700 dark:text-gray-300">{message}</p>
         <button

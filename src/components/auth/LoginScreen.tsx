@@ -10,7 +10,47 @@ import {
 import { connectBunker, startNostrConnect } from '../../lib/nostr/remoteSigner'
 import { isPasskeySupported, unlockWithPasskey, enrollPasskey } from '../../lib/auth/passkey'
 import { ThemeToggle } from '../ui/ThemeToggle'
+import { Icon } from '../ui/Icon'
 import logoSvg from '../../assets/logo.svg'
+
+// Restyle: stesso linguaggio visivo della landing (hero-glow + orbitale tenue,
+// pulsanti a gradiente, icone SVG al posto delle emoji). NESSUNA modifica alla
+// logica di sicurezza: generazione chiavi, passkey, NIP-46, gate di backup
+// forzato e mascheramento nsec restano identici a prima.
+
+// Pulsante primario full-width a gradiente, coerente con la landing.
+const BTN_PRIMARY =
+  'w-full inline-flex items-center justify-center gap-2 py-3 rounded-xl font-medium transition ' +
+  'bg-gradient-to-br from-primary-light to-purple-500 text-white hover:brightness-110 ' +
+  'dark:from-purple-500 dark:to-purple-400 dark:text-amoled-bg ' +
+  'disabled:opacity-40 disabled:cursor-not-allowed'
+
+const CARD =
+  'w-full max-w-md bg-white dark:bg-amoled-surface border border-transparent dark:border-amoled-border ' +
+  'rounded-3xl shadow-[0_20px_45px_-25px_rgba(60,30,110,0.45)] dark:shadow-none p-8'
+
+const FIELD =
+  'w-full px-4 py-3 rounded-xl text-base border border-[#e6dcf7] dark:border-amoled-border ' +
+  'bg-white dark:bg-amoled-elevated text-gray-900 dark:text-gray-100 ' +
+  'placeholder:text-gray-400 dark:placeholder:text-gray-600 ' +
+  'focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary'
+
+// Anelli orbitali del logo come motivo di sfondo (tenue in light, marcato in dark).
+function OrbitBackdrop() {
+  return (
+    <svg
+      className="pointer-events-none absolute inset-0 w-full h-full opacity-[0.12] dark:opacity-50"
+      viewBox="0 0 600 500"
+      preserveAspectRatio="xMidYMid slice"
+      aria-hidden="true"
+    >
+      <ellipse cx="430" cy="150" rx="230" ry="120" transform="rotate(28 430 150)" stroke="#A855F7" strokeWidth="1" fill="none" />
+      <ellipse cx="430" cy="150" rx="230" ry="120" transform="rotate(-30 430 150)" stroke="#A855F7" strokeWidth="1" fill="none" opacity="0.5" />
+      <circle cx="430" cy="150" r="3" fill="#A855F7" />
+      <circle cx="250" cy="90" r="2.5" fill="#A855F7" opacity="0.6" />
+    </svg>
+  )
+}
 
 // Aiuto contestuale espandibile (#11 onboarding). Usa <details>/<summary> nativi:
 // accessibili da tastiera e screen reader senza stato React, e collassano da soli.
@@ -18,7 +58,7 @@ import logoSvg from '../../assets/logo.svg'
 // appesantire chi è già esperto (resta chiuso di default).
 function HelpDisclosure({ summary, children }: { summary: string; children: React.ReactNode }) {
   return (
-    <details className="group rounded-lg bg-gray-50 dark:bg-amoled-elevated/60 px-3 py-2">
+    <details className="group rounded-xl bg-[#f3eeff] dark:bg-purple-500/[0.06] px-3 py-2">
       <summary className="flex items-center gap-1.5 cursor-pointer list-none text-xs font-medium text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200">
         <span className="transition-transform group-open:rotate-90" aria-hidden="true">›</span>
         {summary}
@@ -70,23 +110,35 @@ function BackupScreen({ publicKey, privateKey, onConfirm, onBack }: BackupScreen
   }
 
   return (
-    <div className="w-full max-w-md bg-white dark:bg-amoled-surface dark:border dark:border-amoled-border rounded-2xl shadow-lg dark:shadow-none p-8 space-y-5">
+    <div className={`${CARD} space-y-5`}>
       <div className="flex items-center gap-3">
         <button
           onClick={onBack}
-          className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors text-lg leading-none"
+          className="p-1.5 -ml-1.5 rounded-lg text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors"
           aria-label="Indietro"
         >
-          ←
+          <Icon name="back" className="w-5 h-5" />
         </button>
         <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-100">Salva la tua chiave privata</h2>
       </div>
 
-      <div className="rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/50 px-4 py-3 space-y-1">
-        <p className="text-sm font-semibold text-amber-800 dark:text-amber-300">⚠️ Attenzione</p>
-        <p className="text-xs text-amber-700 dark:text-amber-400">
-          Questa chiave non viene salvata sul dispositivo. Se la perdi, <strong>non potrai più accedere ai tuoi messaggi</strong>. Copiala ora in un gestore di password.
-        </p>
+      {/* Indicatore di percorso: la creazione identità è un flusso in 2 passi */}
+      <div className="flex items-center gap-2 text-xs font-semibold text-gray-500 dark:text-gray-400">
+        Passo 2 di 2
+        <span className="flex gap-1" aria-hidden="true">
+          <span className="w-5 h-1 rounded-full bg-primary dark:bg-purple-500" />
+          <span className="w-5 h-1 rounded-full bg-primary dark:bg-purple-500" />
+        </span>
+      </div>
+
+      <div className="rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/50 px-4 py-3 flex gap-3">
+        <Icon name="alert" className="w-5 h-5 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+        <div className="space-y-1">
+          <p className="text-sm font-semibold text-amber-800 dark:text-amber-300">Questa chiave non viene salvata sul dispositivo</p>
+          <p className="text-xs text-amber-700 dark:text-amber-400">
+            Se la perdi, <strong>non potrai più accedere ai tuoi messaggi</strong>. Copiala ora in un gestore di password.
+          </p>
+        </div>
       </div>
 
       <div className="space-y-2">
@@ -101,17 +153,19 @@ function BackupScreen({ publicKey, privateKey, onConfirm, onBack }: BackupScreen
             <button
               type="button"
               onClick={() => setNsecVisible(v => !v)}
-              className="px-2 py-1 bg-gray-100 dark:bg-amoled-elevated text-gray-600 dark:text-gray-300 text-xs rounded-lg hover:bg-gray-200 dark:hover:bg-amoled-muted transition-colors"
+              className="inline-flex items-center gap-1 px-2 py-1 bg-gray-100 dark:bg-amoled-elevated text-gray-600 dark:text-gray-300 text-xs rounded-lg hover:bg-gray-200 dark:hover:bg-amoled-muted transition-colors"
               aria-label={nsecVisible ? 'Nascondi chiave' : 'Mostra chiave'}
             >
+              <Icon name={nsecVisible ? 'eyeOff' : 'eye'} className="w-3.5 h-3.5" />
               {nsecVisible ? 'Nascondi' : 'Mostra'}
             </button>
             <button
               type="button"
               onClick={handleCopy}
-              className="px-2 py-1 bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-300 text-xs rounded-lg hover:bg-red-200 dark:hover:bg-red-900/50 transition-colors"
+              className="inline-flex items-center gap-1 px-2 py-1 bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-300 text-xs rounded-lg hover:bg-red-200 dark:hover:bg-red-900/50 transition-colors"
             >
-              {copied ? '✓ Copiata' : 'Copia'}
+              <Icon name={copied ? 'check' : 'copy'} className="w-3.5 h-3.5" />
+              {copied ? 'Copiata' : 'Copia'}
             </button>
           </div>
         </div>
@@ -134,7 +188,7 @@ function BackupScreen({ publicKey, privateKey, onConfirm, onBack }: BackupScreen
           <button
             onClick={handleProtectAndEnter}
             disabled={!confirmed || enrolling}
-            className="w-full py-3 bg-primary text-white rounded-xl font-medium hover:bg-primary-light transition-colors disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+            className={BTN_PRIMARY}
           >
             {enrolling ? (
               <>
@@ -142,7 +196,10 @@ function BackupScreen({ publicKey, privateKey, onConfirm, onBack }: BackupScreen
                 Attivazione…
               </>
             ) : (
-              <>🔐 Proteggi con biometria (Face ID / impronta) e entra</>
+              <>
+                <Icon name="fingerprint" className="w-5 h-5" />
+                Proteggi con biometria e entra
+              </>
             )}
           </button>
           <button
@@ -158,7 +215,7 @@ function BackupScreen({ publicKey, privateKey, onConfirm, onBack }: BackupScreen
         <button
           onClick={onConfirm}
           disabled={!confirmed}
-          className="w-full py-3 bg-primary text-white rounded-xl font-medium hover:bg-primary-light transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+          className={BTN_PRIMARY}
         >
           Entra in Flectos
         </button>
@@ -298,14 +355,15 @@ export function LoginScreen() {
     // wrapper i contenuti alti (pannello QR nostrconnect) venivano tagliati e
     // non scrollabili su iOS. overflow-y-auto + min-h-full centra i contenuti
     // corti e fa scrollare quelli alti.
-    <div className="h-full overflow-y-auto bg-surface dark:bg-amoled-bg relative">
+    <div className="hero-glow h-full overflow-y-auto relative">
+      <OrbitBackdrop />
 
       {/* Toggle tema — accessibile pre-login */}
       <div className="absolute top-4 right-4 z-10">
         <ThemeToggle />
       </div>
 
-      <div className="min-h-full flex items-center justify-center p-4">
+      <div className="relative z-[1] min-h-full flex items-center justify-center p-4">
 
       {/* Schermata backup nsec — appare dopo "Genera nuova identità" */}
       {pendingAuth ? (
@@ -316,10 +374,10 @@ export function LoginScreen() {
           onBack={handleCancelBackup}
         />
       ) : (
-        <div className="w-full max-w-md bg-white dark:bg-amoled-surface dark:border dark:border-amoled-border rounded-2xl shadow-lg dark:shadow-none p-8">
+        <div className={CARD}>
           <div className="text-center mb-8">
             <img src={logoSvg} alt="" aria-hidden="true" className="w-16 h-16 mx-auto mb-3 rounded-2xl" />
-            <h1 className="text-2xl font-semibold text-gray-900 dark:text-gray-100">FLECTOS</h1>
+            <h1 className="text-2xl font-bold tracking-wide text-gray-900 dark:text-gray-100">FLECTOS</h1>
             <p className="text-gray-500 dark:text-gray-500 text-sm mt-1">Messaggistica privata, nessun server centrale</p>
           </div>
 
@@ -346,7 +404,7 @@ export function LoginScreen() {
               <button
                 onClick={handleBiometricLogin}
                 disabled={biometricLoading}
-                className="w-full py-3 bg-primary text-white rounded-xl font-medium hover:bg-primary-light transition-colors disabled:opacity-60 flex items-center justify-center gap-2"
+                className={BTN_PRIMARY}
               >
                 {biometricLoading ? (
                   <>
@@ -354,26 +412,33 @@ export function LoginScreen() {
                     Sblocco…
                   </>
                 ) : (
-                  <>🔑 Entra con passkey</>
+                  <>
+                    <Icon name="fingerprint" className="w-5 h-5" />
+                    Entra con passkey
+                  </>
                 )}
               </button>
-              <div className="text-center text-xs text-gray-400 dark:text-gray-600">oppure accedi con un altro metodo</div>
+              <div className="flex items-center gap-3 text-xs text-gray-400 dark:text-gray-600">
+                <span className="flex-1 h-px bg-[#ece4fb] dark:bg-amoled-border" />
+                oppure accedi con un altro metodo
+                <span className="flex-1 h-px bg-[#ece4fb] dark:bg-amoled-border" />
+              </div>
             </div>
           )}
 
           {/* Tab selector */}
-          <div className="flex rounded-lg bg-gray-100 dark:bg-amoled-elevated p-1 mb-6 text-sm font-medium">
+          <div className="flex rounded-xl bg-[#f3eeff] dark:bg-amoled-elevated p-1 mb-6 text-sm font-medium">
             {(['new', 'import', 'extension', 'remote'] as const).map((t) => (
               <button
                 key={t}
                 onClick={() => { setTab(t); setError(''); setIsLoading(false) }}
-                className={`flex-1 py-1.5 px-1 rounded-md transition-all ${
+                className={`flex-1 py-1.5 px-1 rounded-lg transition-all ${
                   tab === t
                     ? 'bg-white dark:bg-amoled-surface shadow text-primary dark:text-purple-400'
                     : 'text-gray-500 dark:text-gray-500 hover:text-gray-700 dark:hover:text-gray-300'
                 }`}
               >
-                {t === 'new' ? 'Nuova' : t === 'import' ? 'nsec' : t === 'extension' ? 'Estensione' : 'Remoto'}
+                {t === 'new' ? 'Nuova' : t === 'import' ? 'Chiave' : t === 'extension' ? 'Estensione' : 'Remoto'}
               </button>
             ))}
           </div>
@@ -394,10 +459,8 @@ export function LoginScreen() {
                   Per questo, subito dopo, ti chiediamo di salvarla in un gestore di password.
                 </p>
               </HelpDisclosure>
-              <button
-                onClick={handleGenerate}
-                className="w-full py-3 bg-primary text-white rounded-xl font-medium hover:bg-primary-light transition-colors"
-              >
+              <button onClick={handleGenerate} className={BTN_PRIMARY}>
+                <Icon name="plus" className="w-5 h-5" />
                 Genera nuova identità
               </button>
             </div>
@@ -429,14 +492,7 @@ export function LoginScreen() {
                   value={nsecInput}
                   onChange={(e) => { setNsecInput(e.target.value); setError('') }}
                   onKeyDown={(e) => { if (e.key === 'Enter' && nsecInput.trim()) handleImport() }}
-                  className="
-                    w-full px-4 py-3 pr-12 rounded-xl text-base
-                    border border-gray-200 dark:border-amoled-border
-                    bg-white dark:bg-amoled-elevated
-                    text-gray-900 dark:text-gray-100
-                    placeholder:text-gray-400 dark:placeholder:text-gray-600
-                    focus:outline-none focus:ring-2 focus:ring-primary
-                  "
+                  className={`${FIELD} pr-12`}
                   autoComplete="off"
                   spellCheck={false}
                 />
@@ -445,16 +501,12 @@ export function LoginScreen() {
                   onClick={() => setNsecVisible(v => !v)}
                   tabIndex={-1}
                   aria-label={nsecVisible ? 'Nascondi chiave' : 'Mostra chiave'}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 text-base transition-colors"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
                 >
-                  {nsecVisible ? '🙈' : '👁️'}
+                  <Icon name={nsecVisible ? 'eyeOff' : 'eye'} className="w-5 h-5" />
                 </button>
               </div>
-              <button
-                onClick={handleImport}
-                disabled={!nsecInput.trim()}
-                className="w-full py-3 bg-primary text-white rounded-xl font-medium hover:bg-primary-light transition-colors disabled:opacity-50"
-              >
+              <button onClick={handleImport} disabled={!nsecInput.trim()} className={BTN_PRIMARY}>
                 Accedi
               </button>
             </div>
@@ -476,17 +528,18 @@ export function LoginScreen() {
                   mai. È il metodo consigliato su desktop se hai già un'estensione installata.
                 </p>
               </HelpDisclosure>
-              <button
-                onClick={handleExtension}
-                disabled={isLoading}
-                className="w-full py-3 bg-primary text-white rounded-xl font-medium hover:bg-primary-light transition-colors disabled:opacity-70"
-              >
+              <button onClick={handleExtension} disabled={isLoading} className={BTN_PRIMARY}>
                 {isLoading ? (
-                  <span className="flex items-center gap-2 justify-center">
+                  <>
                     <span className="inline-block w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
                     Connessione…
-                  </span>
-                ) : 'Connetti estensione'}
+                  </>
+                ) : (
+                  <>
+                    <Icon name="puzzle" className="w-5 h-5" />
+                    Connetti estensione
+                  </>
+                )}
               </button>
             </div>
           )}
@@ -519,35 +572,33 @@ export function LoginScreen() {
                   value={bunkerInput}
                   onChange={(e) => { setBunkerInput(e.target.value); setError('') }}
                   onKeyDown={(e) => { if (e.key === 'Enter' && bunkerInput.trim()) handleConnectBunker() }}
-                  className="
-                    w-full px-4 py-3 rounded-xl text-base
-                    border border-gray-200 dark:border-amoled-border
-                    bg-white dark:bg-amoled-elevated
-                    text-gray-900 dark:text-gray-100
-                    placeholder:text-gray-400 dark:placeholder:text-gray-600
-                    focus:outline-none focus:ring-2 focus:ring-primary
-                  "
+                  className={FIELD}
                   autoComplete="off"
                   spellCheck={false}
                 />
                 <button
                   onClick={handleConnectBunker}
                   disabled={!bunkerInput.trim() || isLoading}
-                  className="w-full py-3 bg-primary text-white rounded-xl font-medium hover:bg-primary-light transition-colors disabled:opacity-50"
+                  className={BTN_PRIMARY}
                 >
                   {isLoading ? 'Connessione…' : 'Connetti con bunker'}
                 </button>
               </div>
 
-              <div className="text-center text-xs text-gray-400 dark:text-gray-600">oppure</div>
+              <div className="flex items-center gap-3 text-xs text-gray-400 dark:text-gray-600">
+                <span className="flex-1 h-px bg-[#ece4fb] dark:bg-amoled-border" />
+                oppure
+                <span className="flex-1 h-px bg-[#ece4fb] dark:bg-amoled-border" />
+              </div>
 
               {/* Flusso nostrconnect:// (genera link/QR) */}
               {!nip46Uri ? (
                 <button
                   onClick={handleNostrConnect}
                   disabled={nip46Waiting}
-                  className="w-full py-3 border border-primary text-primary dark:text-purple-400 rounded-xl font-medium hover:bg-primary/5 transition-colors disabled:opacity-50"
+                  className="w-full inline-flex items-center justify-center gap-2 py-3 border border-primary text-primary dark:text-purple-400 rounded-xl font-medium hover:bg-primary/5 transition-colors disabled:opacity-50"
                 >
+                  <Icon name="link" className="w-5 h-5" />
                   Genera codice nostrconnect
                 </button>
               ) : (
@@ -556,10 +607,7 @@ export function LoginScreen() {
                     Autorizza nel tuo signer. Sullo stesso telefono usa il pulsante; da un altro dispositivo inquadra il QR.
                   </p>
                   {/* Pulsante principale: su iOS stesso-device apre il signer via deep link */}
-                  <a
-                    href={nip46Uri}
-                    className="block w-full py-3 bg-primary text-white rounded-xl font-medium hover:bg-primary-light transition-colors"
-                  >
+                  <a href={nip46Uri} className={BTN_PRIMARY}>
                     Apri nel signer
                   </a>
                   {nip46Qr && (
@@ -569,9 +617,10 @@ export function LoginScreen() {
                   )}
                   <button
                     onClick={copyNip46Uri}
-                    className="w-full py-2 bg-gray-100 dark:bg-amoled-elevated text-gray-700 dark:text-gray-300 rounded-lg text-sm font-medium hover:bg-gray-200 dark:hover:bg-amoled-muted transition-colors"
+                    className="w-full inline-flex items-center justify-center gap-1.5 py-2 bg-gray-100 dark:bg-amoled-elevated text-gray-700 dark:text-gray-300 rounded-lg text-sm font-medium hover:bg-gray-200 dark:hover:bg-amoled-muted transition-colors"
                   >
-                    {copiedUri ? '✓ Copiato' : 'Copia codice'}
+                    <Icon name={copiedUri ? 'check' : 'copy'} className="w-4 h-4" />
+                    {copiedUri ? 'Copiato' : 'Copia codice'}
                   </button>
                   {/* URL selezionabile: ultimo fallback se la copia non funziona */}
                   <code className="block w-full bg-gray-50 dark:bg-amoled-elevated border border-gray-200 dark:border-amoled-border rounded-lg px-3 py-2 text-xs break-all text-gray-500 dark:text-gray-400 font-mono select-all text-left">
@@ -589,7 +638,7 @@ export function LoginScreen() {
           {/* Errore con icona e sfondo */}
           {error && (
             <div role="alert" className="mt-4 flex items-start gap-2 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/40 px-4 py-3">
-              <span className="shrink-0 text-base leading-none">⚠️</span>
+              <Icon name="alert" className="w-5 h-5 shrink-0 text-red-500" />
               <p className="text-sm text-red-600 dark:text-red-400">{error}</p>
             </div>
           )}

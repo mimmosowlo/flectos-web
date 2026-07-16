@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { nip19 } from 'nostr-tools'
 import { Modal } from '../ui/Modal'
+import { Icon } from '../ui/Icon'
 import { lookupNip05 } from '../../lib/nostr/nip05'
 import { NewGroupModal } from './NewGroupModal'
 import type { NostrClient } from '../../lib/nostr/client'
@@ -94,15 +95,17 @@ export function NewChatModal({ onClose, onStart, onGroupCreated, nostrClient }: 
         <div className="flex rounded-xl overflow-hidden border border-gray-200 dark:border-amoled-border text-xs font-medium">
           <button
             onClick={() => setTab('dm')}
-            className="flex-1 py-2 bg-purple-600 text-white"
+            className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg"
           >
-            💬 Chat privata
+            <Icon name="chat" className="w-4 h-4" />
+            Chat privata
           </button>
           <button
             onClick={() => setTab('group')}
-            className="flex-1 py-2 transition-colors text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-amoled-elevated"
+            className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 transition-colors text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-amoled-elevated"
           >
-            👥 Gruppo
+            <Icon name="contacts" className="w-4 h-4" />
+            Gruppo
           </button>
         </div>
 

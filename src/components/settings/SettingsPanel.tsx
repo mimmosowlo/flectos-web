@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Modal } from '../ui/Modal'
+import { Icon } from '../ui/Icon'
 import { RelayManager } from './RelayManager'
 import { useNotificationStore } from '../../store/notificationStore'
 import { useSettingsStore, DEFAULT_UPLOAD_SERVER, DEFAULT_BLOSSOM_SERVER } from '../../store/settingsStore'
@@ -41,7 +42,7 @@ function ToggleRow({ label, description, checked, onChange }: ToggleRowProps) {
       <div
         onClick={() => onChange(!checked)}
         className={`w-10 h-5 rounded-full transition-colors relative cursor-pointer shrink-0 ${
-          checked ? 'bg-purple-600' : 'bg-gray-300 dark:bg-gray-600'
+          checked ? 'bg-gradient-to-br from-primary-light to-purple-500' : 'bg-gray-300 dark:bg-gray-600'
         }`}
       >
         <div className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform ${
@@ -49,6 +50,32 @@ function ToggleRow({ label, description, checked, onChange }: ToggleRowProps) {
         }`} />
       </div>
     </label>
+  )
+}
+
+// Intestazione di sezione con chip-icona coerente col resto dell'app.
+function SectionHead({
+  icon,
+  label,
+  tone = 'brand',
+}: {
+  icon: React.ComponentProps<typeof Icon>['name']
+  label: string
+  tone?: 'brand' | 'danger' | 'warn'
+}) {
+  const chip =
+    tone === 'danger'
+      ? 'bg-red-500/10 text-red-500'
+      : tone === 'warn'
+      ? 'bg-amber-500/10 text-amber-500'
+      : 'bg-[#f3eeff] dark:bg-purple-500/10 text-primary dark:text-purple-300'
+  return (
+    <h3 className="flex items-center gap-2.5 mb-3">
+      <span className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${chip}`}>
+        <Icon name={icon} className="w-4 h-4" />
+      </span>
+      <span className="text-xs font-semibold text-gray-400 dark:text-gray-600 uppercase tracking-wider">{label}</span>
+    </h3>
   )
 }
 
@@ -70,7 +97,7 @@ function Nip46LogPanel() {
       <div className="flex gap-2">
         <button
           onClick={copy}
-          className="flex-1 py-1.5 rounded-xl bg-purple-700 hover:bg-purple-600 active:bg-purple-800 text-white text-sm font-medium transition-colors"
+          className="flex-1 py-1.5 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium hover:brightness-110 transition"
         >
           {copied ? 'Copiato!' : 'Copia log'}
         </button>
@@ -131,9 +158,7 @@ function BlockedUsersSection() {
 
   return (
     <div className="border-t border-gray-100 dark:border-amoled-border pt-5">
-      <h3 className="text-xs font-semibold text-gray-400 dark:text-gray-600 uppercase tracking-wider mb-1">
-        🚫 Utenti bloccati
-      </h3>
+      <SectionHead icon="ban" label="Utenti bloccati" tone="danger" />
       <p className="text-xs text-gray-400 dark:text-gray-600 mb-3">
         Il blocco è locale a questo dispositivo e non viene pubblicato sui relay.
       </p>
@@ -176,17 +201,13 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
 
           {/* Sezione Relay */}
           <div className="w-full min-w-0">
-            <h3 className="text-xs font-semibold text-gray-400 dark:text-gray-600 uppercase tracking-wider mb-3">
-              🔌 Relay
-            </h3>
+            <SectionHead icon="plug" label="Relay" />
             <RelayManager />
           </div>
 
           {/* Sezione Notifiche */}
           <div className="border-t border-gray-100 dark:border-amoled-border pt-5">
-            <h3 className="text-xs font-semibold text-gray-400 dark:text-gray-600 uppercase tracking-wider mb-3">
-              🔔 Notifiche
-            </h3>
+            <SectionHead icon="bell" label="Notifiche" />
 
             {permissionStatus === 'unsupported' && (
               <p className="text-xs text-gray-400 dark:text-gray-600">
@@ -203,7 +224,7 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
             {permissionStatus === 'default' && (
               <button
                 onClick={requestPermission}
-                className="w-full mb-3 py-2 rounded-xl bg-purple-700 hover:bg-purple-600 active:bg-purple-800 text-white text-sm font-medium transition-colors"
+                className="w-full mb-3 py-2 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium hover:brightness-110 transition"
               >
                 Chiedi permesso notifiche
               </button>
@@ -230,9 +251,7 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
 
           {/* Sezione Privacy */}
           <div className="border-t border-gray-100 dark:border-amoled-border pt-5">
-            <h3 className="text-xs font-semibold text-gray-400 dark:text-gray-600 uppercase tracking-wider mb-3">
-              🔒 Privacy
-            </h3>
+            <SectionHead icon="lock" label="Privacy" />
             <div className="space-y-4">
               <ToggleRow
                 label="Mostra anteprima nella lista chat"
@@ -309,9 +328,7 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
 
           {/* Sezione Media */}
           <div className="border-t border-gray-100 dark:border-amoled-border pt-5">
-            <h3 className="text-xs font-semibold text-gray-400 dark:text-gray-600 uppercase tracking-wider mb-3">
-              📎 Media
-            </h3>
+            <SectionHead icon="image" label="Media" />
             <div className="space-y-2">
               <label className="text-sm text-gray-700 dark:text-gray-300 block">
                 Server upload NIP-96
@@ -339,7 +356,7 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
                     const trimmed = uploadServerInput.trim()
                     if (trimmed) setUploadServer(trimmed)
                   }}
-                  className="flex-1 py-1.5 rounded-xl bg-purple-700 hover:bg-purple-600 active:bg-purple-800 text-white text-sm font-medium transition-colors"
+                  className="flex-1 py-1.5 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium hover:brightness-110 transition"
                 >
                   Salva
                 </button>
@@ -380,7 +397,7 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
                     const trimmed = blossomServerInput.trim()
                     if (trimmed) setBlossomServer(trimmed)
                   }}
-                  className="flex-1 py-1.5 rounded-xl bg-purple-700 hover:bg-purple-600 active:bg-purple-800 text-white text-sm font-medium transition-colors"
+                  className="flex-1 py-1.5 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium hover:brightness-110 transition"
                 >
                   Salva
                 </button>
@@ -400,9 +417,7 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
           {/* Sezione debug NIP-46: visibile solo con login bunker */}
           {loginMethod === 'nip46' && (
             <div className="border-t border-gray-100 dark:border-amoled-border pt-5">
-              <h3 className="text-xs font-semibold text-gray-400 dark:text-gray-600 uppercase tracking-wider mb-3">
-                🔍 Debug NIP-46
-              </h3>
+              <SectionHead icon="search" label="Debug NIP-46" />
               <p className="text-xs text-gray-400 dark:text-gray-600 mb-3">
                 Log in tempo reale delle operazioni del signer. I più recenti in cima.
                 Invia un messaggio, poi copia la traccia qui sotto.
@@ -413,15 +428,14 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
 
           {/* Sostieni il progetto */}
           <div className="border-t border-gray-100 dark:border-amoled-border pt-5">
-            <h3 className="text-xs font-semibold text-gray-400 dark:text-gray-600 uppercase tracking-wider mb-3">
-              ⚡ Sostieni Flectos
-            </h3>
+            <SectionHead icon="bolt" label="Sostieni Flectos" tone="warn" />
             <p className="text-xs text-gray-400 dark:text-gray-600 mb-3">
               Flectos è gratuito e senza pubblicità. Se ti è utile, puoi sostenerlo
               con dei sats via Lightning.
             </p>
-            <DonateButton className="w-full py-2 rounded-xl bg-purple-700 hover:bg-purple-600 active:bg-purple-800 text-white text-sm font-medium transition-colors">
-              ⚡ Sostieni con dei sats
+            <DonateButton className="w-full inline-flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium hover:brightness-110 transition">
+              <Icon name="bolt" className="w-4 h-4" />
+              Sostieni con dei sats
             </DonateButton>
           </div>
 

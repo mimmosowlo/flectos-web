@@ -1,4 +1,5 @@
 import { parseGeoUri, extractLabel, osmLink } from '../../lib/geo/geohash'
+import { Icon } from '../ui/Icon'
 
 interface Props {
   content: string
@@ -55,7 +56,7 @@ export function LocationCard({ content, isOwn }: Props) {
 
       <div className="px-3 py-2">
         <div className="flex items-center gap-1.5">
-          <span aria-hidden>📍</span>
+          <Icon name="pin" className="w-4 h-4 shrink-0" />
           <span className={`text-sm font-medium truncate ${isOwn ? 'text-purple-50' : 'text-gray-800 dark:text-gray-100'}`}>
             {label || 'Posizione condivisa'}
           </span>

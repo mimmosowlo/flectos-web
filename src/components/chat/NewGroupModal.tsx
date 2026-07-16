@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Modal } from '../ui/Modal'
+import { Icon } from '../ui/Icon'
 import { resolvePubkeyInput } from '../../lib/nostr/nip05'
 import { useAuthStore } from '../../store/authStore'
 import { useGroupStore } from '../../store/groupStore'
@@ -142,7 +143,10 @@ export function NewGroupModal({ onClose, onCreated, nostrClient, onBack }: Props
                     : 'border-gray-200 dark:border-amoled-border text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-amoled-elevated'
                 }`}
               >
-                {t === 'small' ? '👥 Piccolo (≤10)' : '🔑 Grande (>10)'}
+                <span className="inline-flex items-center justify-center gap-1.5">
+                  <Icon name={t === 'small' ? 'contacts' : 'key'} className="w-3.5 h-3.5" />
+                  {t === 'small' ? 'Piccolo (≤10)' : 'Grande (>10)'}
+                </span>
               </button>
             ))}
           </div>
@@ -162,7 +166,10 @@ export function NewGroupModal({ onClose, onCreated, nostrClient, onBack }: Props
                     : 'border-gray-200 dark:border-amoled-border text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-amoled-elevated'
                 }`}
               >
-                {a === 'closed' ? '🔒 Chiuso' : '🔓 Aperto'}
+                <span className="inline-flex items-center justify-center gap-1.5">
+                  <Icon name={a === 'closed' ? 'lock' : 'unlock'} className="w-3.5 h-3.5" />
+                  {a === 'closed' ? 'Chiuso' : 'Aperto'}
+                </span>
               </button>
             ))}
           </div>
@@ -183,9 +190,10 @@ export function NewGroupModal({ onClose, onCreated, nostrClient, onBack }: Props
             <button
               onClick={addMember}
               disabled={resolving || !npubInput.trim()}
-              className="px-3 py-2 bg-purple-600 text-white text-xs rounded-xl hover:bg-purple-700 transition-colors font-medium disabled:opacity-50"
+              aria-label="Aggiungi membro"
+              className="px-3 py-2 bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-xs rounded-xl hover:brightness-110 transition font-medium disabled:opacity-50 inline-flex items-center justify-center"
             >
-              {resolving ? '…' : '+'}
+              {resolving ? '…' : <Icon name="plus" className="w-4 h-4" />}
             </button>
           </div>
           {resolving && (
@@ -197,7 +205,7 @@ export function NewGroupModal({ onClose, onCreated, nostrClient, onBack }: Props
               {members.map(pk => (
                 <li key={pk} className="flex items-center justify-between py-1 px-2 bg-gray-50 dark:bg-amoled-elevated rounded-lg">
                   <span className="text-xs font-mono text-gray-600 dark:text-gray-300 truncate">{pk.slice(0, 12)}…</span>
-                  <button onClick={() => removeMember(pk)} className="text-gray-400 hover:text-red-500 text-xs ml-2">✕</button>
+                  <button onClick={() => removeMember(pk)} aria-label="Rimuovi membro" className="text-gray-400 hover:text-red-500 ml-2"><Icon name="close" className="w-3.5 h-3.5" /></button>
                 </li>
               ))}
             </ul>

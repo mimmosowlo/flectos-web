@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import { Icon } from './Icon'
 import { uploadFileAny } from '../../lib/nostr/nip96'
 import { useSettingsStore } from '../../store/settingsStore'
 import type { LoginMethod } from '../../lib/nostr/nip17Group'
@@ -47,8 +48,8 @@ export function GroupPicturePicker({ picture, name, loginMethod, onChange }: Pro
         ) : (
           <span className="text-white text-2xl font-bold">{(name.trim()[0] ?? '?').toUpperCase()}</span>
         )}
-        <span className="absolute bottom-0 inset-x-0 bg-black/40 text-white text-[10px] py-0.5">
-          {uploading ? '…' : '📷'}
+        <span className="absolute bottom-0 inset-x-0 bg-black/40 text-white py-0.5 flex items-center justify-center">
+          {uploading ? '…' : <Icon name="camera" className="w-3.5 h-3.5" />}
         </span>
       </button>
       {picture && !uploading && (

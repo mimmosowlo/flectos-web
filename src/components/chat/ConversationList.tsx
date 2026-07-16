@@ -15,6 +15,7 @@ import { nip19 } from 'nostr-tools'
 import { formatDistanceToNow } from 'date-fns'
 import { it } from 'date-fns/locale'
 import { Avatar } from '../ui/Avatar'
+import { Icon } from '../ui/Icon'
 import type { NostrClient } from '../../lib/nostr/client'
 
 interface Props {
@@ -136,7 +137,9 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
   if (visibleConversations.length === 0 && groups.length === 0) {
     return (
       <div className="flex flex-col items-center justify-center h-full text-center px-6 py-12 gap-4">
-        <div className="text-4xl">📭</div>
+        <div className="w-14 h-14 rounded-2xl bg-[#f3eeff] dark:bg-purple-500/10 text-primary dark:text-purple-300 flex items-center justify-center">
+          <Icon name="chat" className="w-7 h-7" />
+        </div>
         <div>
           <p className="text-sm font-medium text-gray-700 dark:text-gray-300">Nessuna conversazione</p>
           <p className="text-xs text-gray-400 dark:text-gray-500 mt-1">
@@ -146,9 +149,10 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
         {onNewChat && (
           <button
             onClick={onNewChat}
-            className="px-5 py-2 bg-purple-600 hover:bg-purple-700 active:bg-purple-800 text-white text-sm font-medium rounded-xl transition-colors"
+            className="inline-flex items-center gap-1.5 px-5 py-2 bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium rounded-xl hover:brightness-110 transition"
           >
-            + Inizia una chat
+            <Icon name="plus" className="w-4 h-4" />
+            Inizia una chat
           </button>
         )}
       </div>
@@ -194,21 +198,23 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
       {/* Barra di ricerca — visibile solo con almeno una conversazione */}
       <div className="px-3 py-2 border-b border-gray-100 dark:border-amoled-border shrink-0">
         <div className="relative">
-          <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 dark:text-gray-600 text-xs pointer-events-none">🔍</span>
+          <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 dark:text-gray-600 pointer-events-none">
+            <Icon name="search" className="w-4 h-4" />
+          </span>
           <input
             type="text"
             placeholder="Cerca conversazione…"
             value={search}
             onChange={e => setSearch(e.target.value)}
-            className="w-full pl-8 pr-3 py-1.5 rounded-lg text-xs bg-gray-100 dark:bg-amoled-elevated border-0 text-gray-800 dark:text-gray-200 placeholder:text-gray-400 dark:placeholder:text-gray-600 focus:outline-none focus:ring-2 focus:ring-primary"
+            className="w-full pl-9 pr-3 py-2 rounded-xl text-xs bg-[#f3eeff] dark:bg-amoled-elevated border-0 text-gray-800 dark:text-gray-200 placeholder:text-gray-400 dark:placeholder:text-gray-600 focus:outline-none focus:ring-2 focus:ring-primary/50"
           />
           {search && (
             <button
               onClick={() => setSearch('')}
-              className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 text-xs"
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 flex items-center"
               aria-label="Cancella ricerca"
             >
-              ✕
+              <Icon name="close" className="w-3.5 h-3.5" />
             </button>
           )}
         </div>
@@ -248,11 +254,11 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
                       <div className="flex justify-between items-baseline">
                         <span className={`text-sm truncate ${hasUnread ? 'font-semibold' : 'font-medium'} text-gray-900 dark:text-gray-100`}>
                           {group.name}
-                          <span className="ml-1 text-xs text-purple-400 font-normal">
-                            {group.groupType === 'small' ? '👥' : '🔑'}
+                          <span className="ml-1 inline-flex align-[-2px] text-purple-500 dark:text-purple-400" title={group.groupType === 'small' ? 'Gruppo' : 'Gruppo cifrato'}>
+                            <Icon name={group.groupType === 'small' ? 'contacts' : 'key'} className="w-3.5 h-3.5" />
                           </span>
                         </span>
-                        <span className={`text-xs shrink-0 ml-2 ${hasUnread ? 'text-purple-600 dark:text-purple-400 font-medium' : 'text-gray-400'}`}>
+                        <span className={`text-xs shrink-0 ml-2 ${hasUnread ? 'text-purple-600 dark:text-purple-400 font-medium' : 'text-gray-500 dark:text-gray-400'}`}>
                           {lastTime}
                         </span>
                       </div>
@@ -325,7 +331,7 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
                         <span className="ml-1 text-xs text-purple-500 dark:text-purple-400 font-normal">nick</span>
                       )}
                     </span>
-                    <span className={`text-xs shrink-0 ml-2 ${hasUnread ? 'text-purple-600 dark:text-purple-400 font-medium' : 'text-gray-400'}`}>
+                    <span className={`text-xs shrink-0 ml-2 ${hasUnread ? 'text-purple-600 dark:text-purple-400 font-medium' : 'text-gray-500 dark:text-gray-400'}`}>
                       {lastTime}
                     </span>
                   </div>
@@ -399,14 +405,14 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
                 onClick={() => handleBlock(ctxMenu.pubkey)}
                 className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-amoled-muted transition-colors text-left"
               >
-                <span>🚫</span>
+                <Icon name="ban" className="w-4 h-4 shrink-0" />
                 <span>Blocca utente</span>
               </button>
               <button
                 onClick={() => setConfirmDeleteFor(ctxMenu.pubkey)}
                 className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors text-left"
               >
-                <span>🗑️</span>
+                <Icon name="trash" className="w-4 h-4 shrink-0" />
                 <span>Elimina conversazione</span>
               </button>
             </>

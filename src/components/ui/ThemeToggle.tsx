@@ -16,7 +16,7 @@ export function ThemeToggle({ className = '' }: { className?: string }) {
     >
       {isDark ? (
         // Sole — torna alla modalità chiara
-        <svg xmlns="http://www.w3.org/2000/svg" className="w-5 h-5" fill="none"
+        <svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" className="w-5 h-5" fill="none"
           viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
           <circle cx="12" cy="12" r="5" />
           <path strokeLinecap="round"
@@ -24,7 +24,7 @@ export function ThemeToggle({ className = '' }: { className?: string }) {
         </svg>
       ) : (
         // Luna — passa alla modalità scura
-        <svg xmlns="http://www.w3.org/2000/svg" className="w-5 h-5" fill="none"
+        <svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" className="w-5 h-5" fill="none"
           viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
           <path strokeLinecap="round" strokeLinejoin="round"
             d="M21 12.79A9 9 0 1111.21 3a7 7 0 009.79 9.79z" />
