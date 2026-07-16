@@ -258,7 +258,7 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
                             <Icon name={group.groupType === 'small' ? 'contacts' : 'key'} className="w-3.5 h-3.5" />
                           </span>
                         </span>
-                        <span className={`text-xs shrink-0 ml-2 ${hasUnread ? 'text-purple-600 dark:text-purple-400 font-medium' : 'text-gray-400'}`}>
+                        <span className={`text-xs shrink-0 ml-2 ${hasUnread ? 'text-purple-600 dark:text-purple-400 font-medium' : 'text-gray-500 dark:text-gray-400'}`}>
                           {lastTime}
                         </span>
                       </div>

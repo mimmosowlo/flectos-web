@@ -6,6 +6,10 @@
     <!-- Viewport: viewport-fit=cover abilita safe-area-inset per notch iOS -->
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 
+    <!-- Anti-FOUC (#P2): applica il tema (dark) prima del primo paint. Script
+         same-origin, consentito dalla CSP script-src 'self'. -->
+    <script src="/theme-init.js"></script>
+
     <!-- Fix SEC-3: Content Security Policy — difesa in profondità contro XSS -->
     <meta http-equiv="Content-Security-Policy" content="
       default-src 'self';

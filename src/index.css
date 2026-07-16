@@ -26,6 +26,13 @@
     overscroll-behavior: none;
     overscroll-behavior-x: none;
   }
+
+  /* Anti-FOUC (#P2): con .dark applicata dallo script in <head> prima del paint,
+     il primo frame del body è già scuro (AMOLED) invece del grigio chiaro. */
+  html.dark body {
+    background: #000000;
+    color: #F5F5F7;
+  }
 }
 
 /* Accessibilità: rispetta chi ha ridotto le animazioni di sistema (WCAG 2.3.3).

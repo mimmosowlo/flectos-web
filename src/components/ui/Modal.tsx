@@ -1,4 +1,5 @@
 import { useEffect, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { Icon } from './Icon'
 
 interface ModalProps {
@@ -36,7 +37,10 @@ export function Modal({ onClose, title, children, footer, maxWidth = 'max-w-sm',
     return () => document.removeEventListener('keydown', onKey)
   }, [onClose])
 
-  return (
+  // Portal su document.body: così il `fixed inset-0` è ancorato al viewport e
+  // NON viene intrappolato da un ancestor con backdrop-filter/transform/filter
+  // (es. l'header sticky con backdrop-blur che confinava il DonateModal). #P1
+  return createPortal(
     <div
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 dark:bg-black/70 p-0 sm:p-4"
       onClick={onClose}
@@ -91,6 +95,7 @@ export function Modal({ onClose, title, children, footer, maxWidth = 'max-w-sm',
           </div>
         )}
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }

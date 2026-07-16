@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { Icon } from './Icon'
 import { useRelayStore } from '../../store/relayStore'
 import { useRelayStatusStore } from '../../store/relayStatusStore'
 import type { RelayStatus } from '../../store/relayStatusStore'
@@ -47,7 +48,7 @@ export function RelayStatusBar() {
       >
         <span className={`w-2 h-2 rounded-full shrink-0 ${color} ${allOk ? '' : 'animate-pulse'}`} />
         <span className="text-xs text-gray-500 dark:text-gray-400 tabular-nums">{connected}/{total} relay</span>
-        <span className="text-xs text-gray-400 dark:text-gray-600">{open ? '▲' : '▼'}</span>
+        <Icon name="chevronDown" className={`w-3.5 h-3.5 text-gray-400 dark:text-gray-600 transition-transform ${open ? 'rotate-180' : ''}`} />
       </button>
 
       {open && (
