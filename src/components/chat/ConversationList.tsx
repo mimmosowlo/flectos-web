@@ -331,7 +331,7 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
                         <span className="ml-1 text-xs text-purple-500 dark:text-purple-400 font-normal">nick</span>
                       )}
                     </span>
-                    <span className={`text-xs shrink-0 ml-2 ${hasUnread ? 'text-purple-600 dark:text-purple-400 font-medium' : 'text-gray-400'}`}>
+                    <span className={`text-xs shrink-0 ml-2 ${hasUnread ? 'text-purple-600 dark:text-purple-400 font-medium' : 'text-gray-500 dark:text-gray-400'}`}>
                       {lastTime}
                     </span>
                   </div>
