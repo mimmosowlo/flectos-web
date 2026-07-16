@@ -7,6 +7,7 @@ import { useProfileStore } from '../../store/profileStore'
 import { hasPasskey } from '../../lib/auth/passkey'
 import { switchToAccount, removeAccount } from '../../lib/auth/accounts'
 import { Avatar } from '../ui/Avatar'
+import { Icon } from '../ui/Icon'
 
 interface Props {
   onClose: () => void
@@ -119,8 +120,9 @@ export function AccountSwitcher({ onClose }: Props) {
             />
             <div className="flex-1 min-w-0">
               <p className="text-sm text-gray-800 dark:text-gray-200 truncate">{displayName(acc.pubkey)}</p>
-              <p className="text-xs text-gray-400 dark:text-gray-600">
-                {locked ? '🔑 richiede la nsec' : '🔐 sblocco biometrico'}
+              <p className="text-xs text-gray-400 dark:text-gray-600 flex items-center gap-1">
+                <Icon name={locked ? 'key' : 'fingerprint'} className="w-3 h-3 shrink-0" />
+                {locked ? 'richiede la nsec' : 'sblocco biometrico'}
               </p>
             </div>
             <button
@@ -135,7 +137,7 @@ export function AccountSwitcher({ onClose }: Props) {
               aria-label="Rimuovi account"
               className="w-7 h-7 flex items-center justify-center text-gray-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-lg shrink-0"
             >
-              ✕
+              <Icon name="close" className="w-4 h-4" />
             </button>
           </div>
         )

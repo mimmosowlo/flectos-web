@@ -57,6 +57,16 @@ summary::-webkit-details-marker {
   display: none;
 }
 
+/* Landing — bagliore radiale dietro l'hero.
+   Light: alone viola caldo (mood "Umano"). Dark: near-black con alone freddo
+   (mood "Orbitale"). Gradiente CSS locale: nessun asset esterno, dentro la CSP. */
+.hero-glow {
+  background: radial-gradient(120% 130% at 80% 0%, #efe4ff 0%, #faf7ff 55%);
+}
+.dark .hero-glow {
+  background: radial-gradient(130% 130% at 78% -10%, #160c22 0%, #050505 60%);
+}
+
 /* Dark mode: highlight termine di ricerca */
 .dark mark {
   background-color: #7c3aed40;

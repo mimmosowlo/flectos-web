@@ -5,6 +5,7 @@ import type { DecryptedMessage } from '../../types/nostr'
 import { parseGeoUri } from '../../lib/geo/geohash'
 import { decryptMediaToObjectUrl } from '../../lib/media/mediaCrypto'
 import { LocationCard } from './LocationCard'
+import { Icon } from '../ui/Icon'
 
 const MarkdownMessage = lazy(() => import('./MarkdownMessage'))
 
@@ -53,7 +54,7 @@ function InlineImage({ src, alt }: { src?: string; alt?: string }) {
   if (!src || !isSafeUrl(src)) {
     return (
       <span className="inline-flex items-center gap-1 text-xs italic text-gray-400 dark:text-gray-600">
-        📷 [immagine rimossa]
+        <Icon name="image" className="w-3.5 h-3.5" /> [immagine rimossa]
       </span>
     )
   }
@@ -64,7 +65,7 @@ function InlineImage({ src, alt }: { src?: string; alt?: string }) {
         className="inline-flex items-center gap-1 text-xs text-purple-500 dark:text-purple-400 underline underline-offset-2 hover:text-purple-700 dark:hover:text-purple-300 transition-colors"
         title={src}
       >
-        📷 Carica immagine
+        <Icon name="image" className="w-3.5 h-3.5" /> Carica immagine
       </button>
     )
   }
@@ -283,14 +284,14 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
             aria-haspopup="true"
             aria-expanded={!!menuPos}
           >
-            ⋯
+            <Icon name="dots" className="w-4 h-4" />
           </button>
         )}
 
         <div
           className={`max-w-[75%] rounded-2xl px-4 py-2 shadow-sm select-none ${
             isOwn
-              ? 'bg-primary text-white rounded-br-sm'
+              ? 'bg-gradient-to-br from-primary-light to-purple-500 text-white rounded-br-sm'
               : 'bg-white dark:bg-amoled-elevated text-gray-900 dark:text-gray-100 rounded-bl-sm border border-gray-100 dark:border-amoled-border'
           }`}
         >
@@ -315,22 +316,22 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
 
           {/* Media E2EE: stato decrypt / errore integrità */}
           {mediaError && (
-            <span className="block text-xs italic text-red-500 dark:text-red-400 mb-2">
-              ⚠️ {mediaError}
+            <span className="flex items-center gap-1.5 text-xs italic text-red-500 dark:text-red-400 mb-2">
+              <Icon name="alert" className="w-3.5 h-3.5 shrink-0" /> {mediaError}
             </span>
           )}
           {mediaPending && (
-            <span className="block text-xs italic text-gray-400 dark:text-gray-500 mb-2 animate-pulse">
-              🔐 Decifro l'allegato…
+            <span className="flex items-center gap-1.5 text-xs italic text-gray-400 dark:text-gray-500 mb-2 animate-pulse">
+              <Icon name="lock" className="w-3.5 h-3.5 shrink-0" /> Decifro l'allegato…
             </span>
           )}
           {/* Consenso per media E2EE non ancora decifrati (messaggi ricevuti) */}
           {isEncryptedMedia && !mediaConsented && (
             <button
               onClick={() => setMediaConsented(true)}
-              className="inline-flex items-center gap-1 text-xs text-purple-500 dark:text-purple-400 underline underline-offset-2 hover:text-purple-700 dark:hover:text-purple-300 transition-colors mb-2"
+              className="inline-flex items-center gap-1.5 text-xs text-purple-500 dark:text-purple-400 underline underline-offset-2 hover:text-purple-700 dark:hover:text-purple-300 transition-colors mb-2"
             >
-              🔐 {mediaType === 'image' ? 'Carica immagine' : mediaType === 'audio' ? 'Carica audio' : mediaType === 'video' ? 'Carica video' : 'Scarica allegato'} (cifrato)
+              <Icon name="lock" className="w-3.5 h-3.5 shrink-0" /> {mediaType === 'image' ? 'Carica immagine' : mediaType === 'audio' ? 'Carica audio' : mediaType === 'video' ? 'Carica video' : 'Scarica allegato'} (cifrato)
             </button>
           )}
 
@@ -351,7 +352,7 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
                 className="inline-flex items-center gap-1 text-xs text-purple-500 dark:text-purple-400 underline underline-offset-2 hover:text-purple-700 dark:hover:text-purple-300 transition-colors mb-2"
                 title={safeMediaUrl}
               >
-                📷 Carica immagine
+                <Icon name="image" className="w-3.5 h-3.5" /> Carica immagine
               </button>
             )
           )}
@@ -363,9 +364,9 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
             ) : (
               <button
                 onClick={() => setMediaConsented(true)}
-                className="inline-flex items-center gap-1 text-xs text-purple-500 dark:text-purple-400 underline underline-offset-2 hover:text-purple-700 dark:hover:text-purple-300 transition-colors mb-2"
+                className="inline-flex items-center gap-1.5 text-xs text-purple-500 dark:text-purple-400 underline underline-offset-2 hover:text-purple-700 dark:hover:text-purple-300 transition-colors mb-2"
               >
-                🎵 Carica audio
+                <Icon name="music" className="w-3.5 h-3.5" /> Carica audio
               </button>
             )
           )}
@@ -382,9 +383,9 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
             ) : (
               <button
                 onClick={() => setMediaConsented(true)}
-                className="inline-flex items-center gap-1 text-xs text-purple-500 dark:text-purple-400 underline underline-offset-2 hover:text-purple-700 dark:hover:text-purple-300 transition-colors mb-2"
+                className="inline-flex items-center gap-1.5 text-xs text-purple-500 dark:text-purple-400 underline underline-offset-2 hover:text-purple-700 dark:hover:text-purple-300 transition-colors mb-2"
               >
-                🎬 Carica video
+                <Icon name="video" className="w-3.5 h-3.5" /> Carica video
               </button>
             )
           )}
@@ -401,9 +402,9 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
                   : 'bg-gray-100 dark:bg-amoled-muted text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-amoled-elevated'
               }`}
             >
-              <span className="text-lg shrink-0">📎</span>
+              <Icon name="clip" className="w-4 h-4 shrink-0" />
               <span className="truncate">{fileNameFromUrl(safeMediaUrl)}</span>
-              <span className="shrink-0 text-xs opacity-70">↓</span>
+              <Icon name="download" className="w-3.5 h-3.5 shrink-0 opacity-70" />
             </a>
           )}
 
@@ -440,7 +441,9 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
           }`}>
             <span>{time}</span>
             {isOwn && (
-              <span aria-label="Inviato" title="Inviato" className="leading-none">✓</span>
+              <span aria-label="Inviato" title="Inviato" className="leading-none">
+                <Icon name="check" className="w-3.5 h-3.5" />
+              </span>
             )}
           </p>
 
@@ -473,7 +476,7 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
             aria-haspopup="true"
             aria-expanded={!!menuPos}
           >
-            ⋯
+            <Icon name="dots" className="w-4 h-4" />
           </button>
         )}
       </div>
@@ -507,7 +510,7 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
               onClick={handleCopy}
               className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-amoled-muted transition-colors text-left"
             >
-              <span>📋</span>
+              <Icon name="copy" className="w-4 h-4 shrink-0" />
               <span>Copia testo</span>
             </button>
           )}
@@ -516,7 +519,7 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
               onClick={handleReply}
               className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-amoled-muted transition-colors text-left"
             >
-              <span>↩️</span>
+              <Icon name="reply" className="w-4 h-4 shrink-0" />
               <span>Rispondi</span>
             </button>
           )}
@@ -525,7 +528,7 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
               onClick={handleForward}
               className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-amoled-muted transition-colors text-left"
             >
-              <span>↪️</span>
+              <Icon name="forward" className="w-4 h-4 shrink-0" />
               <span>Inoltra</span>
             </button>
           )}
@@ -555,7 +558,7 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
                   onClick={() => setConfirmDelete(true)}
                   className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors text-left"
                 >
-                  <span>🗑️</span>
+                  <Icon name="trash" className="w-4 h-4 shrink-0" />
                   <span>Elimina</span>
                 </button>
               )}
@@ -567,7 +570,7 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
               title="Chiede al destinatario di eliminare la sua copia. Non è garantito."
               className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors text-left"
             >
-              <span>🗑️</span>
+              <Icon name="trash" className="w-4 h-4 shrink-0" />
               <span>Elimina per tutti</span>
             </button>
           )}

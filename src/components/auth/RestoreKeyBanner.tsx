@@ -3,6 +3,7 @@ import { useAuthStore } from '../../store/authStore'
 import { nip19, getPublicKey } from 'nostr-tools'
 import { hexToBytes, bytesToHex } from '@noble/hashes/utils'
 import { hasPasskey, isPasskeySupported, unlockWithPasskey } from '../../lib/auth/passkey'
+import { Icon } from '../ui/Icon'
 
 function derivePublicKey(privkeyHex: string): string {
   return getPublicKey(hexToBytes(privkeyHex))
@@ -105,7 +106,7 @@ export function RestoreKeyBanner() {
         className="w-full max-w-sm bg-white dark:bg-amoled-surface rounded-2xl shadow-2xl p-6 space-y-4 border border-gray-200 dark:border-amoled-border"
       >
         <div className="flex items-start gap-3">
-          <span className="text-2xl" aria-hidden="true">🔑</span>
+          <span className="text-primary dark:text-purple-300 shrink-0" aria-hidden="true"><Icon name="key" className="w-6 h-6" /></span>
           <div>
             <h2 id="restore-key-title" className="font-semibold text-gray-900 dark:text-gray-100">Reinserisci la chiave privata</h2>
             <p id="restore-key-desc" className="text-sm text-gray-500 dark:text-gray-400 mt-1">
@@ -121,7 +122,7 @@ export function RestoreKeyBanner() {
               ref={biometricBtnRef}
               onClick={handleBiometric}
               disabled={unlocking}
-              className="w-full py-2.5 bg-purple-600 hover:bg-purple-700 disabled:opacity-50 text-white rounded-xl text-sm font-medium transition-colors flex items-center justify-center gap-2"
+              className="w-full py-2.5 bg-gradient-to-br from-primary-light to-purple-500 hover:brightness-110 disabled:opacity-50 text-white dark:text-amoled-bg rounded-xl text-sm font-medium transition flex items-center justify-center gap-2"
             >
               {unlocking ? (
                 <>
@@ -129,7 +130,7 @@ export function RestoreKeyBanner() {
                   Sblocco…
                 </>
               ) : (
-                <>🔓 Sblocca con biometria</>
+                <><Icon name="fingerprint" className="w-4 h-4" /> Sblocca con biometria</>
               )}
             </button>
             <div className="text-center text-xs text-gray-400 dark:text-gray-600">oppure reinserisci la chiave</div>
