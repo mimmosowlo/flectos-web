@@ -7,6 +7,7 @@ import { useNicknameStore } from '../../store/nicknameStore'
 import { MessageBubble } from './MessageBubble'
 import { MessageInput } from './MessageInput'
 import { Avatar } from '../ui/Avatar'
+import { Icon } from '../ui/Icon'
 import { ProfileModal } from './ProfileModal'
 import { GroupInfoPanel } from './GroupInfoPanel'
 import { format, isSameDay } from 'date-fns'
@@ -357,8 +358,8 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
       {/* Header */}
       <div className="flex items-center gap-3 px-4 py-3 border-b border-gray-200 dark:border-amoled-border bg-white dark:bg-amoled-surface shrink-0">
         {onBack && (
-          <button onClick={onBack} className="w-8 h-8 flex items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors md:hidden">
-            ←
+          <button onClick={onBack} aria-label="Torna alla lista" className="w-8 h-8 flex items-center justify-center rounded-lg text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors md:hidden">
+            <Icon name="back" className="w-5 h-5" />
           </button>
         )}
         {group.picture ? (
@@ -393,11 +394,12 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
                     if (publicKey) setGroupTimer(publicKey, groupId, opt.seconds, Math.floor(Date.now() / 1000))
                     setShowTimerMenu(false)
                   }}
-                  className={`w-full text-left px-3 py-2 text-sm hover:bg-gray-50 dark:hover:bg-amoled-muted ${
+                  className={`w-full flex items-center gap-1.5 text-left px-3 py-2 text-sm hover:bg-gray-50 dark:hover:bg-amoled-muted ${
                     ephemeralSeconds === opt.seconds ? 'text-primary font-medium' : 'text-gray-700 dark:text-gray-200'
                   }`}
                 >
-                  {ephemeralSeconds === opt.seconds ? '✓ ' : ''}{opt.label}
+                  {ephemeralSeconds === opt.seconds && <Icon name="check" className="w-3.5 h-3.5 shrink-0" />}
+                  {opt.label}
                 </button>
               ))}
             </div>

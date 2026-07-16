@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from 'react'
+import { Icon } from '../ui/Icon'
 import { VoiceRecorder } from './VoiceRecorder'
 import { LocationShareModal } from './LocationShareModal'
 import { uploadFileAny } from '../../lib/nostr/nip96'
@@ -152,10 +153,10 @@ export function MessageInput({ onSend, onSendMedia, onSendLocation, disabled, st
           </div>
           <button
             onClick={onCancelReply}
-            className="shrink-0 w-6 h-6 flex items-center justify-center text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors text-sm"
+            className="shrink-0 w-6 h-6 flex items-center justify-center text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
             aria-label="Annulla risposta"
           >
-            ✕
+            <Icon name="close" className="w-4 h-4" />
           </button>
         </div>
       )}
@@ -164,10 +165,10 @@ export function MessageInput({ onSend, onSendMedia, onSendLocation, disabled, st
           <p className="text-xs text-red-500 dark:text-red-400">{uploadError}</p>
           <button
             onClick={() => setUploadError(null)}
-            className="shrink-0 text-red-400 hover:text-red-600 dark:hover:text-red-300 text-base leading-none transition-colors"
+            className="shrink-0 text-red-400 hover:text-red-600 dark:hover:text-red-300 transition-colors"
             aria-label="Chiudi errore"
           >
-            ✕
+            <Icon name="close" className="w-4 h-4" />
           </button>
         </div>
       )}
@@ -188,7 +189,7 @@ export function MessageInput({ onSend, onSendMedia, onSendLocation, disabled, st
           aria-label="Allega file"
           title="Allega file"
         >
-          📎
+          <Icon name="clip" className="w-5 h-5" />
         </button>
 
         {onSendLocation && (
@@ -199,7 +200,7 @@ export function MessageInput({ onSend, onSendMedia, onSendLocation, disabled, st
             aria-label="Condividi posizione"
             title="Condividi posizione"
           >
-            📍
+            <Icon name="pin" className="w-5 h-5" />
           </button>
         )}
 
@@ -225,8 +226,8 @@ export function MessageInput({ onSend, onSendMedia, onSendLocation, disabled, st
         />
 
         {uploading ? (
-          <div className="w-10 h-10 flex items-center justify-center text-gray-400 text-xs animate-pulse shrink-0">
-            ⏳
+          <div className="w-10 h-10 flex items-center justify-center shrink-0" aria-label="Caricamento in corso" title="Caricamento…">
+            <span className="w-4 h-4 border-2 border-gray-400 border-t-transparent rounded-full animate-spin" />
           </div>
         ) : (
           <VoiceRecorder onRecordingComplete={handleRecordingComplete} />
@@ -239,10 +240,10 @@ export function MessageInput({ onSend, onSendMedia, onSendLocation, disabled, st
           // Insieme al focus() in handleSend rende l'invio multiplo fluido.
           onMouseDown={(e) => e.preventDefault()}
           disabled={disabled || !text.trim() || uploading}
-          className="w-10 h-10 rounded-full bg-primary dark:bg-purple-800 text-white flex items-center justify-center hover:bg-primary-light dark:hover:bg-purple-700 transition-colors disabled:opacity-40 shrink-0"
+          className="w-10 h-10 rounded-full bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg flex items-center justify-center hover:brightness-110 transition disabled:opacity-40 shrink-0"
           aria-label="Invia"
         >
-          ➤
+          <Icon name="send" className="w-[18px] h-[18px]" />
         </button>
       </div>
 

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { nip19 } from 'nostr-tools'
 import { Modal } from '../ui/Modal'
 import { Avatar } from '../ui/Avatar'
+import { Icon } from '../ui/Icon'
 import { lookupNip05 } from '../../lib/nostr/nip05'
 import { fetchAndStoreProfile } from '../../lib/nostr/profile'
 import { pushContactList } from '../../lib/nostr/nip51Contacts'
@@ -107,8 +108,10 @@ export function ContactsPanel({ onClose, onStartChat, nostrClient }: Props) {
         </div>
 
         {contacts.length === 0 ? (
-          <div className="text-center py-8 text-gray-400 dark:text-gray-600">
-            <div className="text-3xl mb-2">📇</div>
+          <div className="flex flex-col items-center py-8 text-gray-400 dark:text-gray-600">
+            <div className="w-14 h-14 rounded-2xl bg-[#f3eeff] dark:bg-purple-500/10 text-primary dark:text-purple-300 flex items-center justify-center mb-3">
+              <Icon name="contacts" className="w-7 h-7" />
+            </div>
             <p className="text-sm">Nessun contatto salvato</p>
           </div>
         ) : (
@@ -125,7 +128,7 @@ export function ContactsPanel({ onClose, onStartChat, nostrClient }: Props) {
                   </div>
                   <button
                     onClick={() => onStartChat(pubkey)}
-                    className="shrink-0 px-3 py-1.5 text-xs rounded-lg bg-primary text-white hover:bg-primary-light transition-colors font-medium"
+                    className="shrink-0 px-3 py-1.5 text-xs rounded-lg bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg hover:brightness-110 transition font-medium"
                   >
                     Chat
                   </button>
@@ -136,9 +139,10 @@ export function ContactsPanel({ onClose, onStartChat, nostrClient }: Props) {
                       pushContactList(publicKey, loginMethod ?? 'generated')
                     }}
                     title="Rimuovi dalla rubrica"
+                    aria-label="Rimuovi dalla rubrica"
                     className="shrink-0 w-8 h-8 rounded-lg text-gray-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors flex items-center justify-center"
                   >
-                    🗑️
+                    <Icon name="trash" className="w-4 h-4" />
                   </button>
                 </li>
               )

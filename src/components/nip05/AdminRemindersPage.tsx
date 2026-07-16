@@ -22,6 +22,7 @@ import {
   type ReminderStats,
 } from '../../lib/nostr/nip05Register'
 import logoSvg from '../../assets/logo.svg'
+import { Icon } from '../ui/Icon'
 
 const DOMAIN = 'flectos.com'
 const PAGE_SIZE = 100
@@ -90,9 +91,9 @@ function OwnerCell({ pubkey }: { pubkey: string }) {
             /* clipboard non disponibile */
           }
         }}
-        className="font-mono text-[10px] text-gray-400 dark:text-gray-500 hover:text-purple-500 transition-colors"
+        className="font-mono text-[10px] text-gray-400 dark:text-gray-500 hover:text-purple-500 transition-colors inline-flex items-center gap-1"
       >
-        {copied ? '✓ copiato' : shortNpub(pubkey)}
+        {copied ? <><Icon name="check" className="w-3 h-3" /> copiato</> : shortNpub(pubkey)}
       </button>
     </div>
   )
@@ -284,8 +285,8 @@ export function AdminRemindersPage() {
           {/* IN RITARDO / non consegnati */}
           {pending.length > 0 && (
             <div className="space-y-2">
-              <h2 className="text-sm font-medium text-amber-700 dark:text-amber-400">
-                ⚠️ In ritardo / non ancora consegnati ({pending.length})
+              <h2 className="text-sm font-medium text-amber-700 dark:text-amber-400 flex items-center gap-1.5">
+                <Icon name="alert" className="w-4 h-4 shrink-0" /> In ritardo / non ancora consegnati ({pending.length})
               </h2>
               <p className="text-[11px] text-gray-400 dark:text-gray-500">
                 Nomi in scadenza il cui avviso dovuto non risulta consegnato. Se una voce resta qui oltre un'ora, il cron non riesce a raggiungere il destinatario (nessun relay OK).
@@ -389,10 +390,10 @@ export function AdminRemindersPage() {
                       </td>
                       <td className="py-2 pr-3 whitespace-nowrap">
                         {r.outcome === 'sent' ? (
-                          <span className="text-green-600 dark:text-green-400">✓ inviato</span>
+                          <span className="text-green-600 dark:text-green-400 inline-flex items-center gap-1"><Icon name="check" className="w-3.5 h-3.5" /> inviato</span>
                         ) : (
-                          <span className="text-red-600 dark:text-red-400">
-                            ✗ fallito{r.attempts > 1 ? ` ×${r.attempts}` : ''}
+                          <span className="text-red-600 dark:text-red-400 inline-flex items-center gap-1">
+                            <Icon name="close" className="w-3.5 h-3.5" /> fallito{r.attempts > 1 ? ` ×${r.attempts}` : ''}
                           </span>
                         )}
                       </td>

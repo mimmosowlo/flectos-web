@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Modal } from '../ui/Modal'
+import { Icon } from '../ui/Icon'
 import { useAuthStore } from '../../store/authStore'
 import { useProfileStore } from '../../store/profileStore'
 import { useSettingsStore } from '../../store/settingsStore'
@@ -171,7 +172,7 @@ export function ProfileEditor({ onClose }: Props) {
           >
             {uploading === 'picture'
               ? <span className="text-[10px] text-gray-400">…</span>
-              : (!fields.picture && <span className="text-lg">📷</span>)}
+              : (!fields.picture && <span className="text-gray-400 dark:text-gray-500"><Icon name="camera" className="w-6 h-6" /></span>)}
           </button>
         </div>
         <input ref={pictureInputRef} type="file" accept="image/*" className="hidden"

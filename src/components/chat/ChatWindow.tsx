@@ -19,6 +19,7 @@ import { isRemoteLogin } from '../../lib/nostr/remoteSigner'
 import { useDebugStore } from '../../store/debugStore'
 import { useProfile } from '../../hooks/useProfile'
 import { Avatar } from '../ui/Avatar'
+import { Icon } from '../ui/Icon'
 import { ProfileModal } from './ProfileModal'
 import { Modal } from '../ui/Modal'
 import { format, isSameDay } from 'date-fns'
@@ -542,7 +543,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
             className="md:hidden w-8 h-8 rounded-lg text-gray-500 dark:text-gray-400 flex items-center justify-center hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors shrink-0"
             aria-label="Torna alla lista"
           >
-            ←
+            <Icon name="back" className="w-5 h-5" />
           </button>
         )}
         <Avatar
@@ -572,9 +573,10 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
               <button
                 onClick={startEditNickname}
                 title="Imposta nickname"
-                className="shrink-0 opacity-0 group-hover:opacity-50 hover:!opacity-100 text-gray-400 transition-opacity text-xs leading-none"
+                aria-label="Imposta nickname"
+                className="shrink-0 opacity-0 group-hover:opacity-50 hover:!opacity-100 text-gray-400 transition-opacity leading-none"
               >
-                ✏️
+                <Icon name="edit" className="w-3.5 h-3.5" />
               </button>
             </div>
           )}
@@ -599,7 +601,9 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
                 {profile.nip05.replace(/^_@/, '')}
               </span>
               {profile.nip05Verified === true && (
-                <span className="text-emerald-600 dark:text-emerald-400" aria-label="verificato">✓</span>
+                <span className="text-emerald-600 dark:text-emerald-400 inline-flex" aria-label="verificato">
+                  <Icon name="check" className="w-3.5 h-3.5" />
+                </span>
               )}
               {profile.nip05Verified === false && (
                 <span className="text-gray-400 dark:text-gray-600" aria-label="non verificato">·</span>
@@ -621,22 +625,24 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
           }}
           title={isContact ? 'Rimuovi dalla rubrica' : 'Salva in rubrica'}
           aria-label={isContact ? 'Rimuovi dalla rubrica' : 'Salva in rubrica'}
-          className="shrink-0 w-8 h-8 rounded-lg text-lg flex items-center justify-center hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors leading-none"
+          className={`shrink-0 w-8 h-8 rounded-lg flex items-center justify-center hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors ${
+            isContact ? 'text-amber-400' : 'text-gray-400 dark:text-gray-500'
+          }`}
         >
-          {isContact ? '★' : '☆'}
+          <Icon name="star" className={`w-5 h-5 ${isContact ? 'fill-current' : ''}`} />
         </button>
         <div ref={timerMenuRef} className="relative shrink-0">
           <button
             onClick={() => setShowTimerMenu(v => !v)}
             title="Messaggi effimeri"
             aria-label="Imposta messaggi effimeri"
-            className={`w-8 h-8 rounded-lg text-base flex items-center justify-center transition-colors ${
+            className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors ${
               ephemeralSeconds > 0
                 ? 'text-primary bg-primary/10'
                 : 'text-gray-400 dark:text-gray-500 hover:bg-gray-100 dark:hover:bg-amoled-elevated'
             }`}
           >
-            ⏲
+            <Icon name="timer" className="w-[18px] h-[18px]" />
           </button>
           {showTimerMenu && (
             <div
@@ -647,11 +653,12 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
                 <button
                   key={opt.seconds}
                   onClick={() => { handleSetEphemeralTimer(opt.seconds); setShowTimerMenu(false) }}
-                  className={`w-full text-left px-3 py-2 text-sm transition-colors hover:bg-gray-50 dark:hover:bg-amoled-muted ${
+                  className={`w-full flex items-center gap-1.5 text-left px-3 py-2 text-sm transition-colors hover:bg-gray-50 dark:hover:bg-amoled-muted ${
                     ephemeralSeconds === opt.seconds ? 'text-primary font-medium' : 'text-gray-700 dark:text-gray-200'
                   }`}
                 >
-                  {ephemeralSeconds === opt.seconds ? '✓ ' : ''}{opt.label}
+                  {ephemeralSeconds === opt.seconds && <Icon name="check" className="w-3.5 h-3.5 shrink-0" />}
+                  {opt.label}
                 </button>
               ))}
             </div>
@@ -671,8 +678,10 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
               <p className="text-sm">Caricamento messaggi…</p>
             </div>
           ) : convMessages.length === 0 ? (
-            <div className="flex flex-col items-center justify-center h-full gap-2 text-gray-400 dark:text-gray-600">
-              <p className="text-2xl">💬</p>
+            <div className="flex flex-col items-center justify-center h-full gap-3 text-gray-400 dark:text-gray-600">
+              <div className="w-14 h-14 rounded-2xl bg-[#f3eeff] dark:bg-purple-500/10 text-primary dark:text-purple-300 flex items-center justify-center">
+                <Icon name="chat" className="w-7 h-7" />
+              </div>
               <p className="text-sm text-center">Nessun messaggio ancora.<br />Inizia la conversazione!</p>
             </div>
           ) : (
@@ -702,7 +711,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
             title={unreadBelow > 0 ? `${unreadBelow} messaggi non letti` : "Vai all'ultimo messaggio"}
             aria-label={unreadBelow > 0 ? `${unreadBelow} messaggi non letti, vai all'ultimo` : "Vai all'ultimo messaggio"}
           >
-            ↓
+            <Icon name="chevronDown" className="w-5 h-5" />
             {unreadBelow > 0 && (
               <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-purple-600 text-white text-xs font-bold flex items-center justify-center leading-none shadow-sm pointer-events-none">
                 {unreadBelow > 99 ? '99+' : unreadBelow}
@@ -725,17 +734,17 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
           <p className="text-xs text-red-500 dark:text-red-400">{sendError}</p>
           <button
             onClick={() => setSendError(null)}
-            className="shrink-0 text-red-400 hover:text-red-600 dark:hover:text-red-300 text-base leading-none transition-colors"
+            className="shrink-0 text-red-400 hover:text-red-600 dark:hover:text-red-300 transition-colors"
             aria-label="Chiudi errore"
           >
-            ✕
+            <Icon name="close" className="w-4 h-4" />
           </button>
         </div>
       )}
 
       {forwardToast && (
         <div className="px-4 py-2 bg-green-50 dark:bg-green-950/50 border-t border-green-100 dark:border-green-900/50 shrink-0">
-          <p className="text-xs text-green-600 dark:text-green-400">↪️ Messaggio inoltrato</p>
+          <p className="text-xs text-green-600 dark:text-green-400 flex items-center gap-1.5"><Icon name="forward" className="w-3.5 h-3.5" /> Messaggio inoltrato</p>
         </div>
       )}
 

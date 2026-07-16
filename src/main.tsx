@@ -46,9 +46,16 @@ if (viewportMeta && !isIOS) {
   )
 }
 
-// Anti-FOUC: applica tema salvato prima del render per evitare flash of unstyled content
-const savedTheme = JSON.parse(localStorage.getItem('nostr-theme') || '{}')?.state?.theme
-if (savedTheme === 'dark') {
+// Anti-FOUC: applica il tema prima del render per evitare flash of unstyled content.
+// Se l'utente ha scelto a mano (isManual) si usa il tema salvato; altrimenti si
+// segue il tema di sistema (prefers-color-scheme). matchMedia è locale: nessuna rete.
+const persistedTheme = JSON.parse(localStorage.getItem('nostr-theme') || '{}')?.state
+const themeIsManual = persistedTheme?.isManual === true
+const prefersDark =
+  typeof window.matchMedia === 'function' &&
+  window.matchMedia('(prefers-color-scheme: dark)').matches
+const effectiveDark = themeIsManual ? persistedTheme?.theme === 'dark' : prefersDark
+if (effectiveDark) {
   document.documentElement.classList.add('dark')
 }
 
