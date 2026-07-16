@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Icon } from '../ui/Icon'
 import { useRelayStore } from '../../store/relayStore'
 import { useRelayStatusStore } from '../../store/relayStatusStore'
 
@@ -59,7 +60,7 @@ export function RelayManager() {
           />
           <button
             onClick={handleAdd}
-            className="shrink-0 px-4 py-2 bg-purple-700 text-white text-sm rounded-lg hover:bg-purple-600 active:bg-purple-800 transition-colors whitespace-nowrap"
+            className="shrink-0 px-4 py-2 bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm rounded-lg hover:brightness-110 transition whitespace-nowrap"
           >
             Aggiungi
           </button>
@@ -102,9 +103,10 @@ export function RelayManager() {
                 onClick={() => removeRelay(url)}
                 disabled={relays.length <= 1}
                 title={relays.length <= 1 ? 'Devi avere almeno un relay' : 'Rimuovi'}
+                aria-label="Rimuovi relay"
                 className="shrink-0 text-gray-400 hover:text-red-500 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
               >
-                ✕
+                <Icon name="close" className="w-4 h-4" />
               </button>
             </li>
           ))}

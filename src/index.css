@@ -26,6 +26,13 @@
     overscroll-behavior: none;
     overscroll-behavior-x: none;
   }
+
+  /* Anti-FOUC (#P2): con .dark applicata dallo script in <head> prima del paint,
+     il primo frame del body è già scuro (AMOLED) invece del grigio chiaro. */
+  html.dark body {
+    background: #000000;
+    color: #F5F5F7;
+  }
 }
 
 /* Accessibilità: rispetta chi ha ridotto le animazioni di sistema (WCAG 2.3.3).
@@ -55,6 +62,16 @@
    list-none copre Firefox/Chrome via ::marker; Safari richiede la pseudo webkit. */
 summary::-webkit-details-marker {
   display: none;
+}
+
+/* Landing — bagliore radiale dietro l'hero.
+   Light: alone viola caldo (mood "Umano"). Dark: near-black con alone freddo
+   (mood "Orbitale"). Gradiente CSS locale: nessun asset esterno, dentro la CSP. */
+.hero-glow {
+  background: radial-gradient(120% 130% at 80% 0%, #efe4ff 0%, #faf7ff 55%);
+}
+.dark .hero-glow {
+  background: radial-gradient(130% 130% at 78% -10%, #160c22 0%, #050505 60%);
 }
 
 /* Dark mode: highlight termine di ricerca */

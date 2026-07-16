@@ -8,6 +8,7 @@ import { Avatar } from '../ui/Avatar'
 import { formatDistanceToNow } from 'date-fns'
 import { it } from 'date-fns/locale'
 import type { DecryptedMessage } from '../../types/nostr'
+import { Icon } from '../ui/Icon'
 
 interface Props {
   onSelectResult: (contactPubkey: string, messageId?: string) => void
@@ -125,8 +126,8 @@ export function SearchPanel({ onSelectResult, onSelectGroup, onClose }: Props) {
       <div className="px-3 py-3 border-b border-gray-100 dark:border-amoled-border">
         <div className="flex items-center gap-2">
           <div className="flex-1 relative">
-            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm pointer-events-none">
-              🔍
+            <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none">
+              <Icon name="search" className="w-4 h-4" />
             </span>
             <input
               ref={inputRef}
@@ -155,7 +156,7 @@ export function SearchPanel({ onSelectResult, onSelectGroup, onClose }: Props) {
                 className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 dark:text-gray-600 hover:text-gray-600 dark:hover:text-gray-400 w-4 h-4 flex items-center justify-center"
                 aria-label="Cancella ricerca"
               >
-                ✕
+                <Icon name="close" className="w-3.5 h-3.5" />
               </button>
             )}
           </div>
@@ -173,7 +174,9 @@ export function SearchPanel({ onSelectResult, onSelectGroup, onClose }: Props) {
 
         {!query && (
           <div className="flex flex-col items-center justify-center h-full text-center px-6 pb-8">
-            <span className="text-4xl mb-3">🔍</span>
+            <div className="w-14 h-14 rounded-2xl bg-[#f3eeff] dark:bg-purple-500/10 text-primary dark:text-purple-300 flex items-center justify-center mb-3">
+              <Icon name="search" className="w-7 h-7" />
+            </div>
             <p className="text-sm font-medium text-gray-600 dark:text-gray-400">Cerca nei messaggi</p>
             <p className="text-xs text-gray-400 dark:text-gray-600 mt-1">
               Digita almeno un carattere per cercare tra i tuoi messaggi locali.
@@ -189,7 +192,9 @@ export function SearchPanel({ onSelectResult, onSelectGroup, onClose }: Props) {
 
         {!isSearching && hasSearched && results.length === 0 && (
           <div className="flex flex-col items-center justify-center h-full text-center px-6 pb-8">
-            <span className="text-4xl mb-3">😶</span>
+            <div className="w-14 h-14 rounded-2xl bg-gray-100 dark:bg-amoled-elevated text-gray-400 dark:text-gray-600 flex items-center justify-center mb-3">
+              <Icon name="search" className="w-7 h-7" />
+            </div>
             <p className="text-sm font-medium text-gray-600 dark:text-gray-400">Nessun risultato</p>
             <p className="text-xs text-gray-400 dark:text-gray-600 mt-1">
               Nessun messaggio contiene &ldquo;<span className="font-medium">{query}</span>&rdquo;.

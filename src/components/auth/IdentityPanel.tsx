@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Modal } from '../ui/Modal'
+import { Icon } from '../ui/Icon'
 import { useAuthStore } from '../../store/authStore'
 import { useThemeStore } from '../../store/themeStore'
 import { useProfileStore } from '../../store/profileStore'
@@ -162,7 +163,7 @@ export function IdentityPanel({ onClose, onOpenNip05 }: Props) {
             className="w-16 h-16 rounded-full bg-purple-100 dark:bg-amoled-elevated text-primary text-2xl flex items-center justify-center bg-cover bg-center overflow-hidden"
             style={myProfile?.picture ? { backgroundImage: `url(${myProfile.picture})` } : undefined}
           >
-            {!myProfile?.picture && '🧑'}
+            {!myProfile?.picture && <Icon name="user" className="w-8 h-8" />}
           </div>
           {(myProfile?.display_name || myProfile?.name) && (
             <span className="text-sm font-semibold text-gray-900 dark:text-gray-100">
@@ -174,9 +175,10 @@ export function IdentityPanel({ onClose, onOpenNip05 }: Props) {
           </span>
           <button
             onClick={() => setShowEditor(true)}
-            className="mt-1 px-4 py-1.5 text-xs rounded-full bg-purple-100 dark:bg-purple-900/40 text-purple-700 dark:text-purple-300 hover:bg-purple-200 dark:hover:bg-purple-900/60 transition-colors font-medium"
+            className="mt-1 inline-flex items-center gap-1.5 px-4 py-1.5 text-xs rounded-full bg-purple-100 dark:bg-purple-900/40 text-purple-700 dark:text-purple-300 hover:bg-purple-200 dark:hover:bg-purple-900/60 transition-colors font-medium"
           >
-            ✏️ Modifica profilo
+            <Icon name="edit" className="w-3.5 h-3.5" />
+            Modifica profilo
           </button>
         </div>
 
@@ -191,9 +193,10 @@ export function IdentityPanel({ onClose, onOpenNip05 }: Props) {
             </div>
             <button
               onClick={downloadQr}
-              className="text-xs text-gray-400 dark:text-gray-500 hover:text-purple-600 dark:hover:text-purple-400 transition-colors"
+              className="inline-flex items-center gap-1.5 text-xs text-gray-400 dark:text-gray-500 hover:text-purple-600 dark:hover:text-purple-400 transition-colors"
             >
-              ↓ Scarica QR
+              <Icon name="download" className="w-3.5 h-3.5" />
+              Scarica QR
             </button>
           </div>
         )}
@@ -209,9 +212,9 @@ export function IdentityPanel({ onClose, onOpenNip05 }: Props) {
             </code>
             <button
               onClick={() => copy(npub, 'npub')}
-              className="shrink-0 px-3 py-2 bg-primary text-white text-xs rounded-lg hover:bg-primary-light transition-colors"
+              className="shrink-0 inline-flex items-center justify-center px-3 py-2 bg-primary text-white text-xs rounded-lg hover:bg-primary-light transition-colors"
             >
-              {copied === 'npub' ? '✓' : 'Copia'}
+              {copied === 'npub' ? <Icon name="check" className="w-4 h-4" /> : 'Copia'}
             </button>
           </div>
         </div>
@@ -224,7 +227,7 @@ export function IdentityPanel({ onClose, onOpenNip05 }: Props) {
           {myFlectosName ? (
             <div className="space-y-2">
               <div className="flex items-center gap-2 rounded-lg border border-green-200 dark:border-green-900/40 bg-green-50 dark:bg-green-950/20 px-3 py-2">
-                <span className="text-green-600 dark:text-green-400 text-sm shrink-0">✓</span>
+                <span className="text-green-600 dark:text-green-400 shrink-0"><Icon name="check" className="w-4 h-4" /></span>
                 <code className="flex-1 text-xs break-all text-green-800 dark:text-green-300">{myFlectosName}</code>
               </div>
               <button
@@ -238,9 +241,10 @@ export function IdentityPanel({ onClose, onOpenNip05 }: Props) {
             <div className="space-y-1.5">
               <button
                 onClick={goToNip05}
-                className="w-full py-2.5 bg-primary text-white rounded-xl text-sm font-medium hover:bg-primary-light transition-colors"
+                className="w-full inline-flex items-center justify-center gap-1.5 py-2.5 bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg rounded-xl text-sm font-medium hover:brightness-110 transition"
               >
-                📇 Registra nome @flectos.com
+                <Icon name="contacts" className="w-4 h-4" />
+                Registra nome @flectos.com
               </button>
               <p className="text-xs text-gray-500 dark:text-gray-400">
                 Un identificativo leggibile <span className="font-mono">nome@flectos.com</span> al posto dell'npub, verificabile da qualsiasi client Nostr.
@@ -269,14 +273,14 @@ export function IdentityPanel({ onClose, onOpenNip05 }: Props) {
                 {showNsec && nsec && (
                   <button
                     onClick={() => copy(nsec, 'nsec')}
-                    className="shrink-0 px-3 py-1 bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-300 text-xs rounded-lg hover:bg-red-200 dark:hover:bg-red-900/50 transition-colors"
+                    className="shrink-0 inline-flex items-center justify-center px-3 py-1 bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-300 text-xs rounded-lg hover:bg-red-200 dark:hover:bg-red-900/50 transition-colors"
                   >
-                    {copied === 'nsec' ? '✓' : 'Copia'}
+                    {copied === 'nsec' ? <Icon name="check" className="w-3.5 h-3.5" /> : 'Copia'}
                   </button>
                 )}
               </div>
             </div>
-            <p className="text-xs text-red-500">⚠️ Salva questa chiave: non è memorizzata sul dispositivo.</p>
+            <p className="text-xs text-red-500 flex items-center gap-1.5"><Icon name="alert" className="w-3.5 h-3.5 shrink-0" /> Salva questa chiave: non è memorizzata sul dispositivo.</p>
           </div>
         )}
 
@@ -288,7 +292,7 @@ export function IdentityPanel({ onClose, onOpenNip05 }: Props) {
             </label>
             {passkeyOn ? (
               <div className="flex items-center justify-between gap-2 rounded-lg border border-green-200 dark:border-green-900/40 bg-green-50 dark:bg-green-950/20 px-3 py-2">
-                <span className="text-xs text-green-700 dark:text-green-400">✓ Attivo — sblocchi con Face ID / impronta</span>
+                <span className="text-xs text-green-700 dark:text-green-400 flex items-center gap-1.5"><Icon name="check" className="w-3.5 h-3.5 shrink-0" /> Attivo — sblocchi con Face ID / impronta</span>
                 <button
                   onClick={disablePasskey}
                   disabled={pkBusy}
@@ -301,9 +305,9 @@ export function IdentityPanel({ onClose, onOpenNip05 }: Props) {
               <button
                 onClick={enablePasskey}
                 disabled={pkBusy}
-                className="w-full py-2.5 bg-primary text-white rounded-xl text-sm font-medium hover:bg-primary-light transition-colors disabled:opacity-60"
+                className="w-full inline-flex items-center justify-center gap-1.5 py-2.5 bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg rounded-xl text-sm font-medium hover:brightness-110 transition disabled:opacity-60"
               >
-                {pkBusy ? 'Attivazione…' : '🔐 Proteggi con passkey (Face ID / impronta)'}
+                {pkBusy ? 'Attivazione…' : <><Icon name="fingerprint" className="w-4 h-4" /> Proteggi con passkey (Face ID / impronta)</>}
               </button>
             )}
             <p className="text-xs text-gray-500 dark:text-gray-400">
@@ -317,9 +321,10 @@ export function IdentityPanel({ onClose, onOpenNip05 }: Props) {
         {isServiceAccount && (
           <button
             onClick={() => { onClose(); navigate('/admin/reminders') }}
-            className="w-full py-2.5 border border-purple-200 dark:border-purple-800 rounded-xl text-sm text-purple-600 dark:text-purple-400 hover:bg-purple-50 dark:hover:bg-purple-950/30 transition-colors"
+            className="w-full inline-flex items-center justify-center gap-1.5 py-2.5 border border-purple-200 dark:border-purple-800 rounded-xl text-sm text-purple-600 dark:text-purple-400 hover:bg-purple-50 dark:hover:bg-purple-950/30 transition-colors"
           >
-            🛎️ Audit reminder inviati
+            <Icon name="bell" className="w-4 h-4" />
+            Audit reminder inviati
           </button>
         )}
 

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { nip19 } from 'nostr-tools'
 import { Modal } from '../ui/Modal'
 import { Avatar } from '../ui/Avatar'
+import { Icon } from '../ui/Icon'
 import { useProfile } from '../../hooks/useProfile'
 import { getProfileMeta, type ProfileMeta } from '../../lib/nostr/profilePublish'
 import { resolveDisplayName } from '../../lib/displayName'
@@ -88,7 +89,7 @@ export function ProfileModal({ pubkey, nostrClient, onClose }: Props) {
               }>
                 {cached.nip05.replace(/^_@/, '')}
               </span>
-              {cached.nip05Verified === true && <span className="text-emerald-600 dark:text-emerald-400" aria-label="verificato">✓</span>}
+              {cached.nip05Verified === true && <span className="text-emerald-600 dark:text-emerald-400 inline-flex" aria-label="verificato"><Icon name="check" className="w-3.5 h-3.5" /></span>}
             </p>
           )}
         </div>
@@ -107,7 +108,7 @@ export function ProfileModal({ pubkey, nostrClient, onClose }: Props) {
           >
             <span className="text-xs text-gray-400 dark:text-gray-600 shrink-0">npub</span>
             <span className="text-xs font-mono text-gray-600 dark:text-gray-300 truncate flex-1">{npub}</span>
-            <span className="text-xs text-primary shrink-0">{copied ? 'copiato ✓' : 'copia'}</span>
+            <span className="text-xs text-primary shrink-0 inline-flex items-center gap-1">{copied ? <><Icon name="check" className="w-3.5 h-3.5" /> copiato</> : 'copia'}</span>
           </button>
           {websiteOk && (
             <a
@@ -116,13 +117,13 @@ export function ProfileModal({ pubkey, nostrClient, onClose }: Props) {
               rel="noopener noreferrer"
               className="w-full flex items-center gap-2 px-3 py-2 rounded-lg bg-gray-50 dark:bg-amoled-elevated hover:bg-gray-100 dark:hover:bg-amoled-muted transition-colors"
             >
-              <span className="text-xs text-gray-400 dark:text-gray-600 shrink-0">🔗</span>
+              <span className="text-gray-400 dark:text-gray-600 shrink-0"><Icon name="link" className="w-4 h-4" /></span>
               <span className="text-xs text-primary truncate flex-1">{website}</span>
             </a>
           )}
           {lud16 && (
             <div className="w-full flex items-center gap-2 px-3 py-2 rounded-lg bg-gray-50 dark:bg-amoled-elevated">
-              <span className="text-xs shrink-0">⚡</span>
+              <span className="text-amber-500 shrink-0"><Icon name="bolt" className="w-4 h-4" /></span>
               <span className="text-xs font-mono text-gray-600 dark:text-gray-300 truncate flex-1">{lud16}</span>
             </div>
           )}
@@ -132,16 +133,17 @@ export function ProfileModal({ pubkey, nostrClient, onClose }: Props) {
           <div className="w-full flex gap-2 pt-1">
             <button
               onClick={openChat}
-              className="flex-1 py-2 rounded-xl bg-primary text-white text-sm font-medium hover:bg-primary-light transition-colors"
+              className="flex-1 py-2 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium hover:brightness-110 transition"
             >
               Apri chat
             </button>
             <button
               onClick={toggleContact}
-              className="px-4 py-2 rounded-xl bg-gray-100 dark:bg-amoled-muted text-gray-700 dark:text-gray-300 text-sm font-medium hover:bg-gray-200 dark:hover:bg-amoled-border transition-colors"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gray-100 dark:bg-amoled-muted text-gray-700 dark:text-gray-300 text-sm font-medium hover:bg-gray-200 dark:hover:bg-amoled-border transition-colors"
               title={isContact ? 'Rimuovi dalla rubrica' : 'Salva in rubrica'}
             >
-              {isContact ? '★ In rubrica' : '☆ Salva'}
+              <Icon name="star" className={`w-4 h-4 ${isContact ? 'fill-current text-amber-400' : ''}`} />
+              {isContact ? 'In rubrica' : 'Salva'}
             </button>
           </div>
         )}

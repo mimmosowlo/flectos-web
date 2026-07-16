@@ -22,6 +22,7 @@ import {
   getNameStatus,
 } from '../../lib/nostr/nip05Register'
 import { Modal } from '../ui/Modal'
+import { Icon } from '../ui/Icon'
 import logoSvg from '../../assets/logo.svg'
 
 const DOMAIN = 'flectos.com'
@@ -421,7 +422,7 @@ export function Nip05Page({ variant = 'page', onClose }: { variant?: Nip05Varian
     return (
       <Frame variant={variant} onClose={closeOrHome}>
         <div className="w-14 h-14 rounded-full bg-green-100 dark:bg-green-900/30 flex items-center justify-center mx-auto">
-          <span className="text-green-600 dark:text-green-400 text-2xl">✓</span>
+          <span className="text-green-600 dark:text-green-400"><Icon name="check" className="w-7 h-7" /></span>
         </div>
         <div className="text-center space-y-1">
           <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-100">
@@ -496,7 +497,7 @@ export function Nip05Page({ variant = 'page', onClose }: { variant?: Nip05Varian
               }`}
             >
               {invoiceCopied ? (
-                <span className="not-italic font-sans font-medium">✓ Invoice copiata</span>
+                <span className="not-italic font-sans font-medium inline-flex items-center gap-1.5"><Icon name="check" className="w-4 h-4" /> Invoice copiata</span>
               ) : (
                 <>
                   {bolt11.slice(0, 28)}… <span className="not-italic">(copia)</span>

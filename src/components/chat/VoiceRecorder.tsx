@@ -1,4 +1,5 @@
 import { useState, useRef } from 'react'
+import { Icon } from '../ui/Icon'
 
 interface Props {
   onRecordingComplete: (file: File) => void
@@ -74,11 +75,11 @@ export function VoiceRecorder({ onRecordingComplete }: Props) {
       className={`w-10 h-10 rounded-full transition-colors flex items-center justify-center shrink-0 ${
         isRecording
           ? 'bg-red-500 animate-pulse text-white'
-          : 'bg-gray-100 dark:bg-amoled-elevated hover:bg-gray-200 dark:hover:bg-amoled-muted'
+          : 'bg-gray-100 dark:bg-amoled-elevated text-gray-500 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-amoled-muted'
       }`}
       aria-label={isRecording ? 'Tocca per fermare' : 'Tocca per registrare'}
     >
-      🎤
+      <Icon name="mic" className="w-5 h-5" />
     </button>
   )
 }

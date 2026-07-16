@@ -36,6 +36,7 @@ import { Nip05Page } from '../nip05/Nip05Page'
 import { SettingsPanel } from '../settings/SettingsPanel'
 import { SearchPanel } from '../search/SearchPanel'
 import { ThemeToggle } from '../ui/ThemeToggle'
+import { Icon } from '../ui/Icon'
 import { RelayStatusBar } from '../ui/RelayStatusBar'
 import { RestoreKeyBanner } from '../auth/RestoreKeyBanner'
 import { InstallBanner } from '../ui/InstallBanner'
@@ -237,7 +238,7 @@ export function ChatLayout() {
             const grp = useGroupStore.getState().groups.find(g => g.groupId === groupId)
             const profile = useProfileStore.getState().getProfile(event.pubkey)
             const senderName = resolveDisplayName(useNicknameStore.getState().getNickname(event.pubkey), profile, event.pubkey)
-            const preview = parsed.file ? '📎 Allegato' : parsed.text
+            const preview = parsed.file ? 'Allegato' : parsed.text
             showMessageNotification({
               senderPubkey: event.pubkey,
               displayName: grp?.name ?? groupId.slice(0, 8),
@@ -1072,44 +1073,47 @@ export function ChatLayout() {
               <img src={logoSvg} alt="Flectos" className="w-7 h-7 shrink-0" />
               <h1 className="font-semibold text-gray-900 dark:text-gray-100 text-sm truncate">FLECTOS</h1>
             </div>
-            <div className="flex items-center gap-1 shrink-0">
+            <div className="flex items-center gap-0.5 shrink-0">
               <button
                 onClick={() => setShowSettings(true)}
                 title="Impostazioni"
-                className="w-8 h-8 rounded-lg text-gray-500 dark:text-gray-400 text-sm flex items-center justify-center hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors"
+                aria-label="Impostazioni"
+                className="w-8 h-8 rounded-lg text-gray-500 dark:text-gray-400 flex items-center justify-center hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors"
               >
-                ⚙️
+                <Icon name="gear" className="w-[18px] h-[18px]" />
               </button>
               <button
                 onClick={() => setShowSearch(true)}
                 title="Cerca nei messaggi"
-                className="w-8 h-8 rounded-lg text-gray-500 dark:text-gray-400 text-sm flex items-center justify-center hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors"
+                aria-label="Cerca nei messaggi"
+                className="w-8 h-8 rounded-lg text-gray-500 dark:text-gray-400 flex items-center justify-center hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors"
               >
-                🔍
+                <Icon name="search" className="w-[18px] h-[18px]" />
               </button>
               <button
                 onClick={() => setShowContacts(true)}
                 title="Rubrica"
                 aria-label="Apri la rubrica contatti"
-                className="w-8 h-8 rounded-lg text-gray-500 dark:text-gray-400 text-sm flex items-center justify-center hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors"
+                className="w-8 h-8 rounded-lg text-gray-500 dark:text-gray-400 flex items-center justify-center hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors"
               >
-                📇
+                <Icon name="contacts" className="w-[18px] h-[18px]" />
               </button>
               <button
                 onClick={() => setShowIdentity(true)}
                 title="La mia identità"
-                className="w-8 h-8 rounded-lg text-gray-500 dark:text-gray-400 text-sm flex items-center justify-center hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors"
+                aria-label="La mia identità"
+                className="w-8 h-8 rounded-lg text-gray-500 dark:text-gray-400 flex items-center justify-center hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors"
               >
-                🪪
+                <Icon name="id" className="w-[18px] h-[18px]" />
               </button>
               <ThemeToggle />
               <button
                 onClick={() => setShowNewChat(true)}
                 title="Nuova conversazione"
                 aria-label="Avvia nuova conversazione"
-                className="hidden md:flex w-8 h-8 rounded-lg bg-purple-600 text-white text-lg items-center justify-center hover:bg-purple-700 transition-colors leading-none"
+                className="hidden md:flex w-8 h-8 rounded-lg bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg items-center justify-center hover:brightness-110 transition"
               >
-                +
+                <Icon name="plus" className="w-[18px] h-[18px]" />
               </button>
             </div>
           </div>
@@ -1161,16 +1165,19 @@ export function ChatLayout() {
           />
         ) : (
           <div className="flex-1 flex items-center justify-center bg-gray-50 dark:bg-amoled-bg text-gray-400 dark:text-gray-600">
-            <div className="text-center space-y-3 px-6">
-              <div className="text-5xl">💬</div>
+            <div className="flex flex-col items-center text-center space-y-3 px-6">
+              <div className="w-16 h-16 rounded-2xl bg-[#f3eeff] dark:bg-purple-500/10 text-primary dark:text-purple-300 flex items-center justify-center">
+                <Icon name="chat" className="w-8 h-8" />
+              </div>
               <p className="font-medium text-gray-600 dark:text-gray-400">Nessuna conversazione aperta</p>
               <p className="text-sm text-gray-400 dark:text-gray-600">
                 Seleziona una chat dalla lista o iniziane una nuova.
               </p>
               <button
                 onClick={() => setShowNewChat(true)}
-                className="mt-2 px-5 py-2 bg-purple-600 text-white rounded-xl text-sm hover:bg-purple-700 transition-colors font-medium"
+                className="mt-2 inline-flex items-center gap-1.5 px-5 py-2 bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg rounded-xl text-sm hover:brightness-110 transition font-medium"
               >
+                <Icon name="plus" className="w-4 h-4" />
                 Nuova chat
               </button>
             </div>
@@ -1187,10 +1194,10 @@ export function ChatLayout() {
           onClick={() => setShowNewChat(true)}
           title="Nuova conversazione"
           aria-label="Avvia nuova conversazione"
-          className="fixed bottom-6 right-4 z-40 w-14 h-14 rounded-full bg-purple-600 hover:bg-purple-700 active:bg-purple-800 text-white text-2xl flex items-center justify-center shadow-lg shadow-purple-600/30 transition-all duration-200 hover:scale-105 active:scale-95 md:hidden"
+          className="fixed bottom-6 right-4 z-40 w-14 h-14 rounded-full bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg flex items-center justify-center shadow-lg shadow-purple-600/30 transition-all duration-200 hover:brightness-110 hover:scale-105 active:scale-95 md:hidden"
           style={{ bottom: 'calc(1.5rem + env(safe-area-inset-bottom, 0px))' }}
         >
-          +
+          <Icon name="plus" className="w-6 h-6" />
         </button>
       )}
 
