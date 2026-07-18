@@ -4,6 +4,13 @@
 
 export const HEX64 = /^[0-9a-f]{64}$/i
 
+// Cap tecnico per SINGOLO blob (oltre alla quota per pubkey): protegge R2/Functions
+// da upload abnormi. NOTA PIATTAFORMA: Cloudflare limita il body delle Pages
+// Functions (~100 MB su Free/Pro/Business, 500 MB Enterprise); il tetto effettivo
+// è min(questo cap, limite del piano). Lo streaming su R2 evita il limite di
+// memoria del Worker (128 MB), non quello del body edge.
+export const MAX_BLOB_BYTES = 500 * 1024 * 1024 // 500 MiB
+
 const CORS: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, HEAD, PUT, DELETE, OPTIONS',

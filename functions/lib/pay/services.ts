@@ -54,7 +54,7 @@ const SERVICES: Record<Service, ServiceDef> = {
     id: 'blossom',
     graceSec: 7 * DAY,
     tiers: {
-      free:     { priceSat: 0,     durationSec: 30 * DAY, quota: { bytes: 100 * MB, retentionSec: 30 * DAY }, reminderDaysBefore: [] },
+      free:     { priceSat: 0,     durationSec: 30 * DAY, quota: { bytes: 20 * MB,  retentionSec: 30 * DAY }, reminderDaysBefore: [] },
       base:     { priceSat: 5000,  durationSec: YEAR,     quota: { bytes: 2 * GB },  reminderDaysBefore: [30, 7, 1] },
       plus:     { priceSat: 15000, durationSec: YEAR,     quota: { bytes: 10 * GB }, reminderDaysBefore: [30, 7, 1] },
       lifetime: { priceSat: 50000, durationSec: null,     quota: { bytes: 10 * GB }, reminderDaysBefore: [] },
