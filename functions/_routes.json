@@ -1,6 +1,6 @@
 {
   "version": 1,
   "description": "Le Pages Functions girano SOLO per questi path. Tutto il resto (SPA, asset statici) è servito staticamente senza invocare il runtime Functions. Includere /.well-known/nostr.json qui forza la PRECEDENZA della Function dinamica sull'eventuale file statico omonimo.",
-  "include": ["/.well-known/nostr.json", "/.well-known/lnurlp/*", "/api/nip05/*", "/api/lnurlp/*"],
+  "include": ["/.well-known/nostr.json", "/.well-known/lnurlp/*", "/api/nip05/*", "/api/lnurlp/*", "/api/cron"],
   "exclude": []
 }
