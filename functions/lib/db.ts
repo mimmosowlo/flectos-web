@@ -5,6 +5,11 @@ export interface Env {
   // Binding D1: configurato dal dashboard Pages (Settings → Bindings), nome "DB",
   // su Production E Preview (sono ambienti separati).
   DB: D1Database
+  // Binding R2 per i blob Blossom (Fase 1). I byte dei blob E2EE vivono qui;
+  // D1 tiene solo proprietà/quota. Come DB, va aggiunto anche dal dashboard Pages
+  // su Production E Preview. Opzionale nel tipo: gli endpoint Blossom rispondono
+  // 503 se assente (finché il bucket non è configurato).
+  BLOSSOM_BUCKET?: R2Bucket
   // Segreto del webhook Lightning (stub: il provider è ancora da scegliere, §11).
   LN_WEBHOOK_SECRET?: string
   // Segreto Bearer per /api/nip05/cron (manutenzione scadenze). Pages secret.
