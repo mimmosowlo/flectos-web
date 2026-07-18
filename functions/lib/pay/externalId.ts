@@ -16,25 +16,27 @@ const HEX64 = /^[0-9a-f]{64}$/i
 
 export type ParsedExternalId =
   | { service: 'nip05'; name: string; tier: Tier }
-  | { service: Service; pubkey: string; period: string }
+  | { service: Service; pubkey: string; tier: string }
 
 // Spec passata a buildExternalId: discriminata su `service`. 'nip05' è disgiunto
 // dai service pubkey-scoped, quindi l'union è type-safe senza overlap.
 export type ExternalIdSpec =
   | { service: 'nip05'; name: string; tier: Tier }
-  | { service: Service; pubkey: string; period: string }
+  | { service: Service; pubkey: string; tier: string }
 
 /**
  * Costruisce l'externalId. Genera SEMPRE il formato nuovo a 4 parti:
  *   nip05   -> flectos:nip05:<name>:<tier>
- *   service -> flectos:<service>:<pubkey>:<period>
- * Il legacy a 3 parti non si costruisce più (lo si legge soltanto, in parse).
+ *   service -> flectos:<service>:<pubkey>:<tier>
+ * Il 4° campo dei service è l'id del tier del registry (es. base_1m): settle lo
+ * usa per verificare il prezzo e calcolare paid_until. Il legacy a 3 parti non si
+ * costruisce più (lo si legge soltanto, in parse).
  */
 export function buildExternalId(spec: ExternalIdSpec): string {
   if (spec.service === 'nip05') {
     return `flectos:nip05:${spec.name}:${spec.tier}`
   }
-  return `flectos:${spec.service}:${spec.pubkey}:${spec.period}`
+  return `flectos:${spec.service}:${spec.pubkey}:${spec.tier}`
 }
 
 /**
@@ -44,7 +46,7 @@ export function buildExternalId(spec: ExternalIdSpec): string {
  *
  * - 3 parti `flectos:<name>:<tier>`  -> LEGACY nip05 (invoice in volo, ≤15 min).
  * - 4 parti `flectos:nip05:<name>:<tier>`       -> nip05.
- * - 4 parti `flectos:<service>:<pubkey>:<period>` -> service pubkey-scoped.
+ * - 4 parti `flectos:<service>:<pubkey>:<tier>` -> service pubkey-scoped.
  *
  * La lunghezza disambigua anche un eventuale nome NIP-05 uguale a un service
  * (es. "inbox"): il legacy è 3 parti, il nuovo 4 → nessuna collisione.
@@ -66,9 +68,9 @@ export function parseExternalId(externalId: string | null | undefined): ParsedEx
     }
     if (isService(disc)) {
       if (!HEX64.test(parts[2])) return null
-      const period = parts[3]
-      if (!period) return null
-      return { service: disc, pubkey: parts[2].toLowerCase(), period }
+      const tier = parts[3]
+      if (!tier) return null
+      return { service: disc, pubkey: parts[2].toLowerCase(), tier }
     }
     return null
   }

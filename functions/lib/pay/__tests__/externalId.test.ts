@@ -11,7 +11,7 @@ describe('buildExternalId', () => {
     expect(buildExternalId({ service: 'nip05', name: 'alice', tier: '1y' })).toBe('flectos:nip05:alice:1y')
   })
   it('service pubkey-scoped', () => {
-    expect(buildExternalId({ service: 'blossom', pubkey: PK, period: '1y' })).toBe(`flectos:blossom:${PK}:1y`)
+    expect(buildExternalId({ service: 'blossom', pubkey: PK, tier: 'base' })).toBe(`flectos:blossom:${PK}:base`)
   })
 })
 
@@ -34,25 +34,25 @@ describe('parseExternalId — nip05', () => {
 })
 
 describe('parseExternalId — service pubkey-scoped', () => {
-  it('blossom/inbox/push con pubkey hex64 e period', () => {
-    expect(parseExternalId(`flectos:blossom:${PK}:1y`)).toEqual({ service: 'blossom', pubkey: PK, period: '1y' })
-    expect(parseExternalId(`flectos:inbox:${PK}:base_1m`)).toEqual({ service: 'inbox', pubkey: PK, period: 'base_1m' })
-    expect(parseExternalId(`flectos:push:${PK}:1y`)).toEqual({ service: 'push', pubkey: PK, period: '1y' })
+  it('blossom/inbox/push con pubkey hex64 e tier', () => {
+    expect(parseExternalId(`flectos:blossom:${PK}:base`)).toEqual({ service: 'blossom', pubkey: PK, tier: 'base' })
+    expect(parseExternalId(`flectos:inbox:${PK}:base_1m`)).toEqual({ service: 'inbox', pubkey: PK, tier: 'base_1m' })
+    expect(parseExternalId(`flectos:push:${PK}:standalone`)).toEqual({ service: 'push', pubkey: PK, tier: 'standalone' })
   })
   it('pubkey normalizzata a lowercase', () => {
     const upper = 'A'.repeat(64)
-    expect(parseExternalId(`flectos:blossom:${upper}:1y`)).toEqual({ service: 'blossom', pubkey: PK, period: '1y' })
+    expect(parseExternalId(`flectos:blossom:${upper}:base`)).toEqual({ service: 'blossom', pubkey: PK, tier: 'base' })
   })
   it('pubkey non hex64 -> null', () => {
-    expect(parseExternalId('flectos:blossom:short:1y')).toBeNull()
-    expect(parseExternalId(`flectos:blossom:${'z'.repeat(64)}:1y`)).toBeNull()
+    expect(parseExternalId('flectos:blossom:short:base')).toBeNull()
+    expect(parseExternalId(`flectos:blossom:${'z'.repeat(64)}:base`)).toBeNull()
   })
-  it('period vuoto -> null', () => {
+  it('tier vuoto -> null', () => {
     expect(parseExternalId(`flectos:blossom:${PK}:`)).toBeNull()
   })
   it('service sconosciuto -> null', () => {
-    expect(parseExternalId(`flectos:backup:${PK}:1y`)).toBeNull()
-    expect(parseExternalId(`flectos:foo:${PK}:1y`)).toBeNull()
+    expect(parseExternalId(`flectos:backup:${PK}:base`)).toBeNull()
+    expect(parseExternalId(`flectos:foo:${PK}:base`)).toBeNull()
   })
 })
 
