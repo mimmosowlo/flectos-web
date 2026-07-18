@@ -20,25 +20,10 @@ export function priceForTier(tier: Tier): number {
   return TIER_PRICES_SAT[tier]
 }
 
-// externalId che leghiamo all'invoice: namespaced + nome + tier. Il nome è
-// [a-z0-9_-], il tier [a-z0-9], quindi lo split su ':' è non ambiguo.
-export function buildExternalId(name: string, tier: Tier): string {
-  return `flectos:${name}:${tier}`
-}
-
-export interface ParsedExternalId {
-  name: string
-  tier: Tier
-}
-
-export function parseExternalId(externalId: string | null | undefined): ParsedExternalId | null {
-  if (!externalId) return null
-  const parts = externalId.split(':')
-  if (parts.length !== 3 || parts[0] !== 'flectos') return null
-  const tier = parts[2]
-  if (tier !== '1y' && tier !== '5y' && tier !== 'lifetime') return null
-  return { name: parts[1], tier }
-}
+// La costruzione/parse dell'externalId vive ora in functions/lib/pay/externalId.ts
+// (formato uniforme flectos:<service>:...). Qui l'adapter resta "dumb" sul formato:
+// espone solo createInvoice/getIncomingPayment. Il pricing NIP-05 (sotto) resta
+// perché è specifico dei suoi tier e non passa dal registry pay/services.
 
 export interface CreatedInvoice {
   paymentHash: string

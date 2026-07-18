@@ -9,7 +9,8 @@
 import { getName, consumeAuthEvent, nowSec, type Env, type Tier } from '../../lib/db'
 import { normalizeName, validateName, isValidPubkeyHex } from '../../lib/names'
 import { verifyNip98 } from '../../lib/nip98'
-import { phoenixdConfigured, phoenixd, priceForTier, buildExternalId } from '../../lib/lightning'
+import { phoenixdConfigured, phoenixd, priceForTier } from '../../lib/lightning'
+import { buildExternalId } from '../../lib/pay/externalId'
 
 // TTL della prenotazione. ~15 min: andrà allineato alla scadenza dell'invoice
 // LNURL quando si sceglie il provider (nodo aperto §12).
@@ -121,7 +122,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
       const inv = await phoenixd(cfg).createInvoice({
         amountSat: priceForTier(tier),
         description: `Flectos NIP-05 ${name}@flectos.com (${tier})`,
-        externalId: buildExternalId(name, tier),
+        externalId: buildExternalId({ service: 'nip05', name, tier }),
         webhookUrl: `${origin}/api/nip05/ln-webhook`,
         expirySeconds: RESERVE_TTL_SEC,
       })

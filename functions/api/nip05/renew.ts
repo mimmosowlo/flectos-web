@@ -11,7 +11,8 @@ import { getName, consumeAuthEvent, nowSec, type Env, type Tier } from '../../li
 import { normalizeName } from '../../lib/names'
 import { verifyNip98 } from '../../lib/nip98'
 import { tierToExpiry } from '../../lib/lifecycle'
-import { phoenixdConfigured, phoenixd, priceForTier, buildExternalId } from '../../lib/lightning'
+import { phoenixdConfigured, phoenixd, priceForTier } from '../../lib/lightning'
+import { buildExternalId } from '../../lib/pay/externalId'
 
 const VALID_TIERS: ReadonlySet<string> = new Set<Tier>(['1y', '5y', 'lifetime'])
 
@@ -84,7 +85,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
       const inv = await phoenixd(cfg).createInvoice({
         amountSat: priceForTier(tier),
         description: `Flectos NIP-05 rinnovo ${name}@flectos.com (${tier})`,
-        externalId: buildExternalId(name, tier),
+        externalId: buildExternalId({ service: 'nip05', name, tier }),
         webhookUrl: `${origin}/api/nip05/ln-webhook`,
         expirySeconds: 15 * 60,
       })
