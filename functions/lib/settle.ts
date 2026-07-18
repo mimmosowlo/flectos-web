@@ -4,7 +4,8 @@
 
 import { getName } from './db'
 import { tierToExpiry } from './lifecycle'
-import { priceForTier, parseExternalId, type LightningProvider } from './lightning'
+import { priceForTier, type LightningProvider } from './lightning'
+import { parseExternalId } from './pay/externalId'
 
 export type SettleResult = 'activated' | 'renewed' | 'ignored' | 'not_paid' | 'unknown'
 
@@ -23,8 +24,10 @@ export async function settleByPaymentHash(
   const pay = await provider.getIncomingPayment(paymentHash)
   if (!pay || !pay.isPaid) return 'not_paid'
 
+  // parseExternalId ora è generico: accetta legacy 3-parti (invoice in volo) E
+  // il nuovo flectos:nip05:<name>:<tier>. Qui gestiamo solo i pagamenti NIP-05.
   const parsed = parseExternalId(pay.externalId)
-  if (!parsed) return 'unknown'
+  if (!parsed || parsed.service !== 'nip05') return 'unknown'
 
   const row = await getName(db, parsed.name)
   if (!row) return 'unknown'
