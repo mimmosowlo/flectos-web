@@ -14,6 +14,7 @@ import { settleByPaymentHash } from './settle'
 import { settleGeneric } from './pay/settle'
 import { sendDueReminders, type ReminderSummary } from './reminders'
 import { sendDueEntitlementReminders } from './pay/reminders'
+import { runBlobRetention, type BlobRetentionSummary } from './blossom/retention'
 
 function json(body: unknown, status: number): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -81,6 +82,14 @@ export async function handleCron(request: Request, env: Env): Promise<Response> 
   const names = await runMaintenance(env.DB, now)
   const entitlements = await runEntitlementMaintenance(env.DB, now)
 
+  // Retention/GC dei blob DOPO la maintenance (che imposta lo stato `expired`).
+  // Solo se il bucket è configurato; è l'unico step che cancella dati utente,
+  // e lo fa solo per entitlement blossom scaduti (7gg oltre paid_until).
+  let blobRetention: BlobRetentionSummary = { blobs_deleted: 0, objects_gc: 0 }
+  if (env.BLOSSOM_BUCKET) {
+    blobRetention = await runBlobRetention(env.DB, env.BLOSSOM_BUCKET, 100)
+  }
+
   // Reminder di scadenza (NIP-17). In try/catch: un problema di invio (relay,
   // chiave) non deve far fallire la manutenzione, che è il compito critico.
   let reminders: ReminderSummary = { reminders_checked: 0, reminders_sent: 0 }
@@ -90,10 +99,10 @@ export async function handleCron(request: Request, env: Env): Promise<Response> 
     entitlementReminders = await sendDueEntitlementReminders(env.DB, env, now)
   } catch (e) {
     return json(
-      { ok: true, now, reconciled, names, entitlements, reminders, entitlement_reminders: entitlementReminders, reminders_error: String(e) },
+      { ok: true, now, reconciled, names, entitlements, blob_retention: blobRetention, reminders, entitlement_reminders: entitlementReminders, reminders_error: String(e) },
       200,
     )
   }
 
-  return json({ ok: true, now, reconciled, names, entitlements, reminders, entitlement_reminders: entitlementReminders }, 200)
+  return json({ ok: true, now, reconciled, names, entitlements, blob_retention: blobRetention, reminders, entitlement_reminders: entitlementReminders }, 200)
 }
