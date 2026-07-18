@@ -24,6 +24,16 @@ database_name = "flectos-nip05"
 database_id = "REPLACE_WITH_D1_DATABASE_ID"
 migrations_dir = "migrations"
 
+# --- R2 (object storage per i blob Blossom, Fase 1) --------------------------
+# I byte dei blob E2EE vivono qui (una copia per SHA-256). D1 tiene solo
+# proprietà/quota (tabella `blobs`, migrations/0008_create_blobs.sql).
+# Come per D1, il binding va aggiunto anche dal DASHBOARD Pages (Settings →
+# Bindings → R2) su Production E Preview. Creazione del bucket:
+#   npx wrangler r2 bucket create flectos-blossom
+[[r2_buckets]]
+binding = "BLOSSOM_BUCKET"   # accessibile nelle Functions come env.BLOSSOM_BUCKET
+bucket_name = "flectos-blossom"
+
 # --- Variabili / segreti (placeholder, da impostare in dashboard o via secret) -
 # LN_WEBHOOK_SECRET  -> autenticità del webhook Lightning (stub per ora)
 # Il provider Lightning concreto è un nodo aperto (§11/§12): nessun binding
