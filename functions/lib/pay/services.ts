@@ -12,6 +12,9 @@
 
 export type Service = 'blossom' | 'inbox' | 'push'
 
+/** Tutti i service id, per iterazioni (es. maintenance per-service). */
+export const ALL_SERVICES: readonly Service[] = ['blossom', 'inbox', 'push']
+
 // Scadenza "a vita": 2100-01-01 UTC. Sentinel alto invece di NULL così il gating
 // resta un semplice confronto `paid_until >= now` (doc §10, D5).
 export const LIFETIME_SENTINEL = 4102444800
