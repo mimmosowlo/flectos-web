@@ -99,3 +99,65 @@ export async function checkEntitlement(
   const row = await getEntitlement(db, pubkey, service)
   return evaluateEntitlement(row, service, now)
 }
+
+// --- scritture (reserve/renew) ---------------------------------------------
+// Guardia a monte: gli endpoint verificano lo stato PRIMA di chiamare queste
+// (es. reserve rifiuta un entitlement già active/grace -> non lo si declassa qui).
+
+/**
+ * Prenota un tier a pagamento: crea/sovrascrive una riga `pending` con l'invoice
+ * in attesa. Il conflitto sulla PK avviene solo su righe pending/expired (le
+ * active/grace sono già escluse dall'endpoint) → ripuliamo i campi di scadenza.
+ */
+export async function reservePaidEntitlement(
+  db: D1Database,
+  args: { pubkey: string; service: Service; tier: string; invoiceId: string; reservedUntil: number; now: number },
+): Promise<void> {
+  await db
+    .prepare(
+      `INSERT INTO entitlements (pubkey_hex, service, tier, status, invoice_id, reserved_until, created_at, updated_at)
+       VALUES (?, ?, ?, 'pending', ?, ?, ?, ?)
+       ON CONFLICT(pubkey_hex, service) DO UPDATE SET
+         tier=excluded.tier, status='pending', invoice_id=excluded.invoice_id,
+         reserved_until=excluded.reserved_until, paid_until=NULL, grace_until=NULL,
+         payment_ref=NULL, reminded_stage=NULL, updated_at=excluded.updated_at`,
+    )
+    .bind(args.pubkey, args.service, args.tier, args.invoiceId, args.reservedUntil, args.now, args.now)
+    .run()
+}
+
+/**
+ * Concede direttamente un tier gratuito (priceSat 0): niente Lightning, riga
+ * `active` con paid_until già valorizzato (retention del free tier).
+ */
+export async function grantFreeEntitlement(
+  db: D1Database,
+  args: { pubkey: string; service: Service; tier: string; paidUntil: number; now: number },
+): Promise<void> {
+  await db
+    .prepare(
+      `INSERT INTO entitlements (pubkey_hex, service, tier, status, paid_until, created_at, updated_at)
+       VALUES (?, ?, ?, 'active', ?, ?, ?)
+       ON CONFLICT(pubkey_hex, service) DO UPDATE SET
+         tier=excluded.tier, status='active', paid_until=excluded.paid_until,
+         invoice_id=NULL, reserved_until=NULL, grace_until=NULL, payment_ref=NULL,
+         reminded_stage=NULL, updated_at=excluded.updated_at`,
+    )
+    .bind(args.pubkey, args.service, args.tier, args.paidUntil, args.now, args.now)
+    .run()
+}
+
+/**
+ * Attacca l'invoice di rinnovo a una riga esistente (active/grace) SENZA toccare
+ * status/paid_until: l'estensione la applica settle al pagamento. Il tier del
+ * rinnovo viaggia nell'externalId, non lo si scrive qui (come per NIP-05).
+ */
+export async function setEntitlementRenewalInvoice(
+  db: D1Database,
+  args: { pubkey: string; service: Service; invoiceId: string; now: number },
+): Promise<void> {
+  await db
+    .prepare('UPDATE entitlements SET invoice_id = ?, updated_at = ? WHERE pubkey_hex = ? AND service = ?')
+    .bind(args.invoiceId, args.now, args.pubkey, args.service)
+    .run()
+}
