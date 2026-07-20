@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Modal } from '../ui/Modal'
 import { Icon } from '../ui/Icon'
 import { RelayManager } from './RelayManager'
+import { BackupSection } from './BackupSection'
 import { useNotificationStore } from '../../store/notificationStore'
 import { useSettingsStore, DEFAULT_UPLOAD_SERVER, DEFAULT_BLOSSOM_SERVER } from '../../store/settingsStore'
 import { useNotifications } from '../../hooks/useNotifications'
@@ -248,6 +249,9 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
               </div>
             )}
           </div>
+
+          {/* Sezione Backup & Sync (Fase 2): backup cifrato client-side su Blossom */}
+          <BackupSection />
 
           {/* Sezione Privacy */}
           <div className="border-t border-gray-100 dark:border-amoled-border pt-5">
