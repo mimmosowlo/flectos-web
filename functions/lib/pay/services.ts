@@ -93,8 +93,8 @@ export function isService(x: unknown): x is Service {
 // --- Blossom: storage parametrico, prezzo LINEARE per GB ---------------------
 // Il prezzo è proporzionale ai GB (3GB = 1.5× il prezzo di 2GB). L'annuale = 10
 // mesi del mensile (2 mesi gratis). PROVVISORI, tarabili.
-export const BLOSSOM_SAT_PER_GB_MONTH = 500
-export const BLOSSOM_SAT_PER_GB_YEAR = 5000
+export const BLOSSOM_SAT_PER_GB_MONTH = 1000
+export const BLOSSOM_SAT_PER_GB_YEAR = 10000
 export const BLOSSOM_PRESETS_GB: readonly number[] = [1, 2, 5, 10]
 export const BLOSSOM_MAX_GB = 1000 // cap anti-abuso su GB personalizzati
 export type BlossomPeriod = '1m' | '1y'
