@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { Icon } from '../ui/Icon'
 import { useDriveStore } from '../../store/driveStore'
 import { driveAvailable, downloadFileBlob } from '../../lib/drive/driveService'
-import { listFolder, normFolder, type DriveEntry } from '../../lib/drive/manifest'
+import { listFolder, searchFiles, normFolder, type DriveEntry } from '../../lib/drive/manifest'
 import { useUpgradeStore } from '../../store/upgradeStore'
 
 function fmtBytes(n: number): string {
@@ -17,19 +17,31 @@ function fmtBytes(n: number): string {
 // manifest cifrato. Rotta /drive (HashRouter -> flectos.com/#/drive).
 export function DrivePage() {
   const navigate = useNavigate()
-  const { manifest, loaded, loading, folder, load, setFolder, uploadFiles, remove } = useDriveStore()
+  const { manifest, loaded, loading, folder, load, setFolder, uploadFiles, remove, rename } = useDriveStore()
   const [available] = useState(driveAvailable())
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState<string | null>(null)
   const [drag, setDrag] = useState(false)
+  const [query, setQuery] = useState('')
   const fileInput = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     if (available && !loaded) void load()
   }, [available, loaded, load])
 
-  const view = manifest ? listFolder(manifest, folder) : { files: [], subfolders: [] }
+  const searching = query.trim().length > 0
+  // In ricerca: risultati flat da tutte le cartelle. Altrimenti la cartella corrente.
+  const view = searching
+    ? { files: manifest ? searchFiles(manifest, query) : [], subfolders: [] as string[] }
+    : manifest
+    ? listFolder(manifest, folder)
+    : { files: [], subfolders: [] }
   const crumbs = folder === '/' ? [] : folder.split('/').filter(Boolean)
+
+  function doRename(entry: DriveEntry) {
+    const name = prompt('Nuovo nome', entry.name)?.trim()
+    if (name && name !== entry.name) void rename(entry, name)
+  }
 
   async function doUpload(files: File[]) {
     if (files.length === 0) return
@@ -87,15 +99,32 @@ export function DrivePage() {
         <input ref={fileInput} type="file" multiple className="hidden" onChange={(e) => { doUpload([...(e.target.files ?? [])]); e.target.value = '' }} />
       </div>
 
-      {/* breadcrumb */}
-      <div className="flex items-center gap-1 px-4 py-2 text-sm text-gray-500 dark:text-gray-400 shrink-0">
-        <button onClick={() => setFolder('/')} className="hover:text-gray-800 dark:hover:text-gray-200">Home</button>
-        {crumbs.map((c, i) => (
-          <span key={i} className="flex items-center gap-1">
-            <span className="text-gray-300 dark:text-gray-600">/</span>
-            <button onClick={() => setFolder('/' + crumbs.slice(0, i + 1).join('/'))} className="hover:text-gray-800 dark:hover:text-gray-200">{c}</button>
-          </span>
-        ))}
+      {/* breadcrumb + ricerca */}
+      <div className="flex items-center gap-2 px-4 py-2 shrink-0">
+        <div className="flex items-center gap-1 text-sm text-gray-500 dark:text-gray-400 min-w-0 flex-1">
+          {searching ? (
+            <span className="text-gray-400 dark:text-gray-600 truncate">Risultati per “{query.trim()}”</span>
+          ) : (
+            <>
+              <button onClick={() => setFolder('/')} className="hover:text-gray-800 dark:hover:text-gray-200">Home</button>
+              {crumbs.map((c, i) => (
+                <span key={i} className="flex items-center gap-1">
+                  <span className="text-gray-300 dark:text-gray-600">/</span>
+                  <button onClick={() => setFolder('/' + crumbs.slice(0, i + 1).join('/'))} className="hover:text-gray-800 dark:hover:text-gray-200 truncate">{c}</button>
+                </span>
+              ))}
+            </>
+          )}
+        </div>
+        <div className="relative shrink-0">
+          <Icon name="search" className="w-4 h-4 absolute left-2 top-1/2 -translate-y-1/2 text-gray-400" />
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Cerca file"
+            className="w-40 pl-7 pr-2 py-1.5 rounded-lg text-sm border border-gray-200 dark:border-amoled-border bg-transparent text-gray-800 dark:text-gray-200"
+          />
+        </div>
       </div>
 
       {note && <p className="px-4 pb-1 text-xs text-amber-600 dark:text-amber-400 shrink-0">{note}</p>}
@@ -139,8 +168,13 @@ export function DrivePage() {
                 </span>
                 <div className="flex-1 min-w-0">
                   <p className="text-sm text-gray-800 dark:text-gray-200 truncate">{f.name}</p>
-                  <p className="text-[11px] text-gray-400 dark:text-gray-600">{fmtBytes(f.size)}</p>
+                  <p className="text-[11px] text-gray-400 dark:text-gray-600 truncate">
+                    {fmtBytes(f.size)}{searching && f.folder !== '/' ? ` · ${f.folder}` : ''}
+                  </p>
                 </div>
+                <button onClick={() => doRename(f)} aria-label="Rinomina" className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-400 hover:bg-gray-100 dark:hover:bg-amoled-elevated hover:text-gray-700 dark:hover:text-gray-300">
+                  <Icon name="edit" className="w-4 h-4" />
+                </button>
                 <button onClick={() => doDownload(f)} aria-label="Scarica" className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-400 hover:bg-gray-100 dark:hover:bg-amoled-elevated hover:text-gray-700 dark:hover:text-gray-300">
                   <Icon name="download" className="w-4 h-4" />
                 </button>
