@@ -1,0 +1,232 @@
+import { useEffect, useRef, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { Icon } from '../ui/Icon'
+import { useDriveStore, MAX_FILE_BYTES } from '../../store/driveStore'
+import { driveAvailable, downloadFileBlob, streamFileToWritable } from '../../lib/drive/driveService'
+import { listFolder, searchFiles, normFolder, type DriveEntry } from '../../lib/drive/manifest'
+import { useUpgradeStore } from '../../store/upgradeStore'
+
+function fmtBytes(n: number): string {
+  if (n < 1024) return `${n} B`
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(0)} KB`
+  if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`
+  return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GB`
+}
+
+// Drive cifrato E2EE (Fase Drive): file arbitrari su Blossom, indicizzati dal
+// manifest cifrato. Rotta /drive (HashRouter -> flectos.com/#/drive).
+export function DrivePage() {
+  const navigate = useNavigate()
+  const { manifest, loaded, loading, folder, progress, load, setFolder, uploadFiles, remove, rename } = useDriveStore()
+  const [available] = useState(driveAvailable())
+  const [busy, setBusy] = useState(false)
+  const [note, setNote] = useState<string | null>(null)
+  const [drag, setDrag] = useState(false)
+  const [query, setQuery] = useState('')
+  const fileInput = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    if (available && !loaded) void load()
+  }, [available, loaded, load])
+
+  const searching = query.trim().length > 0
+  // In ricerca: risultati flat da tutte le cartelle. Altrimenti la cartella corrente.
+  const view = searching
+    ? { files: manifest ? searchFiles(manifest, query) : [], subfolders: [] as string[] }
+    : manifest
+    ? listFolder(manifest, folder)
+    : { files: [], subfolders: [] }
+  const crumbs = folder === '/' ? [] : folder.split('/').filter(Boolean)
+
+  function doRename(entry: DriveEntry) {
+    const name = prompt('Nuovo nome', entry.name)?.trim()
+    if (name && name !== entry.name) void rename(entry, name)
+  }
+
+  async function doUpload(files: File[]) {
+    if (files.length === 0) return
+    setBusy(true)
+    setNote(null)
+    const r = await uploadFiles(files)
+    const parts: string[] = []
+    if (r.uploaded) parts.push(`${r.uploaded} caricati`)
+    if (r.tooLarge.length) parts.push(`${r.tooLarge.length} troppo grandi (max ${Math.round(MAX_FILE_BYTES / 1024 / 1024 / 1024)} GB)`)
+    if (r.failed) parts.push(`${r.failed} falliti`)
+    if (r.quotaHit) parts.push('spazio esaurito')
+    setNote(parts.join(' · ') || null)
+    setBusy(false)
+  }
+
+  async function doDownload(entry: DriveEntry) {
+    // File System Access API: streaming su disco senza bufferizzare l'intero file
+    // (essenziale per i file da GB). Fallback: Blob + object URL sui browser senza API.
+    const picker = (window as unknown as { showSaveFilePicker?: (o: unknown) => Promise<FileSystemFileHandle> }).showSaveFilePicker
+    try {
+      if (picker) {
+        let handle: FileSystemFileHandle
+        try {
+          handle = await picker({ suggestedName: entry.name })
+        } catch {
+          return // l'utente ha annullato il selettore
+        }
+        const writable = await handle.createWritable()
+        await streamFileToWritable(entry, writable)
+        return
+      }
+      const blob = await downloadFileBlob(entry)
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = entry.name
+      a.click()
+      setTimeout(() => URL.revokeObjectURL(url), 4000)
+    } catch {
+      setNote(`Download di "${entry.name}" fallito.`)
+    }
+  }
+
+  return (
+    <div className="flex flex-col h-[100dvh] bg-gray-50 dark:bg-amoled-bg dark:text-gray-100">
+      {/* header */}
+      <div className="flex items-center gap-2 px-4 h-14 border-b border-gray-200 dark:border-amoled-border shrink-0">
+        <button onClick={() => navigate('/')} aria-label="Torna alle chat" className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-amoled-elevated">
+          <Icon name="back" className="w-5 h-5" />
+        </button>
+        <h1 className="font-semibold text-sm text-gray-900 dark:text-gray-100">File</h1>
+        <div className="flex-1" />
+        <button
+          onClick={() => {
+            const name = prompt('Nome della cartella')?.trim()
+            if (name) setFolder(`${folder === '/' ? '' : folder}/${name}`)
+          }}
+          className="px-3 py-1.5 rounded-lg text-sm border border-gray-200 dark:border-amoled-border text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-amoled-elevated"
+        >
+          Nuova cartella
+        </button>
+        <button
+          onClick={() => fileInput.current?.click()}
+          disabled={!available || busy}
+          className="px-3 py-1.5 rounded-lg text-sm font-medium bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg hover:brightness-110 disabled:opacity-60"
+        >
+          {busy ? 'Carico…' : 'Carica file'}
+        </button>
+        <input ref={fileInput} type="file" multiple className="hidden" onChange={(e) => { doUpload([...(e.target.files ?? [])]); e.target.value = '' }} />
+      </div>
+
+      {/* breadcrumb + ricerca */}
+      <div className="flex items-center gap-2 px-4 py-2 shrink-0">
+        <div className="flex items-center gap-1 text-sm text-gray-500 dark:text-gray-400 min-w-0 flex-1">
+          {searching ? (
+            <span className="text-gray-400 dark:text-gray-600 truncate">Risultati per “{query.trim()}”</span>
+          ) : (
+            <>
+              <button onClick={() => setFolder('/')} className="hover:text-gray-800 dark:hover:text-gray-200">Home</button>
+              {crumbs.map((c, i) => (
+                <span key={i} className="flex items-center gap-1">
+                  <span className="text-gray-300 dark:text-gray-600">/</span>
+                  <button onClick={() => setFolder('/' + crumbs.slice(0, i + 1).join('/'))} className="hover:text-gray-800 dark:hover:text-gray-200 truncate">{c}</button>
+                </span>
+              ))}
+            </>
+          )}
+        </div>
+        <div className="relative shrink-0">
+          <Icon name="search" className="w-4 h-4 absolute left-2 top-1/2 -translate-y-1/2 text-gray-400" />
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Cerca file"
+            className="w-40 pl-7 pr-2 py-1.5 rounded-lg text-sm border border-gray-200 dark:border-amoled-border bg-transparent text-gray-800 dark:text-gray-200"
+          />
+        </div>
+      </div>
+
+      {note && <p className="px-4 pb-1 text-xs text-amber-600 dark:text-amber-400 shrink-0">{note}</p>}
+
+      {progress && (
+        <div className="px-4 pb-2 shrink-0">
+          <div className="flex items-center justify-between text-[11px] text-gray-500 dark:text-gray-400 mb-1">
+            <span className="truncate">
+              Carico “{progress.name}”{progress.count > 1 ? ` (${progress.index}/${progress.count})` : ''}
+            </span>
+            <span className="font-mono shrink-0 ml-2">{Math.round((progress.done / progress.total) * 100)}%</span>
+          </div>
+          <div className="h-1.5 rounded-full bg-gray-200 dark:bg-amoled-muted overflow-hidden">
+            <div className="h-full bg-gradient-to-br from-primary-light to-purple-500 transition-all" style={{ width: `${(progress.done / progress.total) * 100}%` }} />
+          </div>
+        </div>
+      )}
+
+      {/* body */}
+      <div
+        onDragOver={(e) => { e.preventDefault(); setDrag(true) }}
+        onDragLeave={() => setDrag(false)}
+        onDrop={(e) => { e.preventDefault(); setDrag(false); doUpload([...e.dataTransfer.files]) }}
+        className={`flex-1 overflow-y-auto px-4 pb-6 ${drag ? 'bg-primary/5 dark:bg-purple-500/10' : ''}`}
+      >
+        {!available ? (
+          <div className="max-w-md mx-auto mt-16 text-center space-y-2">
+            <p className="text-sm text-gray-600 dark:text-gray-400">Drive non disponibile</p>
+            <p className="text-xs text-gray-400 dark:text-gray-600">Serve un login con nsec (chiave locale) per cifrare e sincronizzare i file.</p>
+          </div>
+        ) : loading && !loaded ? (
+          <div className="flex justify-center mt-16"><div className="w-6 h-6 border-2 border-purple-500 border-t-transparent rounded-full animate-spin" /></div>
+        ) : view.files.length === 0 && view.subfolders.length === 0 ? (
+          <div className="max-w-md mx-auto mt-16 text-center space-y-1">
+            <p className="text-sm text-gray-500 dark:text-gray-400">Cartella vuota</p>
+            <p className="text-xs text-gray-400 dark:text-gray-600">Trascina qui i file o usa “Carica file”. Sono cifrati sul tuo dispositivo.</p>
+          </div>
+        ) : (
+          <div className="max-w-2xl mx-auto divide-y divide-gray-100 dark:divide-amoled-border">
+            {view.subfolders.map((sf) => (
+              <button
+                key={sf}
+                onClick={() => setFolder(normFolder(`${folder === '/' ? '' : folder}/${sf}`))}
+                className="w-full flex items-center gap-3 py-2.5 text-left hover:bg-gray-100 dark:hover:bg-amoled-elevated rounded-lg px-2"
+              >
+                <span className="w-8 h-8 rounded-lg bg-primary/10 dark:bg-purple-500/10 text-primary dark:text-purple-300 flex items-center justify-center text-xs font-bold">/</span>
+                <span className="flex-1 text-sm text-gray-800 dark:text-gray-200 truncate">{sf}</span>
+                <Icon name="chevronDown" className="w-4 h-4 -rotate-90 text-gray-300 dark:text-gray-600" />
+              </button>
+            ))}
+            {view.files.map((f) => (
+              <div key={f.id} className="flex items-center gap-3 py-2.5 px-2 group">
+                <span className="w-8 h-8 rounded-lg bg-gray-100 dark:bg-amoled-elevated text-gray-400 flex items-center justify-center">
+                  <Icon name={f.mime.startsWith('image/') ? 'image' : f.mime.startsWith('video/') ? 'video' : f.mime.startsWith('audio/') ? 'music' : 'clip'} className="w-4 h-4" />
+                </span>
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm text-gray-800 dark:text-gray-200 truncate">{f.name}</p>
+                  <p className="text-[11px] text-gray-400 dark:text-gray-600 truncate">
+                    {fmtBytes(f.size)}{searching && f.folder !== '/' ? ` · ${f.folder}` : ''}
+                  </p>
+                </div>
+                <button onClick={() => doRename(f)} aria-label="Rinomina" className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-400 hover:bg-gray-100 dark:hover:bg-amoled-elevated hover:text-gray-700 dark:hover:text-gray-300">
+                  <Icon name="edit" className="w-4 h-4" />
+                </button>
+                <button onClick={() => doDownload(f)} aria-label="Scarica" className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-400 hover:bg-gray-100 dark:hover:bg-amoled-elevated hover:text-gray-700 dark:hover:text-gray-300">
+                  <Icon name="download" className="w-4 h-4" />
+                </button>
+                <button
+                  onClick={() => { if (confirm(`Eliminare “${f.name}”?`)) void remove(f) }}
+                  aria-label="Elimina"
+                  className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-400 hover:bg-red-500/10 hover:text-red-500"
+                >
+                  <Icon name="trash" className="w-4 h-4" />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* footer: spazio */}
+      {available && (
+        <div className="px-4 py-2 border-t border-gray-100 dark:border-amoled-border shrink-0 text-center">
+          <button onClick={() => useUpgradeStore.getState().show()} className="text-xs text-primary dark:text-purple-300 hover:underline">
+            Aumenta lo spazio
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}

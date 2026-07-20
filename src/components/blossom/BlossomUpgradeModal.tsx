@@ -95,11 +95,18 @@ export function BlossomUpgradeModal({ onClose, onActivated }: Props) {
           throw e
         }
       }
-      if (res.status === 'active') {
-        setActivated(true)
+      // ATTENZIONE all'ordine. Su renew (upgrade da un tier già attivo, es. free)
+      // la risposta ha status: 'active' (lo stato CORRENTE) MA richiede comunque il
+      // pagamento: NON è un'attivazione. Regola: se esiste un oggetto `payment` il
+      // pagamento è atteso; solo status active SENZA payment = grant gratuito.
+      if (res.payment?.bolt11) {
+        setFlow({ res, tier }) // invoice reale → QR + polling (attivazione dal settle)
+      } else if (res.payment) {
+        // payment presente ma senza bolt11 = stub: Lightning non configurato.
+        setError('Lightning non configurato su questo ambiente (risposta stub): imposta PHOENIXD_URL e PHOENIXD_PASSWORD sulla preview e ridispiega.')
+      } else if (res.status === 'active') {
+        setActivated(true) // nessun pagamento richiesto (grant gratuito)
         onActivated?.()
-      } else if (res.payment?.bolt11) {
-        setFlow({ res, tier })
       } else {
         setError('Pagamento non disponibile al momento. Riprova tra poco.')
       }
@@ -212,7 +219,7 @@ export function BlossomUpgradeModal({ onClose, onActivated }: Props) {
             {error && <p className="text-xs text-red-500 dark:text-red-400">{error}</p>}
 
             <button
-              onClick={buy}
+              onClick={() => void buy()}
               disabled={!gbValid || busy}
               className="w-full py-2.5 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium hover:brightness-110 transition disabled:opacity-60"
             >

@@ -3,40 +3,62 @@ import { Icon } from '../ui/Icon'
 import { useAuthStore } from '../../store/authStore'
 import { useUpgradeStore } from '../../store/upgradeStore'
 import { fetchStorageUsage, type StorageUsage } from '../../lib/nostr/entitlementClient'
+import { fetchBackupPointer } from '../../lib/backup/pointer'
+import { fetchManifest } from '../../lib/drive/driveService'
+import { totalBytes } from '../../lib/drive/manifest'
 
-// Sezione "Spazio" delle Impostazioni: lo storage Blossom come risorsa di primo
-// piano (media + backup). Barra utilizzo + piano + CTA acquisto. Fonte: /api/blossom/usage.
+// Sezione "Spazio": lo storage Blossom come risorsa di primo piano (media +
+// backup + drive). Barra utilizzo con RIPARTIZIONE (Drive/Backup/Altro) + piano
+// + acquisto. Total da /api/blossom/usage; Drive dal manifest, Backup dal puntatore.
 
 function fmtBytes(n: number): string {
-  if (n < 1024 * 1024) return `${Math.max(0, Math.round(n / 1024))} KB`
+  if (n < 1024) return `${n} B`
+  if (n < 1024 * 1024) return `${Math.max(1, Math.round(n / 1024))} KB`
   if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(n < 10 * 1024 * 1024 ? 1 : 0)} MB`
   return `${(n / (1024 * 1024 * 1024)).toFixed(1)} GB`
 }
 
-// tier -> etichetta piano leggibile.
 function planLabel(tier: string): string {
   if (tier === 'free') return 'Piano gratuito'
   const m = /^(\d+)gb_(1m|1y)$/.exec(tier)
-  if (m) return `${m[1]} GB · ${m[2] === '1y' ? 'annuale' : 'mensile'}`
-  return tier
+  return m ? `${m[1]} GB · ${m[2] === '1y' ? 'annuale' : 'mensile'}` : tier
+}
+
+interface Breakdown {
+  drive: number
+  backup: number
+  other: number
 }
 
 export function StorageSection() {
   const { loginMethod, publicKey } = useAuthStore()
   const [usage, setUsage] = useState<StorageUsage | null>(null)
+  const [bd, setBd] = useState<Breakdown | null>(null)
   const [err, setErr] = useState(false)
 
   function load() {
     setErr(false)
-    fetchStorageUsage(loginMethod).then(setUsage).catch(() => setErr(true))
+    Promise.all([
+      fetchStorageUsage(loginMethod),
+      fetchBackupPointer(publicKey, loginMethod).catch(() => null),
+      fetchManifest().catch(() => null),
+    ])
+      .then(([u, bp, dm]) => {
+        setUsage(u)
+        const backup = bp?.size ?? 0
+        const drive = dm ? totalBytes(dm.manifest) : 0
+        setBd({ drive, backup, other: Math.max(0, u.usedBytes - backup - drive) })
+      })
+      .catch(() => setErr(true))
   }
   useEffect(() => {
     if (publicKey) load()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [publicKey])
 
-  const pct = usage && usage.quotaBytes > 0 ? Math.min(100, Math.round((usage.usedBytes / usage.quotaBytes) * 100)) : 0
-  const near = pct >= 80
+  const quota = usage?.quotaBytes ?? 1
+  const w = (n: number) => `${Math.min(100, (n / quota) * 100)}%`
+  const near = usage ? usage.usedBytes / quota >= 0.8 : false
 
   return (
     <div className="border-t border-gray-100 dark:border-amoled-border pt-5">
@@ -49,26 +71,29 @@ export function StorageSection() {
 
       {err ? (
         <p className="text-xs text-gray-400 dark:text-gray-600">Impossibile leggere l’uso dello spazio.</p>
-      ) : !usage ? (
+      ) : !usage || !bd ? (
         <div className="flex justify-center py-4"><div className="w-5 h-5 border-2 border-purple-500 border-t-transparent rounded-full animate-spin" /></div>
       ) : (
         <div className="space-y-3">
           <div className="bg-gray-50 dark:bg-amoled-elevated rounded-xl p-3">
             <div className="flex items-center justify-between text-sm mb-1.5">
               <span className="text-gray-700 dark:text-gray-300">{planLabel(usage.tier)}</span>
-              <span className="text-gray-500 dark:text-gray-500 font-mono text-xs">
+              <span className={`font-mono text-xs ${near ? 'text-amber-500' : 'text-gray-500 dark:text-gray-500'}`}>
                 {fmtBytes(usage.usedBytes)} / {fmtBytes(usage.quotaBytes)}
               </span>
             </div>
-            <div className="h-1.5 rounded-full bg-gray-200 dark:bg-amoled-muted overflow-hidden">
-              <div
-                className={`h-full rounded-full ${near ? 'bg-amber-500' : 'bg-gradient-to-br from-primary-light to-purple-500'}`}
-                style={{ width: `${pct}%` }}
-              />
+            {/* barra ripartita */}
+            <div className="h-2 rounded-full bg-gray-200 dark:bg-amoled-muted overflow-hidden flex">
+              <div style={{ width: w(bd.drive) }} className="bg-gradient-to-br from-primary-light to-purple-500" />
+              <div style={{ width: w(bd.backup) }} className="bg-sky-500" />
+              <div style={{ width: w(bd.other) }} className="bg-gray-400 dark:bg-gray-500" />
             </div>
-            <p className="text-[11px] text-gray-400 dark:text-gray-600 mt-2">
-              Spazio cifrato condiviso da allegati e backup. Il server vede solo dati illeggibili.
-            </p>
+            {/* legenda */}
+            <div className="flex flex-wrap gap-x-4 gap-y-1 mt-2 text-[11px] text-gray-500 dark:text-gray-500">
+              <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-gradient-to-br from-primary-light to-purple-500" /> Drive {fmtBytes(bd.drive)}</span>
+              <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-sky-500" /> Backup {fmtBytes(bd.backup)}</span>
+              <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-gray-400 dark:bg-gray-500" /> Media/altro {fmtBytes(bd.other)}</span>
+            </div>
           </div>
 
           <button
