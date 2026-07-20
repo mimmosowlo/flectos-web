@@ -98,6 +98,22 @@ export async function reserveEntitlement(params: {
   )
 }
 
+/**
+ * Rinnova/estende un entitlement attivo o in grace — anche cambiando tier
+ * (upgrade free->pagante). Usato quando reserve dà 409 already_active.
+ */
+export async function renewEntitlement(params: {
+  service: string
+  tier: string
+  loginMethod: LoginMethod
+}): Promise<ReserveEntitlementResult> {
+  return signedPost<ReserveEntitlementResult>(
+    '/api/entitlement/renew',
+    { service: params.service, tier: params.tier },
+    params.loginMethod,
+  )
+}
+
 /** Stato dell'entitlement della pubkey firmante (per il polling post-pagamento). */
 export async function getEntitlementStatus(params: {
   service: string
