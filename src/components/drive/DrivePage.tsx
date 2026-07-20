@@ -53,6 +53,7 @@ export function DrivePage() {
     if (r.tooLarge.length) parts.push(`${r.tooLarge.length} troppo grandi (max ${Math.round(MAX_FILE_BYTES / 1024 / 1024 / 1024)} GB)`)
     if (r.failed) parts.push(`${r.failed} falliti`)
     if (r.quotaHit) parts.push('spazio esaurito')
+    if (r.error) parts.push(`— ${r.error}`)
     setNote(parts.join(' · ') || null)
     setBusy(false)
   }
