@@ -1,0 +1,22 @@
+// GET /api/entitlement/tiers?service=blossom — catalogo pubblico dei tier
+// (prezzi/durate/quota) per la UI di acquisto. Pubblico: i prezzi non sono
+// segreti e il client li mostra prima di riservare. Fonte unica: il registry
+// pay/services.ts (niente prezzi duplicati lato client).
+
+import type { Env } from '../../lib/db'
+import { isService, listTiers } from '../../lib/pay/services'
+
+function json(body: unknown, status: number): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=300' },
+  })
+}
+
+export const onRequestGet: PagesFunction<Env> = async ({ request }) => {
+  const service = new URL(request.url).searchParams.get('service')
+  if (!isService(service)) {
+    return json({ error: 'bad_service', message: 'Service non valido (atteso blossom | inbox | push).' }, 422)
+  }
+  return json({ service, tiers: listTiers(service) }, 200)
+}

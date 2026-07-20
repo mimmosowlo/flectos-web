@@ -3,7 +3,7 @@
 // così una modifica ai numeri non rompe silenziosamente il calcolo di paid_until.
 import { describe, it, expect } from 'vitest'
 import {
-  LIFETIME_SENTINEL, isService, getTierDef, priceForTier, tierToPaidUntil,
+  LIFETIME_SENTINEL, isService, getTierDef, priceForTier, tierToPaidUntil, listTiers,
 } from '../services'
 
 describe('isService', () => {
@@ -49,6 +49,22 @@ describe('tierToPaidUntil', () => {
   })
   it('tier sconosciuto -> null', () => {
     expect(tierToPaidUntil('inbox', 'nope', NOW)).toBeNull()
+  })
+})
+
+describe('listTiers (catalogo pubblico)', () => {
+  it('blossom: espone id/prezzo/quota, senza campi interni', () => {
+    const tiers = listTiers('blossom')
+    const base = tiers.find((t) => t.id === 'base')
+    expect(base).toBeTruthy()
+    expect(base!.priceSat).toBe(5000)
+    expect(base!.quota?.bytes).toBe(2 * 1024 * 1024 * 1024)
+    // niente reminderDaysBefore nel catalogo pubblico
+    expect((base as unknown as Record<string, unknown>).reminderDaysBefore).toBeUndefined()
+  })
+  it('include free e lifetime', () => {
+    const ids = listTiers('blossom').map((t) => t.id)
+    expect(ids).toEqual(expect.arrayContaining(['free', 'base', 'plus', 'lifetime']))
   })
 })
 
