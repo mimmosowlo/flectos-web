@@ -5,7 +5,7 @@ import { useBackupStore } from '../../store/backupStore'
 import { isRemoteLogin } from '../../lib/nostr/remoteSigner'
 import { getDbKey } from '../../lib/crypto/keys'
 import { doBackup, doRestore } from '../../lib/backup/backupService'
-import { BlossomUpgradeModal } from '../blossom/BlossomUpgradeModal'
+import { useUpgradeStore } from '../../store/upgradeStore'
 
 // Sezione "Backup & Sync" delle Impostazioni (Fase 2). Backup cifrato client-side
 // su Blossom + puntatore NIP-78. Gate ai login seed-derived: con signer esterno la
@@ -36,7 +36,6 @@ export function BackupSection() {
   const [busy, setBusy] = useState<null | 'backup' | 'restore'>(null)
   const [note, setNote] = useState<Note | null>(null)
   const [quotaFull, setQuotaFull] = useState(false)
-  const [showUpgrade, setShowUpgrade] = useState(false)
 
   const available = !isRemoteLogin(loginMethod) && getDbKey() !== null
 
@@ -137,22 +136,11 @@ export function BackupSection() {
 
           {quotaFull && (
             <button
-              onClick={() => setShowUpgrade(true)}
+              onClick={() => useUpgradeStore.getState().show(() => { setQuotaFull(false); void onBackup() })}
               className="w-full py-2 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium hover:brightness-110 transition"
             >
               Aumenta lo spazio
             </button>
-          )}
-
-          {showUpgrade && (
-            <BlossomUpgradeModal
-              onClose={() => setShowUpgrade(false)}
-              onActivated={() => {
-                setShowUpgrade(false)
-                setQuotaFull(false)
-                void onBackup() // riprova il backup con la nuova quota
-              }}
-            />
           )}
 
           <label className="flex items-center justify-between cursor-pointer select-none gap-4 pt-1">
@@ -173,14 +161,6 @@ export function BackupSection() {
           <p className="text-[11px] text-gray-400 dark:text-gray-600 leading-relaxed">
             Il backup è cifrato sul tuo dispositivo: il server vede solo dati illeggibili. Per ripristinarlo su un altro device usa la <b>stessa chiave</b> (stesso nsec).
           </p>
-
-          {/* Accesso proattivo all'acquisto spazio (non solo dal 402). */}
-          <button
-            onClick={() => setShowUpgrade(true)}
-            className="text-xs text-primary dark:text-purple-300 hover:underline"
-          >
-            Serve più spazio? Aumenta lo spazio →
-          </button>
         </div>
       )}
     </div>

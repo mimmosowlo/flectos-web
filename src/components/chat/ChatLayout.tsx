@@ -27,6 +27,7 @@ import {
 } from '../../lib/db/database'
 import { showMessageNotification, shortPubkey } from '../../lib/notifications/notificationManager'
 import { useAutoBackup } from '../../hooks/useAutoBackup'
+import { GlobalUpgradeModal } from '../blossom/GlobalUpgradeModal'
 import { ConversationList } from './ConversationList'
 import { ChatWindow } from './ChatWindow'
 import { GroupChatWindow } from './GroupChatWindow'
@@ -1231,6 +1232,8 @@ export function ChatLayout() {
       {showSettings && (
         <SettingsPanel onClose={() => setShowSettings(false)} />
       )}
+      {/* Modale acquisto spazio: unico mount, apribile da backup/media/sezione Spazio */}
+      <GlobalUpgradeModal />
     </div>
   )
 }
