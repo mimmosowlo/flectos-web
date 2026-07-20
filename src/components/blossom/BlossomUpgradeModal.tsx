@@ -95,15 +95,18 @@ export function BlossomUpgradeModal({ onClose, onActivated }: Props) {
           throw e
         }
       }
-      if (res.status === 'active') {
-        setActivated(true)
-        onActivated?.()
-      } else if (res.payment?.bolt11) {
-        setFlow({ res, tier })
-      } else if (res.payment?.provider === 'stub') {
-        // Lightning non configurato sul deployment: reserve/renew ripiegano su uno
-        // stub senza bolt11. Serve PHOENIXD_URL + PHOENIXD_PASSWORD sull'ambiente.
+      // ATTENZIONE all'ordine. Su renew (upgrade da un tier già attivo, es. free)
+      // la risposta ha status: 'active' (lo stato CORRENTE) MA richiede comunque il
+      // pagamento: NON è un'attivazione. Regola: se esiste un oggetto `payment` il
+      // pagamento è atteso; solo status active SENZA payment = grant gratuito.
+      if (res.payment?.bolt11) {
+        setFlow({ res, tier }) // invoice reale → QR + polling (attivazione dal settle)
+      } else if (res.payment) {
+        // payment presente ma senza bolt11 = stub: Lightning non configurato.
         setError('Lightning non configurato su questo ambiente (risposta stub): imposta PHOENIXD_URL e PHOENIXD_PASSWORD sulla preview e ridispiega.')
+      } else if (res.status === 'active') {
+        setActivated(true) // nessun pagamento richiesto (grant gratuito)
+        onActivated?.()
       } else {
         setError('Pagamento non disponibile al momento. Riprova tra poco.')
       }
