@@ -3,6 +3,7 @@ import { Modal } from '../ui/Modal'
 import { Icon } from '../ui/Icon'
 import { RelayManager } from './RelayManager'
 import { BackupSection } from './BackupSection'
+import { PushToggle } from './PushToggle'
 import { useNotificationStore } from '../../store/notificationStore'
 import { useSettingsStore, DEFAULT_UPLOAD_SERVER, DEFAULT_BLOSSOM_SERVER } from '../../store/settingsStore'
 import { useNotifications } from '../../hooks/useNotifications'
@@ -248,6 +249,7 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
                 )}
               </div>
             )}
+            <PushToggle />
           </div>
 
           {/* Sezione Backup & Sync (Fase 2): backup cifrato client-side su Blossom */}
