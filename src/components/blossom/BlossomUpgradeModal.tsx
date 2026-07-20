@@ -4,73 +4,71 @@ import { Modal } from '../ui/Modal'
 import { Icon } from '../ui/Icon'
 import { useAuthStore } from '../../store/authStore'
 import {
-  fetchTiers,
+  fetchCatalog,
   reserveEntitlement,
   renewEntitlement,
   getEntitlementStatus,
-  type TierCatalogEntry,
+  type BlossomPricing,
   type ReserveEntitlementResult,
 } from '../../lib/nostr/entitlementClient'
 
-// Modale di acquisto tier Blossom (upsell 402). Riusa il pattern NIP-05:
-// scelta tier -> reserve (o renew se già free attivo -> upgrade) -> invoice QR ->
-// polling status fino ad `active`. I prezzi vengono dal catalogo pubblico.
+// Modale di acquisto storage Blossom (upsell). Storage PARAMETRICO: l'utente
+// sceglie durata (mensile/annuale) e GB (preset o personalizzato), prezzo lineare
+// calcolato lato client dalle tariffe. Poi: reserve/renew -> invoice QR -> polling.
 
 interface Props {
   service?: string
   onClose: () => void
-  onActivated?: () => void // es. ritenta il backup dopo l'upgrade
+  onActivated?: () => void
 }
 
-function fmtSats(n?: number): string {
-  return n != null ? `${n.toLocaleString('it-IT')} sat` : ''
-}
-function fmtQuota(bytes?: number): string {
-  if (bytes == null) return ''
-  if (bytes >= 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024 * 1024)).toFixed(0)} GB`
-  return `${(bytes / (1024 * 1024)).toFixed(0)} MB`
-}
-function fmtDuration(sec: number | null): string {
-  if (sec == null) return 'a vita'
-  const days = Math.round(sec / 86400)
-  if (days >= 360) return `${Math.round(days / 365)} anno${days >= 700 ? 'i' : ''}`
-  if (days >= 28) return `${Math.round(days / 30)} mesi`
-  return `${days} giorni`
+type Period = '1y' | '1m'
+
+function fmtSats(n: number): string {
+  return `${n.toLocaleString('it-IT')} sat`
 }
 
-export function BlossomUpgradeModal({ service = 'blossom', onClose, onActivated }: Props) {
+export function BlossomUpgradeModal({ onClose, onActivated }: Props) {
   const { loginMethod } = useAuthStore()
-  const [tiers, setTiers] = useState<TierCatalogEntry[] | null>(null)
+  const [pricing, setPricing] = useState<BlossomPricing | null>(null)
+  const [loadErr, setLoadErr] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [busyTier, setBusyTier] = useState<string | null>(null)
-  const [flow, setFlow] = useState<{ tier: string; res: ReserveEntitlementResult } | null>(null)
+
+  const [period, setPeriod] = useState<Period>('1y')
+  const [gb, setGb] = useState(2)
+
+  const [busy, setBusy] = useState(false)
+  const [flow, setFlow] = useState<{ res: ReserveEntitlementResult; tier: string } | null>(null)
   const [qr, setQr] = useState<string | null>(null)
   const [activated, setActivated] = useState(false)
   const [copied, setCopied] = useState(false)
 
-  // Carica il catalogo (esclude il tier free: non si acquista).
   useEffect(() => {
-    fetchTiers(service)
-      .then((all) => setTiers(all.filter((t) => t.priceSat > 0)))
-      .catch(() => setError('Impossibile caricare i piani. Riprova.'))
-  }, [service])
+    fetchCatalog('blossom')
+      .then(({ pricing }) => (pricing ? setPricing(pricing) : setLoadErr(true)))
+      .catch(() => setLoadErr(true))
+  }, [])
+
+  const rate = pricing ? (period === '1y' ? pricing.satPerGbYear : pricing.satPerGbMonth) : 0
+  const price = rate * gb
+  const gbValid = pricing != null && Number.isInteger(gb) && gb >= 1 && gb <= pricing.maxGb
 
   const bolt11 = flow?.res.payment?.bolt11 ?? null
 
-  // Dopo reserve/renew con invoice reale: QR + polling dello stato.
+  // Dopo reserve/renew con invoice reale: QR + polling.
   useEffect(() => {
     if (!flow || !bolt11 || activated) return
     QRCode.toDataURL(bolt11.toUpperCase(), { margin: 1, width: 240 }).then(setQr).catch(() => setQr(null))
     let stop = false
     const poll = async () => {
       try {
-        const s = await getEntitlementStatus({ service, loginMethod })
+        const s = await getEntitlementStatus({ service: 'blossom', loginMethod })
         if (!stop && s.active && s.tier === flow.tier) {
           setActivated(true)
           onActivated?.()
         }
       } catch {
-        /* riprova al giro dopo */
+        /* riprova */
       }
     }
     const id = setInterval(poll, 3000)
@@ -79,38 +77,49 @@ export function BlossomUpgradeModal({ service = 'blossom', onClose, onActivated 
       stop = true
       clearInterval(id)
     }
-  }, [flow, bolt11, activated, service, loginMethod, onActivated])
+  }, [flow, bolt11, activated, loginMethod, onActivated])
 
-  async function choose(tier: string) {
-    setBusyTier(tier)
+  async function buy() {
+    if (!gbValid) return
+    const tier = `${gb}gb_${period}`
+    setBusy(true)
     setError(null)
     try {
       let res: ReserveEntitlementResult
       try {
-        res = await reserveEntitlement({ service, tier, loginMethod })
+        res = await reserveEntitlement({ service: 'blossom', tier, loginMethod })
       } catch (e) {
-        // Già attivo (es. free lazy) -> upgrade via renew.
         if ((e as { status?: number }).status === 409) {
-          res = await renewEntitlement({ service, tier, loginMethod })
+          res = await renewEntitlement({ service: 'blossom', tier, loginMethod }) // upgrade free/attivo
         } else {
           throw e
         }
       }
       if (res.status === 'active') {
-        // Improbabile per un tier a pagamento, ma gestito: attivato subito.
         setActivated(true)
         onActivated?.()
       } else if (res.payment?.bolt11) {
-        setFlow({ tier, res })
+        setFlow({ res, tier })
       } else {
         setError('Pagamento non disponibile al momento. Riprova tra poco.')
       }
     } catch {
       setError('Operazione non riuscita. Riprova tra poco.')
     } finally {
-      setBusyTier(null)
+      setBusy(false)
     }
   }
+
+  const pill = (active: boolean) =>
+    `flex-1 py-1.5 rounded-lg text-sm font-medium transition-colors ${
+      active ? 'bg-white dark:bg-amoled-bg shadow text-gray-900 dark:text-gray-100' : 'text-gray-500 dark:text-gray-400'
+    }`
+  const chip = (active: boolean) =>
+    `px-3 py-1.5 rounded-lg text-sm font-medium border transition-colors ${
+      active
+        ? 'border-primary/60 dark:border-purple-500/60 bg-primary/5 dark:bg-purple-500/10 text-primary dark:text-purple-300'
+        : 'border-gray-200 dark:border-amoled-border text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-amoled-elevated'
+    }`
 
   return (
     <Modal onClose={onClose} title="Aumenta lo spazio" maxWidth="max-w-md">
@@ -121,13 +130,13 @@ export function BlossomUpgradeModal({ service = 'blossom', onClose, onActivated 
               <Icon name="check" className="w-7 h-7" />
             </div>
             <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-100">Spazio attivato!</h2>
-            <p className="text-sm text-gray-500 dark:text-gray-400">Ora puoi completare il backup.</p>
+            <p className="text-sm text-gray-500 dark:text-gray-400">Ora hai {gb} GB di spazio cifrato.</p>
             <button onClick={onClose} className="w-full py-2.5 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium">Fatto</button>
           </div>
         ) : flow && bolt11 ? (
           <div className="space-y-3">
             <p className="text-sm text-gray-500 dark:text-gray-400 text-center">
-              Paga questa invoice Lightning{flow.res.payment?.amount_sat ? ` (${fmtSats(flow.res.payment.amount_sat)})` : ''} per attivare il piano.
+              Paga questa invoice Lightning{flow.res.payment?.amount_sat ? ` (${fmtSats(flow.res.payment.amount_sat)})` : ''} per attivare {gb} GB.
             </p>
             {qr && (
               <a href={`lightning:${bolt11}`} aria-label="Apri nel wallet Lightning" className="block w-fit mx-auto rounded-lg">
@@ -147,36 +156,68 @@ export function BlossomUpgradeModal({ service = 'blossom', onClose, onActivated 
               <span>In attesa del pagamento…</span>
             </div>
           </div>
+        ) : loadErr ? (
+          <p className="text-sm text-gray-500 dark:text-gray-400">Acquisto spazio non disponibile al momento.</p>
+        ) : !pricing ? (
+          <div className="flex justify-center py-8"><div className="w-6 h-6 border-2 border-purple-500 border-t-transparent rounded-full animate-spin" /></div>
         ) : (
           <>
-            <p className="text-sm text-gray-500 dark:text-gray-400">Scegli quanto spazio cifrato vuoi su Flectos. Paghi in Lightning, senza account.</p>
-            {error && <p className="text-xs text-red-500 dark:text-red-400">{error}</p>}
-            {tiers === null ? (
-              <div className="flex justify-center py-6"><div className="w-6 h-6 border-2 border-purple-500 border-t-transparent rounded-full animate-spin" /></div>
-            ) : (
-              <div className="space-y-2">
-                {tiers.map((t) => (
-                  <button
-                    key={t.id}
-                    onClick={() => choose(t.id)}
-                    disabled={busyTier !== null}
-                    className="w-full flex items-center justify-between gap-3 p-3 rounded-xl border border-gray-200 dark:border-amoled-border hover:border-primary/50 dark:hover:border-purple-500/50 hover:bg-gray-50 dark:hover:bg-amoled-elevated transition-colors disabled:opacity-60 text-left"
-                  >
-                    <div className="min-w-0">
-                      <p className="text-sm font-medium text-gray-800 dark:text-gray-200">
-                        {fmtQuota(t.quota?.bytes)} <span className="text-gray-400 dark:text-gray-600 font-normal">· {fmtDuration(t.durationSec)}</span>
-                      </p>
-                    </div>
-                    <span className="shrink-0 text-sm font-semibold text-primary dark:text-purple-300">
-                      {busyTier === t.id ? '…' : fmtSats(t.priceSat)}
-                    </span>
-                  </button>
+            <p className="text-sm text-gray-500 dark:text-gray-400">Spazio cifrato per i tuoi blob (allegati e backup). Paghi in Lightning, senza account.</p>
+
+            {/* durata */}
+            <div className="flex gap-1 p-1 bg-gray-100 dark:bg-amoled-elevated rounded-xl">
+              <button onClick={() => setPeriod('1y')} className={pill(period === '1y')}>
+                Annuale <span className="text-[10px] text-green-600 dark:text-green-400">· 2 mesi gratis</span>
+              </button>
+              <button onClick={() => setPeriod('1m')} className={pill(period === '1m')}>Mensile</button>
+            </div>
+
+            {/* preset GB */}
+            <div>
+              <p className="text-xs text-gray-400 dark:text-gray-600 mb-1.5">Quanto spazio?</p>
+              <div className="flex gap-2 flex-wrap">
+                {pricing.presets.map((p) => (
+                  <button key={p} onClick={() => setGb(p)} className={chip(gb === p)}>{p} GB</button>
                 ))}
               </div>
-            )}
-            <p className="text-[11px] text-gray-400 dark:text-gray-600 leading-relaxed">
-              Lo spazio è per i tuoi blob cifrati (allegati e backup). Il server vede solo dati illeggibili.
-            </p>
+            </div>
+
+            {/* personalizzato */}
+            <label className="flex items-center justify-between gap-3">
+              <span className="text-sm text-gray-600 dark:text-gray-400">Personalizzato</span>
+              <span className="flex items-center gap-1.5">
+                <input
+                  type="number"
+                  min={1}
+                  max={pricing.maxGb}
+                  value={gb}
+                  onChange={(e) => setGb(Math.max(0, Math.floor(Number(e.target.value) || 0)))}
+                  className="w-20 py-1.5 px-2 text-right rounded-lg border border-gray-200 dark:border-amoled-border bg-transparent text-sm text-gray-800 dark:text-gray-200"
+                />
+                <span className="text-sm text-gray-500 dark:text-gray-400">GB</span>
+              </span>
+            </label>
+
+            {/* prezzo */}
+            <div className="bg-gray-50 dark:bg-amoled-elevated rounded-xl p-3 text-center">
+              <p className="text-lg font-semibold text-gray-900 dark:text-gray-100">
+                {fmtSats(price)} <span className="text-sm font-normal text-gray-400 dark:text-gray-600">/ {period === '1y' ? 'anno' : 'mese'}</span>
+              </p>
+              {period === '1y' && gbValid && (
+                <p className="text-[11px] text-gray-400 dark:text-gray-600">≈ {fmtSats(Math.round(price / 12))} / mese</p>
+              )}
+            </div>
+
+            {!gbValid && <p className="text-xs text-amber-600 dark:text-amber-400">Inserisci un numero di GB tra 1 e {pricing.maxGb}.</p>}
+            {error && <p className="text-xs text-red-500 dark:text-red-400">{error}</p>}
+
+            <button
+              onClick={buy}
+              disabled={!gbValid || busy}
+              className="w-full py-2.5 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium hover:brightness-110 transition disabled:opacity-60"
+            >
+              {busy ? 'Attendere…' : `Acquista ${gb} GB`}
+            </button>
           </>
         )}
       </div>
