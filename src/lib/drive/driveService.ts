@@ -18,7 +18,11 @@ import {
 } from './manifest'
 import { publishDrivePointer, fetchDrivePointer } from './pointer'
 
-export const MAX_FILE_BYTES = 100 * 1024 * 1024 // ~100MB (limite body CF non-Enterprise)
+// Stesso cap per-blob del server Blossom (functions/lib/blossom/http.ts
+// MAX_BLOB_BYTES = 500 MiB). NOTA: il tetto EFFETTIVO è comunque il minore tra
+// questo, il limite body di Cloudflare (~100MB non-Enterprise) e la memoria del
+// browser (il file viene cifrato in memoria: file molto grandi possono fallire su mobile).
+export const MAX_FILE_BYTES = 500 * 1024 * 1024
 const MANIFEST_TYPE = 'application/vnd.flectos.drive-manifest'
 
 function driveServer(): string {
