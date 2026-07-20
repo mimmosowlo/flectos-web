@@ -50,14 +50,14 @@ export interface ServiceDef {
 const SERVICES: Record<Service, ServiceDef> = {
   // Storage E2EE content-addressed. Grace 7gg: tempo di rinnovare senza perdere
   // l'accesso ai blob (e al backup, che ci vive dentro).
+  // I tier PAGANTI di blossom sono PARAMETRICI (storage per GB × durata, prezzo
+  // lineare): id `<gb>gb_<1m|1y>`, gestiti sotto (parseBlossomTier). Qui resta solo
+  // il tier `free` fisso.
   blossom: {
     id: 'blossom',
     graceSec: 7 * DAY,
     tiers: {
-      free:     { priceSat: 0,     durationSec: 30 * DAY, quota: { bytes: 20 * MB,  retentionSec: 30 * DAY }, reminderDaysBefore: [] },
-      base:     { priceSat: 5000,  durationSec: YEAR,     quota: { bytes: 2 * GB },  reminderDaysBefore: [30, 7, 1] },
-      plus:     { priceSat: 15000, durationSec: YEAR,     quota: { bytes: 10 * GB }, reminderDaysBefore: [30, 7, 1] },
-      lifetime: { priceSat: 50000, durationSec: null,     quota: { bytes: 10 * GB }, reminderDaysBefore: [] },
+      free: { priceSat: 0, durationSec: 30 * DAY, quota: { bytes: 20 * MB, retentionSec: 30 * DAY }, reminderDaysBefore: [] },
     },
   },
   // Inbox relay con retention SLA. Grace 0: scaduto = smetti di ricevere, nessun
@@ -90,6 +90,65 @@ export function isService(x: unknown): x is Service {
   return x === 'blossom' || x === 'inbox' || x === 'push'
 }
 
+// --- Blossom: storage parametrico, prezzo LINEARE per GB ---------------------
+// Il prezzo è proporzionale ai GB (3GB = 1.5× il prezzo di 2GB). L'annuale = 10
+// mesi del mensile (2 mesi gratis). PROVVISORI, tarabili.
+export const BLOSSOM_SAT_PER_GB_MONTH = 500
+export const BLOSSOM_SAT_PER_GB_YEAR = 5000
+export const BLOSSOM_PRESETS_GB: readonly number[] = [1, 2, 5, 10]
+export const BLOSSOM_MAX_GB = 1000 // cap anti-abuso su GB personalizzati
+export type BlossomPeriod = '1m' | '1y'
+
+interface BlossomTierParsed {
+  gb: number
+  period: BlossomPeriod
+}
+
+// Parsea un tier blossom parametrico `<gb>gb_<1m|1y>` con validazione (intero,
+// 1..MAX). Il server RICALCOLA sempre prezzo/quota da qui: il client non può barare.
+function parseBlossomTier(tier: string): BlossomTierParsed | null {
+  const m = /^(\d{1,4})gb_(1m|1y)$/.exec(tier)
+  if (!m) return null
+  const gb = Number(m[1])
+  if (!Number.isInteger(gb) || gb < 1 || gb > BLOSSOM_MAX_GB) return null
+  return { gb, period: m[2] as BlossomPeriod }
+}
+
+/** Costruisce l'id tier parametrico (usato anche dal client). */
+export function blossomTierId(gb: number, period: BlossomPeriod): string {
+  return `${gb}gb_${period}`
+}
+
+export function blossomPrice(gb: number, period: BlossomPeriod): number {
+  return gb * (period === '1y' ? BLOSSOM_SAT_PER_GB_YEAR : BLOSSOM_SAT_PER_GB_MONTH)
+}
+
+function blossomTierDef(p: BlossomTierParsed): TierDef {
+  return {
+    priceSat: blossomPrice(p.gb, p.period),
+    durationSec: p.period === '1y' ? YEAR : MONTH,
+    quota: { bytes: p.gb * GB },
+    reminderDaysBefore: p.period === '1m' ? [7, 1] : [30, 7, 1],
+  }
+}
+
+export interface BlossomPricing {
+  satPerGbMonth: number
+  satPerGbYear: number
+  maxGb: number
+  presets: number[]
+}
+
+/** Tariffe blossom per la UI (calcolo prezzo dei GB personalizzati lato client). */
+export function getBlossomPricing(): BlossomPricing {
+  return {
+    satPerGbMonth: BLOSSOM_SAT_PER_GB_MONTH,
+    satPerGbYear: BLOSSOM_SAT_PER_GB_YEAR,
+    maxGb: BLOSSOM_MAX_GB,
+    presets: [...BLOSSOM_PRESETS_GB],
+  }
+}
+
 export interface TierCatalogEntry {
   id: string
   priceSat: number
@@ -102,6 +161,18 @@ export interface TierCatalogEntry {
  * acquisto. Esclude i campi interni (soglie reminder). Fonte unica: il registry.
  */
 export function listTiers(service: Service): TierCatalogEntry[] {
+  // Blossom: catalogo generato dai preset GB × (annuale, mensile). I GB
+  // personalizzati li calcola il client con getBlossomPricing (prezzo lineare).
+  if (service === 'blossom') {
+    const out: TierCatalogEntry[] = []
+    for (const gb of BLOSSOM_PRESETS_GB) {
+      for (const period of ['1y', '1m'] as BlossomPeriod[]) {
+        const def = blossomTierDef({ gb, period })
+        out.push({ id: blossomTierId(gb, period), priceSat: def.priceSat, durationSec: def.durationSec, quota: def.quota })
+      }
+    }
+    return out
+  }
   return Object.entries(SERVICES[service].tiers).map(([id, t]) => ({
     id,
     priceSat: t.priceSat,
@@ -115,8 +186,15 @@ export function getService(service: Service): ServiceDef {
   return SERVICES[service]
 }
 
-/** Definizione di un tier, o null se (service, tier) non esiste. */
+/** Definizione di un tier, o null se (service, tier) non esiste. Per blossom i
+ *  tier paganti sono parametrici (`<gb>gb_<1m|1y>`): prezzo/quota calcolati. */
 export function getTierDef(service: Service, tier: string): TierDef | null {
+  if (service === 'blossom') {
+    const fixed = SERVICES.blossom.tiers[tier] // 'free'
+    if (fixed) return fixed
+    const p = parseBlossomTier(tier)
+    return p ? blossomTierDef(p) : null
+  }
   return SERVICES[service]?.tiers[tier] ?? null
 }
 

@@ -12,7 +12,7 @@ function row(over: Partial<EntitlementRow>): EntitlementRow {
   return {
     pubkey_hex: 'a'.repeat(64),
     service: 'blossom',
-    tier: 'base',
+    tier: '2gb_1y',
     status: 'active',
     paid_until: NOW + 30 * DAY,
     grace_until: null,
@@ -42,16 +42,16 @@ describe('evaluateEntitlement — accesso negato', () => {
 })
 
 describe('evaluateEntitlement — attivo', () => {
-  it('paid_until futuro: attivo, non in grace, quota dal registry', () => {
-    const r = evaluateEntitlement(row({ tier: 'base' }), 'blossom', NOW)
+  it('paid_until futuro: attivo, non in grace, quota parametrica dai GB', () => {
+    const r = evaluateEntitlement(row({ tier: '2gb_1y' }), 'blossom', NOW)
     expect(r.active).toBe(true)
     expect(r.inGrace).toBe(false)
-    expect(r.tier).toBe('base')
+    expect(r.tier).toBe('2gb_1y')
     expect(r.paid_until).toBe(NOW + 30 * DAY)
     expect(r.quota?.bytes).toBe(2 * 1024 * 1024 * 1024)
   })
-  it('lifetime (sentinel) resta attivo lontano nel tempo', () => {
-    const r = evaluateEntitlement(row({ tier: 'lifetime', paid_until: LIFETIME_SENTINEL }), 'blossom', NOW + 50 * 365 * DAY)
+  it('paid_until = sentinel resta attivo lontano nel tempo', () => {
+    const r = evaluateEntitlement(row({ tier: '10gb_1y', paid_until: LIFETIME_SENTINEL }), 'blossom', NOW + 50 * 365 * DAY)
     expect(r.active).toBe(true)
   })
 })
@@ -66,7 +66,7 @@ describe('evaluateEntitlement — grace (time-based, indipendente dal cron)', ()
   it('blossom: oltre paid_until + 7gg -> negato (riporta tier/paid_until)', () => {
     const r = evaluateEntitlement(row({ paid_until: NOW - 8 * DAY }), 'blossom', NOW)
     expect(r.active).toBe(false)
-    expect(r.tier).toBe('base')
+    expect(r.tier).toBe('2gb_1y')
     expect(r.paid_until).toBe(NOW - 8 * DAY)
   })
   it('inbox (graceSec=0): 1s oltre paid_until -> subito negato, nessun grace', () => {
