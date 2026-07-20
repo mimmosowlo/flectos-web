@@ -16,6 +16,15 @@ export interface TierCatalogEntry {
   quota?: { bytes?: number; retentionSec?: number }
 }
 
+// Tariffe per lo storage blossom parametrico (prezzo lineare per GB). Il client
+// calcola il prezzo di qualsiasi taglio: price = GB × (annuale ? satPerGbYear : satPerGbMonth).
+export interface BlossomPricing {
+  satPerGbMonth: number
+  satPerGbYear: number
+  maxGb: number
+  presets: number[]
+}
+
 export interface EntitlementPayment {
   provider: string
   bolt11?: string
@@ -75,14 +84,14 @@ async function signedPost<T>(path: string, bodyObj: unknown, loginMethod: LoginM
   return (await res.json()) as T
 }
 
-/** Catalogo pubblico dei tier di un servizio (nessuna auth). */
-export async function fetchTiers(service: string): Promise<TierCatalogEntry[]> {
+/** Catalogo pubblico di un servizio: tier + (per blossom) tariffe per-GB. */
+export async function fetchCatalog(service: string): Promise<{ tiers: TierCatalogEntry[]; pricing: BlossomPricing | null }> {
   const res = await fetch(`${location.origin}/api/entitlement/tiers?service=${encodeURIComponent(service)}`, {
     headers: { Accept: 'application/json' },
   })
   if (!res.ok) throw new Error(`tiers ${res.status}`)
-  const data = (await res.json()) as { tiers?: TierCatalogEntry[] }
-  return data.tiers ?? []
+  const data = (await res.json()) as { tiers?: TierCatalogEntry[]; pricing?: BlossomPricing }
+  return { tiers: data.tiers ?? [], pricing: data.pricing ?? null }
 }
 
 /** Riserva un tier a pagamento: crea l'invoice (o attiva subito se free). */
