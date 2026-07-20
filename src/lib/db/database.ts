@@ -247,9 +247,18 @@ async function _maybeDecryptAll(msgs: DecryptedMessage[]): Promise<DecryptedMess
 
 // --- API pubblica ---
 
+// Listener disaccoppiato per segnalare modifiche al DB (auto-backup, Fase 2).
+// Registry qui per evitare il ciclo database.ts <-> store/auth; lo registra
+// useAutoBackup con notifyDbChanged. Nullable: se non registrato, no-op.
+let onDbChange: (() => void) | null = null
+export function setDbChangeListener(fn: (() => void) | null): void {
+  onDbChange = fn
+}
+
 export async function saveMessage(msg: DecryptedMessage): Promise<void> {
   try {
     await db.messages.put(await _maybeEncrypt(msg))
+    onDbChange?.() // conta la modifica per l'auto-backup (best-effort)
   } catch (e) {
     const reason = e instanceof Error ? e.message : 'unknown'
     throw new Error(`saveMessage failed: ${reason}`)
