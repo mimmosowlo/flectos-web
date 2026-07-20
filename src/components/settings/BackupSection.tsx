@@ -51,7 +51,7 @@ export function BackupSection() {
       const m = e instanceof Error ? e.message : String(e)
       if (m.includes('402')) {
         setQuotaFull(true)
-        setNote({ tone: 'warn', text: 'Spazio esaurito: il backup supera il piano gratuito (20 MB).' })
+        setNote({ tone: 'warn', text: 'Spazio esaurito: il backup supera il piano gratuito (100 MB).' })
       } else {
         setNote({ tone: 'err', text: 'Backup non riuscito. Riprova tra poco.' })
       }

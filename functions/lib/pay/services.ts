@@ -57,7 +57,7 @@ const SERVICES: Record<Service, ServiceDef> = {
     id: 'blossom',
     graceSec: 7 * DAY,
     tiers: {
-      free: { priceSat: 0, durationSec: 30 * DAY, quota: { bytes: 20 * MB, retentionSec: 30 * DAY }, reminderDaysBefore: [] },
+      free: { priceSat: 0, durationSec: 30 * DAY, quota: { bytes: 100 * MB, retentionSec: 30 * DAY }, reminderDaysBefore: [] },
     },
   },
   // Inbox relay con retention SLA. Grace 0: scaduto = smetti di ricevere, nessun
