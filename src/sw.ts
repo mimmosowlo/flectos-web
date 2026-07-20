@@ -118,3 +118,30 @@ registerRoute(
   }),
   'GET'
 )
+
+// --- Web Push (Fase 3): sveglia l'app quando arriva un gift wrap ---
+// Il push è VUOTO per costruzione (nessun contenuto passa dal gateway): mostriamo
+// una notifica generica. L'app, aperta dal click, tira i gift wrap dai relay e
+// decifra localmente. userVisibleOnly richiede una notifica per ogni push.
+self.addEventListener('push', (event: PushEvent) => {
+  event.waitUntil(
+    self.registration.showNotification('Flectos', {
+      body: 'Nuovo messaggio',
+      icon: '/icons/icon-192.png',
+      badge: '/icons/icon-192.png',
+      tag: 'flectos-push', // raggruppa i wake ravvicinati
+    })
+  )
+})
+
+self.addEventListener('notificationclick', (event: NotificationEvent) => {
+  event.notification.close()
+  event.waitUntil(
+    (async () => {
+      const all = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+      const existing = all.find((c) => 'focus' in c)
+      if (existing) return existing.focus()
+      return self.clients.openWindow('/')
+    })()
+  )
+})
