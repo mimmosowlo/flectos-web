@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Icon } from '../ui/Icon'
-import { useDriveStore } from '../../store/driveStore'
+import { useDriveStore, MAX_FILE_BYTES } from '../../store/driveStore'
 import { driveAvailable, downloadFileBlob } from '../../lib/drive/driveService'
 import { listFolder, searchFiles, normFolder, type DriveEntry } from '../../lib/drive/manifest'
 import { useUpgradeStore } from '../../store/upgradeStore'
@@ -50,7 +50,7 @@ export function DrivePage() {
     const r = await uploadFiles(files)
     const parts: string[] = []
     if (r.uploaded) parts.push(`${r.uploaded} caricati`)
-    if (r.tooLarge.length) parts.push(`${r.tooLarge.length} troppo grandi (max 100 MB)`)
+    if (r.tooLarge.length) parts.push(`${r.tooLarge.length} troppo grandi (max ${Math.round(MAX_FILE_BYTES / 1024 / 1024)} MB)`)
     if (r.failed) parts.push(`${r.failed} falliti`)
     if (r.quotaHit) parts.push('spazio esaurito')
     setNote(parts.join(' · ') || null)
