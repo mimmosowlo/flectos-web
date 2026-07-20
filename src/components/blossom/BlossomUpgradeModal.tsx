@@ -100,6 +100,10 @@ export function BlossomUpgradeModal({ onClose, onActivated }: Props) {
         onActivated?.()
       } else if (res.payment?.bolt11) {
         setFlow({ res, tier })
+      } else if (res.payment?.provider === 'stub') {
+        // Lightning non configurato sul deployment: reserve/renew ripiegano su uno
+        // stub senza bolt11. Serve PHOENIXD_URL + PHOENIXD_PASSWORD sull'ambiente.
+        setError('Lightning non configurato su questo ambiente (risposta stub): imposta PHOENIXD_URL e PHOENIXD_PASSWORD sulla preview e ridispiega.')
       } else {
         setError('Pagamento non disponibile al momento. Riprova tra poco.')
       }
