@@ -90,6 +90,26 @@ export function isService(x: unknown): x is Service {
   return x === 'blossom' || x === 'inbox' || x === 'push'
 }
 
+export interface TierCatalogEntry {
+  id: string
+  priceSat: number
+  durationSec: number | null
+  quota?: TierDef['quota']
+}
+
+/**
+ * Catalogo pubblico dei tier di un servizio (prezzi/durate/quota), per la UI di
+ * acquisto. Esclude i campi interni (soglie reminder). Fonte unica: il registry.
+ */
+export function listTiers(service: Service): TierCatalogEntry[] {
+  return Object.entries(SERVICES[service].tiers).map(([id, t]) => ({
+    id,
+    priceSat: t.priceSat,
+    durationSec: t.durationSec,
+    quota: t.quota,
+  }))
+}
+
 /** Definizione di un servizio (il tipo `Service` garantisce che esista). */
 export function getService(service: Service): ServiceDef {
   return SERVICES[service]
