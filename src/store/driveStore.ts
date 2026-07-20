@@ -13,6 +13,7 @@ interface UploadResult {
   quotaHit: boolean
   tooLarge: string[]
   failed: number
+  error?: string // messaggio del primo fallimento reale (per diagnosi in UI)
 }
 
 // Avanzamento upload del file corrente (per file grandi = tanti chunk).
@@ -99,6 +100,7 @@ export const useDriveStore = create<DriveState>((set, get) => ({
           break // spazio esaurito: fermati e offri l'upgrade
         } else {
           out.failed++
+          if (!out.error) out.error = m || 'errore sconosciuto'
         }
       }
     }
@@ -110,9 +112,10 @@ export const useDriveStore = create<DriveState>((set, get) => ({
         const sha = await putManifest(manifest)
         set({ manifest, manifestSha: sha })
         if (old && old !== sha) void deleteFileBlob(old)
-      } catch {
+      } catch (e) {
         out.failed += out.uploaded
         out.uploaded = 0
+        out.error = e instanceof Error ? e.message : 'salvataggio manifest fallito'
       }
     }
     if (out.quotaHit) useUpgradeStore.getState().show(() => void get().uploadFiles(files))
