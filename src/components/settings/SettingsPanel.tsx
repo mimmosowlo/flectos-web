@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Modal } from '../ui/Modal'
 import { Icon } from '../ui/Icon'
 import { RelayManager } from './RelayManager'
+import { StorageSection } from './StorageSection'
 import { BackupSection } from './BackupSection'
 import { PushToggle } from './PushToggle'
 import { useNotificationStore } from '../../store/notificationStore'
@@ -251,6 +252,9 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
             )}
             <PushToggle />
           </div>
+
+          {/* Sezione Spazio: storage Blossom come risorsa di primo piano (media + backup) */}
+          <StorageSection />
 
           {/* Sezione Backup & Sync (Fase 2): backup cifrato client-side su Blossom */}
           <BackupSection />

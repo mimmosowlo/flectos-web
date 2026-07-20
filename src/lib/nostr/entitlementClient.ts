@@ -123,6 +123,17 @@ export async function renewEntitlement(params: {
   )
 }
 
+export interface StorageUsage {
+  usedBytes: number
+  quotaBytes: number
+  tier: string
+}
+
+/** Uso storage blossom della pubkey firmante (byte usati, quota, tier). */
+export async function fetchStorageUsage(loginMethod: LoginMethod): Promise<StorageUsage> {
+  return signedPost<StorageUsage>('/api/blossom/usage', {}, loginMethod)
+}
+
 /** Stato dell'entitlement della pubkey firmante (per il polling post-pagamento). */
 export async function getEntitlementStatus(params: {
   service: string
