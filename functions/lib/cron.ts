@@ -15,6 +15,7 @@ import { settleGeneric } from './pay/settle'
 import { sendDueReminders, type ReminderSummary } from './reminders'
 import { sendDueEntitlementReminders } from './pay/reminders'
 import { runBlobRetention, type BlobRetentionSummary } from './blossom/retention'
+import { runPushTick, type PushTickSummary } from './push/tick'
 
 function json(body: unknown, status: number): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -90,6 +91,16 @@ export async function handleCron(request: Request, env: Env): Promise<Response> 
     blobRetention = await runBlobRetention(env.DB, env.BLOSSOM_BUCKET, 100)
   }
 
+  // Push gateway (Fase 3): sveglia i device registrati sui nuovi gift wrap.
+  // Self-guard: no-op se VAPID non è configurato. In try/catch: uno scan relay
+  // lento non deve far fallire la manutenzione critica.
+  let push: PushTickSummary = { push_pubkeys: 0, push_sent: 0, push_pruned: 0 }
+  try {
+    push = await runPushTick(env.DB, env, now)
+  } catch {
+    /* si riprova al giro dopo */
+  }
+
   // Reminder di scadenza (NIP-17). In try/catch: un problema di invio (relay,
   // chiave) non deve far fallire la manutenzione, che è il compito critico.
   let reminders: ReminderSummary = { reminders_checked: 0, reminders_sent: 0 }
@@ -99,10 +110,10 @@ export async function handleCron(request: Request, env: Env): Promise<Response> 
     entitlementReminders = await sendDueEntitlementReminders(env.DB, env, now)
   } catch (e) {
     return json(
-      { ok: true, now, reconciled, names, entitlements, blob_retention: blobRetention, reminders, entitlement_reminders: entitlementReminders, reminders_error: String(e) },
+      { ok: true, now, reconciled, names, entitlements, blob_retention: blobRetention, push, reminders, entitlement_reminders: entitlementReminders, reminders_error: String(e) },
       200,
     )
   }
 
-  return json({ ok: true, now, reconciled, names, entitlements, blob_retention: blobRetention, reminders, entitlement_reminders: entitlementReminders }, 200)
+  return json({ ok: true, now, reconciled, names, entitlements, blob_retention: blobRetention, push, reminders, entitlement_reminders: entitlementReminders }, 200)
 }
