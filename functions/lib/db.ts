@@ -29,6 +29,12 @@ export interface Env {
   // Local-part dell'indirizzo Lightning per le donazioni (default: "donazioni").
   // L'indirizzo completo è <DONATION_LN_NAME>@<host>.
   DONATION_LN_NAME?: string
+  // Chiavi VAPID per il Web Push gateway (Fase 3). PUBLIC è esposta al client
+  // (applicationServerKey), PRIVATE è un secret (firma il JWT VAPID). SUBJECT è
+  // il contatto RFC 8292 ("mailto:..." o URL). Se assenti, il push è disattivato.
+  VAPID_PUBLIC?: string
+  VAPID_PRIVATE?: string
+  VAPID_SUBJECT?: string
 }
 
 export type NameStatus = 'pending' | 'active' | 'grace' | 'revoked'
