@@ -27,7 +27,7 @@ import {
 } from '../../lib/db/database'
 import { showMessageNotification, shortPubkey } from '../../lib/notifications/notificationManager'
 import { useAutoBackup } from '../../hooks/useAutoBackup'
-import { GlobalUpgradeModal } from '../blossom/GlobalUpgradeModal'
+import { useNavigate } from 'react-router-dom'
 import { ConversationList } from './ConversationList'
 import { ChatWindow } from './ChatWindow'
 import { GroupChatWindow } from './GroupChatWindow'
@@ -61,6 +61,7 @@ function mediaTypeFromMime(mime: string): 'image' | 'audio' | 'video' | 'file' {
 
 export function ChatLayout() {
   useAutoBackup() // Fase 2: conta le modifiche + valuta l'auto-backup (opt-in)
+  const navigate = useNavigate()
   const { publicKey, hasKey, loginMethod, needsPrivateKey } = useAuthStore()
   const relays = useRelayStore((s) => s.relays)
   const {
@@ -1078,6 +1079,14 @@ export function ChatLayout() {
             </div>
             <div className="flex items-center gap-0.5 shrink-0">
               <button
+                onClick={() => navigate('/drive')}
+                title="File"
+                aria-label="File (Drive)"
+                className="w-8 h-8 rounded-lg text-gray-500 dark:text-gray-400 flex items-center justify-center hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors"
+              >
+                <Icon name="clip" className="w-[18px] h-[18px]" />
+              </button>
+              <button
                 onClick={() => setShowSettings(true)}
                 title="Impostazioni"
                 aria-label="Impostazioni"
@@ -1232,8 +1241,6 @@ export function ChatLayout() {
       {showSettings && (
         <SettingsPanel onClose={() => setShowSettings(false)} />
       )}
-      {/* Modale acquisto spazio: unico mount, apribile da backup/media/sezione Spazio */}
-      <GlobalUpgradeModal />
     </div>
   )
 }
