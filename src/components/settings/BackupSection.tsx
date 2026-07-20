@@ -173,6 +173,14 @@ export function BackupSection() {
           <p className="text-[11px] text-gray-400 dark:text-gray-600 leading-relaxed">
             Il backup è cifrato sul tuo dispositivo: il server vede solo dati illeggibili. Per ripristinarlo su un altro device usa la <b>stessa chiave</b> (stesso nsec).
           </p>
+
+          {/* Accesso proattivo all'acquisto spazio (non solo dal 402). */}
+          <button
+            onClick={() => setShowUpgrade(true)}
+            className="text-xs text-primary dark:text-purple-300 hover:underline"
+          >
+            Serve più spazio? Aumenta lo spazio →
+          </button>
         </div>
       )}
     </div>
