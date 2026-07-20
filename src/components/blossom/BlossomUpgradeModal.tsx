@@ -79,9 +79,9 @@ export function BlossomUpgradeModal({ onClose, onActivated }: Props) {
     }
   }, [flow, bolt11, activated, loginMethod, onActivated])
 
-  async function buy() {
-    if (!gbValid) return
-    const tier = `${gb}gb_${period}`
+  async function buy(tierOverride?: string) {
+    if (!tierOverride && !gbValid) return
+    const tier = tierOverride ?? `${gb}gb_${period}`
     setBusy(true)
     setError(null)
     try {
@@ -212,11 +212,21 @@ export function BlossomUpgradeModal({ onClose, onActivated }: Props) {
             {error && <p className="text-xs text-red-500 dark:text-red-400">{error}</p>}
 
             <button
-              onClick={buy}
+              onClick={() => void buy()}
               disabled={!gbValid || busy}
               className="w-full py-2.5 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium hover:brightness-110 transition disabled:opacity-60"
             >
               {busy ? 'Attendere…' : `Acquista ${gb} GB`}
+            </button>
+
+            {/* ⚠️ TEMPORANEO — SOLO PREVIEW, RIMUOVERE PRIMA DEL MERGE. Tier di
+                test: 2 GB a vita per 1 sat, per provare il flusso d'acquisto. */}
+            <button
+              onClick={() => { setGb(2); void buy('test2gb_life') }}
+              disabled={busy}
+              className="w-full py-2 rounded-xl border border-dashed border-amber-400 text-amber-600 dark:text-amber-400 text-xs font-medium hover:bg-amber-50 dark:hover:bg-amber-900/10 transition disabled:opacity-60"
+            >
+              🧪 Test (preview): 2 GB a vita · 1 sat
             </button>
           </>
         )}
