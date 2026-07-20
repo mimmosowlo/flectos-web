@@ -1,3 +1,4 @@
+import { useUpgradeStore } from '../../store/upgradeStore'
 import { useState, useRef, useEffect } from 'react'
 import { Icon } from '../ui/Icon'
 import { VoiceRecorder } from './VoiceRecorder'
@@ -121,8 +122,15 @@ export function MessageInput({ onSend, onSendMedia, onSendLocation, disabled, st
       }
     } catch (e) {
       const label = getMediaType(file) === 'audio' ? 'audio' : 'allegato'
-      setUploadError(`Upload ${label} fallito. Riprova.`)
-      console.error('NIP-96 upload error:', e)
+      const m = e instanceof Error ? e.message : ''
+      // 402 = spazio Blossom esaurito: offri l'acquisto invece di un errore secco.
+      if (m.includes('402')) {
+        setUploadError(`Spazio esaurito: l'${label} supera lo spazio disponibile.`)
+        useUpgradeStore.getState().show()
+      } else {
+        setUploadError(`Upload ${label} fallito. Riprova.`)
+      }
+      console.error('upload error:', e)
     } finally {
       setUploading(false)
     }
