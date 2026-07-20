@@ -1,70 +1,110 @@
-// Il registry è la fonte di verità di prezzi/durate: questi test bloccano le
-// invarianti (lifetime -> sentinel, durata coerente, tier sconosciuto -> null)
-// così una modifica ai numeri non rompe silenziosamente il calcolo di paid_until.
+// Il registry è la fonte di verità di prezzi/durate. Per blossom i tier paganti
+// sono PARAMETRICI (storage per GB × durata, prezzo lineare): questi test bloccano
+// la linearità (3GB = 1.5× 2GB), i limiti (1..MAX) e il calcolo di paid_until.
 import { describe, it, expect } from 'vitest'
 import {
   LIFETIME_SENTINEL, isService, getTierDef, priceForTier, tierToPaidUntil, listTiers,
+  blossomPrice, getBlossomPricing, blossomTierId,
 } from '../services'
+
+const YEAR = 365 * 24 * 60 * 60
+const MONTH = 30 * 24 * 60 * 60
+const GB = 1024 * 1024 * 1024
 
 describe('isService', () => {
   it('riconosce solo i service pubkey-scoped', () => {
     expect(isService('blossom')).toBe(true)
     expect(isService('inbox')).toBe(true)
     expect(isService('push')).toBe(true)
-    expect(isService('nip05')).toBe(false) // NIP-05 vive sulla sua tabella
-    expect(isService('backup')).toBe(false) // dentro blossom
+    expect(isService('nip05')).toBe(false)
+    expect(isService('backup')).toBe(false)
     expect(isService(42)).toBe(false)
   })
 })
 
 describe('priceForTier', () => {
-  it('ritorna il prezzo dei tier noti', () => {
-    expect(priceForTier('blossom', 'base')).toBe(5000)
+  it('blossom parametrico + inbox/push fissi', () => {
+    expect(priceForTier('blossom', '2gb_1y')).toBe(10000)
+    expect(priceForTier('blossom', '1gb_1m')).toBe(500)
     expect(priceForTier('inbox', 'base_1m')).toBe(1500)
     expect(priceForTier('push', 'standalone')).toBe(3000)
   })
   it('free = 0', () => {
     expect(priceForTier('blossom', 'free')).toBe(0)
   })
-  it('tier sconosciuto -> null', () => {
+  it('tier sconosciuto/non valido -> null', () => {
     expect(priceForTier('blossom', 'nope')).toBeNull()
-    expect(priceForTier('push', 'base')).toBeNull() // tier di un altro servizio
+    expect(priceForTier('blossom', 'base')).toBeNull() // vecchio schema, non più valido
+    expect(priceForTier('push', '2gb_1y')).toBeNull() // parametrico solo per blossom
+  })
+})
+
+describe('blossom parametrico', () => {
+  it('prezzo LINEARE: 3GB = 1.5× 2GB (esempio richiesto)', () => {
+    expect(blossomPrice(3, '1y')).toBe(blossomPrice(2, '1y') * 1.5)
+    expect(priceForTier('blossom', '3gb_1y')).toBe(15000)
+  })
+  it('prezzo = GB × tariffa', () => {
+    expect(priceForTier('blossom', '10gb_1y')).toBe(50000) // 10 × 5000
+    expect(priceForTier('blossom', '5gb_1m')).toBe(2500) // 5 × 500
+  })
+  it('annuale = 10 mesi del mensile (2 mesi gratis)', () => {
+    expect(blossomPrice(1, '1y')).toBe(blossomPrice(1, '1m') * 10)
+  })
+  it('quota = GB richiesti', () => {
+    expect(getTierDef('blossom', '3gb_1y')?.quota?.bytes).toBe(3 * GB)
+  })
+  it('durata per periodo', () => {
+    expect(getTierDef('blossom', '2gb_1y')?.durationSec).toBe(YEAR)
+    expect(getTierDef('blossom', '2gb_1m')?.durationSec).toBe(MONTH)
+  })
+  it('GB fuori range / non interi -> null', () => {
+    expect(getTierDef('blossom', '0gb_1y')).toBeNull()
+    expect(getTierDef('blossom', '9999gb_1y')).toBeNull() // > MAX
+    expect(getTierDef('blossom', '2.5gb_1y')).toBeNull()
+    expect(getTierDef('blossom', '2gb_5y')).toBeNull() // periodo non valido
+  })
+  it('getBlossomPricing espone tariffe + preset', () => {
+    const p = getBlossomPricing()
+    expect(p.satPerGbYear).toBe(5000)
+    expect(p.satPerGbMonth).toBe(500)
+    expect(p.presets).toEqual([1, 2, 5, 10])
+    expect(p.maxGb).toBe(1000)
+  })
+  it('blossomTierId', () => {
+    expect(blossomTierId(3, '1y')).toBe('3gb_1y')
   })
 })
 
 describe('tierToPaidUntil', () => {
   const NOW = 1_700_000_000
-
-  it('tier a durata: fromSec + durationSec', () => {
-    const YEAR = 365 * 24 * 60 * 60
-    expect(tierToPaidUntil('blossom', 'base', NOW)).toBe(NOW + YEAR)
+  it('blossom annuale', () => {
+    expect(tierToPaidUntil('blossom', '2gb_1y', NOW)).toBe(NOW + YEAR)
   })
-  it('mensile', () => {
-    const MONTH = 30 * 24 * 60 * 60
+  it('blossom mensile', () => {
+    expect(tierToPaidUntil('blossom', '2gb_1m', NOW)).toBe(NOW + MONTH)
+  })
+  it('inbox mensile', () => {
     expect(tierToPaidUntil('inbox', 'base_1m', NOW)).toBe(NOW + MONTH)
-  })
-  it('lifetime -> sentinel, indipendente da fromSec', () => {
-    expect(tierToPaidUntil('blossom', 'lifetime', NOW)).toBe(LIFETIME_SENTINEL)
-    expect(tierToPaidUntil('blossom', 'lifetime', NOW + 999)).toBe(LIFETIME_SENTINEL)
   })
   it('tier sconosciuto -> null', () => {
     expect(tierToPaidUntil('inbox', 'nope', NOW)).toBeNull()
+    expect(tierToPaidUntil('blossom', 'lifetime', NOW)).toBeNull() // niente più a vita
   })
 })
 
-describe('listTiers (catalogo pubblico)', () => {
-  it('blossom: espone id/prezzo/quota, senza campi interni', () => {
+describe('listTiers (catalogo blossom = preset GB × durata)', () => {
+  it('include i preset annuali e mensili con prezzo/quota corretti', () => {
     const tiers = listTiers('blossom')
-    const base = tiers.find((t) => t.id === 'base')
-    expect(base).toBeTruthy()
-    expect(base!.priceSat).toBe(5000)
-    expect(base!.quota?.bytes).toBe(2 * 1024 * 1024 * 1024)
-    // niente reminderDaysBefore nel catalogo pubblico
-    expect((base as unknown as Record<string, unknown>).reminderDaysBefore).toBeUndefined()
+    const ids = tiers.map((t) => t.id)
+    expect(ids).toEqual(expect.arrayContaining(['1gb_1y', '2gb_1y', '5gb_1y', '10gb_1y', '2gb_1m']))
+    const t2y = tiers.find((t) => t.id === '2gb_1y')!
+    expect(t2y.priceSat).toBe(10000)
+    expect(t2y.quota?.bytes).toBe(2 * GB)
+    expect((t2y as unknown as Record<string, unknown>).reminderDaysBefore).toBeUndefined()
   })
-  it('include free e lifetime', () => {
-    const ids = listTiers('blossom').map((t) => t.id)
-    expect(ids).toEqual(expect.arrayContaining(['free', 'base', 'plus', 'lifetime']))
+  it('niente tier a vita nel catalogo', () => {
+    expect(listTiers('blossom').some((t) => t.id.includes('lifetime'))).toBe(false)
   })
 })
 
@@ -72,12 +112,11 @@ describe('coerenza registry', () => {
   it('LIFETIME_SENTINEL è 2100-01-01 UTC', () => {
     expect(LIFETIME_SENTINEL).toBe(Math.floor(Date.UTC(2100, 0, 1) / 1000))
   })
-  it('le soglie reminder mensili non includono 30gg (partirebbe subito)', () => {
-    const m = getTierDef('inbox', 'base_1m')
-    expect(m?.reminderDaysBefore).toEqual([7, 1])
+  it('le soglie reminder mensili non includono 30gg', () => {
+    expect(getTierDef('inbox', 'base_1m')?.reminderDaysBefore).toEqual([7, 1])
+    expect(getTierDef('blossom', '2gb_1m')?.reminderDaysBefore).toEqual([7, 1])
   })
-  it('i tier free/lifetime non hanno reminder', () => {
+  it('il tier free non ha reminder', () => {
     expect(getTierDef('blossom', 'free')?.reminderDaysBefore).toEqual([])
-    expect(getTierDef('blossom', 'lifetime')?.reminderDaysBefore).toEqual([])
   })
 })

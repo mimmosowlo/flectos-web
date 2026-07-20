@@ -4,7 +4,7 @@
 // pay/services.ts (niente prezzi duplicati lato client).
 
 import type { Env } from '../../lib/db'
-import { isService, listTiers } from '../../lib/pay/services'
+import { isService, listTiers, getBlossomPricing } from '../../lib/pay/services'
 
 function json(body: unknown, status: number): Response {
   return new Response(JSON.stringify(body), {
@@ -18,5 +18,7 @@ export const onRequestGet: PagesFunction<Env> = async ({ request }) => {
   if (!isService(service)) {
     return json({ error: 'bad_service', message: 'Service non valido (atteso blossom | inbox | push).' }, 422)
   }
-  return json({ service, tiers: listTiers(service) }, 200)
+  // Per blossom includiamo le tariffe per-GB: la UI calcola i tier personalizzati
+  // (prezzo lineare) senza hardcodare nulla.
+  return json({ service, tiers: listTiers(service), pricing: service === 'blossom' ? getBlossomPricing() : undefined }, 200)
 }

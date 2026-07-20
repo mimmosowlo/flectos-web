@@ -24,13 +24,13 @@ describe('createEntitlementInvoice', () => {
   it('tier a pagamento: importo dal registry + externalId corretto', async () => {
     const { provider, lastArgs } = fakeProvider()
     const inv = await createEntitlementInvoice({
-      provider, service: 'blossom', pubkey: PK, tier: 'base',
+      provider, service: 'blossom', pubkey: PK, tier: '2gb_1y',
       webhookUrl: 'https://flectos.com/api/entitlement/ln-webhook', expirySeconds: 900,
     })
-    expect(inv?.amountSat).toBe(5000)
+    expect(inv?.amountSat).toBe(10000)
     const args = lastArgs()!
-    expect(args.amountSat).toBe(5000)
-    expect(args.externalId).toBe(`flectos:blossom:${PK}:base`)
+    expect(args.amountSat).toBe(10000)
+    expect(args.externalId).toBe(`flectos:blossom:${PK}:2gb_1y`)
     expect(args.webhookUrl).toBe('https://flectos.com/api/entitlement/ln-webhook')
   })
 
