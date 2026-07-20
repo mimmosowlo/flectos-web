@@ -5,17 +5,23 @@
 
 import { encryptJson, decryptJson } from '../crypto/blobCrypto'
 
-export const DRIVE_MANIFEST_VERSION = 1
+export const DRIVE_MANIFEST_VERSION = 2 // v2: file spezzato in chunk (v1 = singolo blob)
+
+/** Un pezzo del file: blob CIFRATO su Blossom, < cap per-blob del server (chunking). */
+export interface DriveChunk {
+  sha256: string // hash del blob cifrato
+  size: number // byte del ciphertext (per quota/GC)
+}
 
 export interface DriveEntry {
   id: string // uuid stabile (rename/move non lo cambiano)
   name: string
   folder: string // path cartella, es. "/" o "/foto"
-  sha256: string // hash del blob CIFRATO su Blossom
-  size: number // byte del ciphertext
+  size: number // byte del file ORIGINALE (plaintext), per la visualizzazione
   mime: string
   createdAt: number
   key: string // chiave AES-GCM per-file (base64), per la condivisione del singolo file
+  chunks: DriveChunk[] // pezzi cifrati in ordine; ricomposti al download
 }
 
 export interface DriveManifest {
@@ -88,9 +94,21 @@ export function searchFiles(m: DriveManifest, query: string): DriveEntry[] {
   return m.files.filter((f) => f.name.toLowerCase().includes(q))
 }
 
-/** Byte totali occupati dai file del drive (ciphertext). PURA. */
+/** Byte cifrati effettivamente stoccati per una entry (somma dei chunk). PURA. */
+export function entryStoredBytes(e: DriveEntry): number {
+  return e.chunks.reduce((s, c) => s + (c.size || 0), 0)
+}
+
+/** Byte totali occupati dai file del drive (ciphertext stoccato). PURA. */
 export function totalBytes(m: DriveManifest): number {
-  return m.files.reduce((s, f) => s + (f.size || 0), 0)
+  return m.files.reduce((s, f) => s + entryStoredBytes(f), 0)
+}
+
+/** Tutti gli sha dei chunk referenziati dal manifest (per il GC). PURA. */
+export function referencedChunkShas(m: DriveManifest): Set<string> {
+  const set = new Set<string>()
+  for (const f of m.files) for (const c of f.chunks) set.add(c.sha256)
+  return set
 }
 
 // --- cifratura del manifest (con la DB-key) ----------------------------------
@@ -103,15 +121,51 @@ export async function decryptManifest(bytes: Uint8Array, key: CryptoKey): Promis
   return decryptJson<DriveManifest>(bytes, key)
 }
 
-/** Valida un manifest decifrato (formato + forma delle entry). PURA. */
+/**
+ * Normalizza una entry grezza nella forma v2 (con chunks). Accetta anche la
+ * forma v1 (singolo `sha256`) convertendola in un chunk. PURA. null se invalida.
+ */
+function normalizeEntry(raw: unknown): DriveEntry | null {
+  if (!raw || typeof raw !== 'object') return null
+  const e = raw as Record<string, unknown>
+  if (typeof e.id !== 'string' || typeof e.name !== 'string' || typeof e.key !== 'string') return null
+
+  let chunks: DriveChunk[]
+  if (Array.isArray(e.chunks)) {
+    chunks = []
+    for (const c of e.chunks) {
+      if (!c || typeof (c as DriveChunk).sha256 !== 'string' || typeof (c as DriveChunk).size !== 'number') return null
+      chunks.push({ sha256: (c as DriveChunk).sha256, size: (c as DriveChunk).size })
+    }
+  } else if (typeof e.sha256 === 'string') {
+    // legacy v1: il file era un singolo blob.
+    chunks = [{ sha256: e.sha256, size: typeof e.size === 'number' ? e.size : 0 }]
+  } else {
+    return null
+  }
+
+  return {
+    id: e.id,
+    name: e.name,
+    folder: typeof e.folder === 'string' ? e.folder : '/',
+    size: typeof e.size === 'number' ? e.size : chunks.reduce((s, c) => s + c.size, 0),
+    mime: typeof e.mime === 'string' ? e.mime : 'application/octet-stream',
+    createdAt: typeof e.createdAt === 'number' ? e.createdAt : 0,
+    key: e.key,
+    chunks,
+  }
+}
+
+/** Valida (e normalizza) un manifest decifrato. Accetta v1 e v2. PURA. */
 export function validateManifest(x: unknown): DriveManifest | null {
   if (!x || typeof x !== 'object') return null
   const m = x as Partial<DriveManifest>
-  if (m.v !== DRIVE_MANIFEST_VERSION || !Array.isArray(m.files)) return null
+  if ((m.v !== 1 && m.v !== DRIVE_MANIFEST_VERSION) || !Array.isArray(m.files)) return null
+  const files: DriveEntry[] = []
   for (const f of m.files) {
-    if (!f || typeof f !== 'object') return null
-    const e = f as Partial<DriveEntry>
-    if (typeof e.id !== 'string' || typeof e.name !== 'string' || typeof e.sha256 !== 'string' || typeof e.key !== 'string') return null
+    const e = normalizeEntry(f)
+    if (!e) return null
+    files.push(e)
   }
-  return { v: DRIVE_MANIFEST_VERSION, updatedAt: m.updatedAt ?? 0, files: m.files as DriveEntry[] }
+  return { v: DRIVE_MANIFEST_VERSION, updatedAt: m.updatedAt ?? 0, files }
 }

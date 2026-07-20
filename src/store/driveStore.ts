@@ -4,7 +4,7 @@ import {
   fetchManifest, putManifest, uploadFileBlob, deleteFileBlob, MAX_FILE_BYTES,
 } from '../lib/drive/driveService'
 import {
-  emptyManifest, addEntry, removeEntry, renameEntry, moveEntry, normFolder,
+  emptyManifest, addEntry, removeEntry, renameEntry, moveEntry, normFolder, referencedChunkShas,
   type DriveManifest, type DriveEntry,
 } from '../lib/drive/manifest'
 
@@ -15,12 +15,22 @@ interface UploadResult {
   failed: number
 }
 
+// Avanzamento upload del file corrente (per file grandi = tanti chunk).
+export interface UploadProgress {
+  name: string
+  done: number
+  total: number
+  index: number // n. file nella coda (1-based)
+  count: number // file totali nella coda
+}
+
 interface DriveState {
   manifest: DriveManifest | null
   manifestSha: string | null
   loaded: boolean
   loading: boolean
   folder: string
+  progress: UploadProgress | null
   load: () => Promise<void>
   setFolder: (folder: string) => void
   uploadFiles: (files: File[]) => Promise<UploadResult>
@@ -35,6 +45,7 @@ export const useDriveStore = create<DriveState>((set, get) => ({
   loaded: false,
   loading: false,
   folder: '/',
+  progress: null,
 
   load: async () => {
     set({ loading: true })
@@ -55,22 +66,31 @@ export const useDriveStore = create<DriveState>((set, get) => ({
     let manifest = get().manifest ?? emptyManifest()
     const folder = get().folder
 
-    for (const file of files) {
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i]
       try {
-        const d = await uploadFileBlob(file)
+        const d = await uploadFileBlob(file, (done, total) =>
+          set({ progress: { name: file.name, done, total, index: i + 1, count: files.length } }),
+        )
         const entry: DriveEntry = {
           id: crypto.randomUUID(),
           name: d.name,
           folder,
-          sha256: d.sha256,
           size: d.size,
           mime: d.mime,
           createdAt: Math.floor(Date.now() / 1000),
           key: d.key,
+          chunks: d.chunks,
         }
         manifest = addEntry(manifest, entry)
         out.uploaded++
       } catch (e) {
+        // Chunk già caricati per QUESTO file e non referenziati altrove → GC.
+        const up = (e as { uploadedChunks?: string[] }).uploadedChunks
+        if (up?.length) {
+          const ref = referencedChunkShas(manifest)
+          for (const sha of up) if (!ref.has(sha)) void deleteFileBlob(sha)
+        }
         const m = e instanceof Error ? e.message : ''
         if (m === 'file_too_large') {
           out.tooLarge.push(file.name)
@@ -82,6 +102,7 @@ export const useDriveStore = create<DriveState>((set, get) => ({
         }
       }
     }
+    set({ progress: null })
 
     if (out.uploaded > 0) {
       const old = get().manifestSha
@@ -105,8 +126,9 @@ export const useDriveStore = create<DriveState>((set, get) => ({
     const sha = await putManifest(next)
     set({ manifest: next, manifestSha: sha })
     if (old && old !== sha) void deleteFileBlob(old)
-    // Cancella il blob del file solo se nessun'altra entry lo referenzia.
-    if (!next.files.some((f) => f.sha256 === entry.sha256)) void deleteFileBlob(entry.sha256)
+    // Cancella i chunk del file solo se nessun'altra entry li referenzia (dedup).
+    const stillRef = referencedChunkShas(next)
+    for (const c of entry.chunks) if (!stillRef.has(c.sha256)) void deleteFileBlob(c.sha256)
   },
 
   rename: async (entry, name) => {

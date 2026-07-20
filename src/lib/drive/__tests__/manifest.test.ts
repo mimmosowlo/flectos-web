@@ -10,8 +10,9 @@ import { generateFileKey } from '../../crypto/blobCrypto'
 
 function entry(over: Partial<DriveEntry>): DriveEntry {
   return {
-    id: 'id1', name: 'file.txt', folder: '/', sha256: 'a'.repeat(64), size: 100,
-    mime: 'text/plain', createdAt: 1, key: 'k', ...over,
+    id: 'id1', name: 'file.txt', folder: '/', size: 100,
+    mime: 'text/plain', createdAt: 1, key: 'k',
+    chunks: [{ sha256: 'a'.repeat(64), size: 100 }], ...over,
   }
 }
 
@@ -49,9 +50,9 @@ describe('operazioni manifest (pure)', () => {
     expect(m.files[0].name).toBe('nuovo.txt')
     expect(m.files[0].folder).toBe('/docs')
   })
-  it('totalBytes somma i ciphertext', () => {
-    let m = addEntry(emptyManifest(), entry({ id: 'a', size: 100 }))
-    m = addEntry(m, entry({ id: 'b', size: 250 }))
+  it('totalBytes somma i chunk cifrati (anche multi-chunk)', () => {
+    let m = addEntry(emptyManifest(), entry({ id: 'a', chunks: [{ sha256: 'a'.repeat(64), size: 100 }] }))
+    m = addEntry(m, entry({ id: 'b', chunks: [{ sha256: 'b'.repeat(64), size: 200 }, { sha256: 'c'.repeat(64), size: 50 }] }))
     expect(totalBytes(m)).toBe(350)
   })
 })
@@ -93,6 +94,13 @@ describe('validateManifest', () => {
     expect(validateManifest({ v: 99, files: [] })).toBeNull()
     expect(validateManifest({ v: 1, files: [{ id: 'x' }] })).toBeNull() // entry incompleta
     expect(validateManifest(null)).toBeNull()
+  })
+  it('normalizza una entry legacy v1 (singolo sha256) in un chunk', () => {
+    const legacy = { v: 1, updatedAt: 1, files: [{ id: 'x', name: 'f', folder: '/', sha256: 'a'.repeat(64), size: 42, mime: 'text/plain', createdAt: 1, key: 'k' }] }
+    const m = validateManifest(legacy)
+    expect(m?.v).toBe(2)
+    expect(m?.files[0].chunks).toEqual([{ sha256: 'a'.repeat(64), size: 42 }])
+    expect(totalBytes(m!)).toBe(42)
   })
 })
 

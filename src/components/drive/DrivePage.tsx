@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Icon } from '../ui/Icon'
 import { useDriveStore, MAX_FILE_BYTES } from '../../store/driveStore'
-import { driveAvailable, downloadFileBlob } from '../../lib/drive/driveService'
+import { driveAvailable, downloadFileBlob, streamFileToWritable } from '../../lib/drive/driveService'
 import { listFolder, searchFiles, normFolder, type DriveEntry } from '../../lib/drive/manifest'
 import { useUpgradeStore } from '../../store/upgradeStore'
 
@@ -17,7 +17,7 @@ function fmtBytes(n: number): string {
 // manifest cifrato. Rotta /drive (HashRouter -> flectos.com/#/drive).
 export function DrivePage() {
   const navigate = useNavigate()
-  const { manifest, loaded, loading, folder, load, setFolder, uploadFiles, remove, rename } = useDriveStore()
+  const { manifest, loaded, loading, folder, progress, load, setFolder, uploadFiles, remove, rename } = useDriveStore()
   const [available] = useState(driveAvailable())
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState<string | null>(null)
@@ -50,7 +50,7 @@ export function DrivePage() {
     const r = await uploadFiles(files)
     const parts: string[] = []
     if (r.uploaded) parts.push(`${r.uploaded} caricati`)
-    if (r.tooLarge.length) parts.push(`${r.tooLarge.length} troppo grandi (max ${Math.round(MAX_FILE_BYTES / 1024 / 1024)} MB)`)
+    if (r.tooLarge.length) parts.push(`${r.tooLarge.length} troppo grandi (max ${Math.round(MAX_FILE_BYTES / 1024 / 1024 / 1024)} GB)`)
     if (r.failed) parts.push(`${r.failed} falliti`)
     if (r.quotaHit) parts.push('spazio esaurito')
     setNote(parts.join(' · ') || null)
@@ -58,7 +58,21 @@ export function DrivePage() {
   }
 
   async function doDownload(entry: DriveEntry) {
+    // File System Access API: streaming su disco senza bufferizzare l'intero file
+    // (essenziale per i file da GB). Fallback: Blob + object URL sui browser senza API.
+    const picker = (window as unknown as { showSaveFilePicker?: (o: unknown) => Promise<FileSystemFileHandle> }).showSaveFilePicker
     try {
+      if (picker) {
+        let handle: FileSystemFileHandle
+        try {
+          handle = await picker({ suggestedName: entry.name })
+        } catch {
+          return // l'utente ha annullato il selettore
+        }
+        const writable = await handle.createWritable()
+        await streamFileToWritable(entry, writable)
+        return
+      }
       const blob = await downloadFileBlob(entry)
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
@@ -128,6 +142,20 @@ export function DrivePage() {
       </div>
 
       {note && <p className="px-4 pb-1 text-xs text-amber-600 dark:text-amber-400 shrink-0">{note}</p>}
+
+      {progress && (
+        <div className="px-4 pb-2 shrink-0">
+          <div className="flex items-center justify-between text-[11px] text-gray-500 dark:text-gray-400 mb-1">
+            <span className="truncate">
+              Carico “{progress.name}”{progress.count > 1 ? ` (${progress.index}/${progress.count})` : ''}
+            </span>
+            <span className="font-mono shrink-0 ml-2">{Math.round((progress.done / progress.total) * 100)}%</span>
+          </div>
+          <div className="h-1.5 rounded-full bg-gray-200 dark:bg-amoled-muted overflow-hidden">
+            <div className="h-full bg-gradient-to-br from-primary-light to-purple-500 transition-all" style={{ width: `${(progress.done / progress.total) * 100}%` }} />
+          </div>
+        </div>
+      )}
 
       {/* body */}
       <div
