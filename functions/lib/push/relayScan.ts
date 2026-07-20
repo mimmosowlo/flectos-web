@@ -1,0 +1,60 @@
+// Scan dei gift wrap (kind:1059) p-taggati per una pubkey, dai relay, DAL WORKER
+// (WebSocket via fetch Upgrade + response.webSocket — i Workers non hanno
+// `new WebSocket()`). Riusa il pattern di relayQuery.ts. Ritorna solo gli event
+// ID (per il dedup del push): il contenuto è opaco e non ci serve.
+// Spec: design interno Fase 3 (push gateway) §3.3.
+
+async function fetchIdsFromRelay(url: string, pubkey: string, timeoutMs: number, limit: number): Promise<string[]> {
+  const httpUrl = url.replace(/^ws/i, 'http')
+  const resp = await fetch(httpUrl, { headers: { Upgrade: 'websocket' } })
+  const ws = resp.webSocket
+  if (!ws) return []
+  ws.accept()
+
+  const subId = 'px' + Math.random().toString(36).slice(2, 10)
+  return await new Promise<string[]>((resolve) => {
+    let done = false
+    const ids = new Set<string>()
+    let timer: ReturnType<typeof setTimeout>
+    const finish = () => {
+      if (done) return
+      done = true
+      clearTimeout(timer)
+      try {
+        ws.close()
+      } catch {
+        /* già chiuso */
+      }
+      resolve([...ids])
+    }
+    timer = setTimeout(finish, timeoutMs)
+    ws.addEventListener('message', (ev) => {
+      try {
+        const data = JSON.parse(typeof ev.data === 'string' ? ev.data : '')
+        if (!Array.isArray(data)) return
+        if (data[0] === 'EVENT' && data[1] === subId) {
+          const e = data[2] as { kind?: number; id?: string }
+          if (e && e.kind === 1059 && typeof e.id === 'string') ids.add(e.id)
+        } else if (data[0] === 'EOSE' && data[1] === subId) {
+          finish()
+        }
+      } catch {
+        /* messaggio non parsabile: ignora */
+      }
+    })
+    ws.addEventListener('close', finish)
+    ws.addEventListener('error', finish)
+    ws.send(JSON.stringify(['REQ', subId, { kinds: [1059], '#p': [pubkey], limit }]))
+  })
+}
+
+/** Event ID dei gift wrap recenti per `pubkey` su più relay (unione). Best-effort. */
+export async function fetchRecentGiftWrapIds(
+  relays: readonly string[],
+  pubkey: string,
+  timeoutMs = 4000,
+  limit = 40,
+): Promise<string[]> {
+  const per = await Promise.all(relays.map((u) => fetchIdsFromRelay(u, pubkey, timeoutMs, limit).catch(() => [])))
+  return [...new Set(per.flat())]
+}
