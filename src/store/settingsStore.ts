@@ -2,9 +2,12 @@ import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 
 export const DEFAULT_UPLOAD_SERVER = 'https://nostr.build/api/v2/upload/files'
-// Server Blossom per i MEDIA CIFRATI (E2EE): i server NIP-96 rifiutano il
-// ciphertext octet-stream, Blossom lo accetta (store di blob per SHA-256).
-export const DEFAULT_BLOSSOM_SERVER = 'https://blossom.primal.net'
+// Server Blossom per i MEDIA CIFRATI (E2EE) E il backup: di default il Blossom di
+// FLECTOS (stesso origin, path /blossom) — così i blob restano sulla nostra infra
+// e i media guidano l'upsell della quota. Cambiabile in Impostazioni (no lock-in).
+// Gli utenti esistenti con un valore già salvato lo mantengono finché non resettano.
+export const DEFAULT_BLOSSOM_SERVER =
+  (typeof window !== 'undefined' ? window.location.origin : 'https://flectos.com') + '/blossom'
 
 interface SettingsState {
   showExternalAvatars: boolean

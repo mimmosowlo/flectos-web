@@ -16,14 +16,16 @@ import { dumpAllTables, restoreTables, DB_SCHEMA_VERSION } from '../db/database'
 import { uploadBlobBlossom, deleteBlobBlossom } from '../nostr/blossom'
 import { getDbKey } from '../crypto/keys'
 import { useAuthStore } from '../../store/authStore'
+import { useSettingsStore } from '../../store/settingsStore'
 
 // Content-Type marker: aiuta a riconoscere i blob di backup nella UI "gestisci
 // storage" (la discovery vera è il puntatore §3).
 const BACKUP_BLOB_TYPE = 'application/vnd.flectos.backup'
 
-/** Server Blossom di Flectos di default: stesso origin dell'app, path /blossom. */
+/** Server Blossom per il backup: la STESSA setting dei media (default Flectos),
+ *  così storage media e backup sono unificati e cambiabili in un solo posto. */
 export function defaultBackupServer(): string {
-  return `${window.location.origin}/blossom`
+  return useSettingsStore.getState().blossomServer
 }
 
 /** Cancellare il blob vecchio? Solo se esiste ed è un hash DIVERSO dal nuovo
