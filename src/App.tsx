@@ -8,9 +8,14 @@ import { LandingPage } from './components/landing/LandingPage'
 import { PrivacyPage } from './components/legal/PrivacyPage'
 import { TermsPage } from './components/legal/TermsPage'
 import { UpdateBanner } from './components/ui/UpdateBanner'
+import { GlobalUpgradeModal } from './components/blossom/GlobalUpgradeModal'
 
 const ChatLayout = lazy(() =>
   import('./components/chat/ChatLayout').then(m => ({ default: m.ChatLayout }))
+)
+
+const DrivePage = lazy(() =>
+  import('./components/drive/DrivePage').then(m => ({ default: m.DrivePage }))
 )
 
 // Pagina admin (niche + tira dentro NostrClient per risolvere i nomi): lazy,
@@ -31,7 +36,18 @@ export default function App() {
   return (
     <>
     <UpdateBanner />
+    <GlobalUpgradeModal />
     <Routes>
+      <Route
+        path="/drive"
+        element={
+          isAuthenticated ? (
+            <Suspense fallback={RouteSpinner}><DrivePage /></Suspense>
+          ) : (
+            <Navigate to="/login" replace />
+          )
+        }
+      />
       <Route
         path="/login"
         element={isAuthenticated ? <Navigate to="/" replace /> : <LoginScreen />}
