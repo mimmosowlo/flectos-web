@@ -38,6 +38,14 @@ bucket_name = "flectos-blossom"
 # LN_WEBHOOK_SECRET  -> autenticità del webhook Lightning (stub per ora)
 # Il provider Lightning concreto è un nodo aperto (§11/§12): nessun binding
 # pagamento qui finché non è scelto.
+#
+# --- Web Push gateway (Fase 3) ---
+# VAPID_PUBLIC   -> chiave pubblica VAPID (esposta al client via /api/push/vapid-public)
+# VAPID_PRIVATE  -> chiave privata VAPID (SECRET: firma il JWT VAPID). Mai nel repo.
+# VAPID_SUBJECT  -> contatto RFC 8292, es. "mailto:admin@flectos.com".
+# Genera la coppia (P-256) con lo script in scripts/, oppure via web-push CLI.
+# Se assenti, il push è disattivato (registrazione e cron-poll no-op).
+# [vars] VAPID_PUBLIC = "..."   VAPID_SUBJECT = "mailto:..."   (PRIVATE via secret)
 
 # --- Cron Trigger (punto 5: scadenze/grace/reminder NIP-17) -------------------
 # Abilitare quando implementiamo lo scheduled handler. Lasciato commentato per
