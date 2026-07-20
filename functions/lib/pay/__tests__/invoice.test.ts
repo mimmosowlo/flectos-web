@@ -27,9 +27,9 @@ describe('createEntitlementInvoice', () => {
       provider, service: 'blossom', pubkey: PK, tier: '2gb_1y',
       webhookUrl: 'https://flectos.com/api/entitlement/ln-webhook', expirySeconds: 900,
     })
-    expect(inv?.amountSat).toBe(10000)
+    expect(inv?.amountSat).toBe(20000)
     const args = lastArgs()!
-    expect(args.amountSat).toBe(10000)
+    expect(args.amountSat).toBe(20000)
     expect(args.externalId).toBe(`flectos:blossom:${PK}:2gb_1y`)
     expect(args.webhookUrl).toBe('https://flectos.com/api/entitlement/ln-webhook')
   })

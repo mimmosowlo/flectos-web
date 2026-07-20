@@ -32,44 +32,44 @@ function row(over: Partial<EntitlementRow>): EntitlementRow {
 
 describe('planEntitlementSettlement — scarti', () => {
   it('tier fuori registry -> unknown', () => {
-    expect(planEntitlementSettlement(row({}), null, TIER, 10000, HASH, NOW).result).toBe('unknown')
+    expect(planEntitlementSettlement(row({}), null, TIER, 20000, HASH, NOW).result).toBe('unknown')
   })
   it('riga assente -> unknown', () => {
-    expect(planEntitlementSettlement(null, DEF, TIER, 10000, HASH, NOW).result).toBe('unknown')
+    expect(planEntitlementSettlement(null, DEF, TIER, 20000, HASH, NOW).result).toBe('unknown')
   })
   it('invoice diversa da quella attesa -> ignored (idempotenza)', () => {
-    const r = planEntitlementSettlement(row({ invoice_id: 'c'.repeat(64) }), DEF, TIER, 10000, HASH, NOW)
+    const r = planEntitlementSettlement(row({ invoice_id: 'c'.repeat(64) }), DEF, TIER, 20000, HASH, NOW)
     expect(r.result).toBe('ignored')
     expect(r.apply).toBeUndefined()
   })
   it('pagamento insufficiente -> ignored', () => {
-    expect(planEntitlementSettlement(row({}), DEF, TIER, 9999, HASH, NOW).result).toBe('ignored')
+    expect(planEntitlementSettlement(row({}), DEF, TIER, 19999, HASH, NOW).result).toBe('ignored')
   })
   it('riga expired con invoice residua -> ignored', () => {
-    expect(planEntitlementSettlement(row({ status: 'expired' }), DEF, TIER, 10000, HASH, NOW).result).toBe('ignored')
+    expect(planEntitlementSettlement(row({ status: 'expired' }), DEF, TIER, 20000, HASH, NOW).result).toBe('ignored')
   })
 })
 
 describe('planEntitlementSettlement — attivazione', () => {
   it('pending pagato esatto -> activated, paid_until = now + durata', () => {
-    const r = planEntitlementSettlement(row({}), DEF, TIER, 10000, HASH, NOW)
+    const r = planEntitlementSettlement(row({}), DEF, TIER, 20000, HASH, NOW)
     expect(r.result).toBe('activated')
     expect(r.apply).toEqual({ tier: TIER, paid_until: NOW + YEAR, payment_ref: HASH })
   })
   it('overpayment accettato', () => {
-    expect(planEntitlementSettlement(row({}), DEF, TIER, 11000, HASH, NOW).result).toBe('activated')
+    expect(planEntitlementSettlement(row({}), DEF, TIER, 22000, HASH, NOW).result).toBe('activated')
   })
 })
 
 describe('planEntitlementSettlement — rinnovo', () => {
   it('active non scaduto: estende DALLA scadenza attuale (no tempo perso)', () => {
     const future = NOW + 100 * 24 * 60 * 60
-    const r = planEntitlementSettlement(row({ status: 'active', paid_until: future }), DEF, TIER, 10000, HASH, NOW)
+    const r = planEntitlementSettlement(row({ status: 'active', paid_until: future }), DEF, TIER, 20000, HASH, NOW)
     expect(r.result).toBe('renewed')
     expect(r.apply?.paid_until).toBe(future + YEAR)
   })
   it('grace / scaduto: riparte da now', () => {
-    const r = planEntitlementSettlement(row({ status: 'grace', paid_until: NOW - 1000 }), DEF, TIER, 10000, HASH, NOW)
+    const r = planEntitlementSettlement(row({ status: 'grace', paid_until: NOW - 1000 }), DEF, TIER, 20000, HASH, NOW)
     expect(r.result).toBe('renewed')
     expect(r.apply?.paid_until).toBe(NOW + YEAR)
   })

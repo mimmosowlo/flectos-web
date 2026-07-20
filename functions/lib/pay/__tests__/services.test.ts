@@ -24,8 +24,8 @@ describe('isService', () => {
 
 describe('priceForTier', () => {
   it('blossom parametrico + inbox/push fissi', () => {
-    expect(priceForTier('blossom', '2gb_1y')).toBe(10000)
-    expect(priceForTier('blossom', '1gb_1m')).toBe(500)
+    expect(priceForTier('blossom', '2gb_1y')).toBe(20000)
+    expect(priceForTier('blossom', '1gb_1m')).toBe(1000)
     expect(priceForTier('inbox', 'base_1m')).toBe(1500)
     expect(priceForTier('push', 'standalone')).toBe(3000)
   })
@@ -42,11 +42,11 @@ describe('priceForTier', () => {
 describe('blossom parametrico', () => {
   it('prezzo LINEARE: 3GB = 1.5× 2GB (esempio richiesto)', () => {
     expect(blossomPrice(3, '1y')).toBe(blossomPrice(2, '1y') * 1.5)
-    expect(priceForTier('blossom', '3gb_1y')).toBe(15000)
+    expect(priceForTier('blossom', '3gb_1y')).toBe(30000)
   })
   it('prezzo = GB × tariffa', () => {
-    expect(priceForTier('blossom', '10gb_1y')).toBe(50000) // 10 × 5000
-    expect(priceForTier('blossom', '5gb_1m')).toBe(2500) // 5 × 500
+    expect(priceForTier('blossom', '10gb_1y')).toBe(100000) // 10 × 10000
+    expect(priceForTier('blossom', '5gb_1m')).toBe(5000) // 5 × 1000
   })
   it('annuale = 10 mesi del mensile (2 mesi gratis)', () => {
     expect(blossomPrice(1, '1y')).toBe(blossomPrice(1, '1m') * 10)
@@ -66,8 +66,8 @@ describe('blossom parametrico', () => {
   })
   it('getBlossomPricing espone tariffe + preset', () => {
     const p = getBlossomPricing()
-    expect(p.satPerGbYear).toBe(5000)
-    expect(p.satPerGbMonth).toBe(500)
+    expect(p.satPerGbYear).toBe(10000)
+    expect(p.satPerGbMonth).toBe(1000)
     expect(p.presets).toEqual([1, 2, 5, 10])
     expect(p.maxGb).toBe(1000)
   })
@@ -99,7 +99,7 @@ describe('listTiers (catalogo blossom = preset GB × durata)', () => {
     const ids = tiers.map((t) => t.id)
     expect(ids).toEqual(expect.arrayContaining(['1gb_1y', '2gb_1y', '5gb_1y', '10gb_1y', '2gb_1m']))
     const t2y = tiers.find((t) => t.id === '2gb_1y')!
-    expect(t2y.priceSat).toBe(10000)
+    expect(t2y.priceSat).toBe(20000)
     expect(t2y.quota?.bytes).toBe(2 * GB)
     expect((t2y as unknown as Record<string, unknown>).reminderDaysBefore).toBeUndefined()
   })
