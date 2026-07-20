@@ -20,15 +20,15 @@ function toBase64(obj: object): string {
   return btoa(JSON.stringify(obj))
 }
 
-// Evento di autorizzazione Blossom (BUD-01): kind:24242 con verb "upload", il tag
-// "x" = SHA-256 del blob (lega il token al file) e una scadenza breve.
-async function buildAuthHeader(xHash: string, loginMethod: LoginMethod): Promise<string> {
+// Evento di autorizzazione Blossom (BUD-01/02): kind:24242 con verb (tag "t"), il
+// tag "x" = SHA-256 del blob (lega il token al file) e una scadenza breve.
+async function buildAuthHeader(verb: 'upload' | 'delete', xHash: string, loginMethod: LoginMethod): Promise<string> {
   const template = {
     kind: 24242,
-    content: 'Upload media cifrato',
+    content: verb === 'delete' ? 'Elimina blob' : 'Upload media cifrato',
     created_at: Math.floor(Date.now() / 1000),
     tags: [
-      ['t', 'upload'],
+      ['t', verb],
       ['x', xHash],
       ['expiration', String(Math.floor(Date.now() / 1000) + 3600)],
     ],
@@ -60,7 +60,7 @@ export async function uploadBlobBlossom(
   loginMethod: LoginMethod
 ): Promise<string> {
   const xHash = await sha256Hex(file)
-  const authHeader = await buildAuthHeader(xHash, loginMethod)
+  const authHeader = await buildAuthHeader('upload', xHash, loginMethod)
   const endpoint = server.replace(/\/+$/, '') + '/upload'
 
   const res = await fetch(endpoint, {
@@ -83,4 +83,23 @@ export async function uploadBlobBlossom(
     throw new Error(`Risposta Blossom senza URL valido: ${JSON.stringify(data).slice(0, 200)}`)
   }
   return data.url
+}
+
+/**
+ * Elimina un blob dal server Blossom (BUD-02, DELETE /<sha256>) con auth firmata
+ * (verb "delete", tag x = hash). Usato dal backup per rimuovere lo snapshot
+ * precedente e non accumulare quota. 404 è tollerato (già assente = ok).
+ */
+export async function deleteBlobBlossom(
+  sha256: string,
+  server: string,
+  loginMethod: LoginMethod
+): Promise<void> {
+  const authHeader = await buildAuthHeader('delete', sha256, loginMethod)
+  const endpoint = server.replace(/\/+$/, '') + '/' + sha256
+  const res = await fetch(endpoint, { method: 'DELETE', headers: { Authorization: authHeader } })
+  if (!res.ok && res.status !== 404) {
+    const body = await res.text().catch(() => '')
+    throw new Error(`Delete Blossom fallito: ${res.status} — ${body.slice(0, 200)}`)
+  }
 }
