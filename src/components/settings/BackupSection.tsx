@@ -5,6 +5,7 @@ import { useBackupStore } from '../../store/backupStore'
 import { isRemoteLogin } from '../../lib/nostr/remoteSigner'
 import { getDbKey } from '../../lib/crypto/keys'
 import { doBackup, doRestore } from '../../lib/backup/backupService'
+import { BlossomUpgradeModal } from '../blossom/BlossomUpgradeModal'
 
 // Sezione "Backup & Sync" delle Impostazioni (Fase 2). Backup cifrato client-side
 // su Blossom + puntatore NIP-78. Gate ai login seed-derived: con signer esterno la
@@ -34,12 +35,15 @@ export function BackupSection() {
 
   const [busy, setBusy] = useState<null | 'backup' | 'restore'>(null)
   const [note, setNote] = useState<Note | null>(null)
+  const [quotaFull, setQuotaFull] = useState(false)
+  const [showUpgrade, setShowUpgrade] = useState(false)
 
   const available = !isRemoteLogin(loginMethod) && getDbKey() !== null
 
   async function onBackup() {
     setBusy('backup')
     setNote(null)
+    setQuotaFull(false)
     try {
       const { size } = await doBackup()
       useBackupStore.getState().markBackupDone(publicKey, Math.floor(Date.now() / 1000))
@@ -47,7 +51,8 @@ export function BackupSection() {
     } catch (e) {
       const m = e instanceof Error ? e.message : String(e)
       if (m.includes('402')) {
-        setNote({ tone: 'warn', text: 'Spazio esaurito: il backup supera il piano gratuito (20 MB). L’acquisto di più spazio arriverà a breve.' })
+        setQuotaFull(true)
+        setNote({ tone: 'warn', text: 'Spazio esaurito: il backup supera il piano gratuito (20 MB).' })
       } else {
         setNote({ tone: 'err', text: 'Backup non riuscito. Riprova tra poco.' })
       }
@@ -129,6 +134,26 @@ export function BackupSection() {
           </div>
 
           {note && <p className={`text-xs ${noteClass}`}>{note.text}</p>}
+
+          {quotaFull && (
+            <button
+              onClick={() => setShowUpgrade(true)}
+              className="w-full py-2 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium hover:brightness-110 transition"
+            >
+              Aumenta lo spazio
+            </button>
+          )}
+
+          {showUpgrade && (
+            <BlossomUpgradeModal
+              onClose={() => setShowUpgrade(false)}
+              onActivated={() => {
+                setShowUpgrade(false)
+                setQuotaFull(false)
+                void onBackup() // riprova il backup con la nuova quota
+              }}
+            />
+          )}
 
           <label className="flex items-center justify-between cursor-pointer select-none gap-4 pt-1">
             <div className="min-w-0">
