@@ -58,10 +58,6 @@ const SERVICES: Record<Service, ServiceDef> = {
     graceSec: 7 * DAY,
     tiers: {
       free: { priceSat: 0, durationSec: 30 * DAY, quota: { bytes: 100 * MB, retentionSec: 30 * DAY }, reminderDaysBefore: [] },
-      // ⚠️ TEMPORANEO — SOLO PREVIEW, RIMUOVERE PRIMA DEL MERGE SU MAIN.
-      // Tier di test per validare il flusso d'acquisto a costo ~zero: 2 GB a vita
-      // per 1 sat. Non entra nel catalogo (listTiers) ma getTierDef lo risolve.
-      test2gb_life: { priceSat: 1, durationSec: null, quota: { bytes: 2 * GB }, reminderDaysBefore: [] },
     },
   },
   // Inbox relay con retention SLA. Grace 0: scaduto = smetti di ricevere, nessun
