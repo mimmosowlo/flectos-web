@@ -346,6 +346,41 @@ export async function rewriteAllPlaintext(): Promise<void> {
   })
 }
 
+// Versione dello schema Dexie corrente (l'ultima this.version() sopra). Salvata
+// nello snapshot di backup per la compat al restore su un altro device.
+export const DB_SCHEMA_VERSION = 3
+
+export interface DbTablesDump {
+  messages: unknown[]
+  groups: unknown[]
+  groupMembers: unknown[]
+  groupKeys: unknown[]
+}
+
+// Dump grezzo delle 4 tabelle per il backup (Fase 2). Le righe sono AS-IS (i
+// messaggi/chiavi restano cifrati at-rest): lo snapshot viene poi ri-cifrato con
+// la DB-key, quindi il doppio strato è innocuo e il restore le riscrive identiche.
+export async function dumpAllTables(): Promise<DbTablesDump> {
+  return db.transaction('r', db.messages, db.groups, db.groupMembers, db.groupKeys, async () => ({
+    messages: await db.messages.toArray(),
+    groups: await db.groups.toArray(),
+    groupMembers: await db.groupMembers.toArray(),
+    groupKeys: await db.groupKeys.toArray(),
+  }))
+}
+
+// Ripristina le tabelle da uno snapshot decifrato. bulkPut = UPSERT per chiave
+// primaria: merge NON distruttivo (non cancella i dati locali più recenti, aggiunge
+// la history mancante). Da chiamare sul DB dell'identità corretta (già aperto).
+export async function restoreTables(t: DbTablesDump): Promise<void> {
+  await db.transaction('rw', db.messages, db.groups, db.groupMembers, db.groupKeys, async () => {
+    if (t.messages.length) await db.messages.bulkPut(t.messages as never[])
+    if (t.groups.length) await db.groups.bulkPut(t.groups as never[])
+    if (t.groupMembers.length) await db.groupMembers.bulkPut(t.groupMembers as never[])
+    if (t.groupKeys.length) await db.groupKeys.bulkPut(t.groupKeys as never[])
+  })
+}
+
 // Cancella TUTTI i dati locali dell'identità (messaggi + gruppi + membri + chiavi)
 // in un'unica transazione. Usato al logout: l'IndexedDB è condiviso tra le identità
 // del device, e finora si svuotavano solo i messaggi — le tabelle di gruppo
