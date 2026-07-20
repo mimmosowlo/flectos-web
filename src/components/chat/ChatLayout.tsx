@@ -26,6 +26,7 @@ import {
   getGroupById, upsertGroup, upsertGroupMembers, upsertGroupKey
 } from '../../lib/db/database'
 import { showMessageNotification, shortPubkey } from '../../lib/notifications/notificationManager'
+import { useAutoBackup } from '../../hooks/useAutoBackup'
 import { ConversationList } from './ConversationList'
 import { ChatWindow } from './ChatWindow'
 import { GroupChatWindow } from './GroupChatWindow'
@@ -58,6 +59,7 @@ function mediaTypeFromMime(mime: string): 'image' | 'audio' | 'video' | 'file' {
 }
 
 export function ChatLayout() {
+  useAutoBackup() // Fase 2: conta le modifiche + valuta l'auto-backup (opt-in)
   const { publicKey, hasKey, loginMethod, needsPrivateKey } = useAuthStore()
   const relays = useRelayStore((s) => s.relays)
   const {
