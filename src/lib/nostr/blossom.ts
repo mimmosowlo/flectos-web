@@ -22,17 +22,12 @@ function toBase64(obj: object): string {
 
 // Evento di autorizzazione Blossom (BUD-01/02): kind:24242 con verb (tag "t"), il
 // tag "x" = SHA-256 del blob (lega il token al file) e una scadenza breve.
-async function buildAuthHeader(verb: 'upload' | 'delete', xHash: string, loginMethod: LoginMethod): Promise<string> {
-  const template = {
-    kind: 24242,
-    content: verb === 'delete' ? 'Elimina blob' : 'Upload media cifrato',
-    created_at: Math.floor(Date.now() / 1000),
-    tags: [
-      ['t', verb],
-      ['x', xHash],
-      ['expiration', String(Math.floor(Date.now() / 1000) + 3600)],
-    ],
-  }
+async function buildAuthHeader(verb: 'upload' | 'delete' | 'list', xHash: string | null, loginMethod: LoginMethod): Promise<string> {
+  const content = verb === 'delete' ? 'Elimina blob' : verb === 'list' ? 'Elenca blob' : 'Upload media cifrato'
+  const tags: string[][] = [['t', verb]]
+  if (xHash) tags.push(['x', xHash]) // `list` non è legato a un blob specifico
+  tags.push(['expiration', String(Math.floor(Date.now() / 1000) + 3600)])
+  const template = { kind: 24242, content, created_at: Math.floor(Date.now() / 1000), tags }
   const event = isRemoteLogin(loginMethod)
     ? await getSigner(loginMethod).signEvent(template)
     : await getCryptoWorker().signEvent(template)
@@ -102,4 +97,30 @@ export async function deleteBlobBlossom(
     const body = await res.text().catch(() => '')
     throw new Error(`Delete Blossom fallito: ${res.status} — ${body.slice(0, 200)}`)
   }
+}
+
+export interface BlossomBlob {
+  sha256: string
+  size: number
+  type: string
+  uploaded: number // epoch secondi
+}
+
+/** Elenca i blob posseduti dalla pubkey (owner-only, verb "list"). Per "Libera spazio". */
+export async function listBlobsBlossom(server: string, pubkey: string, loginMethod: LoginMethod): Promise<BlossomBlob[]> {
+  const authHeader = await buildAuthHeader('list', null, loginMethod)
+  const endpoint = server.replace(/\/+$/, '') + '/list/' + pubkey
+  const res = await fetch(endpoint, { headers: { Authorization: authHeader } })
+  if (!res.ok) {
+    const body = await res.text().catch(() => '')
+    throw new Error(`List Blossom fallito: ${res.status} — ${body.slice(0, 200)}`)
+  }
+  const data = await res.json().catch(() => null)
+  if (!Array.isArray(data)) return []
+  return data.map((b) => ({
+    sha256: String(b.sha256 ?? ''),
+    size: Number(b.size) || 0,
+    type: String(b.type ?? 'application/octet-stream'),
+    uploaded: Number(b.uploaded) || 0,
+  }))
 }
