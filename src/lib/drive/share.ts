@@ -55,6 +55,8 @@ export async function revokeShare(sha: string, server: string): Promise<void> {
 
 /** Risolve un link di condivisione: scarica e decifra il descriptor. */
 export async function resolveShare(sha: string, keyUrl: string, server: string): Promise<{ desc: ShareDescriptor; keyB64: string }> {
+  // Parametri dal link non fidati: valida forma dell'hash e scheme del server.
+  if (!/^[0-9a-f]{64}$/i.test(sha) || !/^https?:\/\//i.test(server)) throw new Error('Link di condivisione non valido.')
   const keyB64 = urlToB64(keyUrl)
   const key = await importKeyB64(keyB64)
   const res = await fetch(`${server.replace(/\/+$/, '')}/${sha}`)

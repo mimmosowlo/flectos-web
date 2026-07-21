@@ -29,8 +29,15 @@ export function SharePage() {
   const [preview, setPreview] = useState<string | null>(null)
 
   useEffect(() => {
+    // Validazione dei parametri dal link (non fidati): sha = hash esadecimale,
+    // srv = URL http(s). Blocca schemi/percorsi anomali prima di fare fetch.
     if (!sha || !k || !srv) {
       setErr('Link di condivisione incompleto.')
+      setLoading(false)
+      return
+    }
+    if (!/^[0-9a-f]{64}$/i.test(sha) || !/^https?:\/\//i.test(srv)) {
+      setErr('Link di condivisione non valido.')
       setLoading(false)
       return
     }
@@ -42,6 +49,9 @@ export function SharePage() {
       .catch((e) => setErr(e instanceof Error ? e.message : 'Impossibile aprire la condivisione.'))
       .finally(() => setLoading(false))
   }, [sha, k, srv])
+
+  // Rilascia l'object URL dell'anteprima quando la pagina si smonta.
+  useEffect(() => () => { if (preview) URL.revokeObjectURL(preview) }, [preview])
 
   const isImage = desc?.mime.startsWith('image/')
   const isVideo = desc?.mime.startsWith('video/')
