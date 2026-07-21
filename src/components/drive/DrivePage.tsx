@@ -4,7 +4,7 @@ import { Icon } from '../ui/Icon'
 import { Modal } from '../ui/Modal'
 import { useDriveStore, MAX_FILE_BYTES } from '../../store/driveStore'
 import { driveAvailable, downloadFileBlob, streamFileToWritable } from '../../lib/drive/driveService'
-import { listFolder, searchFiles, normFolder, type DriveEntry } from '../../lib/drive/manifest'
+import { listFolder, searchFiles, normFolder, allFolders, type DriveEntry } from '../../lib/drive/manifest'
 import { useUpgradeStore } from '../../store/upgradeStore'
 
 function fmtBytes(n: number): string {
@@ -18,7 +18,7 @@ function fmtBytes(n: number): string {
 // manifest cifrato. Rotta /drive (HashRouter -> flectos.com/#/drive).
 export function DrivePage() {
   const navigate = useNavigate()
-  const { manifest, loaded, loading, folder, progress, load, setFolder, uploadFiles, remove, rename, move, share } = useDriveStore()
+  const { manifest, loaded, loading, folder, progress, load, setFolder, uploadFiles, remove, rename, move, share, removeMany, moveMany } = useDriveStore()
   const [available] = useState(driveAvailable())
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState<string | null>(null)
@@ -31,11 +31,37 @@ export function DrivePage() {
   const [shareCopied, setShareCopied] = useState(false)
   const [preview, setPreview] = useState<{ entry: DriveEntry; url: string } | null>(null)
   const [previewLoading, setPreviewLoading] = useState(false)
+  const [selected, setSelected] = useState<Set<string>>(new Set())
+  const [movePicker, setMovePicker] = useState(false)
   const fileInput = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     if (available && !loaded) void load()
   }, [available, loaded, load])
+
+  // La selezione si azzera cambiando cartella o entrando/uscendo dalla ricerca.
+  useEffect(() => { setSelected(new Set()) }, [folder, query])
+
+  const selectedEntries = manifest ? manifest.files.filter((f) => selected.has(f.id)) : []
+  function toggleSel(id: string) {
+    setSelected((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n })
+  }
+  function clearSel() { setSelected(new Set()) }
+
+  async function bulkDelete() {
+    if (selectedEntries.length === 0 || !confirm(`Eliminare ${selectedEntries.length} file?`)) return
+    await removeMany(selectedEntries)
+    clearSel()
+  }
+  async function bulkDownload() {
+    for (const e of selectedEntries) await doDownload(e)
+    clearSel()
+  }
+  async function bulkMove(target: string) {
+    await moveMany(selectedEntries, target)
+    setMovePicker(false)
+    clearSel()
+  }
 
   const searching = query.trim().length > 0
   // In ricerca: risultati flat da tutte le cartelle. Altrimenti la cartella corrente.
@@ -221,6 +247,17 @@ export function DrivePage() {
         </div>
       </div>
 
+      {selected.size > 0 && (
+        <div className="flex items-center gap-1 px-4 py-2 bg-primary/5 dark:bg-purple-500/10 border-y border-primary/20 dark:border-purple-500/20 shrink-0">
+          <span className="text-sm font-medium text-primary dark:text-purple-300">{selected.size} selezionati</span>
+          <div className="flex-1" />
+          <button onClick={() => setMovePicker(true)} className="px-3 py-1.5 rounded-lg text-sm text-gray-700 dark:text-gray-300 hover:bg-white/60 dark:hover:bg-amoled-elevated">Sposta</button>
+          <button onClick={bulkDownload} className="px-3 py-1.5 rounded-lg text-sm text-gray-700 dark:text-gray-300 hover:bg-white/60 dark:hover:bg-amoled-elevated">Scarica</button>
+          <button onClick={bulkDelete} className="px-3 py-1.5 rounded-lg text-sm text-red-600 dark:text-red-400 hover:bg-red-500/10">Elimina</button>
+          <button onClick={clearSel} aria-label="Annulla selezione" className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-400 hover:bg-white/60 dark:hover:bg-amoled-elevated"><Icon name="close" className="w-4 h-4" /></button>
+        </div>
+      )}
+
       {note && <p className="px-4 pb-1 text-xs text-amber-600 dark:text-amber-400 shrink-0">{note}</p>}
 
       {progress && (
@@ -281,8 +318,15 @@ export function DrivePage() {
                 draggable={!searching}
                 onDragStart={(e) => { e.dataTransfer.setData('text/plain', f.id); e.dataTransfer.effectAllowed = 'move'; setDragId(f.id) }}
                 onDragEnd={() => { setDragId(null); setDropFolder(null) }}
-                className={`flex items-center gap-3 py-2.5 px-2 group rounded-lg ${dragId === f.id ? 'opacity-40' : ''} ${!searching ? 'cursor-grab active:cursor-grabbing' : ''}`}
+                className={`flex items-center gap-3 py-2.5 px-2 group rounded-lg ${dragId === f.id ? 'opacity-40' : ''} ${selected.has(f.id) ? 'bg-primary/5 dark:bg-purple-500/10' : ''} ${!searching ? 'cursor-grab active:cursor-grabbing' : ''}`}
               >
+                <button
+                  onClick={() => toggleSel(f.id)}
+                  aria-label={selected.has(f.id) ? 'Deseleziona' : 'Seleziona'}
+                  className={`w-5 h-5 shrink-0 rounded border flex items-center justify-center transition-colors ${selected.has(f.id) ? 'bg-primary border-primary text-white dark:bg-purple-500 dark:border-purple-500' : 'border-gray-300 dark:border-amoled-border text-transparent hover:border-primary'}`}
+                >
+                  <Icon name="check" className="w-3.5 h-3.5" />
+                </button>
                 <span className="w-8 h-8 rounded-lg bg-gray-100 dark:bg-amoled-elevated text-gray-400 flex items-center justify-center">
                   <Icon name={f.mime.startsWith('image/') ? 'image' : f.mime.startsWith('video/') ? 'video' : f.mime.startsWith('audio/') ? 'music' : 'clip'} className="w-4 h-4" />
                 </span>
@@ -350,6 +394,23 @@ export function DrivePage() {
             <p className="text-[11px] text-gray-400 dark:text-gray-600">
               La chiave di decifratura è nel link (dopo #) e non viene mai inviata al server. Per revocare l'accesso elimina il file.
             </p>
+          </div>
+        </Modal>
+      )}
+
+      {movePicker && manifest && (
+        <Modal onClose={() => setMovePicker(false)} title={`Sposta ${selected.size} file in…`} maxWidth="max-w-sm">
+          <div className="p-2 max-h-[60vh] overflow-y-auto">
+            {allFolders(manifest).map((path) => (
+              <button
+                key={path}
+                onClick={() => bulkMove(path)}
+                className="w-full flex items-center gap-2 text-left px-3 py-2 rounded-lg text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-amoled-elevated"
+              >
+                <Icon name={path === '/' ? 'clip' : 'clip'} className="w-4 h-4 text-gray-400" />
+                {path === '/' ? 'Home' : path}
+              </button>
+            ))}
           </div>
         </Modal>
       )}

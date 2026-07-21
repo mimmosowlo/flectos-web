@@ -40,6 +40,8 @@ interface DriveState {
   rename: (entry: DriveEntry, name: string) => Promise<void>
   move: (entry: DriveEntry, folder: string) => Promise<void>
   share: (entry: DriveEntry) => Promise<string>
+  removeMany: (entries: DriveEntry[]) => Promise<void>
+  moveMany: (entries: DriveEntry[], folder: string) => Promise<void>
 }
 
 export const useDriveStore = create<DriveState>((set, get) => ({
@@ -153,6 +155,29 @@ export const useDriveStore = create<DriveState>((set, get) => ({
   },
 
   share: async (entry) => (await createShareLink(entry, driveServer())).url,
+
+  // Azioni bulk: applicano più operazioni al manifest e salvano UNA volta sola.
+  removeMany: async (entries) => {
+    if (entries.length === 0) return
+    let next = get().manifest ?? emptyManifest()
+    for (const e of entries) next = removeEntry(next, e.id)
+    const old = get().manifestSha
+    const sha = await putManifest(next)
+    set({ manifest: next, manifestSha: sha })
+    if (old && old !== sha) void deleteFileBlob(old)
+    const stillRef = referencedChunkShas(next)
+    for (const e of entries) for (const c of e.chunks) if (!stillRef.has(c.sha256)) void deleteFileBlob(c.sha256)
+  },
+
+  moveMany: async (entries, folder) => {
+    if (entries.length === 0) return
+    let next = get().manifest ?? emptyManifest()
+    for (const e of entries) next = moveEntry(next, e.id, folder)
+    const old = get().manifestSha
+    const sha = await putManifest(next)
+    set({ manifest: next, manifestSha: sha })
+    if (old && old !== sha) void deleteFileBlob(old)
+  },
 }))
 
 export { MAX_FILE_BYTES }
