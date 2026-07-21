@@ -19,7 +19,7 @@ function fmtBytes(n: number): string {
 // manifest cifrato. Rotta /drive (HashRouter -> flectos.com/#/drive).
 export function DrivePage() {
   const navigate = useNavigate()
-  const { manifest, loaded, loading, folder, progress, load, setFolder, uploadFiles, remove, rename, move, share, removeMany, moveMany, renameFolder, deleteFolder } = useDriveStore()
+  const { manifest, loaded, loading, folder, progress, load, setFolder, uploadFiles, remove, rename, move, share, removeMany, moveMany, renameFolder, deleteFolder, undoable, undoDelete } = useDriveStore()
   const [available] = useState(driveAvailable())
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState<string | null>(null)
@@ -528,6 +528,13 @@ export function DrivePage() {
             ))}
           </div>
         </Modal>
+      )}
+
+      {undoable && undoable.length > 0 && (
+        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-40 flex items-center gap-3 px-4 py-2.5 rounded-xl bg-gray-900 dark:bg-amoled-elevated text-white dark:text-gray-100 shadow-lg text-sm">
+          <span>{undoable.length} {undoable.length === 1 ? 'file eliminato' : 'file eliminati'}</span>
+          <button onClick={() => void undoDelete()} className="font-semibold text-primary-light dark:text-purple-300 hover:underline">Annulla</button>
+        </div>
       )}
 
       {previewLoading && !preview && (
