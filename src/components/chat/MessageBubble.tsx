@@ -5,6 +5,7 @@ import type { DecryptedMessage } from '../../types/nostr'
 import { parseGeoUri } from '../../lib/geo/geohash'
 import { decryptMediaToObjectUrl } from '../../lib/media/mediaCrypto'
 import { LocationCard } from './LocationCard'
+import { DriveShareCard, parseShareMessage } from './DriveShareCard'
 import { Icon } from '../ui/Icon'
 
 const MarkdownMessage = lazy(() => import('./MarkdownMessage'))
@@ -421,7 +422,9 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
           {/* Posizione (geo: URI nel content) → card dedicata, altrimenti Markdown.
               Rileva anche i geo: URI in arrivo da client Nostr esterni. */}
           {content && (
-            parseGeoUri(content) ? (
+            parseShareMessage(content) ? (
+              <DriveShareCard content={content} isOwn={isOwn} />
+            ) : parseGeoUri(content) ? (
               <LocationCard content={content} isOwn={isOwn} />
             ) : (
               <div className={`text-sm leading-relaxed break-words bubble-md ${isOwn ? 'bubble-md-sent' : 'bubble-md-received'}`}>

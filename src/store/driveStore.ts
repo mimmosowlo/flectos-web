@@ -4,6 +4,7 @@ import {
   fetchManifest, putManifest, uploadFileBlob, deleteFileBlob, driveServer, MAX_FILE_BYTES,
 } from '../lib/drive/driveService'
 import { createShareLink, revokeShare as revokeShareBlob } from '../lib/drive/share'
+import { sendShareDM } from '../lib/drive/shareSend'
 import {
   emptyManifest, addEntry, removeEntry, renameEntry, moveEntry, normFolder, referencedChunkShas,
   renameFolder as renameFolderOp, folderEntries, addShare, removeShare,
@@ -41,6 +42,7 @@ interface DriveState {
   rename: (entry: DriveEntry, name: string) => Promise<void>
   move: (entry: DriveEntry, folder: string) => Promise<void>
   share: (entry: DriveEntry) => Promise<string>
+  shareToContact: (entry: DriveEntry, pubkey: string) => Promise<void>
   revokeShare: (sha: string) => Promise<void>
   removeMany: (entries: DriveEntry[]) => Promise<void>
   moveMany: (entries: DriveEntry[], folder: string) => Promise<void>
@@ -195,6 +197,13 @@ export const useDriveStore = create<DriveState>((set, get) => {
     set({ manifest: next, manifestSha: nsha })
     if (old && old !== nsha) void deleteFileBlob(old)
     return url
+  },
+
+  // Condivide a un contatto: crea/registra il link e lo invia in un DM NIP-17
+  // (testo + link). Riusa la stessa infrastruttura del link pubblico.
+  shareToContact: async (entry, pubkey) => {
+    const url = await get().share(entry)
+    await sendShareDM(`📎 ${entry.name}\n${url}`, pubkey)
   },
 
   // Revoca best-effort: elimina il descriptor (blocca nuove aperture) e toglie la

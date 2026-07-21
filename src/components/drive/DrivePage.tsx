@@ -1,9 +1,14 @@
 import { useEffect, useRef, useState, type DragEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { nip19 } from 'nostr-tools'
 import { Icon } from '../ui/Icon'
 import { Modal } from '../ui/Modal'
 import { DriveThumb } from './DriveThumb'
 import { useDriveStore, MAX_FILE_BYTES } from '../../store/driveStore'
+import { useAuthStore } from '../../store/authStore'
+import { useContactsStore } from '../../store/contactsStore'
+import { useNicknameStore } from '../../store/nicknameStore'
+import { resolveDisplayName, shortNpub } from '../../lib/displayName'
 import { driveAvailable, downloadFileBlob, streamFileToWritable } from '../../lib/drive/driveService'
 import { listFolder, searchFiles, normFolder, allFolders, type DriveEntry } from '../../lib/drive/manifest'
 import { useUpgradeStore } from '../../store/upgradeStore'
@@ -19,7 +24,10 @@ function fmtBytes(n: number): string {
 // manifest cifrato. Rotta /drive (HashRouter -> flectos.com/#/drive).
 export function DrivePage() {
   const navigate = useNavigate()
-  const { manifest, loaded, loading, folder, progress, load, setFolder, uploadFiles, remove, rename, move, share, removeMany, moveMany, renameFolder, deleteFolder, undoable, undoDelete, revokeShare } = useDriveStore()
+  const { manifest, loaded, loading, folder, progress, load, setFolder, uploadFiles, remove, rename, move, share, removeMany, moveMany, renameFolder, deleteFolder, undoable, undoDelete, revokeShare, shareToContact } = useDriveStore()
+  const ownerPubkey = useAuthStore((s) => s.publicKey)
+  const contacts = useContactsStore((s) => (ownerPubkey ? s.contacts[ownerPubkey] ?? [] : []))
+  const getNickname = useNicknameStore((s) => s.getNickname)
   const [available] = useState(driveAvailable())
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState<string | null>(null)
@@ -27,9 +35,12 @@ export function DrivePage() {
   const [query, setQuery] = useState('')
   const [dragId, setDragId] = useState<string | null>(null) // file trascinato
   const [dropFolder, setDropFolder] = useState<string | null>(null) // target evidenziato
+  const [shareEntry, setShareEntry] = useState<DriveEntry | null>(null)
   const [shareUrl, setShareUrl] = useState<string | null>(null)
-  const [shareName, setShareName] = useState('')
   const [shareCopied, setShareCopied] = useState(false)
+  const [shareBusy, setShareBusy] = useState(false)
+  const [shareNpub, setShareNpub] = useState('')
+  const [shareSentTo, setShareSentTo] = useState<string | null>(null)
   const [preview, setPreview] = useState<{ entry: DriveEntry; url: string } | null>(null)
   const [previewLoading, setPreviewLoading] = useState(false)
   const [dl, setDl] = useState<{ name: string; done: number; total: number } | null>(null)
@@ -157,15 +168,45 @@ export function DrivePage() {
     setPreview(null)
   }
 
-  async function doShare(entry: DriveEntry) {
-    setNote(null)
+  function doShare(entry: DriveEntry) {
+    setShareEntry(entry)
+    setShareUrl(null)
+    setShareCopied(false)
+    setShareNpub('')
+    setShareSentTo(null)
+  }
+
+  async function createPublicLink() {
+    if (!shareEntry) return
+    setShareBusy(true)
     try {
-      const url = await share(entry)
-      setShareName(entry.name)
-      setShareCopied(false)
-      setShareUrl(url)
+      setShareUrl(await share(shareEntry))
     } catch {
-      setNote(`Condivisione di "${entry.name}" non riuscita.`)
+      setNote(`Creazione del link per "${shareEntry.name}" non riuscita.`)
+    }
+    setShareBusy(false)
+  }
+
+  async function sendShareTo(pubkey: string, label: string) {
+    if (!shareEntry) return
+    setShareBusy(true)
+    try {
+      await shareToContact(shareEntry, pubkey)
+      setShareSentTo(label)
+    } catch {
+      setNote(`Invio a ${label} non riuscito.`)
+    }
+    setShareBusy(false)
+  }
+
+  function sendToNpub() {
+    const v = shareNpub.trim()
+    try {
+      const d = nip19.decode(v)
+      if (d.type !== 'npub') throw new Error('not npub')
+      void sendShareTo(d.data as string, shortNpub(d.data as string))
+    } catch {
+      setNote('npub non valido.')
     }
   }
 
@@ -504,24 +545,67 @@ export function DrivePage() {
         </div>
       )}
 
-      {shareUrl && (
-        <Modal onClose={() => setShareUrl(null)} title="Condividi file" maxWidth="max-w-md">
-          <div className="p-5 space-y-3">
-            <p className="text-sm text-gray-600 dark:text-gray-400">
-              Link per <span className="font-medium text-gray-800 dark:text-gray-200">“{shareName}”</span>. Chiunque abbia il link può scaricare e decifrare questo file.
-            </p>
-            <div className="flex items-center gap-2 bg-gray-50 dark:bg-amoled-elevated rounded-xl p-2">
-              <input readOnly value={shareUrl} onFocus={(e) => e.target.select()} className="flex-1 bg-transparent text-xs font-mono text-gray-700 dark:text-gray-300 outline-none truncate" />
-              <button
-                onClick={async () => { try { await navigator.clipboard?.writeText(shareUrl); setShareCopied(true); setTimeout(() => setShareCopied(false), 2000) } catch { /* no clipboard */ } }}
-                className={`shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 ${shareCopied ? 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300' : 'bg-primary/10 dark:bg-purple-500/10 text-primary dark:text-purple-300 hover:brightness-110'}`}
-              >
-                <Icon name={shareCopied ? 'check' : 'copy'} className="w-4 h-4" /> {shareCopied ? 'Copiato' : 'Copia'}
-              </button>
-            </div>
-            <p className="text-[11px] text-gray-400 dark:text-gray-600">
-              La chiave di decifratura è nel link (dopo #) e non viene mai inviata al server. Per revocare l'accesso elimina il file.
-            </p>
+      {shareEntry && (
+        <Modal onClose={() => setShareEntry(null)} title={`Condividi “${shareEntry.name}”`} maxWidth="max-w-md">
+          <div className="p-5 space-y-4">
+            {shareSentTo ? (
+              <div className="text-center py-4 space-y-3">
+                <div className="w-12 h-12 rounded-full bg-green-100 dark:bg-green-900/30 flex items-center justify-center mx-auto text-green-600 dark:text-green-400">
+                  <Icon name="check" className="w-6 h-6" />
+                </div>
+                <p className="text-sm text-gray-700 dark:text-gray-300">Inviato a <span className="font-medium">{shareSentTo}</span> come messaggio cifrato.</p>
+                <button onClick={() => setShareEntry(null)} className="w-full py-2.5 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium">Fatto</button>
+              </div>
+            ) : (
+              <>
+                {/* Invia a un contatto (gift-wrap NIP-17) */}
+                <div className="space-y-2">
+                  <p className="text-xs font-semibold text-gray-400 dark:text-gray-600 uppercase tracking-wider">Invia a un contatto</p>
+                  {contacts.length > 0 ? (
+                    <div className="max-h-40 overflow-y-auto space-y-0.5">
+                      {contacts.map((pk) => {
+                        const label = resolveDisplayName(getNickname(pk), null, pk)
+                        return (
+                          <button key={pk} disabled={shareBusy} onClick={() => sendShareTo(pk, label)} className="w-full flex items-center gap-2.5 px-2 py-1.5 rounded-lg text-left hover:bg-gray-100 dark:hover:bg-amoled-elevated disabled:opacity-50">
+                            <span className="w-7 h-7 rounded-full bg-primary/10 dark:bg-purple-500/10 text-primary dark:text-purple-300 flex items-center justify-center text-xs font-semibold shrink-0">{label.slice(0, 1).toUpperCase()}</span>
+                            <span className="text-sm text-gray-800 dark:text-gray-200 truncate">{label}</span>
+                          </button>
+                        )
+                      })}
+                    </div>
+                  ) : (
+                    <p className="text-xs text-gray-400 dark:text-gray-600">Nessun contatto salvato.</p>
+                  )}
+                  <div className="flex gap-2">
+                    <input value={shareNpub} onChange={(e) => setShareNpub(e.target.value)} placeholder="npub1…" className="flex-1 py-1.5 px-2 rounded-lg text-sm border border-gray-200 dark:border-amoled-border bg-transparent text-gray-800 dark:text-gray-200" />
+                    <button onClick={sendToNpub} disabled={shareBusy || !shareNpub.trim()} className="px-3 py-1.5 rounded-lg text-sm font-medium bg-primary/10 dark:bg-purple-500/10 text-primary dark:text-purple-300 disabled:opacity-50">Invia</button>
+                  </div>
+                </div>
+
+                {/* Oppure link pubblico */}
+                <div className="border-t border-gray-100 dark:border-amoled-border pt-3 space-y-2">
+                  <p className="text-xs font-semibold text-gray-400 dark:text-gray-600 uppercase tracking-wider">Oppure link pubblico</p>
+                  {shareUrl ? (
+                    <div className="flex items-center gap-2 bg-gray-50 dark:bg-amoled-elevated rounded-xl p-2">
+                      <input readOnly value={shareUrl} onFocus={(e) => e.target.select()} className="flex-1 bg-transparent text-xs font-mono text-gray-700 dark:text-gray-300 outline-none truncate" />
+                      <button
+                        onClick={async () => { try { await navigator.clipboard?.writeText(shareUrl); setShareCopied(true); setTimeout(() => setShareCopied(false), 2000) } catch { /* no clipboard */ } }}
+                        className={`shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 ${shareCopied ? 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300' : 'bg-primary/10 dark:bg-purple-500/10 text-primary dark:text-purple-300 hover:brightness-110'}`}
+                      >
+                        <Icon name={shareCopied ? 'check' : 'copy'} className="w-4 h-4" /> {shareCopied ? 'Copiato' : 'Copia'}
+                      </button>
+                    </div>
+                  ) : (
+                    <button onClick={createPublicLink} disabled={shareBusy} className="w-full py-2 rounded-xl border border-gray-200 dark:border-amoled-border text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-amoled-elevated disabled:opacity-50">
+                      {shareBusy ? 'Attendere…' : 'Crea link pubblico'}
+                    </button>
+                  )}
+                  <p className="text-[11px] text-gray-400 dark:text-gray-600">
+                    Chiunque abbia il link può scaricare. La chiave è nel link (dopo #), mai al server. Revocabile da “Condivisioni”.
+                  </p>
+                </div>
+              </>
+            )}
           </div>
         </Modal>
       )}
