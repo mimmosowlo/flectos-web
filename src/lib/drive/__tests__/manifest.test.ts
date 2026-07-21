@@ -4,7 +4,8 @@
 import { describe, it, expect, beforeAll } from 'vitest'
 import {
   emptyManifest, addEntry, removeEntry, renameEntry, moveEntry, listFolder, searchFiles,
-  normFolder, totalBytes, validateManifest, encryptManifest, decryptManifest, type DriveEntry,
+  normFolder, totalBytes, validateManifest, encryptManifest, decryptManifest,
+  renameFolder, folderEntries, allFolders, type DriveEntry,
 } from '../manifest'
 import { generateFileKey } from '../../crypto/blobCrypto'
 
@@ -72,6 +73,33 @@ describe('listFolder', () => {
     const foto = listFolder(m, '/foto')
     expect(foto.files.map((f) => f.name)).toEqual(['a.jpg'])
     expect(foto.subfolders).toEqual(['2024'])
+  })
+})
+
+describe('operazioni cartella', () => {
+  function tree() {
+    let m = emptyManifest()
+    m = addEntry(m, entry({ id: '1', name: 'a.jpg', folder: '/foto' }))
+    m = addEntry(m, entry({ id: '2', name: 'b.jpg', folder: '/foto/2024' }))
+    m = addEntry(m, entry({ id: '3', name: 'c.pdf', folder: '/docs' }))
+    return m
+  }
+  it('folderEntries include i discendenti', () => {
+    expect(folderEntries(tree(), '/foto').map((f) => f.id).sort()).toEqual(['1', '2'])
+    expect(folderEntries(tree(), '/docs').map((f) => f.id)).toEqual(['3'])
+  })
+  it('renameFolder riscrive il prefisso su tutti i discendenti', () => {
+    const m = renameFolder(tree(), '/foto', 'immagini')
+    expect(m.files.find((f) => f.id === '1')?.folder).toBe('/immagini')
+    expect(m.files.find((f) => f.id === '2')?.folder).toBe('/immagini/2024')
+    expect(m.files.find((f) => f.id === '3')?.folder).toBe('/docs')
+  })
+  it('renameFolder non tocca la root', () => {
+    const m = tree()
+    expect(renameFolder(m, '/', 'x')).toBe(m)
+  })
+  it('allFolders elenca le cartelle con gli antenati', () => {
+    expect(allFolders(tree())).toEqual(['/', '/docs', '/foto', '/foto/2024'])
   })
 })
 

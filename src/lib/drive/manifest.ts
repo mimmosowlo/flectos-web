@@ -87,6 +87,30 @@ export function listFolder(m: DriveManifest, folder: string): { files: DriveEntr
   return { files, subfolders: [...subs].sort() }
 }
 
+/** Entry contenute in una cartella (inclusi i suoi discendenti). PURA. */
+export function folderEntries(m: DriveManifest, path: string): DriveEntry[] {
+  const p = normFolder(path)
+  return m.files.filter((f) => f.folder === p || f.folder.startsWith(p + '/'))
+}
+
+/**
+ * Rinomina una cartella riscrivendo il prefisso su tutte le entry sotto di essa
+ * (la cartella e i suoi discendenti). La root "/" non si rinomina. PURA.
+ */
+export function renameFolder(m: DriveManifest, path: string, newName: string): DriveManifest {
+  const from = normFolder(path)
+  if (from === '/') return m
+  const parent = from.slice(0, from.lastIndexOf('/')) || '/'
+  const to = normFolder(`${parent === '/' ? '' : parent}/${newName}`)
+  if (to === from) return m
+  const files = m.files.map((f) => {
+    if (f.folder === from) return { ...f, folder: to }
+    if (f.folder.startsWith(from + '/')) return { ...f, folder: to + f.folder.slice(from.length) }
+    return f
+  })
+  return touch(files)
+}
+
 /** Tutte le cartelle esistenti (con gli antenati intermedi), incluso "/". PURA. */
 export function allFolders(m: DriveManifest): string[] {
   const set = new Set<string>(['/'])
