@@ -29,6 +29,8 @@ export function DrivePage() {
   const [shareUrl, setShareUrl] = useState<string | null>(null)
   const [shareName, setShareName] = useState('')
   const [shareCopied, setShareCopied] = useState(false)
+  const [preview, setPreview] = useState<{ entry: DriveEntry; url: string } | null>(null)
+  const [previewLoading, setPreviewLoading] = useState(false)
   const fileInput = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
@@ -81,6 +83,27 @@ export function DrivePage() {
     if (r.error) parts.push(`— ${r.error}`)
     setNote(parts.join(' · ') || null)
     setBusy(false)
+  }
+
+  function isPreviewable(mime: string): boolean {
+    return mime.startsWith('image/') || mime.startsWith('video/') || mime.startsWith('audio/') || mime === 'application/pdf'
+  }
+
+  async function doPreview(entry: DriveEntry) {
+    setNote(null)
+    setPreviewLoading(true)
+    try {
+      const blob = await downloadFileBlob(entry)
+      setPreview({ entry, url: URL.createObjectURL(blob) })
+    } catch {
+      setNote(`Anteprima di "${entry.name}" non riuscita.`)
+    }
+    setPreviewLoading(false)
+  }
+
+  function closePreview() {
+    if (preview) URL.revokeObjectURL(preview.url)
+    setPreview(null)
   }
 
   async function doShare(entry: DriveEntry) {
@@ -263,12 +286,21 @@ export function DrivePage() {
                 <span className="w-8 h-8 rounded-lg bg-gray-100 dark:bg-amoled-elevated text-gray-400 flex items-center justify-center">
                   <Icon name={f.mime.startsWith('image/') ? 'image' : f.mime.startsWith('video/') ? 'video' : f.mime.startsWith('audio/') ? 'music' : 'clip'} className="w-4 h-4" />
                 </span>
-                <div className="flex-1 min-w-0">
+                <button
+                  onClick={() => (isPreviewable(f.mime) ? doPreview(f) : doDownload(f))}
+                  className="flex-1 min-w-0 text-left"
+                  title={isPreviewable(f.mime) ? 'Anteprima' : 'Scarica'}
+                >
                   <p className="text-sm text-gray-800 dark:text-gray-200 truncate">{f.name}</p>
                   <p className="text-[11px] text-gray-400 dark:text-gray-600 truncate">
                     {fmtBytes(f.size)}{searching && f.folder !== '/' ? ` · ${f.folder}` : ''}
                   </p>
-                </div>
+                </button>
+                {isPreviewable(f.mime) && (
+                  <button onClick={() => doPreview(f)} aria-label="Anteprima" className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-400 hover:bg-gray-100 dark:hover:bg-amoled-elevated hover:text-gray-700 dark:hover:text-gray-300">
+                    <Icon name="eye" className="w-4 h-4" />
+                  </button>
+                )}
                 <button onClick={() => doShare(f)} aria-label="Condividi" className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-400 hover:bg-gray-100 dark:hover:bg-amoled-elevated hover:text-gray-700 dark:hover:text-gray-300">
                   <Icon name="link" className="w-4 h-4" />
                 </button>
@@ -318,6 +350,36 @@ export function DrivePage() {
             <p className="text-[11px] text-gray-400 dark:text-gray-600">
               La chiave di decifratura è nel link (dopo #) e non viene mai inviata al server. Per revocare l'accesso elimina il file.
             </p>
+          </div>
+        </Modal>
+      )}
+
+      {previewLoading && !preview && (
+        <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/40">
+          <div className="w-8 h-8 border-2 border-white border-t-transparent rounded-full animate-spin" />
+        </div>
+      )}
+
+      {preview && (
+        <Modal onClose={closePreview} title={preview.entry.name} maxWidth="max-w-3xl">
+          <div className="p-4 space-y-3">
+            <div className="flex items-center justify-center bg-black/5 dark:bg-black/40 rounded-xl overflow-hidden">
+              {preview.entry.mime.startsWith('image/') ? (
+                <img src={preview.url} alt={preview.entry.name} className="max-h-[70vh] w-auto object-contain" />
+              ) : preview.entry.mime.startsWith('video/') ? (
+                <video src={preview.url} controls autoPlay className="max-h-[70vh] w-full" />
+              ) : preview.entry.mime.startsWith('audio/') ? (
+                <audio src={preview.url} controls autoPlay className="w-full m-6" />
+              ) : (
+                <iframe src={preview.url} title={preview.entry.name} className="w-full h-[70vh] bg-white" />
+              )}
+            </div>
+            <button
+              onClick={() => doDownload(preview.entry)}
+              className="w-full py-2.5 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium hover:brightness-110 inline-flex items-center justify-center gap-2"
+            >
+              <Icon name="download" className="w-4 h-4" /> Scarica
+            </button>
           </div>
         </Modal>
       )}
