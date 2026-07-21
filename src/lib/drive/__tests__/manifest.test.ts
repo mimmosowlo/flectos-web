@@ -5,7 +5,7 @@ import { describe, it, expect, beforeAll } from 'vitest'
 import {
   emptyManifest, addEntry, removeEntry, renameEntry, moveEntry, listFolder, searchFiles,
   normFolder, totalBytes, validateManifest, encryptManifest, decryptManifest,
-  renameFolder, folderEntries, allFolders, type DriveEntry,
+  renameFolder, folderEntries, allFolders, addShare, removeShare, type DriveEntry,
 } from '../manifest'
 import { generateFileKey } from '../../crypto/blobCrypto'
 
@@ -100,6 +100,30 @@ describe('operazioni cartella', () => {
   })
   it('allFolders elenca le cartelle con gli antenati', () => {
     expect(allFolders(tree())).toEqual(['/', '/docs', '/foto', '/foto/2024'])
+  })
+})
+
+describe('condivisioni (shares)', () => {
+  const ref = { sha: 'd'.repeat(64), entryId: '1', name: 'f', server: 'https://s', createdAt: 1 }
+  it('addShare/removeShare e sostituzione per sha', () => {
+    let m = addShare(emptyManifest(), ref)
+    expect(m.shares).toHaveLength(1)
+    m = addShare(m, { ...ref, name: 'aggiornato' })
+    expect(m.shares).toHaveLength(1)
+    expect(m.shares[0].name).toBe('aggiornato')
+    m = removeShare(m, ref.sha)
+    expect(m.shares).toHaveLength(0)
+  })
+  it('le operazioni sui file preservano le shares', () => {
+    let m = addShare(emptyManifest(), ref)
+    m = addEntry(m, entry({ id: 'z' }))
+    expect(m.shares).toHaveLength(1)
+    m = removeEntry(m, 'z')
+    expect(m.shares).toHaveLength(1)
+  })
+  it('validateManifest normalizza le shares e tollera la loro assenza', () => {
+    expect(validateManifest({ v: 2, files: [], shares: [ref] })?.shares).toHaveLength(1)
+    expect(validateManifest({ v: 2, files: [] })?.shares).toEqual([])
   })
 })
 
