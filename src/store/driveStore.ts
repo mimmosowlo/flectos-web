@@ -1,7 +1,8 @@
 import { create } from 'zustand'
 import { useUpgradeStore } from './upgradeStore'
 import {
-  fetchManifest, putManifest, uploadFileBlob, deleteFileBlob, driveServer, MAX_FILE_BYTES,
+  loadManifest, putManifest, uploadFileBlob, deleteFileBlob, driveServer, MAX_FILE_BYTES,
+  type ManifestLoad,
 } from '../lib/drive/driveService'
 import { createShareLink, revokeShare as revokeShareBlob } from '../lib/drive/share'
 import { sendShareDM } from '../lib/drive/shareSend'
@@ -51,6 +52,9 @@ interface DriveState {
   undoable: DriveEntry[] | null // eliminati di recente, ripristinabili
   undoDelete: () => Promise<void>
   flushPendingGc: () => void // esegue subito la GC differita (es. su chiusura tab)
+  // Manifest non caricato per un errore (puntatore/blob): la UI va in sola lettura
+  // per non sovrascrivere il puntatore ai file reali con un manifest vuoto.
+  loadError: 'unreachable' | 'invalid' | null
 }
 
 const UNDO_MS = 8000
@@ -84,16 +88,21 @@ export const useDriveStore = create<DriveState>((set, get) => {
   folder: '/',
   progress: null,
   undoable: null,
+  loadError: null,
 
   load: async () => {
     set({ loading: true })
-    const res = await fetchManifest().catch(() => null)
-    set({
-      manifest: res?.manifest ?? emptyManifest(),
-      manifestSha: res?.sha ?? null,
-      loaded: true,
-      loading: false,
-    })
+    const r = await loadManifest().catch((): ManifestLoad => ({ ok: false, reason: 'invalid' }))
+    if (r.ok) {
+      set({ manifest: r.manifest, manifestSha: r.sha, loaded: true, loading: false, loadError: null })
+    } else if (r.reason === 'unreachable' || r.reason === 'invalid') {
+      // Puntatore presente ma manifest non leggibile: NON mostrare "vuoto" (rischio
+      // di sovrascriverlo). Sola lettura finché non si risolve.
+      set({ manifest: null, manifestSha: null, loaded: true, loading: false, loadError: r.reason })
+    } else {
+      // no-pointer / no-key: drive nuovo o vuoto (normale).
+      set({ manifest: emptyManifest(), manifestSha: null, loaded: true, loading: false, loadError: null })
+    }
   },
 
   setFolder: (folder) => set({ folder: normFolder(folder) }),
@@ -101,6 +110,11 @@ export const useDriveStore = create<DriveState>((set, get) => {
   // Persiste il manifest e ripulisce il vecchio blob manifest.
   uploadFiles: async (files) => {
     const out: UploadResult = { uploaded: 0, quotaHit: false, tooLarge: [], failed: 0 }
+    // Anti-clobber: se il manifest non si è caricato, non salvarne uno vuoto sopra.
+    if (get().loadError || !get().manifest) {
+      out.error = 'Drive in sola lettura: manifest non caricato. Non carico per non sovrascrivere i file esistenti.'
+      return out
+    }
     let manifest = get().manifest ?? emptyManifest()
     const folder = get().folder
 

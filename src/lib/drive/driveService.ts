@@ -40,20 +40,35 @@ export function driveAvailable(): boolean {
 
 // --- manifest ---------------------------------------------------------------
 
-export async function fetchManifest(): Promise<{ manifest: DriveManifest; sha: string } | null> {
+// Esito del caricamento del manifest. Distinguere i motivi è CRITICO: un manifest
+// "irraggiungibile/non valido" NON deve essere trattato come "vuoto", altrimenti un
+// upload successivo sovrascriverebbe il puntatore ai file reali (perdita dati).
+export type ManifestLoad =
+  | { ok: true; manifest: DriveManifest; sha: string }
+  | { ok: false; reason: 'no-key' | 'no-pointer' | 'unreachable' | 'invalid' }
+
+export async function loadManifest(): Promise<ManifestLoad> {
   const { publicKey, loginMethod } = useAuthStore.getState()
   const key = getDbKey()
-  if (!publicKey || !key) return null
+  if (!publicKey || !key) return { ok: false, reason: 'no-key' }
   const ptr = await fetchDrivePointer(publicKey, loginMethod)
-  if (!ptr) return null
+  if (!ptr) { console.warn('[drive] manifest: puntatore non trovato sui relay'); return { ok: false, reason: 'no-pointer' } }
   const res = await fetch(`${ptr.server.replace(/\/+$/, '')}/${ptr.sha256}`)
-  if (!res.ok) return null
+  if (!res.ok) { console.warn(`[drive] manifest: blob non raggiungibile (${res.status}) ${ptr.server}/${ptr.sha256}`); return { ok: false, reason: 'unreachable' } }
   try {
     const m = validateManifest(await decryptManifest(new Uint8Array(await res.arrayBuffer()), key))
-    return m ? { manifest: m, sha: ptr.sha256 } : null
-  } catch {
-    return null
+    if (!m) { console.warn('[drive] manifest: decifratura/validazione fallita'); return { ok: false, reason: 'invalid' } }
+    return { ok: true, manifest: m, sha: ptr.sha256 }
+  } catch (e) {
+    console.warn('[drive] manifest: errore di decifratura', e)
+    return { ok: false, reason: 'invalid' }
   }
+}
+
+/** Compat: manifest o null (per usi che non hanno bisogno del motivo, es. usage). */
+export async function fetchManifest(): Promise<{ manifest: DriveManifest; sha: string } | null> {
+  const r = await loadManifest()
+  return r.ok ? { manifest: r.manifest, sha: r.sha } : null
 }
 
 /** Cifra+carica il manifest e pubblica il puntatore. Ritorna il nuovo sha. */
