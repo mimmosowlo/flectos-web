@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type DragEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Icon } from '../ui/Icon'
 import { useDriveStore, MAX_FILE_BYTES } from '../../store/driveStore'
@@ -17,12 +17,14 @@ function fmtBytes(n: number): string {
 // manifest cifrato. Rotta /drive (HashRouter -> flectos.com/#/drive).
 export function DrivePage() {
   const navigate = useNavigate()
-  const { manifest, loaded, loading, folder, progress, load, setFolder, uploadFiles, remove, rename } = useDriveStore()
+  const { manifest, loaded, loading, folder, progress, load, setFolder, uploadFiles, remove, rename, move } = useDriveStore()
   const [available] = useState(driveAvailable())
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState<string | null>(null)
   const [drag, setDrag] = useState(false)
   const [query, setQuery] = useState('')
+  const [dragId, setDragId] = useState<string | null>(null) // file trascinato
+  const [dropFolder, setDropFolder] = useState<string | null>(null) // target evidenziato
   const fileInput = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
@@ -41,6 +43,25 @@ export function DrivePage() {
   function doRename(entry: DriveEntry) {
     const name = prompt('Nuovo nome', entry.name)?.trim()
     if (name && name !== entry.name) void rename(entry, name)
+  }
+
+  // --- drag & drop interno: sposta un file in un'altra cartella --------------
+  function onFolderDragOver(e: DragEvent, target: string) {
+    if (!dragId) return // solo per il drag interno di un file
+    e.preventDefault()
+    e.dataTransfer.dropEffect = 'move'
+    if (dropFolder !== target) setDropFolder(target)
+  }
+  function onFolderDrop(e: DragEvent, target: string) {
+    if (!dragId) return
+    e.preventDefault()
+    e.stopPropagation() // non far partire l'onDrop di upload del body
+    const id = e.dataTransfer.getData('text/plain') || dragId
+    setDragId(null)
+    setDropFolder(null)
+    const entry = manifest?.files.find((f) => f.id === id)
+    if (!entry || normFolder(entry.folder) === normFolder(target)) return
+    void move(entry, target)
   }
 
   async function doUpload(files: File[]) {
@@ -121,13 +142,32 @@ export function DrivePage() {
             <span className="text-gray-400 dark:text-gray-600 truncate">Risultati per “{query.trim()}”</span>
           ) : (
             <>
-              <button onClick={() => setFolder('/')} className="hover:text-gray-800 dark:hover:text-gray-200">Home</button>
-              {crumbs.map((c, i) => (
-                <span key={i} className="flex items-center gap-1">
-                  <span className="text-gray-300 dark:text-gray-600">/</span>
-                  <button onClick={() => setFolder('/' + crumbs.slice(0, i + 1).join('/'))} className="hover:text-gray-800 dark:hover:text-gray-200 truncate">{c}</button>
-                </span>
-              ))}
+              <button
+                onClick={() => setFolder('/')}
+                onDragOver={(e) => onFolderDragOver(e, '/')}
+                onDragLeave={() => setDropFolder(null)}
+                onDrop={(e) => onFolderDrop(e, '/')}
+                className={`rounded px-1 hover:text-gray-800 dark:hover:text-gray-200 ${dropFolder === '/' ? 'bg-primary/10 dark:bg-purple-500/20 ring-1 ring-primary/40' : ''}`}
+              >
+                Home
+              </button>
+              {crumbs.map((c, i) => {
+                const path = '/' + crumbs.slice(0, i + 1).join('/')
+                return (
+                  <span key={i} className="flex items-center gap-1">
+                    <span className="text-gray-300 dark:text-gray-600">/</span>
+                    <button
+                      onClick={() => setFolder(path)}
+                      onDragOver={(e) => onFolderDragOver(e, path)}
+                      onDragLeave={() => setDropFolder(null)}
+                      onDrop={(e) => onFolderDrop(e, path)}
+                      className={`rounded px-1 truncate hover:text-gray-800 dark:hover:text-gray-200 ${dropFolder === path ? 'bg-primary/10 dark:bg-purple-500/20 ring-1 ring-primary/40' : ''}`}
+                    >
+                      {c}
+                    </button>
+                  </span>
+                )
+              })}
             </>
           )}
         </div>
@@ -160,9 +200,9 @@ export function DrivePage() {
 
       {/* body */}
       <div
-        onDragOver={(e) => { e.preventDefault(); setDrag(true) }}
+        onDragOver={(e) => { if (dragId) return; e.preventDefault(); setDrag(true) }}
         onDragLeave={() => setDrag(false)}
-        onDrop={(e) => { e.preventDefault(); setDrag(false); doUpload([...e.dataTransfer.files]) }}
+        onDrop={(e) => { if (dragId) return; e.preventDefault(); setDrag(false); doUpload([...e.dataTransfer.files]) }}
         className={`flex-1 overflow-y-auto px-4 pb-6 ${drag ? 'bg-primary/5 dark:bg-purple-500/10' : ''}`}
       >
         {!available ? (
@@ -179,19 +219,31 @@ export function DrivePage() {
           </div>
         ) : (
           <div className="max-w-2xl mx-auto divide-y divide-gray-100 dark:divide-amoled-border">
-            {view.subfolders.map((sf) => (
-              <button
-                key={sf}
-                onClick={() => setFolder(normFolder(`${folder === '/' ? '' : folder}/${sf}`))}
-                className="w-full flex items-center gap-3 py-2.5 text-left hover:bg-gray-100 dark:hover:bg-amoled-elevated rounded-lg px-2"
-              >
-                <span className="w-8 h-8 rounded-lg bg-primary/10 dark:bg-purple-500/10 text-primary dark:text-purple-300 flex items-center justify-center text-xs font-bold">/</span>
-                <span className="flex-1 text-sm text-gray-800 dark:text-gray-200 truncate">{sf}</span>
-                <Icon name="chevronDown" className="w-4 h-4 -rotate-90 text-gray-300 dark:text-gray-600" />
-              </button>
-            ))}
+            {view.subfolders.map((sf) => {
+              const path = normFolder(`${folder === '/' ? '' : folder}/${sf}`)
+              return (
+                <button
+                  key={sf}
+                  onClick={() => setFolder(path)}
+                  onDragOver={(e) => onFolderDragOver(e, path)}
+                  onDragLeave={() => setDropFolder(null)}
+                  onDrop={(e) => onFolderDrop(e, path)}
+                  className={`w-full flex items-center gap-3 py-2.5 text-left rounded-lg px-2 ${dropFolder === path ? 'bg-primary/10 dark:bg-purple-500/20 ring-1 ring-primary/40' : 'hover:bg-gray-100 dark:hover:bg-amoled-elevated'}`}
+                >
+                  <span className="w-8 h-8 rounded-lg bg-primary/10 dark:bg-purple-500/10 text-primary dark:text-purple-300 flex items-center justify-center text-xs font-bold">/</span>
+                  <span className="flex-1 text-sm text-gray-800 dark:text-gray-200 truncate">{sf}</span>
+                  <Icon name="chevronDown" className="w-4 h-4 -rotate-90 text-gray-300 dark:text-gray-600" />
+                </button>
+              )
+            })}
             {view.files.map((f) => (
-              <div key={f.id} className="flex items-center gap-3 py-2.5 px-2 group">
+              <div
+                key={f.id}
+                draggable={!searching}
+                onDragStart={(e) => { e.dataTransfer.setData('text/plain', f.id); e.dataTransfer.effectAllowed = 'move'; setDragId(f.id) }}
+                onDragEnd={() => { setDragId(null); setDropFolder(null) }}
+                className={`flex items-center gap-3 py-2.5 px-2 group rounded-lg ${dragId === f.id ? 'opacity-40' : ''} ${!searching ? 'cursor-grab active:cursor-grabbing' : ''}`}
+              >
                 <span className="w-8 h-8 rounded-lg bg-gray-100 dark:bg-amoled-elevated text-gray-400 flex items-center justify-center">
                   <Icon name={f.mime.startsWith('image/') ? 'image' : f.mime.startsWith('video/') ? 'video' : f.mime.startsWith('audio/') ? 'music' : 'clip'} className="w-4 h-4" />
                 </span>
