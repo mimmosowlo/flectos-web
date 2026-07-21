@@ -7,7 +7,7 @@ import {
 } from '../lib/drive/driveService'
 import { createShareLink, revokeShare as revokeShareBlob } from '../lib/drive/share'
 import { sendShareDM } from '../lib/drive/shareSend'
-import { recoverManifest, hasRecoverableBlob } from '../lib/drive/recovery'
+import { recoverManifest } from '../lib/drive/recovery'
 import { fetchDrivePointer } from '../lib/drive/pointer'
 import {
   emptyManifest, addEntry, removeEntry, renameEntry, moveEntry, normFolder, referencedChunkShas,
@@ -302,8 +302,8 @@ export const useDriveStore = create<DriveState>((set, get) => {
   recoverDrive: async () => {
     const { publicKey, loginMethod } = useAuthStore.getState()
     if (!publicKey) return 'error'
-    if (!hasRecoverableBlob()) return 'no-key'
     try {
+      // Prova le vecchie DB-key da localStorage E dall'escrow sui relay.
       const m = await recoverManifest(publicKey, loginMethod)
       if (!m) return 'no-key'
       // Ri-cifra e ri-pubblica con la DB-key ATTUALE (migrazione al login corrente).
