@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type DragEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Icon } from '../ui/Icon'
 import { Modal } from '../ui/Modal'
+import { DriveThumb } from './DriveThumb'
 import { useDriveStore, MAX_FILE_BYTES } from '../../store/driveStore'
 import { driveAvailable, downloadFileBlob, streamFileToWritable } from '../../lib/drive/driveService'
 import { listFolder, searchFiles, normFolder, allFolders, type DriveEntry } from '../../lib/drive/manifest'
@@ -33,6 +34,9 @@ export function DrivePage() {
   const [previewLoading, setPreviewLoading] = useState(false)
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [movePicker, setMovePicker] = useState(false)
+  const [sort, setSort] = useState<'name' | 'date' | 'size'>('name')
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc')
+  const [grid, setGrid] = useState(false)
   const fileInput = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
@@ -71,6 +75,10 @@ export function DrivePage() {
     ? listFolder(manifest, folder)
     : { files: [], subfolders: [] }
   const crumbs = folder === '/' ? [] : folder.split('/').filter(Boolean)
+  const sortedFiles = [...view.files].sort((a, b) => {
+    const r = sort === 'name' ? a.name.localeCompare(b.name) : sort === 'size' ? a.size - b.size : a.createdAt - b.createdAt
+    return sortDir === 'asc' ? r : -r
+  })
 
   function doRename(entry: DriveEntry) {
     const name = prompt('Nuovo nome', entry.name)?.trim()
@@ -236,13 +244,39 @@ export function DrivePage() {
             </>
           )}
         </div>
+        <div className="flex items-center gap-1 shrink-0">
+          <select
+            value={sort}
+            onChange={(e) => setSort(e.target.value as 'name' | 'date' | 'size')}
+            className="py-1.5 px-2 rounded-lg text-sm border border-gray-200 dark:border-amoled-border bg-transparent text-gray-600 dark:text-gray-400"
+            title="Ordina per"
+          >
+            <option value="name">Nome</option>
+            <option value="date">Data</option>
+            <option value="size">Dimensione</option>
+          </select>
+          <button
+            onClick={() => setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'))}
+            aria-label="Direzione ordinamento"
+            className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-500 dark:text-gray-400 border border-gray-200 dark:border-amoled-border hover:bg-gray-100 dark:hover:bg-amoled-elevated"
+          >
+            <Icon name="chevronDown" className={`w-4 h-4 ${sortDir === 'asc' ? 'rotate-180' : ''}`} />
+          </button>
+          <button
+            onClick={() => setGrid((g) => !g)}
+            aria-label={grid ? 'Vista elenco' : 'Vista griglia'}
+            className={`w-8 h-8 rounded-lg flex items-center justify-center border border-gray-200 dark:border-amoled-border hover:bg-gray-100 dark:hover:bg-amoled-elevated ${grid ? 'text-primary dark:text-purple-300' : 'text-gray-500 dark:text-gray-400'}`}
+          >
+            <Icon name="image" className="w-4 h-4" />
+          </button>
+        </div>
         <div className="relative shrink-0">
           <Icon name="search" className="w-4 h-4 absolute left-2 top-1/2 -translate-y-1/2 text-gray-400" />
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Cerca file"
-            className="w-40 pl-7 pr-2 py-1.5 rounded-lg text-sm border border-gray-200 dark:border-amoled-border bg-transparent text-gray-800 dark:text-gray-200"
+            className="w-32 pl-7 pr-2 py-1.5 rounded-lg text-sm border border-gray-200 dark:border-amoled-border bg-transparent text-gray-800 dark:text-gray-200"
           />
         </div>
       </div>
@@ -293,6 +327,55 @@ export function DrivePage() {
             <p className="text-sm text-gray-500 dark:text-gray-400">Cartella vuota</p>
             <p className="text-xs text-gray-400 dark:text-gray-600">Trascina qui i file o usa “Carica file”. Sono cifrati sul tuo dispositivo.</p>
           </div>
+        ) : grid ? (
+          <div className="max-w-4xl mx-auto grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
+            {view.subfolders.map((sf) => {
+              const path = normFolder(`${folder === '/' ? '' : folder}/${sf}`)
+              return (
+                <button
+                  key={sf}
+                  onClick={() => setFolder(path)}
+                  onDragOver={(e) => onFolderDragOver(e, path)}
+                  onDragLeave={() => setDropFolder(null)}
+                  onDrop={(e) => onFolderDrop(e, path)}
+                  className={`flex flex-col items-center justify-center gap-2 p-3 rounded-xl border aspect-square ${dropFolder === path ? 'border-primary bg-primary/10 dark:bg-purple-500/20' : 'border-gray-100 dark:border-amoled-border hover:bg-gray-50 dark:hover:bg-amoled-elevated'}`}
+                >
+                  <span className="w-12 h-12 rounded-xl bg-primary/10 dark:bg-purple-500/10 text-primary dark:text-purple-300 flex items-center justify-center text-lg font-bold">/</span>
+                  <span className="text-xs text-gray-700 dark:text-gray-300 truncate w-full text-center">{sf}</span>
+                </button>
+              )
+            })}
+            {sortedFiles.map((f) => (
+              <div
+                key={f.id}
+                draggable={!searching}
+                onDragStart={(e) => { e.dataTransfer.setData('text/plain', f.id); e.dataTransfer.effectAllowed = 'move'; setDragId(f.id) }}
+                onDragEnd={() => { setDragId(null); setDropFolder(null) }}
+                className={`relative flex flex-col rounded-xl border overflow-hidden group ${selected.has(f.id) ? 'border-primary ring-1 ring-primary/40' : 'border-gray-100 dark:border-amoled-border'} ${dragId === f.id ? 'opacity-40' : ''}`}
+              >
+                <button
+                  onClick={() => (isPreviewable(f.mime) ? doPreview(f) : doDownload(f))}
+                  className="aspect-square bg-gray-50 dark:bg-amoled-bg flex items-center justify-center overflow-hidden"
+                >
+                  <DriveThumb entry={f} />
+                </button>
+                <div className="p-2 min-w-0">
+                  <p className="text-xs text-gray-800 dark:text-gray-200 truncate">{f.name}</p>
+                  <p className="text-[10px] text-gray-400 dark:text-gray-600">{fmtBytes(f.size)}</p>
+                </div>
+                <button
+                  onClick={() => toggleSel(f.id)}
+                  aria-label={selected.has(f.id) ? 'Deseleziona' : 'Seleziona'}
+                  className={`absolute top-1.5 left-1.5 w-5 h-5 rounded border flex items-center justify-center ${selected.has(f.id) ? 'bg-primary border-primary text-white dark:bg-purple-500 dark:border-purple-500' : 'bg-white/80 dark:bg-black/50 border-gray-300 dark:border-amoled-border text-transparent'}`}
+                >
+                  <Icon name="check" className="w-3.5 h-3.5" />
+                </button>
+                <button onClick={() => doShare(f)} aria-label="Condividi" className="absolute top-1.5 right-1.5 w-6 h-6 rounded-md bg-white/80 dark:bg-black/50 text-gray-500 dark:text-gray-300 flex items-center justify-center opacity-0 group-hover:opacity-100">
+                  <Icon name="link" className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            ))}
+          </div>
         ) : (
           <div className="max-w-2xl mx-auto divide-y divide-gray-100 dark:divide-amoled-border">
             {view.subfolders.map((sf) => {
@@ -312,7 +395,7 @@ export function DrivePage() {
                 </button>
               )
             })}
-            {view.files.map((f) => (
+            {sortedFiles.map((f) => (
               <div
                 key={f.id}
                 draggable={!searching}
