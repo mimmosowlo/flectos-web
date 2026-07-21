@@ -45,15 +45,41 @@ interface DriveState {
   moveMany: (entries: DriveEntry[], folder: string) => Promise<void>
   renameFolder: (path: string, newName: string) => Promise<void>
   deleteFolder: (path: string) => Promise<void>
+  undoable: DriveEntry[] | null // eliminati di recente, ripristinabili
+  undoDelete: () => Promise<void>
 }
 
-export const useDriveStore = create<DriveState>((set, get) => ({
+const UNDO_MS = 8000
+
+export const useDriveStore = create<DriveState>((set, get) => {
+  // GC dei chunk differita: dà una finestra per l'undo. flushGc completa il batch
+  // in sospeso (elimina i chunk non più referenziati); un nuovo delete lo flusha.
+  let gcTimer: ReturnType<typeof setTimeout> | null = null
+  let pending: DriveEntry[] = []
+  function flushGc() {
+    if (!gcTimer) return
+    clearTimeout(gcTimer)
+    gcTimer = null
+    const stillRef = referencedChunkShas(get().manifest ?? emptyManifest())
+    for (const e of pending) for (const c of e.chunks) if (!stillRef.has(c.sha256)) void deleteFileBlob(c.sha256)
+    pending = []
+    set({ undoable: null })
+  }
+  function scheduleChunkGc(entries: DriveEntry[]) {
+    flushGc()
+    pending = entries
+    set({ undoable: entries })
+    gcTimer = setTimeout(flushGc, UNDO_MS)
+  }
+
+  return {
   manifest: null,
   manifestSha: null,
   loaded: false,
   loading: false,
   folder: '/',
   progress: null,
+  undoable: null,
 
   load: async () => {
     set({ loading: true })
@@ -136,9 +162,8 @@ export const useDriveStore = create<DriveState>((set, get) => ({
     const sha = await putManifest(next)
     set({ manifest: next, manifestSha: sha })
     if (old && old !== sha) void deleteFileBlob(old)
-    // Cancella i chunk del file solo se nessun'altra entry li referenzia (dedup).
-    const stillRef = referencedChunkShas(next)
-    for (const c of entry.chunks) if (!stillRef.has(c.sha256)) void deleteFileBlob(c.sha256)
+    // GC dei chunk differita (finestra di undo); parte solo se non referenziati.
+    scheduleChunkGc([entry])
   },
 
   rename: async (entry, name) => {
@@ -168,8 +193,7 @@ export const useDriveStore = create<DriveState>((set, get) => ({
     const sha = await putManifest(next)
     set({ manifest: next, manifestSha: sha })
     if (old && old !== sha) void deleteFileBlob(old)
-    const stillRef = referencedChunkShas(next)
-    for (const e of entries) for (const c of e.chunks) if (!stillRef.has(c.sha256)) void deleteFileBlob(c.sha256)
+    scheduleChunkGc(entries)
   },
 
   moveMany: async (entries, folder) => {
@@ -201,6 +225,22 @@ export const useDriveStore = create<DriveState>((set, get) => ({
     await get().removeMany(folderEntries(cur, p))
     if (get().folder === p || get().folder.startsWith(p + '/')) set({ folder: '/' })
   },
-}))
+
+  // Ripristina l'ultimo batch eliminato (i chunk non sono ancora stati GC'd).
+  undoDelete: async () => {
+    const u = get().undoable
+    if (!u || u.length === 0) return
+    if (gcTimer) { clearTimeout(gcTimer); gcTimer = null }
+    pending = []
+    set({ undoable: null })
+    let next = get().manifest ?? emptyManifest()
+    for (const e of u) next = addEntry(next, e)
+    const old = get().manifestSha
+    const sha = await putManifest(next)
+    set({ manifest: next, manifestSha: sha })
+    if (old && old !== sha) void deleteFileBlob(old)
+  },
+  }
+})
 
 export { MAX_FILE_BYTES }
