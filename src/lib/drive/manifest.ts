@@ -87,6 +87,19 @@ export function listFolder(m: DriveManifest, folder: string): { files: DriveEntr
   return { files, subfolders: [...subs].sort() }
 }
 
+/** Tutte le cartelle esistenti (con gli antenati intermedi), incluso "/". PURA. */
+export function allFolders(m: DriveManifest): string[] {
+  const set = new Set<string>(['/'])
+  for (const f of m.files) {
+    let cur = ''
+    for (const p of f.folder.split('/').filter(Boolean)) {
+      cur += '/' + p
+      set.add(cur)
+    }
+  }
+  return [...set].sort()
+}
+
 /** Ricerca client-side sul nome (il server non vede nulla: E2EE). PURA. */
 export function searchFiles(m: DriveManifest, query: string): DriveEntry[] {
   const q = query.toLowerCase().trim()
