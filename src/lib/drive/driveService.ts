@@ -29,7 +29,7 @@ export const MAX_FILE_BYTES = 10 * 1024 * 1024 * 1024 // 10 GiB
 export const CHUNK_SIZE = 32 * 1024 * 1024
 const MANIFEST_TYPE = 'application/vnd.flectos.drive-manifest'
 
-function driveServer(): string {
+export function driveServer(): string {
   return useSettingsStore.getState().blossomServer
 }
 
@@ -113,42 +113,47 @@ export async function uploadFileBlob(
   }
 }
 
-async function fetchDecryptChunk(sha: string, key: CryptoKey): Promise<Uint8Array> {
-  const res = await fetch(`${driveServer().replace(/\/+$/, '')}/${sha}`)
+async function fetchDecryptChunk(server: string, sha: string, key: CryptoKey): Promise<Uint8Array> {
+  const res = await fetch(`${server.replace(/\/+$/, '')}/${sha}`)
   if (!res.ok) throw new Error('download fallito')
   return decryptBytes(new Uint8Array(await res.arrayBuffer()), key)
 }
 
 /**
- * Scarica e decifra un file ricomponendo i chunk. Ogni chunk decifrato viene
- * copiato in un Blob (browser storage) e rilasciato dall'heap JS → memoria
- * limitata. Per file enormi preferire streamFileToWritable (streaming su disco).
+ * Scarica e decifra una lista di chunk (server + chiave espliciti) ricomponendoli
+ * in un Blob. Ogni chunk decifrato è copiato in un Blob (browser storage) e
+ * rilasciato dall'heap JS → memoria limitata. Riusato dal Drive e dalla share.
  */
-export async function downloadFileBlob(entry: DriveEntry): Promise<Blob> {
-  const key = await importKeyB64(entry.key)
+export async function downloadChunks(chunks: DriveChunk[], keyB64: string, mime: string, server: string): Promise<Blob> {
+  const key = await importKeyB64(keyB64)
   const parts: BlobPart[] = []
-  for (const c of entry.chunks) {
-    parts.push(new Blob([(await fetchDecryptChunk(c.sha256, key)) as BlobPart]))
-  }
-  return new Blob(parts, { type: entry.mime || 'application/octet-stream' })
+  for (const c of chunks) parts.push(new Blob([(await fetchDecryptChunk(server, c.sha256, key)) as BlobPart]))
+  return new Blob(parts, { type: mime || 'application/octet-stream' })
 }
 
 // Sink minimale: compatibile sia con WritableStream<Uint8Array> sia con il
 // FileSystemWritableFileStream della File System Access API.
 type ChunkSink = { getWriter(): { write(chunk: Uint8Array): Promise<void>; close(): Promise<void> } }
 
-/**
- * Streaming su disco: decifra chunk-per-chunk e scrive sul writable (File System
- * Access API). Nessun buffer dell'intero file → adatto a decine di GB.
- */
-export async function streamFileToWritable(entry: DriveEntry, writable: ChunkSink): Promise<void> {
-  const key = await importKeyB64(entry.key)
+/** Streaming su disco di una lista di chunk (server + chiave espliciti). */
+export async function streamChunks(chunks: DriveChunk[], keyB64: string, server: string, writable: ChunkSink): Promise<void> {
+  const key = await importKeyB64(keyB64)
   const writer = writable.getWriter()
   try {
-    for (const c of entry.chunks) await writer.write(await fetchDecryptChunk(c.sha256, key))
+    for (const c of chunks) await writer.write(await fetchDecryptChunk(server, c.sha256, key))
   } finally {
     await writer.close()
   }
+}
+
+/** Scarica e decifra un file del Drive (usa il server corrente e la chiave della entry). */
+export function downloadFileBlob(entry: DriveEntry): Promise<Blob> {
+  return downloadChunks(entry.chunks, entry.key, entry.mime, driveServer())
+}
+
+/** Streaming su disco di un file del Drive (File System Access API). Adatto a decine di GB. */
+export function streamFileToWritable(entry: DriveEntry, writable: ChunkSink): Promise<void> {
+  return streamChunks(entry.chunks, entry.key, driveServer(), writable)
 }
 
 /** Elimina un blob dal server (best-effort). Usato per chunk e manifest. */

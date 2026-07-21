@@ -1,0 +1,142 @@
+import { useEffect, useState } from 'react'
+import { useParams, useSearchParams } from 'react-router-dom'
+import { Icon } from '../ui/Icon'
+import { resolveShare, type ShareDescriptor } from '../../lib/drive/share'
+import { downloadChunks, streamChunks } from '../../lib/drive/driveService'
+
+// Pagina pubblica di un file condiviso (rotta /s/:sha). NON richiede login: la
+// chiave arriva dal fragment dell'URL e decifra tutto lato client. Il server vede
+// solo blob cifrati. Spec: Fase Drive §sharing.
+
+function fmtBytes(n: number): string {
+  if (n < 1024) return `${n} B`
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(0)} KB`
+  if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`
+  return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GB`
+}
+
+export function SharePage() {
+  const { sha } = useParams()
+  const [sp] = useSearchParams()
+  const k = sp.get('k') || ''
+  const srv = sp.get('srv') || ''
+
+  const [desc, setDesc] = useState<ShareDescriptor | null>(null)
+  const [keyB64, setKeyB64] = useState('')
+  const [err, setErr] = useState<string | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [busy, setBusy] = useState(false)
+  const [preview, setPreview] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!sha || !k || !srv) {
+      setErr('Link di condivisione incompleto.')
+      setLoading(false)
+      return
+    }
+    resolveShare(sha, k, srv)
+      .then(({ desc, keyB64 }) => {
+        setDesc(desc)
+        setKeyB64(keyB64)
+      })
+      .catch((e) => setErr(e instanceof Error ? e.message : 'Impossibile aprire la condivisione.'))
+      .finally(() => setLoading(false))
+  }, [sha, k, srv])
+
+  const isImage = desc?.mime.startsWith('image/')
+  const isVideo = desc?.mime.startsWith('video/')
+  const isAudio = desc?.mime.startsWith('audio/')
+
+  async function doDownload() {
+    if (!desc || !keyB64) return
+    setBusy(true)
+    setErr(null)
+    try {
+      const picker = (window as unknown as { showSaveFilePicker?: (o: unknown) => Promise<FileSystemFileHandle> }).showSaveFilePicker
+      if (picker) {
+        let handle: FileSystemFileHandle
+        try {
+          handle = await picker({ suggestedName: desc.name })
+        } catch {
+          setBusy(false)
+          return
+        }
+        await streamChunks(desc.chunks, keyB64, srv, await handle.createWritable())
+      } else {
+        const blob = await downloadChunks(desc.chunks, keyB64, desc.mime, srv)
+        const url = URL.createObjectURL(blob)
+        const a = document.createElement('a')
+        a.href = url
+        a.download = desc.name
+        a.click()
+        setTimeout(() => URL.revokeObjectURL(url), 4000)
+      }
+    } catch {
+      setErr('Download non riuscito.')
+    }
+    setBusy(false)
+  }
+
+  async function doPreview() {
+    if (!desc || !keyB64 || preview) return
+    setBusy(true)
+    try {
+      const blob = await downloadChunks(desc.chunks, keyB64, desc.mime, srv)
+      setPreview(URL.createObjectURL(blob))
+    } catch {
+      setErr('Anteprima non riuscita.')
+    }
+    setBusy(false)
+  }
+
+  return (
+    <div className="min-h-[100dvh] bg-gray-50 dark:bg-amoled-bg dark:text-gray-100 flex items-center justify-center p-4">
+      <div className="w-full max-w-md bg-white dark:bg-amoled-elevated rounded-2xl shadow-sm border border-gray-100 dark:border-amoled-border p-6 space-y-4">
+        <div className="flex items-center gap-2 text-primary dark:text-purple-300">
+          <Icon name="lock" className="w-5 h-5" />
+          <span className="text-sm font-semibold">File condiviso · cifrato E2EE</span>
+        </div>
+
+        {loading ? (
+          <div className="flex justify-center py-8"><div className="w-6 h-6 border-2 border-purple-500 border-t-transparent rounded-full animate-spin" /></div>
+        ) : err && !desc ? (
+          <p className="text-sm text-gray-500 dark:text-gray-400 py-4">{err}</p>
+        ) : desc ? (
+          <>
+            <div className="flex items-center gap-3">
+              <span className="w-12 h-12 rounded-xl bg-gray-100 dark:bg-amoled-bg text-gray-400 flex items-center justify-center shrink-0">
+                <Icon name={isImage ? 'image' : isVideo ? 'video' : isAudio ? 'music' : 'clip'} className="w-6 h-6" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-sm font-medium text-gray-900 dark:text-gray-100 break-words">{desc.name}</p>
+                <p className="text-xs text-gray-400 dark:text-gray-600">{fmtBytes(desc.size)}</p>
+              </div>
+            </div>
+
+            {preview && (isImage ? (
+              <img src={preview} alt={desc.name} className="w-full rounded-xl max-h-[50vh] object-contain bg-black/5" />
+            ) : isVideo ? (
+              <video src={preview} controls className="w-full rounded-xl max-h-[50vh]" />
+            ) : isAudio ? (
+              <audio src={preview} controls className="w-full" />
+            ) : null)}
+
+            {err && <p className="text-xs text-red-500 dark:text-red-400">{err}</p>}
+
+            <div className="flex gap-2">
+              {(isImage || isVideo || isAudio) && !preview && (
+                <button onClick={doPreview} disabled={busy} className="flex-1 py-2.5 rounded-xl border border-gray-200 dark:border-amoled-border text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-amoled-bg disabled:opacity-60 inline-flex items-center justify-center gap-2">
+                  <Icon name="eye" className="w-4 h-4" /> Anteprima
+                </button>
+              )}
+              <button onClick={doDownload} disabled={busy} className="flex-1 py-2.5 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium hover:brightness-110 disabled:opacity-60 inline-flex items-center justify-center gap-2">
+                <Icon name="download" className="w-4 h-4" /> {busy ? 'Attendere…' : 'Scarica'}
+              </button>
+            </div>
+            <p className="text-[11px] text-gray-400 dark:text-gray-600 text-center">La chiave di decifratura è nel link e non viene mai inviata al server.</p>
+          </>
+        ) : null}
+      </div>
+    </div>
+  )
+}

@@ -18,6 +18,11 @@ const DrivePage = lazy(() =>
   import('./components/drive/DrivePage').then(m => ({ default: m.DrivePage }))
 )
 
+// Pagina pubblica di un file condiviso: nessun login, la chiave è nel link.
+const SharePage = lazy(() =>
+  import('./components/drive/SharePage').then(m => ({ default: m.SharePage }))
+)
+
 // Pagina admin (niche + tira dentro NostrClient per risolvere i nomi): lazy,
 // così non pesa sul bundle iniziale di landing/login.
 const AdminRemindersPage = lazy(() =>
@@ -52,6 +57,7 @@ export default function App() {
         path="/login"
         element={isAuthenticated ? <Navigate to="/" replace /> : <LoginScreen />}
       />
+      <Route path="/s/:sha" element={<Suspense fallback={RouteSpinner}><SharePage /></Suspense>} />
       <Route path="/group/join" element={<GroupJoinPage />} />
       {/* Registrazione NIP-05 @flectos.com: pubblica, gestisce da sé lo stato di login */}
       <Route path="/nip05" element={<Nip05Page />} />
