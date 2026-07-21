@@ -1,11 +1,14 @@
 import { create } from 'zustand'
 import { useUpgradeStore } from './upgradeStore'
+import { useAuthStore } from './authStore'
 import {
   loadManifest, putManifest, uploadFileBlob, deleteFileBlob, driveServer, MAX_FILE_BYTES,
   type ManifestLoad,
 } from '../lib/drive/driveService'
 import { createShareLink, revokeShare as revokeShareBlob } from '../lib/drive/share'
 import { sendShareDM } from '../lib/drive/shareSend'
+import { recoverManifest, hasRecoverableBlob } from '../lib/drive/recovery'
+import { fetchDrivePointer } from '../lib/drive/pointer'
 import {
   emptyManifest, addEntry, removeEntry, renameEntry, moveEntry, normFolder, referencedChunkShas,
   renameFolder as renameFolderOp, folderEntries, addShare, removeShare,
@@ -55,6 +58,10 @@ interface DriveState {
   // Manifest non caricato per un errore (puntatore/blob): la UI va in sola lettura
   // per non sovrascrivere il puntatore ai file reali con un manifest vuoto.
   loadError: 'unreachable' | 'invalid' | null
+  // Recupero: prova a decifrare il manifest con la vecchia DB-key (localStorage).
+  recoverDrive: () => Promise<'recovered' | 'no-key' | 'error'>
+  // Ripristino: azzera il Drive (puntatore a manifest vuoto), elimina il vecchio blob.
+  resetDrive: () => Promise<void>
 }
 
 const UNDO_MS = 8000
@@ -291,6 +298,36 @@ export const useDriveStore = create<DriveState>((set, get) => {
   },
 
   flushPendingGc: () => flushGc(),
+
+  recoverDrive: async () => {
+    const { publicKey, loginMethod } = useAuthStore.getState()
+    if (!publicKey) return 'error'
+    if (!hasRecoverableBlob()) return 'no-key'
+    try {
+      const m = await recoverManifest(publicKey, loginMethod)
+      if (!m) return 'no-key'
+      // Ri-cifra e ri-pubblica con la DB-key ATTUALE (migrazione al login corrente).
+      const sha = await putManifest(m)
+      set({ manifest: m, manifestSha: sha, loadError: null })
+      return 'recovered'
+    } catch {
+      return 'error'
+    }
+  },
+
+  resetDrive: async () => {
+    const { publicKey, loginMethod } = useAuthStore.getState()
+    // Recupera lo sha del vecchio manifest (illeggibile) per eliminarlo.
+    let oldSha: string | null = null
+    if (publicKey) {
+      const ptr = await fetchDrivePointer(publicKey, loginMethod).catch(() => null)
+      oldSha = ptr?.sha256 ?? null
+    }
+    const empty = emptyManifest()
+    const sha = await putManifest(empty)
+    set({ manifest: empty, manifestSha: sha, folder: '/', loadError: null })
+    if (oldSha && oldSha !== sha) void deleteFileBlob(oldSha)
+  },
   }
 })
 
