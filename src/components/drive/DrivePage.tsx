@@ -26,7 +26,7 @@ function fmtBytes(n: number): string {
 // manifest cifrato. Rotta /drive (HashRouter -> flectos.com/#/drive).
 export function DrivePage() {
   const navigate = useNavigate()
-  const { manifest, loaded, loading, folder, progress, load, setFolder, uploadFiles, remove, rename, move, share, removeMany, moveMany, renameFolder, deleteFolder, undoable, undoDelete, revokeShare, shareToContact } = useDriveStore()
+  const { manifest, loaded, loading, loadError, folder, progress, load, setFolder, uploadFiles, remove, rename, move, share, removeMany, moveMany, renameFolder, deleteFolder, undoable, undoDelete, revokeShare, shareToContact } = useDriveStore()
   const ownerPubkey = useAuthStore((s) => s.publicKey)
   // Seleziona la MAPPA (riferimento stabile) e deriva la lista: un selettore che
   // ritorna `?? []` creerebbe un nuovo array a ogni render → loop (React #185).
@@ -267,7 +267,7 @@ export function DrivePage() {
         </button>
         <button
           onClick={() => fileInput.current?.click()}
-          disabled={!available || busy}
+          disabled={!available || busy || !!loadError}
           className="px-3 py-1.5 rounded-lg text-sm font-medium bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg hover:brightness-110 disabled:opacity-60"
         >
           {busy ? 'Carico…' : 'Carica file'}
@@ -401,6 +401,22 @@ export function DrivePage() {
           </div>
         ) : loading && !loaded ? (
           <div className="flex justify-center mt-16"><div className="w-6 h-6 border-2 border-purple-500 border-t-transparent rounded-full animate-spin" /></div>
+        ) : loadError ? (
+          <div className="max-w-md mx-auto mt-16 text-center space-y-3">
+            <div className="w-12 h-12 rounded-full bg-amber-100 dark:bg-amber-900/30 flex items-center justify-center mx-auto text-amber-600 dark:text-amber-400">
+              <Icon name="alert" className="w-6 h-6" />
+            </div>
+            <p className="text-sm font-medium text-gray-800 dark:text-gray-200">Indice del Drive non caricato</p>
+            <p className="text-xs text-gray-500 dark:text-gray-400">
+              {loadError === 'unreachable'
+                ? 'Il manifest cifrato non è raggiungibile sul server in questo momento.'
+                : 'Il manifest cifrato non è leggibile (decifratura fallita).'}
+              {' '}Per sicurezza il Drive è in <b>sola lettura</b>: non carico né modifico nulla, così i tuoi file esistenti non rischiano di essere sovrascritti.
+            </p>
+            <button onClick={() => void load()} className="px-4 py-2 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium inline-flex items-center gap-2">
+              <Icon name="refresh" className="w-4 h-4" /> Riprova
+            </button>
+          </div>
         ) : view.files.length === 0 && view.subfolders.length === 0 ? (
           <div className="max-w-md mx-auto mt-16 text-center space-y-1">
             <p className="text-sm text-gray-500 dark:text-gray-400">Cartella vuota</p>
