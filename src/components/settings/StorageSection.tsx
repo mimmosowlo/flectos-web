@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Icon } from '../ui/Icon'
+import { StorageManager } from './StorageManager'
 import { useAuthStore } from '../../store/authStore'
 import { useUpgradeStore } from '../../store/upgradeStore'
 import { fetchStorageUsage, type StorageUsage } from '../../lib/nostr/entitlementClient'
@@ -35,6 +36,7 @@ export function StorageSection() {
   const [usage, setUsage] = useState<StorageUsage | null>(null)
   const [bd, setBd] = useState<Breakdown | null>(null)
   const [err, setErr] = useState(false)
+  const [manage, setManage] = useState(false)
 
   function load() {
     setErr(false)
@@ -102,8 +104,16 @@ export function StorageSection() {
           >
             Aumenta lo spazio
           </button>
+          <button
+            onClick={() => setManage(true)}
+            className="w-full py-2 rounded-xl border border-gray-200 dark:border-amoled-border text-gray-600 dark:text-gray-400 text-sm font-medium hover:bg-gray-50 dark:hover:bg-amoled-elevated transition"
+          >
+            Libera spazio
+          </button>
         </div>
       )}
+
+      {manage && <StorageManager onClose={() => setManage(false)} onChanged={load} />}
     </div>
   )
 }
