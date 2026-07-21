@@ -32,6 +32,7 @@ export function DrivePage() {
   const [shareCopied, setShareCopied] = useState(false)
   const [preview, setPreview] = useState<{ entry: DriveEntry; url: string } | null>(null)
   const [previewLoading, setPreviewLoading] = useState(false)
+  const [dl, setDl] = useState<{ name: string; done: number; total: number } | null>(null)
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [movePicker, setMovePicker] = useState(false)
   const [sort, setSort] = useState<'name' | 'date' | 'size'>('name')
@@ -164,6 +165,8 @@ export function DrivePage() {
     // File System Access API: streaming su disco senza bufferizzare l'intero file
     // (essenziale per i file da GB). Fallback: Blob + object URL sui browser senza API.
     const picker = (window as unknown as { showSaveFilePicker?: (o: unknown) => Promise<FileSystemFileHandle> }).showSaveFilePicker
+    // Progresso solo per i file multi-chunk (per i piccoli sarebbe un flash inutile).
+    const onP = (done: number, total: number) => { if (total > 1) setDl({ name: entry.name, done, total }) }
     try {
       if (picker) {
         let handle: FileSystemFileHandle
@@ -173,10 +176,10 @@ export function DrivePage() {
           return // l'utente ha annullato il selettore
         }
         const writable = await handle.createWritable()
-        await streamFileToWritable(entry, writable)
+        await streamFileToWritable(entry, writable, onP)
         return
       }
-      const blob = await downloadFileBlob(entry)
+      const blob = await downloadFileBlob(entry, onP)
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
       a.href = url
@@ -185,6 +188,8 @@ export function DrivePage() {
       setTimeout(() => URL.revokeObjectURL(url), 4000)
     } catch {
       setNote(`Download di "${entry.name}" fallito.`)
+    } finally {
+      setDl(null)
     }
   }
 
@@ -312,6 +317,18 @@ export function DrivePage() {
           </div>
           <div className="h-1.5 rounded-full bg-gray-200 dark:bg-amoled-muted overflow-hidden">
             <div className="h-full bg-gradient-to-br from-primary-light to-purple-500 transition-all" style={{ width: `${(progress.done / progress.total) * 100}%` }} />
+          </div>
+        </div>
+      )}
+
+      {dl && (
+        <div className="px-4 pb-2 shrink-0">
+          <div className="flex items-center justify-between text-[11px] text-gray-500 dark:text-gray-400 mb-1">
+            <span className="truncate">Scarico “{dl.name}”</span>
+            <span className="font-mono shrink-0 ml-2">{Math.round((dl.done / dl.total) * 100)}%</span>
+          </div>
+          <div className="h-1.5 rounded-full bg-gray-200 dark:bg-amoled-muted overflow-hidden">
+            <div className="h-full bg-gradient-to-br from-sky-400 to-sky-500 transition-all" style={{ width: `${(dl.done / dl.total) * 100}%` }} />
           </div>
         </div>
       )}
