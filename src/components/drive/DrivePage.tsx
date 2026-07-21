@@ -26,7 +26,7 @@ function fmtBytes(n: number): string {
 // manifest cifrato. Rotta /drive (HashRouter -> flectos.com/#/drive).
 export function DrivePage() {
   const navigate = useNavigate()
-  const { manifest, loaded, loading, loadError, folder, progress, load, setFolder, uploadFiles, remove, rename, move, share, removeMany, moveMany, renameFolder, deleteFolder, undoable, undoDelete, revokeShare, shareToContact } = useDriveStore()
+  const { manifest, loaded, loading, loadError, folder, progress, load, setFolder, uploadFiles, remove, rename, move, share, removeMany, moveMany, renameFolder, deleteFolder, undoable, undoDelete, revokeShare, shareToContact, recoverDrive, resetDrive } = useDriveStore()
   const ownerPubkey = useAuthStore((s) => s.publicKey)
   // Seleziona la MAPPA (riferimento stabile) e deriva la lista: un selettore che
   // ritorna `?? []` creerebbe un nuovo array a ogni render → loop (React #185).
@@ -49,6 +49,8 @@ export function DrivePage() {
   const [preview, setPreview] = useState<{ entry: DriveEntry; url: string } | null>(null)
   const [previewLoading, setPreviewLoading] = useState(false)
   const [dl, setDl] = useState<{ name: string; done: number; total: number } | null>(null)
+  const [recovering, setRecovering] = useState(false)
+  const [recoverNote, setRecoverNote] = useState<string | null>(null)
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [movePicker, setMovePicker] = useState(false)
   const [manageShares, setManageShares] = useState(false)
@@ -150,6 +152,27 @@ export function DrivePage() {
     if (r.error) parts.push(`— ${r.error}`)
     setNote(parts.join(' · ') || null)
     setBusy(false)
+  }
+
+  async function doRecover() {
+    setRecovering(true)
+    setRecoverNote(null)
+    const r = await recoverDrive()
+    if (r === 'recovered') setRecoverNote(null)
+    else if (r === 'no-key') setRecoverNote('Nessuna chiave da recuperare su questo dispositivo: il Drive è stato cifrato con un altro accesso i cui dati locali non sono più presenti.')
+    else setRecoverNote('Recupero non riuscito. Riprova.')
+    setRecovering(false)
+  }
+
+  async function doReset() {
+    if (!confirm('Ripristinare il Drive? L’indice attuale (non leggibile con questo accesso) verrà sostituito da un Drive vuoto. I file già presenti non saranno più elencati. Procedere?')) return
+    setRecovering(true)
+    try {
+      await resetDrive()
+    } catch {
+      setRecoverNote('Ripristino non riuscito. Riprova.')
+    }
+    setRecovering(false)
   }
 
   function isPreviewable(mime: string): boolean {
@@ -410,12 +433,26 @@ export function DrivePage() {
             <p className="text-xs text-gray-500 dark:text-gray-400">
               {loadError === 'unreachable'
                 ? 'Il manifest cifrato non è raggiungibile sul server in questo momento.'
-                : 'Il manifest cifrato non è leggibile (decifratura fallita).'}
+                : 'Il manifest cifrato non è leggibile con l’accesso attuale (spesso: hai cambiato metodo di login).'}
               {' '}Per sicurezza il Drive è in <b>sola lettura</b>: non carico né modifico nulla, così i tuoi file esistenti non rischiano di essere sovrascritti.
             </p>
-            <button onClick={() => void load()} className="px-4 py-2 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium inline-flex items-center gap-2">
-              <Icon name="refresh" className="w-4 h-4" /> Riprova
-            </button>
+            {recoverNote && <p className="text-xs text-amber-600 dark:text-amber-400">{recoverNote}</p>}
+            <div className="flex flex-col gap-2 pt-1">
+              {loadError === 'invalid' && (
+                <button onClick={doRecover} disabled={recovering} className="px-4 py-2 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium inline-flex items-center justify-center gap-2 disabled:opacity-60">
+                  <Icon name="key" className="w-4 h-4" /> {recovering ? 'Attendere…' : 'Recupera Drive'}
+                </button>
+              )}
+              <button onClick={() => void load()} disabled={recovering} className="px-4 py-2 rounded-xl border border-gray-200 dark:border-amoled-border text-sm font-medium text-gray-700 dark:text-gray-300 inline-flex items-center justify-center gap-2 disabled:opacity-60">
+                <Icon name="refresh" className="w-4 h-4" /> Riprova
+              </button>
+              <button onClick={doReset} disabled={recovering} className="px-4 py-2 rounded-xl text-sm font-medium text-red-600 dark:text-red-400 hover:bg-red-500/10 inline-flex items-center justify-center gap-2 disabled:opacity-60">
+                <Icon name="trash" className="w-4 h-4" /> Ripristina Drive (riparti da zero)
+              </button>
+            </div>
+            <p className="text-[11px] text-gray-400 dark:text-gray-600 pt-1">
+              Suggerimento: per un account, usa <b>sempre lo stesso metodo di login</b>. Cambiando accesso, i dati cifrati con quello precedente possono diventare illeggibili.
+            </p>
           </div>
         ) : view.files.length === 0 && view.subfolders.length === 0 ? (
           <div className="max-w-md mx-auto mt-16 text-center space-y-1">

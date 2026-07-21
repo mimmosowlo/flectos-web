@@ -1,0 +1,56 @@
+// Recupero del Drive quando la DB-key attuale non decifra il manifest (tipico
+// dopo un cambio di metodo di login). Prova a recuperare la vecchia DB-key dai
+// blob at-rest ancora presenti in localStorage (login remoto precedente): la
+// sessione LOCALE corrente ha la privkey, quindi può auto-decifrare (NIP-44)
+// quei blob. Se ci riesce, il manifest si decifra e va poi ri-salvato con la
+// DB-key corrente (migrazione). Se i blob non ci sono più, non c'è nulla da
+// recuperare (chiave persa = dati non decifrabili, per design zero-knowledge).
+
+import { hexToBytes } from '@noble/hashes/utils'
+import { getCryptoWorker } from '../crypto/workerClient'
+import { fetchDrivePointer } from './pointer'
+import { decryptManifest, validateManifest, type DriveManifest } from './manifest'
+import type { LoginMethod } from '../../store/authStore'
+
+const BLOB_PREFIX = 'flectos-dbkey-'
+
+/** True se esiste almeno un blob DB-key at-rest in localStorage. */
+export function hasRecoverableBlob(): boolean {
+  return Object.keys(localStorage).some((k) => k.startsWith(BLOB_PREFIX))
+}
+
+/** DB-key candidate ricavate dai blob at-rest, auto-decifrate con la sessione corrente. */
+async function candidateDbKeys(pubkey: string): Promise<CryptoKey[]> {
+  const out: CryptoKey[] = []
+  for (const bk of Object.keys(localStorage).filter((k) => k.startsWith(BLOB_PREFIX))) {
+    const blob = localStorage.getItem(bk)
+    if (!blob) continue
+    try {
+      const keyHex = await getCryptoWorker().nip44Decrypt(blob, pubkey)
+      if (/^[0-9a-f]{64}$/i.test(keyHex)) {
+        out.push(await crypto.subtle.importKey('raw', hexToBytes(keyHex) as BufferSource, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']))
+      }
+    } catch { /* questo blob non è decifrabile dalla sessione corrente */ }
+  }
+  return out
+}
+
+/**
+ * Prova a decifrare il manifest corrente con le vecchie DB-key recuperabili.
+ * Ritorna il manifest in chiaro se ci riesce (il chiamante lo ri-salva con la
+ * DB-key attuale), altrimenti null.
+ */
+export async function recoverManifest(pubkey: string, loginMethod: LoginMethod): Promise<DriveManifest | null> {
+  const ptr = await fetchDrivePointer(pubkey, loginMethod)
+  if (!ptr) return null
+  const res = await fetch(`${ptr.server.replace(/\/+$/, '')}/${ptr.sha256}`)
+  if (!res.ok) return null
+  const bytes = new Uint8Array(await res.arrayBuffer())
+  for (const key of await candidateDbKeys(pubkey)) {
+    try {
+      const m = validateManifest(await decryptManifest(bytes, key))
+      if (m) return m
+    } catch { /* chiave errata: prova la prossima */ }
+  }
+  return null
+}
