@@ -6,6 +6,7 @@ import {
 import { createShareLink } from '../lib/drive/share'
 import {
   emptyManifest, addEntry, removeEntry, renameEntry, moveEntry, normFolder, referencedChunkShas,
+  renameFolder as renameFolderOp, folderEntries,
   type DriveManifest, type DriveEntry,
 } from '../lib/drive/manifest'
 
@@ -42,6 +43,8 @@ interface DriveState {
   share: (entry: DriveEntry) => Promise<string>
   removeMany: (entries: DriveEntry[]) => Promise<void>
   moveMany: (entries: DriveEntry[], folder: string) => Promise<void>
+  renameFolder: (path: string, newName: string) => Promise<void>
+  deleteFolder: (path: string) => Promise<void>
 }
 
 export const useDriveStore = create<DriveState>((set, get) => ({
@@ -177,6 +180,26 @@ export const useDriveStore = create<DriveState>((set, get) => ({
     const sha = await putManifest(next)
     set({ manifest: next, manifestSha: sha })
     if (old && old !== sha) void deleteFileBlob(old)
+  },
+
+  renameFolder: async (path, newName) => {
+    const cur = get().manifest ?? emptyManifest()
+    const next = renameFolderOp(cur, path, newName)
+    if (next === cur) return
+    const old = get().manifestSha
+    const sha = await putManifest(next)
+    set({ manifest: next, manifestSha: sha })
+    if (old && old !== sha) void deleteFileBlob(old)
+    // Se siamo dentro la cartella rinominata (o una sua sotto), torna alla root.
+    const from = normFolder(path)
+    if (get().folder === from || get().folder.startsWith(from + '/')) set({ folder: '/' })
+  },
+
+  deleteFolder: async (path) => {
+    const cur = get().manifest ?? emptyManifest()
+    const p = normFolder(path)
+    await get().removeMany(folderEntries(cur, p))
+    if (get().folder === p || get().folder.startsWith(p + '/')) set({ folder: '/' })
   },
 }))
 

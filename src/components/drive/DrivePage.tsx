@@ -19,7 +19,7 @@ function fmtBytes(n: number): string {
 // manifest cifrato. Rotta /drive (HashRouter -> flectos.com/#/drive).
 export function DrivePage() {
   const navigate = useNavigate()
-  const { manifest, loaded, loading, folder, progress, load, setFolder, uploadFiles, remove, rename, move, share, removeMany, moveMany } = useDriveStore()
+  const { manifest, loaded, loading, folder, progress, load, setFolder, uploadFiles, remove, rename, move, share, removeMany, moveMany, renameFolder, deleteFolder } = useDriveStore()
   const [available] = useState(driveAvailable())
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState<string | null>(null)
@@ -83,6 +83,14 @@ export function DrivePage() {
   function doRename(entry: DriveEntry) {
     const name = prompt('Nuovo nome', entry.name)?.trim()
     if (name && name !== entry.name) void rename(entry, name)
+  }
+
+  function doRenameFolder(path: string, name: string) {
+    const nn = prompt('Nuovo nome cartella', name)?.trim()
+    if (nn && nn !== name) void renameFolder(path, nn)
+  }
+  function doDeleteFolder(path: string, name: string) {
+    if (confirm(`Eliminare la cartella "${name}" e tutto il suo contenuto?`)) void deleteFolder(path)
   }
 
   // --- drag & drop interno: sposta un file in un'altra cartella --------------
@@ -381,18 +389,25 @@ export function DrivePage() {
             {view.subfolders.map((sf) => {
               const path = normFolder(`${folder === '/' ? '' : folder}/${sf}`)
               return (
-                <button
+                <div
                   key={sf}
-                  onClick={() => setFolder(path)}
                   onDragOver={(e) => onFolderDragOver(e, path)}
                   onDragLeave={() => setDropFolder(null)}
                   onDrop={(e) => onFolderDrop(e, path)}
-                  className={`w-full flex items-center gap-3 py-2.5 text-left rounded-lg px-2 ${dropFolder === path ? 'bg-primary/10 dark:bg-purple-500/20 ring-1 ring-primary/40' : 'hover:bg-gray-100 dark:hover:bg-amoled-elevated'}`}
+                  className={`flex items-center gap-3 py-2.5 rounded-lg px-2 group ${dropFolder === path ? 'bg-primary/10 dark:bg-purple-500/20 ring-1 ring-primary/40' : 'hover:bg-gray-100 dark:hover:bg-amoled-elevated'}`}
                 >
-                  <span className="w-8 h-8 rounded-lg bg-primary/10 dark:bg-purple-500/10 text-primary dark:text-purple-300 flex items-center justify-center text-xs font-bold">/</span>
-                  <span className="flex-1 text-sm text-gray-800 dark:text-gray-200 truncate">{sf}</span>
-                  <Icon name="chevronDown" className="w-4 h-4 -rotate-90 text-gray-300 dark:text-gray-600" />
-                </button>
+                  <button onClick={() => setFolder(path)} className="flex items-center gap-3 flex-1 min-w-0 text-left">
+                    <span className="w-8 h-8 rounded-lg bg-primary/10 dark:bg-purple-500/10 text-primary dark:text-purple-300 flex items-center justify-center text-xs font-bold shrink-0">/</span>
+                    <span className="flex-1 text-sm text-gray-800 dark:text-gray-200 truncate">{sf}</span>
+                  </button>
+                  <button onClick={() => doRenameFolder(path, sf)} aria-label="Rinomina cartella" className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-400 opacity-0 group-hover:opacity-100 hover:bg-gray-200 dark:hover:bg-amoled-muted hover:text-gray-700 dark:hover:text-gray-300">
+                    <Icon name="edit" className="w-4 h-4" />
+                  </button>
+                  <button onClick={() => doDeleteFolder(path, sf)} aria-label="Elimina cartella" className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-400 opacity-0 group-hover:opacity-100 hover:bg-red-500/10 hover:text-red-500">
+                    <Icon name="trash" className="w-4 h-4" />
+                  </button>
+                  <Icon name="chevronDown" className="w-4 h-4 -rotate-90 text-gray-300 dark:text-gray-600 shrink-0" />
+                </div>
               )
             })}
             {sortedFiles.map((f) => (
