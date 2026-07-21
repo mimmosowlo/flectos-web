@@ -13,6 +13,8 @@ import { driveAvailable, downloadFileBlob, streamFileToWritable } from '../../li
 import { listFolder, searchFiles, normFolder, allFolders, type DriveEntry } from '../../lib/drive/manifest'
 import { useUpgradeStore } from '../../store/upgradeStore'
 
+const EMPTY_CONTACTS: string[] = [] // riferimento stabile per il fallback del selettore
+
 function fmtBytes(n: number): string {
   if (n < 1024) return `${n} B`
   if (n < 1024 * 1024) return `${(n / 1024).toFixed(0)} KB`
@@ -26,7 +28,10 @@ export function DrivePage() {
   const navigate = useNavigate()
   const { manifest, loaded, loading, folder, progress, load, setFolder, uploadFiles, remove, rename, move, share, removeMany, moveMany, renameFolder, deleteFolder, undoable, undoDelete, revokeShare, shareToContact } = useDriveStore()
   const ownerPubkey = useAuthStore((s) => s.publicKey)
-  const contacts = useContactsStore((s) => (ownerPubkey ? s.contacts[ownerPubkey] ?? [] : []))
+  // Seleziona la MAPPA (riferimento stabile) e deriva la lista: un selettore che
+  // ritorna `?? []` creerebbe un nuovo array a ogni render → loop (React #185).
+  const contactsMap = useContactsStore((s) => s.contacts)
+  const contacts = (ownerPubkey && contactsMap[ownerPubkey]) || EMPTY_CONTACTS
   const getNickname = useNicknameStore((s) => s.getNickname)
   const [available] = useState(driveAvailable())
   const [busy, setBusy] = useState(false)
