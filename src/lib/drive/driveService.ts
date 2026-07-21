@@ -73,11 +73,16 @@ export async function putManifest(m: DriveManifest): Promise<string> {
 
 export interface UploadedFile { size: number; key: string; mime: string; name: string; chunks: DriveChunk[] }
 
+// Chunk caricati in parallelo con concorrenza limitata: bilancia velocità e
+// memoria (al più UPLOAD_CONCURRENCY chunk in RAM = ~conc × 2 × CHUNK_SIZE).
+const UPLOAD_CONCURRENCY = 3
+
 /**
- * Cifra (chiave per-file) e carica un file spezzandolo in chunk. Legge un pezzo
- * alla volta via File.slice() → memoria limitata a ~un chunk anche per file da GB.
- * onProgress riporta (chunk fatti, totale). In caso di errore ripulisce i chunk
- * già caricati (li allega all'errore come `uploadedChunks` per il GC dello store).
+ * Cifra (chiave per-file) e carica un file spezzandolo in chunk, con un pool di
+ * worker (concorrenza limitata). Ogni worker legge il suo pezzo via File.slice()
+ * appena prima di caricarlo → memoria contenuta anche per file da GB. onProgress
+ * riporta (chunk fatti, totale); in caso di errore allega all'eccezione i chunk
+ * già caricati come `uploadedChunks` per il GC dello store.
  */
 export async function uploadFileBlob(
   file: File,
@@ -88,20 +93,37 @@ export async function uploadFileBlob(
   const server = driveServer()
   const fileKey = await generateFileKey()
   const total = Math.max(1, Math.ceil(file.size / CHUNK_SIZE))
-  const chunks: DriveChunk[] = []
+  const chunks: DriveChunk[] = new Array(total) // riempito per indice → ordine preservato
+  const uploadedShas: string[] = []
+  let done = 0
+  let next = 0
+  let aborted = false
   onProgress?.(0, total)
-  try {
-    for (let i = 0; i < total; i++) {
-      const slice = file.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE)
-      const ct = await encryptBytes(new Uint8Array(await slice.arrayBuffer()), fileKey)
-      const sha = bytesToHex(sha256(ct))
-      await uploadBlobBlossom(new File([ct as BlobPart], 'blob', { type: 'application/octet-stream' }), server, loginMethod)
-      chunks.push({ sha256: sha, size: ct.length })
-      onProgress?.(i + 1, total)
+
+  async function worker() {
+    while (!aborted) {
+      const i = next++
+      if (i >= total) return
+      try {
+        const slice = file.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE)
+        const ct = await encryptBytes(new Uint8Array(await slice.arrayBuffer()), fileKey)
+        const sha = bytesToHex(sha256(ct))
+        await uploadBlobBlossom(new File([ct as BlobPart], 'blob', { type: 'application/octet-stream' }), server, loginMethod)
+        chunks[i] = { sha256: sha, size: ct.length }
+        uploadedShas.push(sha)
+        onProgress?.(++done, total)
+      } catch (e) {
+        aborted = true
+        throw e
+      }
     }
+  }
+
+  try {
+    await Promise.all(Array.from({ length: Math.min(UPLOAD_CONCURRENCY, total) }, () => worker()))
   } catch (e) {
     const err = e instanceof Error ? e : new Error(String(e))
-    ;(err as { uploadedChunks?: string[] }).uploadedChunks = chunks.map((c) => c.sha256)
+    ;(err as { uploadedChunks?: string[] }).uploadedChunks = uploadedShas
     throw err
   }
   return {
