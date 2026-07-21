@@ -11,6 +11,7 @@
 // bloccare il caricamento dei messaggi. Default ON, opt-out da Impostazioni.
 
 import { getSigner, getFreshNip46Signer } from './remoteSigner'
+import { fetchDbKeyEscrow, ensureDbKeyEscrow } from './dbKeyEscrow'
 import { setDbKeyFromRawHex, clearDbKey, getDbKey } from '../crypto/keys'
 import { rewriteAllPlaintext } from '../db/database'
 import { useSettingsStore } from '../../store/settingsStore'
@@ -33,16 +34,39 @@ async function signerFor(loginMethod: 'nip07' | 'nip46') {
 
 async function doSetup(pubkey: string, loginMethod: 'nip07' | 'nip46'): Promise<void> {
   const signer = await signerFor(loginMethod)
-  const existing = localStorage.getItem(blobKey(pubkey))
-  let keyHex: string
-  if (existing) {
-    keyHex = await signer.nip44.decrypt(pubkey, existing)
-  } else {
+  let ct: string | null = localStorage.getItem(blobKey(pubkey))
+  let keyHex: string | null = null
+  let recoveredFromEscrow = false
+
+  // 1) localStorage (veloce, offline).
+  if (ct) {
+    try { keyHex = await signer.nip44.decrypt(pubkey, ct) } catch { ct = null }
+  }
+  // 2) Escrow sui relay: ripristina la chiave dopo una pulizia del browser / su un
+  //    altro dispositivo. Il ciphertext è decifrabile solo dal nostro signer.
+  if (!keyHex) {
+    const escrowCt = await fetchDbKeyEscrow(pubkey).catch(() => null)
+    if (escrowCt) {
+      try {
+        keyHex = await signer.nip44.decrypt(pubkey, escrowCt)
+        ct = escrowCt
+        localStorage.setItem(blobKey(pubkey), ct) // ripristina la copia locale
+        recoveredFromEscrow = true
+      } catch { /* escrow non nostro/illeggibile */ }
+    }
+  }
+  // 3) Nessuna copia recuperabile: nuova chiave casuale.
+  if (!keyHex) {
     keyHex = bytesToHex(crypto.getRandomValues(new Uint8Array(32)))
-    const ct = await signer.nip44.encrypt(pubkey, keyHex)
+    ct = await signer.nip44.encrypt(pubkey, keyHex)
     localStorage.setItem(blobKey(pubkey), ct)
   }
+
   await setDbKeyFromRawHex(keyHex) // valida il formato ed espone la key + rehydrate
+
+  // Assicura l'escrow sui relay (migrazione idempotente). Non bloccante. Se l'abbiamo
+  // appena recuperato dall'escrow, esiste già → salta.
+  if (ct && !recoveredFromEscrow) void ensureDbKeyEscrow(pubkey, signer, ct)
 }
 
 /**
