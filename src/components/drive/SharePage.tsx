@@ -123,6 +123,11 @@ export function SharePage() {
               </div>
             </div>
 
+            <p className="text-[11px] text-gray-400 dark:text-gray-600 flex items-center gap-1.5">
+              <Icon name="network" className="w-3.5 h-3.5" />
+              Ospitato su <span className="font-mono text-gray-500 dark:text-gray-500">{(() => { try { return new URL(srv).host } catch { return srv } })()}</span>
+            </p>
+
             {preview && (isImage ? (
               <img src={preview} alt={desc.name} className="w-full rounded-xl max-h-[50vh] object-contain bg-black/5" />
             ) : isVideo ? (

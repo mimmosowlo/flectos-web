@@ -24,14 +24,24 @@ export interface DriveEntry {
   chunks: DriveChunk[] // pezzi cifrati in ordine; ricomposti al download
 }
 
+/** Riferimento a una condivisione pubblica attiva (per gestirla/revocarla). */
+export interface ShareRef {
+  sha: string // hash del blob descriptor
+  entryId: string // file condiviso
+  name: string
+  server: string // dove vive il descriptor (per la revoca)
+  createdAt: number
+}
+
 export interface DriveManifest {
   v: number
   updatedAt: number
   files: DriveEntry[]
+  shares: ShareRef[]
 }
 
 export function emptyManifest(): DriveManifest {
-  return { v: DRIVE_MANIFEST_VERSION, updatedAt: Math.floor(Date.now() / 1000), files: [] }
+  return { v: DRIVE_MANIFEST_VERSION, updatedAt: Math.floor(Date.now() / 1000), files: [], shares: [] }
 }
 
 // Normalizza un path cartella: "/", niente slash finale, con slash iniziale.
@@ -40,30 +50,40 @@ export function normFolder(folder: string): string {
   return f === '' ? '/' : f
 }
 
-function touch(files: DriveEntry[]): DriveManifest {
-  return { v: DRIVE_MANIFEST_VERSION, updatedAt: Math.floor(Date.now() / 1000), files }
+function touch(files: DriveEntry[], shares: ShareRef[]): DriveManifest {
+  return { v: DRIVE_MANIFEST_VERSION, updatedAt: Math.floor(Date.now() / 1000), files, shares }
 }
 
 /** Aggiunge (o sostituisce per id) una entry. PURA. */
 export function addEntry(m: DriveManifest, entry: DriveEntry): DriveManifest {
   const e = { ...entry, folder: normFolder(entry.folder) }
-  return touch([...m.files.filter((f) => f.id !== e.id), e])
+  return touch([...m.files.filter((f) => f.id !== e.id), e], m.shares)
 }
 
 /** Rimuove una entry per id. PURA. */
 export function removeEntry(m: DriveManifest, id: string): DriveManifest {
-  return touch(m.files.filter((f) => f.id !== id))
+  return touch(m.files.filter((f) => f.id !== id), m.shares)
 }
 
 /** Rinomina una entry. PURA. */
 export function renameEntry(m: DriveManifest, id: string, name: string): DriveManifest {
-  return touch(m.files.map((f) => (f.id === id ? { ...f, name } : f)))
+  return touch(m.files.map((f) => (f.id === id ? { ...f, name } : f)), m.shares)
 }
 
 /** Sposta una entry in un'altra cartella. PURA. */
 export function moveEntry(m: DriveManifest, id: string, folder: string): DriveManifest {
   const nf = normFolder(folder)
-  return touch(m.files.map((f) => (f.id === id ? { ...f, folder: nf } : f)))
+  return touch(m.files.map((f) => (f.id === id ? { ...f, folder: nf } : f)), m.shares)
+}
+
+/** Registra una condivisione. PURA. */
+export function addShare(m: DriveManifest, ref: ShareRef): DriveManifest {
+  return touch(m.files, [...m.shares.filter((s) => s.sha !== ref.sha), ref])
+}
+
+/** Rimuove una condivisione per sha del descriptor. PURA. */
+export function removeShare(m: DriveManifest, sha: string): DriveManifest {
+  return touch(m.files, m.shares.filter((s) => s.sha !== sha))
 }
 
 /**
@@ -108,7 +128,7 @@ export function renameFolder(m: DriveManifest, path: string, newName: string): D
     if (f.folder.startsWith(from + '/')) return { ...f, folder: to + f.folder.slice(from.length) }
     return f
   })
-  return touch(files)
+  return touch(files, m.shares)
 }
 
 /** Tutte le cartelle esistenti (con gli antenati intermedi), incluso "/". PURA. */
@@ -204,5 +224,15 @@ export function validateManifest(x: unknown): DriveManifest | null {
     if (!e) return null
     files.push(e)
   }
-  return { v: DRIVE_MANIFEST_VERSION, updatedAt: m.updatedAt ?? 0, files }
+  // shares è opzionale (manifest v1/v2 senza condivisioni): normalizza ciò che è valido.
+  const shares: ShareRef[] = []
+  if (Array.isArray(m.shares)) {
+    for (const s of m.shares) {
+      const r = s as Partial<ShareRef>
+      if (typeof r.sha === 'string' && typeof r.entryId === 'string' && typeof r.name === 'string' && typeof r.server === 'string') {
+        shares.push({ sha: r.sha, entryId: r.entryId, name: r.name, server: r.server, createdAt: typeof r.createdAt === 'number' ? r.createdAt : 0 })
+      }
+    }
+  }
+  return { v: DRIVE_MANIFEST_VERSION, updatedAt: m.updatedAt ?? 0, files, shares }
 }

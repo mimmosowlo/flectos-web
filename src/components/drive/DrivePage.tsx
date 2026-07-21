@@ -19,7 +19,7 @@ function fmtBytes(n: number): string {
 // manifest cifrato. Rotta /drive (HashRouter -> flectos.com/#/drive).
 export function DrivePage() {
   const navigate = useNavigate()
-  const { manifest, loaded, loading, folder, progress, load, setFolder, uploadFiles, remove, rename, move, share, removeMany, moveMany, renameFolder, deleteFolder, undoable, undoDelete } = useDriveStore()
+  const { manifest, loaded, loading, folder, progress, load, setFolder, uploadFiles, remove, rename, move, share, removeMany, moveMany, renameFolder, deleteFolder, undoable, undoDelete, revokeShare } = useDriveStore()
   const [available] = useState(driveAvailable())
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState<string | null>(null)
@@ -35,6 +35,7 @@ export function DrivePage() {
   const [dl, setDl] = useState<{ name: string; done: number; total: number } | null>(null)
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [movePicker, setMovePicker] = useState(false)
+  const [manageShares, setManageShares] = useState(false)
   const [sort, setSort] = useState<'name' | 'date' | 'size'>('name')
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc')
   const [grid, setGrid] = useState(false)
@@ -46,6 +47,13 @@ export function DrivePage() {
 
   // La selezione si azzera cambiando cartella o entrando/uscendo dalla ricerca.
   useEffect(() => { setSelected(new Set()) }, [folder, query])
+
+  // Se la tab viene nascosta/chiusa, esegue subito la GC differita (anti-orfani).
+  useEffect(() => {
+    const onHide = () => { if (document.visibilityState === 'hidden') useDriveStore.getState().flushPendingGc() }
+    document.addEventListener('visibilitychange', onHide)
+    return () => document.removeEventListener('visibilitychange', onHide)
+  }, [])
 
   const selectedEntries = manifest ? manifest.files.filter((f) => selected.has(f.id)) : []
   function toggleSel(id: string) {
@@ -482,12 +490,17 @@ export function DrivePage() {
         )}
       </div>
 
-      {/* footer: spazio */}
+      {/* footer: spazio + condivisioni */}
       {available && (
-        <div className="px-4 py-2 border-t border-gray-100 dark:border-amoled-border shrink-0 text-center">
+        <div className="px-4 py-2 border-t border-gray-100 dark:border-amoled-border shrink-0 flex items-center justify-center gap-4">
           <button onClick={() => useUpgradeStore.getState().show()} className="text-xs text-primary dark:text-purple-300 hover:underline">
             Aumenta lo spazio
           </button>
+          {manifest && manifest.shares.length > 0 && (
+            <button onClick={() => setManageShares(true)} className="text-xs text-gray-500 dark:text-gray-400 hover:underline inline-flex items-center gap-1">
+              <Icon name="link" className="w-3.5 h-3.5" /> Condivisioni ({manifest.shares.length})
+            </button>
+          )}
         </div>
       )}
 
@@ -508,6 +521,30 @@ export function DrivePage() {
             </div>
             <p className="text-[11px] text-gray-400 dark:text-gray-600">
               La chiave di decifratura è nel link (dopo #) e non viene mai inviata al server. Per revocare l'accesso elimina il file.
+            </p>
+          </div>
+        </Modal>
+      )}
+
+      {manageShares && manifest && (
+        <Modal onClose={() => setManageShares(false)} title="Condivisioni attive" maxWidth="max-w-md">
+          <div className="p-4 space-y-2 max-h-[60vh] overflow-y-auto">
+            {manifest.shares.length === 0 ? (
+              <p className="text-sm text-gray-500 dark:text-gray-400 text-center py-4">Nessuna condivisione attiva.</p>
+            ) : (
+              manifest.shares.map((s) => (
+                <div key={s.sha} className="flex items-center gap-3 py-2 border-b border-gray-100 dark:border-amoled-border last:border-0">
+                  <Icon name="link" className="w-4 h-4 text-gray-400 shrink-0" />
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm text-gray-800 dark:text-gray-200 truncate">{s.name}</p>
+                    <p className="text-[11px] text-gray-400 dark:text-gray-600">Creata il {new Date(s.createdAt * 1000).toLocaleDateString('it-IT')}</p>
+                  </div>
+                  <button onClick={() => void revokeShare(s.sha)} className="px-3 py-1.5 rounded-lg text-sm text-red-600 dark:text-red-400 hover:bg-red-500/10 shrink-0">Revoca</button>
+                </div>
+              ))
+            )}
+            <p className="text-[11px] text-gray-400 dark:text-gray-600 pt-2">
+              La revoca elimina il link (blocca nuove aperture). Chi ha già scaricato il file conserva la sua copia.
             </p>
           </div>
         </Modal>

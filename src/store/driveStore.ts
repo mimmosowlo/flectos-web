@@ -3,10 +3,10 @@ import { useUpgradeStore } from './upgradeStore'
 import {
   fetchManifest, putManifest, uploadFileBlob, deleteFileBlob, driveServer, MAX_FILE_BYTES,
 } from '../lib/drive/driveService'
-import { createShareLink } from '../lib/drive/share'
+import { createShareLink, revokeShare as revokeShareBlob } from '../lib/drive/share'
 import {
   emptyManifest, addEntry, removeEntry, renameEntry, moveEntry, normFolder, referencedChunkShas,
-  renameFolder as renameFolderOp, folderEntries,
+  renameFolder as renameFolderOp, folderEntries, addShare, removeShare,
   type DriveManifest, type DriveEntry,
 } from '../lib/drive/manifest'
 
@@ -41,12 +41,14 @@ interface DriveState {
   rename: (entry: DriveEntry, name: string) => Promise<void>
   move: (entry: DriveEntry, folder: string) => Promise<void>
   share: (entry: DriveEntry) => Promise<string>
+  revokeShare: (sha: string) => Promise<void>
   removeMany: (entries: DriveEntry[]) => Promise<void>
   moveMany: (entries: DriveEntry[], folder: string) => Promise<void>
   renameFolder: (path: string, newName: string) => Promise<void>
   deleteFolder: (path: string) => Promise<void>
   undoable: DriveEntry[] | null // eliminati di recente, ripristinabili
   undoDelete: () => Promise<void>
+  flushPendingGc: () => void // esegue subito la GC differita (es. su chiusura tab)
 }
 
 const UNDO_MS = 8000
@@ -182,7 +184,31 @@ export const useDriveStore = create<DriveState>((set, get) => {
     if (old && old !== sha) void deleteFileBlob(old)
   },
 
-  share: async (entry) => (await createShareLink(entry, driveServer())).url,
+  share: async (entry) => {
+    const server = driveServer()
+    const { url, sha } = await createShareLink(entry, server)
+    const next = addShare(get().manifest ?? emptyManifest(), {
+      sha, entryId: entry.id, name: entry.name, server, createdAt: Math.floor(Date.now() / 1000),
+    })
+    const old = get().manifestSha
+    const nsha = await putManifest(next)
+    set({ manifest: next, manifestSha: nsha })
+    if (old && old !== nsha) void deleteFileBlob(old)
+    return url
+  },
+
+  // Revoca best-effort: elimina il descriptor (blocca nuove aperture) e toglie la
+  // condivisione dalla lista. Le copie già scaricate non sono richiamabili.
+  revokeShare: async (sha) => {
+    const cur = get().manifest ?? emptyManifest()
+    const ref = cur.shares.find((s) => s.sha === sha)
+    if (ref) await revokeShareBlob(ref.sha, ref.server)
+    const next = removeShare(cur, sha)
+    const old = get().manifestSha
+    const nsha = await putManifest(next)
+    set({ manifest: next, manifestSha: nsha })
+    if (old && old !== nsha) void deleteFileBlob(old)
+  },
 
   // Azioni bulk: applicano più operazioni al manifest e salvano UNA volta sola.
   removeMany: async (entries) => {
@@ -240,6 +266,8 @@ export const useDriveStore = create<DriveState>((set, get) => {
     set({ manifest: next, manifestSha: sha })
     if (old && old !== sha) void deleteFileBlob(old)
   },
+
+  flushPendingGc: () => flushGc(),
   }
 })
 
