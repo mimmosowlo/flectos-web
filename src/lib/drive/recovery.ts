@@ -8,6 +8,7 @@
 
 import { hexToBytes } from '@noble/hashes/utils'
 import { getCryptoWorker } from '../crypto/workerClient'
+import { fetchDbKeyEscrow } from '../nostr/dbKeyEscrow'
 import { fetchDrivePointer } from './pointer'
 import { decryptManifest, validateManifest, type DriveManifest } from './manifest'
 import type { LoginMethod } from '../../store/authStore'
@@ -19,19 +20,30 @@ export function hasRecoverableBlob(): boolean {
   return Object.keys(localStorage).some((k) => k.startsWith(BLOB_PREFIX))
 }
 
-/** DB-key candidate ricavate dai blob at-rest, auto-decifrate con la sessione corrente. */
+async function keyFromCiphertext(ct: string, pubkey: string): Promise<CryptoKey | null> {
+  try {
+    const keyHex = await getCryptoWorker().nip44Decrypt(ct, pubkey)
+    if (!/^[0-9a-f]{64}$/i.test(keyHex)) return null
+    return crypto.subtle.importKey('raw', hexToBytes(keyHex) as BufferSource, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt'])
+  } catch {
+    return null // ciphertext non decifrabile dalla sessione corrente
+  }
+}
+
+/**
+ * DB-key candidate per il recupero, auto-decifrate con la privkey della sessione
+ * LOCALE corrente: (1) blob at-rest in localStorage; (2) l'escrow sui relay
+ * (Stadio 1) — così una sessione locale (passkey) recupera un Drive cifrato in
+ * una sessione remota (estensione).
+ */
 async function candidateDbKeys(pubkey: string): Promise<CryptoKey[]> {
   const out: CryptoKey[] = []
   for (const bk of Object.keys(localStorage).filter((k) => k.startsWith(BLOB_PREFIX))) {
     const blob = localStorage.getItem(bk)
-    if (!blob) continue
-    try {
-      const keyHex = await getCryptoWorker().nip44Decrypt(blob, pubkey)
-      if (/^[0-9a-f]{64}$/i.test(keyHex)) {
-        out.push(await crypto.subtle.importKey('raw', hexToBytes(keyHex) as BufferSource, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']))
-      }
-    } catch { /* questo blob non è decifrabile dalla sessione corrente */ }
+    if (blob) { const k = await keyFromCiphertext(blob, pubkey); if (k) out.push(k) }
   }
+  const escrowCt = await fetchDbKeyEscrow(pubkey).catch(() => null)
+  if (escrowCt) { const k = await keyFromCiphertext(escrowCt, pubkey); if (k) out.push(k) }
   return out
 }
 
