@@ -1,8 +1,9 @@
 import { create } from 'zustand'
 import { useUpgradeStore } from './upgradeStore'
 import {
-  fetchManifest, putManifest, uploadFileBlob, deleteFileBlob, MAX_FILE_BYTES,
+  fetchManifest, putManifest, uploadFileBlob, deleteFileBlob, driveServer, MAX_FILE_BYTES,
 } from '../lib/drive/driveService'
+import { createShareLink } from '../lib/drive/share'
 import {
   emptyManifest, addEntry, removeEntry, renameEntry, moveEntry, normFolder, referencedChunkShas,
   type DriveManifest, type DriveEntry,
@@ -38,6 +39,7 @@ interface DriveState {
   remove: (entry: DriveEntry) => Promise<void>
   rename: (entry: DriveEntry, name: string) => Promise<void>
   move: (entry: DriveEntry, folder: string) => Promise<void>
+  share: (entry: DriveEntry) => Promise<string>
 }
 
 export const useDriveStore = create<DriveState>((set, get) => ({
@@ -149,6 +151,8 @@ export const useDriveStore = create<DriveState>((set, get) => ({
     set({ manifest: next, manifestSha: sha })
     if (old && old !== sha) void deleteFileBlob(old)
   },
+
+  share: async (entry) => (await createShareLink(entry, driveServer())).url,
 }))
 
 export { MAX_FILE_BYTES }

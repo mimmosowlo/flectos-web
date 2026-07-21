@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type DragEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Icon } from '../ui/Icon'
+import { Modal } from '../ui/Modal'
 import { useDriveStore, MAX_FILE_BYTES } from '../../store/driveStore'
 import { driveAvailable, downloadFileBlob, streamFileToWritable } from '../../lib/drive/driveService'
 import { listFolder, searchFiles, normFolder, type DriveEntry } from '../../lib/drive/manifest'
@@ -17,7 +18,7 @@ function fmtBytes(n: number): string {
 // manifest cifrato. Rotta /drive (HashRouter -> flectos.com/#/drive).
 export function DrivePage() {
   const navigate = useNavigate()
-  const { manifest, loaded, loading, folder, progress, load, setFolder, uploadFiles, remove, rename, move } = useDriveStore()
+  const { manifest, loaded, loading, folder, progress, load, setFolder, uploadFiles, remove, rename, move, share } = useDriveStore()
   const [available] = useState(driveAvailable())
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState<string | null>(null)
@@ -25,6 +26,9 @@ export function DrivePage() {
   const [query, setQuery] = useState('')
   const [dragId, setDragId] = useState<string | null>(null) // file trascinato
   const [dropFolder, setDropFolder] = useState<string | null>(null) // target evidenziato
+  const [shareUrl, setShareUrl] = useState<string | null>(null)
+  const [shareName, setShareName] = useState('')
+  const [shareCopied, setShareCopied] = useState(false)
   const fileInput = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
@@ -77,6 +81,18 @@ export function DrivePage() {
     if (r.error) parts.push(`— ${r.error}`)
     setNote(parts.join(' · ') || null)
     setBusy(false)
+  }
+
+  async function doShare(entry: DriveEntry) {
+    setNote(null)
+    try {
+      const url = await share(entry)
+      setShareName(entry.name)
+      setShareCopied(false)
+      setShareUrl(url)
+    } catch {
+      setNote(`Condivisione di "${entry.name}" non riuscita.`)
+    }
   }
 
   async function doDownload(entry: DriveEntry) {
@@ -253,6 +269,9 @@ export function DrivePage() {
                     {fmtBytes(f.size)}{searching && f.folder !== '/' ? ` · ${f.folder}` : ''}
                   </p>
                 </div>
+                <button onClick={() => doShare(f)} aria-label="Condividi" className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-400 hover:bg-gray-100 dark:hover:bg-amoled-elevated hover:text-gray-700 dark:hover:text-gray-300">
+                  <Icon name="link" className="w-4 h-4" />
+                </button>
                 <button onClick={() => doRename(f)} aria-label="Rinomina" className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-400 hover:bg-gray-100 dark:hover:bg-amoled-elevated hover:text-gray-700 dark:hover:text-gray-300">
                   <Icon name="edit" className="w-4 h-4" />
                 </button>
@@ -279,6 +298,28 @@ export function DrivePage() {
             Aumenta lo spazio
           </button>
         </div>
+      )}
+
+      {shareUrl && (
+        <Modal onClose={() => setShareUrl(null)} title="Condividi file" maxWidth="max-w-md">
+          <div className="p-5 space-y-3">
+            <p className="text-sm text-gray-600 dark:text-gray-400">
+              Link per <span className="font-medium text-gray-800 dark:text-gray-200">“{shareName}”</span>. Chiunque abbia il link può scaricare e decifrare questo file.
+            </p>
+            <div className="flex items-center gap-2 bg-gray-50 dark:bg-amoled-elevated rounded-xl p-2">
+              <input readOnly value={shareUrl} onFocus={(e) => e.target.select()} className="flex-1 bg-transparent text-xs font-mono text-gray-700 dark:text-gray-300 outline-none truncate" />
+              <button
+                onClick={async () => { try { await navigator.clipboard?.writeText(shareUrl); setShareCopied(true); setTimeout(() => setShareCopied(false), 2000) } catch { /* no clipboard */ } }}
+                className={`shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 ${shareCopied ? 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300' : 'bg-primary/10 dark:bg-purple-500/10 text-primary dark:text-purple-300 hover:brightness-110'}`}
+              >
+                <Icon name={shareCopied ? 'check' : 'copy'} className="w-4 h-4" /> {shareCopied ? 'Copiato' : 'Copia'}
+              </button>
+            </div>
+            <p className="text-[11px] text-gray-400 dark:text-gray-600">
+              La chiave di decifratura è nel link (dopo #) e non viene mai inviata al server. Per revocare l'accesso elimina il file.
+            </p>
+          </div>
+        </Modal>
       )}
     </div>
   )
