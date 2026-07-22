@@ -3,6 +3,7 @@ import { Icon } from '../ui/Icon'
 import { InboxUpgradeModal } from '../inbox/InboxUpgradeModal'
 import { useAuthStore } from '../../store/authStore'
 import { getEntitlementStatus, type EntitlementStatus } from '../../lib/nostr/entitlementClient'
+import { publishInboxDmRelay } from '../../lib/nostr/inbox'
 
 // Sezione "Inbox relay": stato dell'entitlement + attivazione. L'inbox è un relay
 // personale con retention garantita (i messaggi non si perdono per eviction).
@@ -64,7 +65,16 @@ export function InboxSection() {
         </button>
       </div>
 
-      {modal && <InboxUpgradeModal onClose={() => setModal(false)} onActivated={load} />}
+      {modal && (
+        <InboxUpgradeModal
+          onClose={() => setModal(false)}
+          onActivated={() => {
+            load()
+            // Delivery: pubblica il kind:10050 includendo l'inbox → i mittenti recapitano lì.
+            if (publicKey) void publishInboxDmRelay(publicKey, loginMethod)
+          }}
+        />
+      )}
     </div>
   )
 }
