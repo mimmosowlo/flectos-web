@@ -21,6 +21,7 @@ export function InboxSection() {
   const [status, setStatus] = useState<EntitlementStatus | null>(null)
   const [err, setErr] = useState(false)
   const [modal, setModal] = useState(false)
+  const [copied, setCopied] = useState(false)
 
   function load() {
     setErr(false)
@@ -72,6 +73,26 @@ export function InboxSection() {
             {active ? 'Attiva' : 'Non attiva'}
           </span>
         </div>
+
+        {active && publicKey && (
+          <div className="space-y-1">
+            <p className="text-[11px] text-gray-400 dark:text-gray-600">URL del tuo relay (usabile in altri client Nostr con NIP-42):</p>
+            <div className="flex items-center gap-2 bg-gray-50 dark:bg-amoled-elevated rounded-xl p-2">
+              <input
+                readOnly
+                value={inboxRelayUrl(publicKey)}
+                onFocus={(e) => e.target.select()}
+                className="flex-1 min-w-0 bg-transparent text-xs font-mono text-gray-700 dark:text-gray-300 outline-none truncate"
+              />
+              <button
+                onClick={async () => { try { await navigator.clipboard?.writeText(inboxRelayUrl(publicKey)); setCopied(true); setTimeout(() => setCopied(false), 2000) } catch { /* no clipboard */ } }}
+                className={`shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 ${copied ? 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300' : 'bg-primary/10 dark:bg-purple-500/10 text-primary dark:text-purple-300 hover:brightness-110'}`}
+              >
+                <Icon name={copied ? 'check' : 'copy'} className="w-4 h-4" /> {copied ? 'Copiato' : 'Copia'}
+              </button>
+            </div>
+          </div>
+        )}
 
         <button
           onClick={() => setModal(true)}
