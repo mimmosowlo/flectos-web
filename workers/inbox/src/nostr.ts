@@ -1,0 +1,110 @@
+// Helper Nostr PURI per il relay inbox (NIP-01): id/verifica evento e matching
+// dei filtri. Nessuna dipendenza da WebSocket/DO → testabili in isolamento.
+
+import { schnorr } from '@noble/curves/secp256k1'
+import { sha256 } from '@noble/hashes/sha256'
+import { bytesToHex } from '@noble/hashes/utils'
+
+export interface NostrEvent {
+  id: string
+  pubkey: string
+  created_at: number
+  kind: number
+  tags: string[][]
+  content: string
+  sig: string
+}
+
+export interface Filter {
+  ids?: string[]
+  authors?: string[]
+  kinds?: number[]
+  since?: number
+  until?: number
+  limit?: number
+  [tag: `#${string}`]: string[] | undefined
+}
+
+const HEX64 = /^[0-9a-f]{64}$/
+
+/** id NIP-01 = sha256 della serializzazione canonica [0,pubkey,created_at,kind,tags,content]. */
+export function getEventId(e: Pick<NostrEvent, 'pubkey' | 'created_at' | 'kind' | 'tags' | 'content'>): string {
+  const serial = JSON.stringify([0, e.pubkey, e.created_at, e.kind, e.tags, e.content])
+  return bytesToHex(sha256(new TextEncoder().encode(serial)))
+}
+
+/** Valida struttura + id + firma Schnorr BIP340. Type guard. */
+export function verifyEvent(e: unknown): e is NostrEvent {
+  if (!e || typeof e !== 'object') return false
+  const ev = e as NostrEvent
+  if (!HEX64.test(ev.id ?? '') || !HEX64.test(ev.pubkey ?? '') || typeof ev.sig !== 'string' || !/^[0-9a-f]{128}$/.test(ev.sig)) return false
+  if (typeof ev.kind !== 'number' || typeof ev.created_at !== 'number' || typeof ev.content !== 'string') return false
+  if (!Array.isArray(ev.tags) || !ev.tags.every((t) => Array.isArray(t) && t.every((x) => typeof x === 'string'))) return false
+  if (ev.id !== getEventId(ev)) return false
+  try {
+    return schnorr.verify(ev.sig, ev.id, ev.pubkey)
+  } catch {
+    return false
+  }
+}
+
+/** True se l'evento soddisfa il filtro (NIP-01: ids/authors/kinds/since/until/#tag). */
+export function matchFilter(f: Filter, e: NostrEvent): boolean {
+  if (f.ids && !f.ids.includes(e.id)) return false
+  if (f.authors && !f.authors.includes(e.pubkey)) return false
+  if (f.kinds && !f.kinds.includes(e.kind)) return false
+  if (f.since != null && e.created_at < f.since) return false
+  if (f.until != null && e.created_at > f.until) return false
+  for (const key of Object.keys(f)) {
+    if (key[0] !== '#') continue
+    const wanted = (f as Record<string, string[] | undefined>)[key]
+    if (!wanted) continue
+    const name = key.slice(1)
+    if (!e.tags.some((t) => t[0] === name && wanted.includes(t[1]))) return false
+  }
+  return true
+}
+
+export function matchFilters(filters: Filter[], e: NostrEvent): boolean {
+  return filters.some((f) => matchFilter(f, e))
+}
+
+/**
+ * Verifica un evento di AUTH NIP-42 (kind:22242) contro la challenge di questa
+ * connessione. Ritorna la pubkey autenticata se valido, altrimenti null.
+ */
+export function authedPubkey(event: unknown, challenge: string, now: number): string | null {
+  if (!verifyEvent(event)) return null
+  if (event.kind !== 22242) return null
+  if (Math.abs(now - event.created_at) > 600) return null // freschezza ±10 min
+  const ch = event.tags.find((t) => t[0] === 'challenge')?.[1]
+  if (ch !== challenge) return null // la challenge unica per connessione impedisce il replay
+  return event.pubkey
+}
+
+/**
+ * Policy di accettazione dell'inbox: conserva SOLO eventi firmati dal titolare
+ * (relay personale) o gift wrap kind:1059 indirizzati a lui (#p==owner). PURA.
+ */
+export function isAcceptable(e: NostrEvent, owner: string): boolean {
+  if (e.pubkey === owner) return true
+  if (e.kind === 1059 && e.tags.some((t) => t[0] === 'p' && t[1] === owner)) return true
+  return false
+}
+
+// Semantica NIP-01 dei kind (per la retention del Pezzo 3).
+export function isReplaceable(kind: number): boolean {
+  return kind === 0 || kind === 3 || (kind >= 10000 && kind < 20000)
+}
+export function isAddressable(kind: number): boolean {
+  return kind >= 30000 && kind < 40000
+}
+export function isEphemeralKind(kind: number): boolean {
+  return kind >= 20000 && kind < 30000
+}
+
+/** Retention (secondi) per il tier inbox: base 90 giorni, plus fino a 1 anno. */
+export function retentionForTier(tier: string): number {
+  const DAY = 86400
+  return tier.startsWith('plus') ? 365 * DAY : 90 * DAY
+}
