@@ -35,6 +35,7 @@ export function StorageManager({ onClose, onChanged }: { onClose: () => void; on
   const [sel, setSel] = useState<Set<string>>(new Set())
   const [err, setErr] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [sort, setSort] = useState<'size' | 'date'>('size')
 
   function load() {
     if (!publicKey) return
@@ -46,7 +47,6 @@ export function StorageManager({ onClose, onChanged }: { onClose: () => void; on
       fetchBackupPointer(publicKey, loginMethod).catch(() => null),
     ])
       .then(([list, bp]) => {
-        list.sort((a, b) => b.size - a.size) // i più grandi in cima (di solito i chunk Drive)
         const p = new Set<string>()
         if (bp?.sha256) p.add(bp.sha256) // backup corrente
         const driveSha = useDriveStore.getState().manifestSha
@@ -94,8 +94,16 @@ export function StorageManager({ onClose, onChanged }: { onClose: () => void; on
     <Modal onClose={onClose} title="Libera spazio" maxWidth="max-w-lg">
       <div className="p-4 space-y-3">
         <p className="text-xs text-gray-500 dark:text-gray-400">
-          Elenco dei blob sul tuo Blossom. <b>Backup</b> e <b>Indice Drive</b> correnti sono protetti. Attenzione: “File / allegato” può essere sia un file del Drive sia un media inviato in chat — regolati su dimensione e data.
+          Elenco dei blob sul tuo Blossom. <b>Backup</b> e <b>Indice Drive</b> correnti sono protetti. Attenzione: “File / allegato” può essere sia un file del Drive sia un media inviato in chat — regolati su dimensione e data (ordina per <b>data</b> per raggruppare un upload Drive).
         </p>
+
+        {blobs && blobs.length > 0 && (
+          <div className="flex items-center gap-1 text-xs">
+            <span className="text-gray-400 dark:text-gray-600 mr-1">Ordina:</span>
+            <button onClick={() => setSort('size')} className={`px-2 py-1 rounded-lg ${sort === 'size' ? 'bg-primary/10 dark:bg-purple-500/10 text-primary dark:text-purple-300 font-medium' : 'text-gray-500 dark:text-gray-400'}`}>Dimensione</button>
+            <button onClick={() => setSort('date')} className={`px-2 py-1 rounded-lg ${sort === 'date' ? 'bg-primary/10 dark:bg-purple-500/10 text-primary dark:text-purple-300 font-medium' : 'text-gray-500 dark:text-gray-400'}`}>Data</button>
+          </div>
+        )}
 
         {err ? (
           <p className="text-sm text-gray-500 dark:text-gray-400 py-4 text-center">Impossibile leggere l’elenco dei blob.</p>
@@ -105,7 +113,7 @@ export function StorageManager({ onClose, onChanged }: { onClose: () => void; on
           <p className="text-sm text-gray-500 dark:text-gray-400 py-4 text-center">Nessun blob presente.</p>
         ) : (
           <div className="max-h-[50vh] overflow-y-auto divide-y divide-gray-100 dark:divide-amoled-border">
-            {blobs.map((b) => {
+            {[...blobs].sort((a, b) => (sort === 'size' ? b.size - a.size : b.uploaded - a.uploaded)).map((b) => {
               const isProt = prot.has(b.sha256)
               return (
                 <div key={b.sha256} className="flex items-center gap-3 py-2">
