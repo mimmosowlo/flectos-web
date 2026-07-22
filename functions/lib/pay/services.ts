@@ -71,6 +71,9 @@ const SERVICES: Record<Service, ServiceDef> = {
       // "finché non letto" con cap a 1 anno (policy onesta, doc §10). La
       // retention effettiva la applica il relay; qui è il cap massimo.
       plus_1y: { priceSat: 25000, durationSec: YEAR,  quota: { retentionSec: YEAR },     reminderDaysBefore: [30, 7, 1] },
+      // ⚠️ TEMPORANEO — SOLO BRANCH feat/fase4-inbox, RIMUOVERE PRIMA DEL MERGE.
+      // Tier di test per provare l'attivazione a costo ~zero: a vita per 1 sat.
+      test_life: { priceSat: 1, durationSec: null, quota: { retentionSec: YEAR }, reminderDaysBefore: [] },
     },
   },
   // Push gateway. Grace 0. Il tier `standalone` è per chi vuole SOLO il push; il

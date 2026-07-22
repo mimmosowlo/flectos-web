@@ -22,6 +22,7 @@ function fmtSats(n: number): string {
 }
 
 function tierLabel(id: string): { name: string; period: string } {
+  if (id === 'test_life') return { name: '🧪 Test', period: 'a vita' } // ⚠️ temporaneo, solo branch
   const period = id.endsWith('_1y') ? 'annuale' : id.endsWith('_1m') ? 'mensile' : ''
   const name = id.startsWith('plus') ? 'Plus' : 'Base'
   return { name, period }
