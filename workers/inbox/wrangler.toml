@@ -1,0 +1,22 @@
+name = "flectos-inbox"
+main = "src/index.ts"
+compatibility_date = "2025-06-01"
+
+# Un Durable Object per-pubkey (storage SQLite nel DO).
+[[durable_objects.bindings]]
+name = "INBOX"
+class_name = "Inbox"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Inbox"]
+
+# Pezzo 2: bind del D1 degli entitlement (stesso database delle Pages Functions)
+# per il gating dell'inbox. Scommentare e riempire con database_id reale.
+# [[d1_databases]]
+# binding = "DB"
+# database_name = "flectos"
+# database_id = "<id-del-d1-degli-entitlement>"
+
+# Deploy:  cd workers/inbox && npx wrangler deploy
+# Rotta:   assegnare il dominio inbox.flectos.com a questo Worker (Custom Domain).
