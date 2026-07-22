@@ -6,6 +6,7 @@ import {
   LIFETIME_SENTINEL, isService, getTierDef, priceForTier, tierToPaidUntil, listTiers,
   blossomPrice, getBlossomPricing, blossomTierId,
 } from '../services'
+import { buildExternalId, parseExternalId } from '../externalId'
 
 const YEAR = 365 * 24 * 60 * 60
 const MONTH = 30 * 24 * 60 * 60
@@ -63,6 +64,22 @@ describe('blossom parametrico', () => {
     expect(getTierDef('blossom', '9999gb_1y')).toBeNull() // > MAX
     expect(getTierDef('blossom', '2.5gb_1y')).toBeNull()
     expect(getTierDef('blossom', '2gb_5y')).toBeNull() // periodo non valido
+  })
+  it('tier GB PERSONALIZZATO (non-preset) funziona su tutto il rail', () => {
+    const pubkey = 'a'.repeat(64)
+    for (const [gb, period, price, dur] of [[7, '1y', 70000, YEAR], [13, '1m', 13000, MONTH]] as const) {
+      const tier = `${gb}gb_${period}`
+      // registry: prezzo, quota, durata
+      expect(priceForTier('blossom', tier)).toBe(price)
+      expect(getTierDef('blossom', tier)?.quota?.bytes).toBe(gb * GB)
+      // scadenza (settle)
+      const now = 1_000_000
+      expect(tierToPaidUntil('blossom', tier, now)).toBe(now + dur)
+      // externalId round-trip (invoice -> settle)
+      const ext = buildExternalId({ service: 'blossom', pubkey, tier })
+      const parsed = parseExternalId(ext)
+      expect(parsed).toMatchObject({ service: 'blossom', pubkey, tier })
+    }
   })
   it('getBlossomPricing espone tariffe + preset', () => {
     const p = getBlossomPricing()
