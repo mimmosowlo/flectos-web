@@ -52,6 +52,7 @@ export function DrivePage() {
   const [preview, setPreview] = useState<{ entry: DriveEntry; url: string } | null>(null)
   const [previewLoading, setPreviewLoading] = useState(false)
   const [dl, setDl] = useState<{ name: string; done: number; total: number } | null>(null)
+  const [rowMenu, setRowMenu] = useState<string | null>(null) // id riga col menu "…" aperto (mobile)
   const [recovering, setRecovering] = useState(false)
   const [recoverNote, setRecoverNote] = useState<string | null>(null)
   const [selected, setSelected] = useState<Set<string>>(new Set())
@@ -75,6 +76,14 @@ export function DrivePage() {
     document.addEventListener('visibilitychange', onHide)
     return () => document.removeEventListener('visibilitychange', onHide)
   }, [])
+
+  // Chiude il menu "…" della riga con un click fuori.
+  useEffect(() => {
+    if (!rowMenu) return
+    const close = () => setRowMenu(null)
+    document.addEventListener('click', close)
+    return () => document.removeEventListener('click', close)
+  }, [rowMenu])
 
   const selectedEntries = manifest ? manifest.files.filter((f) => selected.has(f.id)) : []
   function toggleSel(id: string) {
@@ -571,27 +580,56 @@ export function DrivePage() {
                     {fmtBytes(f.size)}{searching && f.folder !== '/' ? ` · ${f.folder}` : ''}
                   </p>
                 </button>
-                {isPreviewable(f.mime) && (
-                  <button onClick={() => doPreview(f)} aria-label="Anteprima" className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-400 hover:bg-gray-100 dark:hover:bg-amoled-elevated hover:text-gray-700 dark:hover:text-gray-300">
-                    <Icon name="eye" className="w-4 h-4" />
+                {/* Azioni: inline su desktop, in un menu "…" su mobile (riga meno affollata) */}
+                <div className="hidden sm:flex items-center">
+                  {isPreviewable(f.mime) && (
+                    <button onClick={() => doPreview(f)} aria-label="Anteprima" className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-400 hover:bg-gray-100 dark:hover:bg-amoled-elevated hover:text-gray-700 dark:hover:text-gray-300">
+                      <Icon name="eye" className="w-4 h-4" />
+                    </button>
+                  )}
+                  <button onClick={() => doShare(f)} aria-label="Condividi" className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-400 hover:bg-gray-100 dark:hover:bg-amoled-elevated hover:text-gray-700 dark:hover:text-gray-300">
+                    <Icon name="link" className="w-4 h-4" />
                   </button>
-                )}
-                <button onClick={() => doShare(f)} aria-label="Condividi" className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-400 hover:bg-gray-100 dark:hover:bg-amoled-elevated hover:text-gray-700 dark:hover:text-gray-300">
-                  <Icon name="link" className="w-4 h-4" />
-                </button>
-                <button onClick={() => doRename(f)} aria-label="Rinomina" className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-400 hover:bg-gray-100 dark:hover:bg-amoled-elevated hover:text-gray-700 dark:hover:text-gray-300">
-                  <Icon name="edit" className="w-4 h-4" />
-                </button>
-                <button onClick={() => doDownload(f)} aria-label="Scarica" className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-400 hover:bg-gray-100 dark:hover:bg-amoled-elevated hover:text-gray-700 dark:hover:text-gray-300">
-                  <Icon name="download" className="w-4 h-4" />
-                </button>
-                <button
-                  onClick={() => { if (confirm(`Eliminare “${f.name}”?`)) void remove(f) }}
-                  aria-label="Elimina"
-                  className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-400 hover:bg-red-500/10 hover:text-red-500"
-                >
-                  <Icon name="trash" className="w-4 h-4" />
-                </button>
+                  <button onClick={() => doRename(f)} aria-label="Rinomina" className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-400 hover:bg-gray-100 dark:hover:bg-amoled-elevated hover:text-gray-700 dark:hover:text-gray-300">
+                    <Icon name="edit" className="w-4 h-4" />
+                  </button>
+                  <button onClick={() => doDownload(f)} aria-label="Scarica" className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-400 hover:bg-gray-100 dark:hover:bg-amoled-elevated hover:text-gray-700 dark:hover:text-gray-300">
+                    <Icon name="download" className="w-4 h-4" />
+                  </button>
+                  <button
+                    onClick={() => { if (confirm(`Eliminare “${f.name}”?`)) void remove(f) }}
+                    aria-label="Elimina"
+                    className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-400 hover:bg-red-500/10 hover:text-red-500"
+                  >
+                    <Icon name="trash" className="w-4 h-4" />
+                  </button>
+                </div>
+                <div className="relative sm:hidden shrink-0">
+                  <button onClick={(e) => { e.stopPropagation(); setRowMenu(rowMenu === f.id ? null : f.id) }} aria-label="Azioni" className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-400 hover:bg-gray-100 dark:hover:bg-amoled-elevated">
+                    <Icon name="dots" className="w-4 h-4" />
+                  </button>
+                  {rowMenu === f.id && (
+                    <div className="absolute right-0 top-full mt-1 z-20 min-w-[9rem] bg-white dark:bg-amoled-elevated border border-gray-100 dark:border-amoled-border rounded-xl shadow-lg py-1">
+                      {isPreviewable(f.mime) && (
+                        <button onClick={() => { setRowMenu(null); doPreview(f) }} className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-left text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-amoled-bg">
+                          <Icon name="eye" className="w-4 h-4 text-gray-400" /> Anteprima
+                        </button>
+                      )}
+                      <button onClick={() => { setRowMenu(null); doShare(f) }} className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-left text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-amoled-bg">
+                        <Icon name="link" className="w-4 h-4 text-gray-400" /> Condividi
+                      </button>
+                      <button onClick={() => { setRowMenu(null); doDownload(f) }} className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-left text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-amoled-bg">
+                        <Icon name="download" className="w-4 h-4 text-gray-400" /> Scarica
+                      </button>
+                      <button onClick={() => { setRowMenu(null); doRename(f) }} className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-left text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-amoled-bg">
+                        <Icon name="edit" className="w-4 h-4 text-gray-400" /> Rinomina
+                      </button>
+                      <button onClick={() => { setRowMenu(null); if (confirm(`Eliminare “${f.name}”?`)) void remove(f) }} className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-left text-red-600 dark:text-red-400 hover:bg-red-500/10">
+                        <Icon name="trash" className="w-4 h-4" /> Elimina
+                      </button>
+                    </div>
+                  )}
+                </div>
               </div>
             ))}
           </div>
