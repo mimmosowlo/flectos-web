@@ -110,7 +110,7 @@ export function ChatLayout() {
     let cancelled = false
     getEntitlementStatus({ service: 'inbox', loginMethod })
       .then((s) => {
-        console.debug('[inbox] entitlement attivo?', s.active, 'tier:', s.tier)
+        console.info('[inbox] entitlement attivo?', s.active, 'tier:', s.tier)
         if (!cancelled && s.active) stop = subscribeInbox(publicKey, loginMethod, onEventStable)
       })
       .catch((e) => console.warn('[inbox] status non recuperabile', e))
