@@ -57,9 +57,9 @@ export function subscribeInbox(pubkey: string, loginMethod: LoginMethod, onEvent
   function connect() {
     if (closed) return
     authed = false
-    console.info('[inbox] connessione a', url)
+    console.debug('[inbox] connessione a', url)
     ws = new WebSocket(url)
-    ws.onopen = () => console.info('[inbox] WS aperta')
+    ws.onopen = () => console.debug('[inbox] WS aperta')
     ws.onmessage = async (ev) => {
       let msg: unknown
       try {
@@ -69,7 +69,7 @@ export function subscribeInbox(pubkey: string, loginMethod: LoginMethod, onEvent
       }
       if (!Array.isArray(msg)) return
       if (msg[0] === 'AUTH' && typeof msg[1] === 'string') {
-        console.info('[inbox] AUTH challenge ricevuta, firmo…')
+        console.debug('[inbox] AUTH challenge ricevuta, firmo…')
         try {
           const auth = await signEventAny(
             { kind: 22242, content: '', created_at: Math.floor(Date.now() / 1000), tags: [['relay', url], ['challenge', msg[1]]] },
@@ -81,10 +81,10 @@ export function subscribeInbox(pubkey: string, loginMethod: LoginMethod, onEvent
         }
       } else if (msg[0] === 'OK' && msg[2] === true && !authed) {
         authed = true // auth riuscita → apri la richiesta dei propri gift wrap
-        console.info('[inbox] AUTH ok → REQ gift wrap')
+        console.debug('[inbox] AUTH ok → REQ gift wrap')
         ws?.send(JSON.stringify(['REQ', SUB, { kinds: [1059], '#p': [pubkey] }]))
       } else if (msg[0] === 'EVENT' && msg[1] === SUB && msg[2]) {
-        console.info('[inbox] EVENT ricevuto', (msg[2] as Event).id?.slice(0, 8))
+        console.debug('[inbox] EVENT ricevuto', (msg[2] as Event).id?.slice(0, 8))
         onEvent(msg[2] as Event)
       } else if (msg[0] === 'CLOSED') {
         console.warn('[inbox] CLOSED', msg[2])
