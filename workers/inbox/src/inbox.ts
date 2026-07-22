@@ -20,11 +20,19 @@ const ENTITLEMENT_TTL = 60 // cache del gating, secondi
 const HEX64 = /^[0-9a-f]{64}$/
 const DAY = 86400
 const SWEEP_MS = 6 * 3600 * 1000 // sweep retention ogni 6h
+// Anti-abuso (policy "bilanciata"): cap dimensione evento, rate-limit per
+// connessione, quota per-inbox (oltre → rifiuto dei gift wrap di TERZI, senza
+// mai evict dei messaggi legittimi già presenti).
+const MAX_EVENT_BYTES = 128 * 1024
+const RATE_WINDOW_SEC = 10
+const RATE_MAX = 20
+const INBOX_QUOTA_BYTES = 200 * 1024 * 1024
 
 interface Conn {
   subs: Map<string, Filter[]>
   challenge: string
   authed: boolean
+  evTimes: number[] // timestamp (s) degli ultimi EVENT, per il rate-limit
 }
 
 export class Inbox {
@@ -63,7 +71,7 @@ export class Inbox {
     const client = pair[0]
     const server = pair[1]
     server.accept()
-    const conn: Conn = { subs: new Map(), challenge: crypto.randomUUID(), authed: false }
+    const conn: Conn = { subs: new Map(), challenge: crypto.randomUUID(), authed: false, evTimes: [] }
     this.conns.set(server, conn)
     server.addEventListener('message', (ev) => this.onMessage(server, ev.data))
     server.addEventListener('close', () => this.conns.delete(server))
@@ -115,9 +123,31 @@ export class Inbox {
       return
     }
     const now = Math.floor(Date.now() / 1000)
+    // Anti-abuso: rate-limit per connessione.
+    const conn = this.conns.get(ws)
+    if (conn) {
+      conn.evTimes = conn.evTimes.filter((t) => now - t < RATE_WINDOW_SEC)
+      if (conn.evTimes.length >= RATE_MAX) {
+        this.send(ws, ['OK', event.id, false, 'rate-limited: troppi eventi, rallenta'])
+        return
+      }
+      conn.evTimes.push(now)
+    }
+    // Anti-abuso: cap dimensione evento.
+    const raw = JSON.stringify(event)
+    if (raw.length > MAX_EVENT_BYTES) {
+      this.send(ws, ['OK', event.id, false, `too-large: evento oltre ${MAX_EVENT_BYTES} byte`])
+      return
+    }
     const ent = await this.ownerInbox(now)
     if (!ent.active) {
       this.send(ws, ['OK', event.id, false, 'restricted: inbox non attivo per questo utente'])
+      return
+    }
+    // Anti-abuso: quota per-inbox. Solo per i gift wrap di TERZI (non il titolare):
+    // oltre la soglia RIFIUTA i nuovi, senza mai eliminare i messaggi già presenti.
+    if (event.pubkey !== this.owner && this.sql.databaseSize + raw.length > INBOX_QUOTA_BYTES) {
+      this.send(ws, ['OK', event.id, false, 'full: inbox piena (quota superata)'])
       return
     }
     const expires = this.store(event, ent.retentionSec, now)
