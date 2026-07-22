@@ -14,6 +14,9 @@ import { listFolder, searchFiles, normFolder, allFolders, type DriveEntry } from
 import { useUpgradeStore } from '../../store/upgradeStore'
 
 const EMPTY_CONTACTS: string[] = [] // riferimento stabile per il fallback del selettore
+// Oltre questa soglia, se il browser non ha lo streaming su disco (File System
+// Access API), il download via Blob in memoria è rischioso → avvisa invece di tentare.
+const BLOB_DOWNLOAD_MAX = 1024 * 1024 * 1024 // 1 GB
 
 function fmtBytes(n: number): string {
   if (n < 1024) return `${n} B`
@@ -242,6 +245,12 @@ export function DrivePage() {
     // File System Access API: streaming su disco senza bufferizzare l'intero file
     // (essenziale per i file da GB). Fallback: Blob + object URL sui browser senza API.
     const picker = (window as unknown as { showSaveFilePicker?: (o: unknown) => Promise<FileSystemFileHandle> }).showSaveFilePicker
+    // Senza streaming su disco (iOS/mobile), il file va in un Blob in memoria → oltre
+    // ~1GB rischia di far crashare il browser. Meglio avvisare che tentare.
+    if (!picker && entry.size > BLOB_DOWNLOAD_MAX) {
+      setNote(`"${entry.name}" (${Math.round(entry.size / 1024 / 1024 / 1024)} GB) è troppo grande per il download su questo browser. Usa Chrome/Edge desktop (scarica in streaming su disco).`)
+      return
+    }
     // Progresso solo per i file multi-chunk (per i piccoli sarebbe un flash inutile).
     const onP = (done: number, total: number) => { if (total > 1) setDl({ name: entry.name, done, total }) }
     try {
