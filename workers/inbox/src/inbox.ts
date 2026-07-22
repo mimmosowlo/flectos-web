@@ -4,7 +4,10 @@
 // (owner-authored / kind:1059 #p==owner) e gating sull'entitlement `inbox` (D1).
 // TODO Pezzo 3: retention/alarm + semantica replaceable.
 
-import { verifyEvent, matchFilters, authedPubkey, isAcceptable, isReplaceable, isAddressable, retentionForTier, type NostrEvent, type Filter } from './nostr'
+import { verifyEvent, matchFilters, authedPubkey, isAcceptable, isReplaceable, isAddressable, type NostrEvent, type Filter } from './nostr'
+// Fonte di verità della retention: il registry dei tier (services.ts). Evita il
+// drift di valori cablati — la retention dichiarata dal tier è quella applicata.
+import { getTierDef } from '../../../functions/lib/pay/services'
 
 export interface Env {
   INBOX: DurableObjectNamespace
@@ -199,7 +202,9 @@ export class Inbox {
           `SELECT status, paid_until, tier FROM entitlements WHERE pubkey_hex = ? AND service = 'inbox'`,
         ).bind(this.owner).first<{ status: string; paid_until: number | null; tier: string }>()
         active = !!row && (row.status === 'active' || row.status === 'grace') && row.paid_until != null && row.paid_until >= now
-        if (row?.tier) retentionSec = retentionForTier(row.tier)
+        // Retention DICHIARATA dal tier (services.ts); fallback 90gg se tier sconosciuto.
+        const declared = row?.tier ? getTierDef('inbox', row.tier)?.quota?.retentionSec : undefined
+        if (declared) retentionSec = declared
       } catch {
         active = false
       }
