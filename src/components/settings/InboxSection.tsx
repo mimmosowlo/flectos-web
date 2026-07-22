@@ -3,7 +3,8 @@ import { Icon } from '../ui/Icon'
 import { InboxUpgradeModal } from '../inbox/InboxUpgradeModal'
 import { useAuthStore } from '../../store/authStore'
 import { getEntitlementStatus, type EntitlementStatus } from '../../lib/nostr/entitlementClient'
-import { publishInboxDmRelay } from '../../lib/nostr/inbox'
+import { publishInboxDmRelay, inboxRelayUrl } from '../../lib/nostr/inbox'
+import { useSettingsStore } from '../../store/settingsStore'
 
 // Sezione "Inbox relay": stato dell'entitlement + attivazione. L'inbox è un relay
 // personale con retention garantita (i messaggi non si perdono per eviction).
@@ -24,7 +25,16 @@ export function InboxSection() {
   function load() {
     setErr(false)
     getEntitlementStatus({ service: 'inbox', loginMethod })
-      .then(setStatus)
+      .then((s) => {
+        setStatus(s)
+        // Riconcilia: se l'inbox è attiva, dev'essere nel proprio kind:10050 (via
+        // dmRelayExtras, incluso in ogni publish); se non attiva, va tolto.
+        if (publicKey) {
+          const url = inboxRelayUrl(publicKey)
+          if (s.active) useSettingsStore.getState().addDmRelayExtra(url)
+          else useSettingsStore.getState().removeDmRelayExtra(url)
+        }
+      })
       .catch(() => setErr(true))
   }
   useEffect(() => {
@@ -70,8 +80,12 @@ export function InboxSection() {
           onClose={() => setModal(false)}
           onActivated={() => {
             load()
-            // Delivery: pubblica il kind:10050 includendo l'inbox → i mittenti recapitano lì.
-            if (publicKey) void publishInboxDmRelay(publicKey, loginMethod)
+            // Delivery: registra l'inbox tra i dmRelayExtras (persistente) e pubblica
+            // subito il kind:10050 includendolo → i mittenti recapitano lì.
+            if (publicKey) {
+              useSettingsStore.getState().addDmRelayExtra(inboxRelayUrl(publicKey))
+              void publishInboxDmRelay(publicKey, loginMethod)
+            }
           }}
         />
       )}

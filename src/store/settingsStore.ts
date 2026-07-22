@@ -19,6 +19,10 @@ interface SettingsState {
   uploadServer: string
   blossomServer: string
   inboxHost: string
+  // Relay extra da includere SEMPRE nel proprio kind:10050 (DM relay list), oltre
+  // ai relay principali. Ci mettiamo l'inbox relay quando è attivo, così i publish
+  // standard del 10050 non lo "clobberano". Persistito.
+  dmRelayExtras: string[]
   // Sync cross-device della block list via NIP-51 kind:10000 cifrato (opt-in,
   // default OFF): con postura privacy stretta, molti utenti non vogliono nemmeno
   // una lista cifrata dei bloccati sui relay. Vedi lib/nostr/nip51Mute.
@@ -38,6 +42,8 @@ interface SettingsState {
   setBlossomServer: (url: string) => void
   resetBlossomServer: () => void
   setInboxHost: (url: string) => void
+  addDmRelayExtra: (url: string) => void
+  removeDmRelayExtra: (url: string) => void
   setSyncBlocks: (v: boolean) => void
   setSyncContacts: (v: boolean) => void
   setEncryptAtRestRemote: (v: boolean) => void
@@ -51,6 +57,7 @@ export const useSettingsStore = create<SettingsState>()(
       uploadServer: DEFAULT_UPLOAD_SERVER,
       blossomServer: DEFAULT_BLOSSOM_SERVER,
       inboxHost: DEFAULT_INBOX_HOST,
+      dmRelayExtras: [],
       syncBlocks: false,
       syncContacts: false,
       encryptAtRestRemote: true,
@@ -61,6 +68,8 @@ export const useSettingsStore = create<SettingsState>()(
       setBlossomServer: (blossomServer) => set({ blossomServer }),
       resetBlossomServer: () => set({ blossomServer: DEFAULT_BLOSSOM_SERVER }),
       setInboxHost: (inboxHost) => set({ inboxHost }),
+      addDmRelayExtra: (url) => set((s) => ({ dmRelayExtras: [...new Set([...s.dmRelayExtras, url])] })),
+      removeDmRelayExtra: (url) => set((s) => ({ dmRelayExtras: s.dmRelayExtras.filter((u) => u !== url) })),
       setSyncBlocks: (syncBlocks) => set({ syncBlocks }),
       setSyncContacts: (syncContacts) => set({ syncContacts }),
       setEncryptAtRestRemote: (encryptAtRestRemote) => set({ encryptAtRestRemote }),
