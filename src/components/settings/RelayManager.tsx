@@ -1,8 +1,10 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Icon } from '../ui/Icon'
 import { useRelayStore } from '../../store/relayStore'
 import { useRelayStatusStore } from '../../store/relayStatusStore'
 import { useSettingsStore } from '../../store/settingsStore'
+import { useAuthStore } from '../../store/authStore'
+import { getEntitlementStatus, fetchCatalog } from '../../lib/nostr/entitlementClient'
 
 function hostOf(url: string): string {
   try { return new URL(url).host } catch { return url }
@@ -14,8 +16,26 @@ export function RelayManager() {
   // Relay gestiti da servizi (es. l'inbox relay quando attivo): mostrati in lista
   // ma NON nel pool generale (usano NIP-42, hanno un reader dedicato).
   const managed = useSettingsStore((s) => s.dmRelayExtras)
+  const loginMethod = useAuthStore((s) => s.loginMethod)
+  const [retentionDays, setRetentionDays] = useState<number | null>(null)
   const [input, setInput] = useState('')
   const [error, setError] = useState('')
+
+  // Giorni di retention del tier inbox dell'utente (dal catalogo → coerente col server).
+  useEffect(() => {
+    if (managed.length === 0) return
+    let alive = true
+    Promise.all([
+      getEntitlementStatus({ service: 'inbox', loginMethod }),
+      fetchCatalog('inbox'),
+    ])
+      .then(([status, catalog]) => {
+        const sec = catalog.tiers.find((t) => t.id === status.tier)?.quota?.retentionSec
+        if (alive && sec) setRetentionDays(Math.round(sec / 86400))
+      })
+      .catch(() => {})
+    return () => { alive = false }
+  }, [managed.length, loginMethod])
 
   const handleAdd = () => {
     const url = input.trim()
@@ -130,7 +150,7 @@ export function RelayManager() {
                 <span className="w-2 h-2 rounded-full shrink-0 bg-green-500" />
                 <span className="text-gray-700 dark:text-gray-200 truncate text-xs sm:text-sm">{hostOf(url)}</span>
                 <span className="shrink-0 text-[10px] px-1.5 py-0.5 rounded bg-primary/15 dark:bg-purple-500/20 text-primary dark:text-purple-300">
-                  Inbox · retention
+                  Flectos Inbox{retentionDays != null ? ` · ${retentionDays} gg` : ''}
                 </span>
               </div>
               <Icon name="lock" className="w-4 h-4 shrink-0 text-gray-300 dark:text-gray-600" />
