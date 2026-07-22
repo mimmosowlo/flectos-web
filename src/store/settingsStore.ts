@@ -9,11 +9,16 @@ export const DEFAULT_UPLOAD_SERVER = 'https://nostr.build/api/v2/upload/files'
 export const DEFAULT_BLOSSOM_SERVER =
   (typeof window !== 'undefined' ? window.location.origin : 'https://flectos.com') + '/blossom'
 
+// Host del relay inbox (Fase 4). Indirizzamento per-pubkey: <host>/<pubkey>.
+// Cambiabile in Impostazioni (self-host). Vuoto = inbox non usato.
+export const DEFAULT_INBOX_HOST = 'wss://inbox.flectos.com'
+
 interface SettingsState {
   showExternalAvatars: boolean
   showConversationPreview: boolean
   uploadServer: string
   blossomServer: string
+  inboxHost: string
   // Sync cross-device della block list via NIP-51 kind:10000 cifrato (opt-in,
   // default OFF): con postura privacy stretta, molti utenti non vogliono nemmeno
   // una lista cifrata dei bloccati sui relay. Vedi lib/nostr/nip51Mute.
@@ -32,6 +37,7 @@ interface SettingsState {
   resetUploadServer: () => void
   setBlossomServer: (url: string) => void
   resetBlossomServer: () => void
+  setInboxHost: (url: string) => void
   setSyncBlocks: (v: boolean) => void
   setSyncContacts: (v: boolean) => void
   setEncryptAtRestRemote: (v: boolean) => void
@@ -44,6 +50,7 @@ export const useSettingsStore = create<SettingsState>()(
       showConversationPreview: true,
       uploadServer: DEFAULT_UPLOAD_SERVER,
       blossomServer: DEFAULT_BLOSSOM_SERVER,
+      inboxHost: DEFAULT_INBOX_HOST,
       syncBlocks: false,
       syncContacts: false,
       encryptAtRestRemote: true,
@@ -53,6 +60,7 @@ export const useSettingsStore = create<SettingsState>()(
       resetUploadServer: () => set({ uploadServer: DEFAULT_UPLOAD_SERVER }),
       setBlossomServer: (blossomServer) => set({ blossomServer }),
       resetBlossomServer: () => set({ blossomServer: DEFAULT_BLOSSOM_SERVER }),
+      setInboxHost: (inboxHost) => set({ inboxHost }),
       setSyncBlocks: (syncBlocks) => set({ syncBlocks }),
       setSyncContacts: (syncContacts) => set({ syncContacts }),
       setEncryptAtRestRemote: (encryptAtRestRemote) => set({ encryptAtRestRemote }),

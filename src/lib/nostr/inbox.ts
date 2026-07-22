@@ -1,0 +1,106 @@
+// Integrazione client dell'inbox relay (Fase 4, Pezzo 5).
+// - inboxRelayUrl: <host>/<pubkey> (indirizzamento per-pubkey).
+// - publishInboxDmRelay: pubblica il kind:10050 includendo il proprio inbox →
+//   i mittenti recapitano lì i gift wrap (retention). Da chiamare all'attivazione.
+// - subscribeInbox: legge i gift wrap conservati facendo NIP-42 AUTH, e li passa
+//   alla stessa pipeline dei messaggi (onEvent) → retention "consumata" al login.
+
+import { SimplePool, type EventTemplate, type Event } from 'nostr-tools'
+import { useRelayStore } from '../../store/relayStore'
+import { useSettingsStore } from '../../store/settingsStore'
+import { signEventAny } from './nip51Mute'
+import type { LoginMethod } from '../../store/authStore'
+
+/** URL del relay inbox per una pubkey: <host>/<pubkey>. Vuoto se host non impostato. */
+export function inboxRelayUrl(pubkey: string, host?: string): string {
+  const h = (host ?? useSettingsStore.getState().inboxHost).replace(/\/+$/, '')
+  return h && pubkey ? `${h}/${pubkey}` : ''
+}
+
+/**
+ * Pubblica la lista DM-relay NIP-17 (kind:10050) includendo il proprio inbox relay,
+ * così i mittenti recapitano i gift wrap lì. Best-effort.
+ */
+export async function publishInboxDmRelay(pubkey: string, loginMethod: LoginMethod): Promise<void> {
+  const relays = useRelayStore.getState().relays
+  const inbox = inboxRelayUrl(pubkey)
+  if (!inbox || relays.length === 0) return
+  const urls = [...new Set([...relays, inbox])]
+  const template: EventTemplate = {
+    kind: 10050,
+    content: '',
+    created_at: Math.floor(Date.now() / 1000),
+    tags: urls.map((u) => ['relay', u]),
+  }
+  const signed = await signEventAny(template, loginMethod)
+  const pool = new SimplePool()
+  try {
+    await Promise.allSettled(pool.publish(relays, signed))
+  } finally {
+    pool.close(relays)
+  }
+}
+
+/**
+ * Legge i gift wrap conservati sull'inbox relay. Apre la WS, fa NIP-42 AUTH col
+ * proprio signer, poi REQ dei kind:1059 a sé indirizzati e li passa a onEvent
+ * (stessa pipeline dei messaggi). Riconnessione automatica. Ritorna lo stop.
+ */
+export function subscribeInbox(pubkey: string, loginMethod: LoginMethod, onEvent: (e: Event) => void): () => void {
+  const url = inboxRelayUrl(pubkey)
+  if (!url) return () => {}
+  const SUB = 'inbox'
+  let ws: WebSocket | null = null
+  let closed = false
+  let authed = false
+
+  function connect() {
+    if (closed) return
+    authed = false
+    ws = new WebSocket(url)
+    ws.onmessage = async (ev) => {
+      let msg: unknown
+      try {
+        msg = JSON.parse(typeof ev.data === 'string' ? ev.data : '')
+      } catch {
+        return
+      }
+      if (!Array.isArray(msg)) return
+      if (msg[0] === 'AUTH' && typeof msg[1] === 'string') {
+        try {
+          const auth = await signEventAny(
+            { kind: 22242, content: '', created_at: Math.floor(Date.now() / 1000), tags: [['relay', url], ['challenge', msg[1]]] },
+            loginMethod,
+          )
+          ws?.send(JSON.stringify(['AUTH', auth]))
+        } catch {
+          /* auth non firmabile */
+        }
+      } else if (msg[0] === 'OK' && msg[2] === true && !authed) {
+        authed = true // auth riuscita → apri la richiesta dei propri gift wrap
+        ws?.send(JSON.stringify(['REQ', SUB, { kinds: [1059], '#p': [pubkey] }]))
+      } else if (msg[0] === 'EVENT' && msg[1] === SUB && msg[2]) {
+        onEvent(msg[2] as Event)
+      }
+    }
+    ws.onclose = () => {
+      if (!closed) setTimeout(connect, 5000) // riconnessione
+    }
+    ws.onerror = () => {
+      try {
+        ws?.close()
+      } catch {
+        /* già chiuso */
+      }
+    }
+  }
+  connect()
+  return () => {
+    closed = true
+    try {
+      ws?.close()
+    } catch {
+      /* già chiuso */
+    }
+  }
+}
