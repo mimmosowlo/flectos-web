@@ -3,6 +3,7 @@ import { Modal } from '../ui/Modal'
 import { Icon } from '../ui/Icon'
 import { RelayManager } from './RelayManager'
 import { StorageSection } from './StorageSection'
+import { InboxSection } from './InboxSection'
 import { BackupSection } from './BackupSection'
 import { PushToggle } from './PushToggle'
 import { useNotificationStore } from '../../store/notificationStore'
@@ -255,6 +256,9 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
 
           {/* Sezione Spazio: storage Blossom come risorsa di primo piano (media + backup) */}
           <StorageSection />
+
+          {/* Sezione Inbox relay (Fase 4): relay personale con retention garantita */}
+          <InboxSection />
 
           {/* Sezione Backup & Sync (Fase 2): backup cifrato client-side su Blossom */}
           <BackupSection />
