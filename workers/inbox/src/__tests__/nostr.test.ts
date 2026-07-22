@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { finalizeEvent, generateSecretKey } from 'nostr-tools'
 import { getPublicKey } from 'nostr-tools'
-import { getEventId, verifyEvent, matchFilter, matchFilters, isReplaceable, isAddressable, authedPubkey, isAcceptable, type NostrEvent } from '../nostr'
+import { getEventId, verifyEvent, matchFilter, matchFilters, isReplaceable, isAddressable, authedPubkey, isAcceptable, retentionForTier, type NostrEvent } from '../nostr'
 
 const P = 'a'.repeat(64)
 const sk = generateSecretKey()
@@ -81,5 +81,10 @@ describe('classi di kind', () => {
     expect(isReplaceable(1)).toBe(false)
     expect(isAddressable(30078)).toBe(true)
     expect(isAddressable(10050)).toBe(false)
+  })
+  it('retentionForTier: base 90gg, plus 1 anno', () => {
+    expect(retentionForTier('base_1m')).toBe(90 * 86400)
+    expect(retentionForTier('base_1y')).toBe(90 * 86400)
+    expect(retentionForTier('plus_1y')).toBe(365 * 86400)
   })
 })

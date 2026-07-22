@@ -102,3 +102,9 @@ export function isAddressable(kind: number): boolean {
 export function isEphemeralKind(kind: number): boolean {
   return kind >= 20000 && kind < 30000
 }
+
+/** Retention (secondi) per il tier inbox: base 90 giorni, plus fino a 1 anno. */
+export function retentionForTier(tier: string): number {
+  const DAY = 86400
+  return tier.startsWith('plus') ? 365 * DAY : 90 * DAY
+}
