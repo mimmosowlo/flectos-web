@@ -4,7 +4,7 @@
 // (owner-authored / kind:1059 #p==owner) e gating sull'entitlement `inbox` (D1).
 // TODO Pezzo 3: retention/alarm + semantica replaceable.
 
-import { verifyEvent, matchFilters, authedPubkey, isAcceptable, type NostrEvent, type Filter } from './nostr'
+import { verifyEvent, matchFilters, authedPubkey, isAcceptable, isReplaceable, isAddressable, retentionForTier, type NostrEvent, type Filter } from './nostr'
 
 export interface Env {
   INBOX: DurableObjectNamespace
@@ -15,6 +15,8 @@ const MAX_LIMIT = 2000
 const DEFAULT_LIMIT = 500
 const ENTITLEMENT_TTL = 60 // cache del gating, secondi
 const HEX64 = /^[0-9a-f]{64}$/
+const DAY = 86400
+const SWEEP_MS = 6 * 3600 * 1000 // sweep retention ogni 6h
 
 interface Conn {
   subs: Map<string, Filter[]>
@@ -24,23 +26,26 @@ interface Conn {
 
 export class Inbox {
   private sql: SqlStorage
+  private storage: DurableObjectStorage
   private env: Env
   private conns = new Map<WebSocket, Conn>()
   private owner = ''
-  private entitlementCache?: { active: boolean; until: number }
+  private entitlementCache?: { active: boolean; retentionSec: number; until: number }
 
   constructor(state: DurableObjectState, env: Env) {
     this.env = env
+    this.storage = state.storage
     this.sql = state.storage.sql
     this.sql.exec(
       `CREATE TABLE IF NOT EXISTS events (
         id TEXT PRIMARY KEY, pubkey TEXT NOT NULL, kind INTEGER NOT NULL,
         created_at INTEGER NOT NULL, content TEXT NOT NULL, tags TEXT NOT NULL,
-        raw TEXT NOT NULL, expires_at INTEGER
+        raw TEXT NOT NULL, d_tag TEXT NOT NULL DEFAULT '', expires_at INTEGER
       )`,
     )
     this.sql.exec(`CREATE INDEX IF NOT EXISTS idx_events_created ON events(created_at)`)
-    this.sql.exec(`CREATE INDEX IF NOT EXISTS idx_events_kind ON events(kind)`)
+    this.sql.exec(`CREATE INDEX IF NOT EXISTS idx_events_kind ON events(pubkey, kind, d_tag)`)
+    this.sql.exec(`CREATE INDEX IF NOT EXISTS idx_events_expires ON events(expires_at)`)
   }
 
   async fetch(request: Request): Promise<Response> {
@@ -106,22 +111,40 @@ export class Inbox {
       this.send(ws, ['OK', event.id, false, 'restricted: questo relay conserva solo l’inbox del titolare'])
       return
     }
-    if (!(await this.ownerHasInbox(Math.floor(Date.now() / 1000)))) {
+    const now = Math.floor(Date.now() / 1000)
+    const ent = await this.ownerInbox(now)
+    if (!ent.active) {
       this.send(ws, ['OK', event.id, false, 'restricted: inbox non attivo per questo utente'])
       return
     }
-    this.store(event)
+    const expires = this.store(event, ent.retentionSec, now)
+    if (expires != null) void this.ensureAlarm()
     this.send(ws, ['OK', event.id, true, ''])
     this.broadcast(event)
   }
 
-  private store(e: NostrEvent) {
+  /**
+   * Conserva l'evento. Replaceable/addressable → tieni solo l'ultimo (per
+   * pubkey,kind[,d]) e nessuna scadenza (stato del titolare). Regolari + gift wrap
+   * → scadenza = ora + retention SLA. Ritorna expires_at impostato (o null).
+   */
+  private store(e: NostrEvent, retentionSec: number, now: number): number | null {
+    const dTag = e.tags.find((t) => t[0] === 'd')?.[1] ?? ''
+    const persistent = isReplaceable(e.kind) || isAddressable(e.kind)
+    if (persistent) {
+      // NIP-01: sostituzione — elimina le versioni non più recenti dello stesso indirizzo.
+      this.sql.exec(
+        `DELETE FROM events WHERE pubkey = ? AND kind = ? AND d_tag = ? AND created_at <= ?`,
+        e.pubkey, e.kind, dTag, e.created_at,
+      )
+    }
+    const expires = persistent ? null : now + retentionSec
     this.sql.exec(
-      `INSERT OR REPLACE INTO events (id, pubkey, kind, created_at, content, tags, raw, expires_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      e.id, e.pubkey, e.kind, e.created_at, e.content, JSON.stringify(e.tags), JSON.stringify(e), null,
+      `INSERT OR REPLACE INTO events (id, pubkey, kind, created_at, content, tags, raw, d_tag, expires_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      e.id, e.pubkey, e.kind, e.created_at, e.content, JSON.stringify(e.tags), JSON.stringify(e), dTag, expires,
     )
-    // Pezzo 3: semantica replaceable/addressable (tieni l'ultimo) + expires_at per SLA.
+    return expires
   }
 
   private onReq(ws: WebSocket, subId: string, filters: Filter[]) {
@@ -140,7 +163,12 @@ export class Inbox {
   // Pezzo 1/2: prende gli ultimi N e filtra in memoria. Pezzo 3 spingerà i filtri in SQL.
   private query(filters: Filter[]): NostrEvent[] {
     const limit = Math.min(MAX_LIMIT, Math.max(DEFAULT_LIMIT, ...filters.map((f) => f.limit ?? 0)))
-    const rows = this.sql.exec<{ raw: string }>(`SELECT raw FROM events ORDER BY created_at DESC LIMIT ?`, limit).toArray()
+    const now = Math.floor(Date.now() / 1000)
+    // Non servire gli scaduti anche se lo sweep non è ancora passato.
+    const rows = this.sql.exec<{ raw: string }>(
+      `SELECT raw FROM events WHERE expires_at IS NULL OR expires_at >= ? ORDER BY created_at DESC LIMIT ?`,
+      now, limit,
+    ).toArray()
     const events = rows.map((r) => JSON.parse(r.raw) as NostrEvent)
     return filters.length ? events.filter((e) => matchFilters(filters, e)) : events
   }
@@ -155,25 +183,42 @@ export class Inbox {
   }
 
   /**
-   * Il titolare ha un entitlement `inbox` attivo? Cache breve per non martellare il D1.
-   * Mirror della logica di evaluateEntitlement per il servizio inbox (grace 0).
+   * Stato dell'entitlement `inbox` del titolare (+ retention dal tier). Cache breve
+   * per non martellare il D1. Mirror di evaluateEntitlement per inbox (grace 0).
    * Senza binding D1 (dev/wrangler locale) NON gate, per lo smoke test.
    */
-  private async ownerHasInbox(now: number): Promise<boolean> {
-    if (this.entitlementCache && now < this.entitlementCache.until) return this.entitlementCache.active
+  private async ownerInbox(now: number): Promise<{ active: boolean; retentionSec: number }> {
+    if (this.entitlementCache && now < this.entitlementCache.until) {
+      return { active: this.entitlementCache.active, retentionSec: this.entitlementCache.retentionSec }
+    }
     let active = true
+    let retentionSec = 90 * DAY
     if (this.env.DB) {
       try {
         const row = await this.env.DB.prepare(
-          `SELECT status, paid_until FROM entitlements WHERE pubkey_hex = ? AND service = 'inbox'`,
-        ).bind(this.owner).first<{ status: string; paid_until: number | null }>()
+          `SELECT status, paid_until, tier FROM entitlements WHERE pubkey_hex = ? AND service = 'inbox'`,
+        ).bind(this.owner).first<{ status: string; paid_until: number | null; tier: string }>()
         active = !!row && (row.status === 'active' || row.status === 'grace') && row.paid_until != null && row.paid_until >= now
+        if (row?.tier) retentionSec = retentionForTier(row.tier)
       } catch {
         active = false
       }
     }
-    this.entitlementCache = { active, until: now + ENTITLEMENT_TTL }
-    return active
+    this.entitlementCache = { active, retentionSec, until: now + ENTITLEMENT_TTL }
+    return { active, retentionSec }
+  }
+
+  // --- retention (alarm del DO) ---------------------------------------------
+  private async ensureAlarm() {
+    if ((await this.storage.getAlarm()) == null) await this.storage.setAlarm(Date.now() + SWEEP_MS)
+  }
+
+  /** Sweep periodico: elimina gli eventi scaduti; riprogramma se restano scadenze. */
+  async alarm() {
+    const now = Math.floor(Date.now() / 1000)
+    this.sql.exec(`DELETE FROM events WHERE expires_at IS NOT NULL AND expires_at < ?`, now)
+    const remaining = this.sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM events WHERE expires_at IS NOT NULL`).one().n
+    if (remaining > 0) await this.storage.setAlarm(Date.now() + SWEEP_MS)
   }
 
   private send(ws: WebSocket, msg: unknown) {
