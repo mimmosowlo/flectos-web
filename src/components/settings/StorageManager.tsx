@@ -67,8 +67,24 @@ export function StorageManager({ onClose, onChanged }: { onClose: () => void; on
   async function del() {
     if (sel.size === 0) return
     if (!confirm(`Eliminare ${sel.size} elementi (${fmtBytes(selectedSize)})? L'operazione non è annullabile.`)) return
+    await deleteMany([...sel])
+  }
+
+  async function delAll() {
+    const deletable = (blobs ?? []).filter((b) => !prot.has(b.sha256))
+    if (deletable.length === 0) return
+    const total = deletable.reduce((s, b) => s + b.size, 0)
+    if (!confirm(
+      `Eliminare TUTTO (${deletable.length} elementi, ${fmtBytes(total)})?\n\n` +
+      `Include i media inviati/ricevuti in chat e i file del Drive. Backup e indice Drive correnti restano intatti. ` +
+      `Operazione NON annullabile.`,
+    )) return
+    await deleteMany(deletable.map((b) => b.sha256))
+  }
+
+  async function deleteMany(shas: string[]) {
     setBusy(true)
-    for (const sha of sel) await deleteBlobBlossom(sha, server, loginMethod).catch(() => {})
+    for (const sha of shas) await deleteBlobBlossom(sha, server, loginMethod).catch(() => {})
     setBusy(false)
     onChanged?.()
     load()
@@ -117,14 +133,23 @@ export function StorageManager({ onClose, onChanged }: { onClose: () => void; on
         )}
 
         {blobs && blobs.length > 0 && (
-          <button
-            onClick={del}
-            disabled={sel.size === 0 || busy}
-            className="w-full py-2.5 rounded-xl bg-red-500 text-white text-sm font-medium hover:bg-red-600 disabled:opacity-50 inline-flex items-center justify-center gap-2"
-          >
-            <Icon name="trash" className="w-4 h-4" />
-            {busy ? 'Elimino…' : sel.size ? `Elimina ${sel.size} · libera ${fmtBytes(selectedSize)}` : 'Seleziona elementi da eliminare'}
-          </button>
+          <div className="space-y-2">
+            <button
+              onClick={del}
+              disabled={sel.size === 0 || busy}
+              className="w-full py-2.5 rounded-xl bg-red-500 text-white text-sm font-medium hover:bg-red-600 disabled:opacity-50 inline-flex items-center justify-center gap-2"
+            >
+              <Icon name="trash" className="w-4 h-4" />
+              {busy ? 'Elimino…' : sel.size ? `Elimina ${sel.size} · libera ${fmtBytes(selectedSize)}` : 'Seleziona elementi da eliminare'}
+            </button>
+            <button
+              onClick={delAll}
+              disabled={busy}
+              className="w-full py-2 rounded-xl border border-red-300 dark:border-red-500/40 text-red-600 dark:text-red-400 text-sm font-medium hover:bg-red-500/10 disabled:opacity-50 inline-flex items-center justify-center gap-2"
+            >
+              <Icon name="trash" className="w-4 h-4" /> Elimina tutto (tranne backup e indice Drive)
+            </button>
+          </div>
         )}
       </div>
     </Modal>
