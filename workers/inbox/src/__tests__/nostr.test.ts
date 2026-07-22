@@ -1,0 +1,90 @@
+import { describe, it, expect } from 'vitest'
+import { finalizeEvent, generateSecretKey } from 'nostr-tools'
+import { getPublicKey } from 'nostr-tools'
+import { getEventId, verifyEvent, matchFilter, matchFilters, isReplaceable, isAddressable, authedPubkey, isAcceptable, retentionForTier, type NostrEvent } from '../nostr'
+
+const P = 'a'.repeat(64)
+const sk = generateSecretKey()
+const signed = finalizeEvent({ kind: 1, created_at: 1000, tags: [['p', P]], content: 'ciao' }, sk)
+const owner = getPublicKey(sk)
+
+describe('verifyEvent', () => {
+  it('accetta un evento valido', () => {
+    expect(verifyEvent(signed)).toBe(true)
+  })
+  it('rifiuta id/firma manomessi o struttura errata', () => {
+    expect(verifyEvent({ ...signed, content: 'alterato' })).toBe(false) // id non ricalcola
+    expect(verifyEvent({ ...signed, sig: '0'.repeat(128) })).toBe(false) // firma non valida
+    expect(verifyEvent(null)).toBe(false)
+    expect(verifyEvent({ ...signed, tags: [['p', 123]] })).toBe(false) // tag non-stringa
+  })
+})
+
+describe('getEventId', () => {
+  it('deterministico e coerente con nostr-tools', () => {
+    expect(getEventId(signed)).toBe(signed.id)
+  })
+})
+
+describe('matchFilter', () => {
+  it('ids/authors/kinds/#p/since/until + filtro vuoto', () => {
+    expect(matchFilter({ kinds: [1] }, signed)).toBe(true)
+    expect(matchFilter({ kinds: [4] }, signed)).toBe(false)
+    expect(matchFilter({ authors: [signed.pubkey] }, signed)).toBe(true)
+    expect(matchFilter({ authors: [P] }, signed)).toBe(false)
+    expect(matchFilter({ ids: [signed.id] }, signed)).toBe(true)
+    expect(matchFilter({ '#p': [P] }, signed)).toBe(true)
+    expect(matchFilter({ '#p': ['b'.repeat(64)] }, signed)).toBe(false)
+    expect(matchFilter({ since: 2000 }, signed)).toBe(false)
+    expect(matchFilter({ until: 500 }, signed)).toBe(false)
+    expect(matchFilter({ kinds: [1], since: 1000, until: 1000 }, signed)).toBe(true)
+    expect(matchFilter({}, signed)).toBe(true)
+  })
+  it('matchFilters = OR tra i filtri', () => {
+    expect(matchFilters([{ kinds: [4] }, { kinds: [1] }], signed)).toBe(true)
+    expect(matchFilters([{ kinds: [4] }, { kinds: [5] }], signed)).toBe(false)
+  })
+})
+
+describe('authedPubkey (NIP-42)', () => {
+  const now = 2_000_000
+  const mkAuth = (challenge: string, at = now) =>
+    finalizeEvent({ kind: 22242, created_at: at, tags: [['relay', 'wss://inbox'], ['challenge', challenge]], content: '' }, sk)
+
+  it('accetta un auth valido e ritorna la pubkey', () => {
+    expect(authedPubkey(mkAuth('abc'), 'abc', now)).toBe(owner)
+  })
+  it('rifiuta challenge errata, kind errato, evento vecchio', () => {
+    expect(authedPubkey(mkAuth('abc'), 'xyz', now)).toBeNull() // challenge diversa
+    expect(authedPubkey(mkAuth('abc', now - 5000), 'abc', now)).toBeNull() // troppo vecchio
+    expect(authedPubkey(signed, 'abc', now)).toBeNull() // kind:1, non 22242
+  })
+})
+
+describe('isAcceptable (policy inbox)', () => {
+  const gwFor = (p: string) => finalizeEvent({ kind: 1059, created_at: 1000, tags: [['p', p]], content: 'x' }, generateSecretKey()) as NostrEvent
+  it('accetta eventi del titolare e gift wrap a lui indirizzati', () => {
+    expect(isAcceptable(signed as NostrEvent, owner)).toBe(true) // firmato dal titolare
+    expect(isAcceptable(gwFor(owner), owner)).toBe(true) // kind:1059 #p==owner
+  })
+  it('rifiuta eventi altrui e gift wrap per altri', () => {
+    expect(isAcceptable(signed as NostrEvent, P)).toBe(false) // non è il titolare P
+    expect(isAcceptable(gwFor('b'.repeat(64)), owner)).toBe(false) // #p diverso
+  })
+})
+
+describe('classi di kind', () => {
+  it('replaceable/addressable', () => {
+    expect(isReplaceable(0)).toBe(true)
+    expect(isReplaceable(3)).toBe(true)
+    expect(isReplaceable(10050)).toBe(true)
+    expect(isReplaceable(1)).toBe(false)
+    expect(isAddressable(30078)).toBe(true)
+    expect(isAddressable(10050)).toBe(false)
+  })
+  it('retentionForTier: base 90gg, plus 1 anno', () => {
+    expect(retentionForTier('base_1m')).toBe(90 * 86400)
+    expect(retentionForTier('base_1y')).toBe(90 * 86400)
+    expect(retentionForTier('plus_1y')).toBe(365 * 86400)
+  })
+})

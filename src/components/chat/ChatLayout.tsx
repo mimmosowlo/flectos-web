@@ -15,6 +15,8 @@ import { useRelayStatusStore } from '../../store/relayStatusStore'
 import { useNotificationStore } from '../../store/notificationStore'
 import { NostrClient } from '../../lib/nostr/client'
 import { unwrapGiftWrapAny, createGiftWrapsAny } from '../../lib/nostr/nip17'
+import { subscribeInbox } from '../../lib/nostr/inbox'
+import { getEntitlementStatus } from '../../lib/nostr/entitlementClient'
 import { getSigner, isRemoteLogin } from '../../lib/nostr/remoteSigner'
 import { decryptGroupMessage, parseGroupContent, parseGroupControl } from '../../lib/nostr/nip17Group'
 import { addMember } from '../../lib/nostr/groupService'
@@ -99,6 +101,21 @@ export function ChatLayout() {
   // essere persi per sempre.
   const pendingGroupEventsRef = useRef<Map<string, Event[]>>(new Map())
   const onEventStable = useRef((event: Event) => onEventRef.current(event)).current
+
+  // Fase 4: se l'inbox relay è attivo, leggi da lì i gift wrap conservati (retention)
+  // facendo NIP-42 AUTH, e falli passare dalla stessa pipeline (onEventStable).
+  useEffect(() => {
+    if (!publicKey || !loginMethod) return
+    let stop: (() => void) | null = null
+    let cancelled = false
+    getEntitlementStatus({ service: 'inbox', loginMethod })
+      .then((s) => {
+        console.debug('[inbox] entitlement attivo?', s.active, 'tier:', s.tier)
+        if (!cancelled && s.active) stop = subscribeInbox(publicKey, loginMethod, onEventStable)
+      })
+      .catch((e) => console.warn('[inbox] status non recuperabile', e))
+    return () => { cancelled = true; stop?.() }
+  }, [publicKey, loginMethod, onEventStable])
 
   const [showNewChat, setShowNewChat] = useState(false)
   const [showIdentity, setShowIdentity] = useState(false)

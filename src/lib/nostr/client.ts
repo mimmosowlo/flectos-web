@@ -2,6 +2,7 @@ import { SimplePool } from 'nostr-tools'
 import type { Event, Filter, EventTemplate, VerifiedEvent } from 'nostr-tools'
 import type { AbstractRelay } from 'nostr-tools/abstract-relay'
 import { useDebugStore } from '../../store/debugStore'
+import { useSettingsStore } from '../../store/settingsStore'
 import { getCryptoWorker } from '../crypto/workerClient'
 import type { NostrSigner } from './remoteSigner'
 
@@ -498,7 +499,7 @@ export class NostrClient {
   }
 
   async publishDmRelayList(retries = 3): Promise<void> {
-    const tags = this.relays.map(url => ['relay', url])
+    const tags = [...new Set([...this.relays, ...useSettingsStore.getState().dmRelayExtras])].map(url => ['relay', url])
     const event = await getCryptoWorker().signEvent(
       { kind: 10050, content: '', created_at: Math.floor(Date.now() / 1000), tags }
     )
@@ -526,7 +527,7 @@ export class NostrClient {
       console.warn('publishDmRelayListRemote: signer remoto non disponibile')
       return
     }
-    const tags = this.relays.map(url => ['relay', url])
+    const tags = [...new Set([...this.relays, ...useSettingsStore.getState().dmRelayExtras])].map(url => ['relay', url])
     let event: Event
     try {
       event = await this.remoteSigner.signEvent({
