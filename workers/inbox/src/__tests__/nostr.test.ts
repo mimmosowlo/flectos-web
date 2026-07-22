@@ -1,10 +1,12 @@
 import { describe, it, expect } from 'vitest'
 import { finalizeEvent, generateSecretKey } from 'nostr-tools'
-import { getEventId, verifyEvent, matchFilter, matchFilters, isReplaceable, isAddressable } from '../nostr'
+import { getPublicKey } from 'nostr-tools'
+import { getEventId, verifyEvent, matchFilter, matchFilters, isReplaceable, isAddressable, authedPubkey, isAcceptable, type NostrEvent } from '../nostr'
 
 const P = 'a'.repeat(64)
 const sk = generateSecretKey()
 const signed = finalizeEvent({ kind: 1, created_at: 1000, tags: [['p', P]], content: 'ciao' }, sk)
+const owner = getPublicKey(sk)
 
 describe('verifyEvent', () => {
   it('accetta un evento valido', () => {
@@ -41,6 +43,33 @@ describe('matchFilter', () => {
   it('matchFilters = OR tra i filtri', () => {
     expect(matchFilters([{ kinds: [4] }, { kinds: [1] }], signed)).toBe(true)
     expect(matchFilters([{ kinds: [4] }, { kinds: [5] }], signed)).toBe(false)
+  })
+})
+
+describe('authedPubkey (NIP-42)', () => {
+  const now = 2_000_000
+  const mkAuth = (challenge: string, at = now) =>
+    finalizeEvent({ kind: 22242, created_at: at, tags: [['relay', 'wss://inbox'], ['challenge', challenge]], content: '' }, sk)
+
+  it('accetta un auth valido e ritorna la pubkey', () => {
+    expect(authedPubkey(mkAuth('abc'), 'abc', now)).toBe(owner)
+  })
+  it('rifiuta challenge errata, kind errato, evento vecchio', () => {
+    expect(authedPubkey(mkAuth('abc'), 'xyz', now)).toBeNull() // challenge diversa
+    expect(authedPubkey(mkAuth('abc', now - 5000), 'abc', now)).toBeNull() // troppo vecchio
+    expect(authedPubkey(signed, 'abc', now)).toBeNull() // kind:1, non 22242
+  })
+})
+
+describe('isAcceptable (policy inbox)', () => {
+  const gwFor = (p: string) => finalizeEvent({ kind: 1059, created_at: 1000, tags: [['p', p]], content: 'x' }, generateSecretKey()) as NostrEvent
+  it('accetta eventi del titolare e gift wrap a lui indirizzati', () => {
+    expect(isAcceptable(signed as NostrEvent, owner)).toBe(true) // firmato dal titolare
+    expect(isAcceptable(gwFor(owner), owner)).toBe(true) // kind:1059 #p==owner
+  })
+  it('rifiuta eventi altrui e gift wrap per altri', () => {
+    expect(isAcceptable(signed as NostrEvent, P)).toBe(false) // non è il titolare P
+    expect(isAcceptable(gwFor('b'.repeat(64)), owner)).toBe(false) // #p diverso
   })
 })
 
