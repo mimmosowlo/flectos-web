@@ -1,0 +1,16 @@
+{
+  "//": "Typecheck del Worker inbox (Durable Object relay). Separato dal client e dalle Pages Functions. Eseguire: npx tsc -p workers/inbox/tsconfig.json --noEmit",
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "types": ["@cloudflare/workers-types"]
+  },
+  "include": ["src"]
+}
