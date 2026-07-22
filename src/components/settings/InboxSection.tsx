@@ -28,11 +28,17 @@ export function InboxSection() {
       .then((s) => {
         setStatus(s)
         // Riconcilia: se l'inbox è attiva, dev'essere nel proprio kind:10050 (via
-        // dmRelayExtras, incluso in ogni publish); se non attiva, va tolto.
+        // dmRelayExtras, incluso in ogni publish); se non attiva, va tolto. Al primo
+        // riconoscimento ripubblica subito il 10050 con l'inbox.
         if (publicKey) {
           const url = inboxRelayUrl(publicKey)
-          if (s.active) useSettingsStore.getState().addDmRelayExtra(url)
-          else useSettingsStore.getState().removeDmRelayExtra(url)
+          const had = useSettingsStore.getState().dmRelayExtras.includes(url)
+          if (s.active) {
+            useSettingsStore.getState().addDmRelayExtra(url)
+            if (!had) void publishInboxDmRelay(publicKey, loginMethod)
+          } else {
+            useSettingsStore.getState().removeDmRelayExtra(url)
+          }
         }
       })
       .catch(() => setErr(true))
