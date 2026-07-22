@@ -69,6 +69,29 @@ export function matchFilters(filters: Filter[], e: NostrEvent): boolean {
   return filters.some((f) => matchFilter(f, e))
 }
 
+/**
+ * Verifica un evento di AUTH NIP-42 (kind:22242) contro la challenge di questa
+ * connessione. Ritorna la pubkey autenticata se valido, altrimenti null.
+ */
+export function authedPubkey(event: unknown, challenge: string, now: number): string | null {
+  if (!verifyEvent(event)) return null
+  if (event.kind !== 22242) return null
+  if (Math.abs(now - event.created_at) > 600) return null // freschezza ±10 min
+  const ch = event.tags.find((t) => t[0] === 'challenge')?.[1]
+  if (ch !== challenge) return null // la challenge unica per connessione impedisce il replay
+  return event.pubkey
+}
+
+/**
+ * Policy di accettazione dell'inbox: conserva SOLO eventi firmati dal titolare
+ * (relay personale) o gift wrap kind:1059 indirizzati a lui (#p==owner). PURA.
+ */
+export function isAcceptable(e: NostrEvent, owner: string): boolean {
+  if (e.pubkey === owner) return true
+  if (e.kind === 1059 && e.tags.some((t) => t[0] === 'p' && t[1] === owner)) return true
+  return false
+}
+
 // Semantica NIP-01 dei kind (per la retention del Pezzo 3).
 export function isReplaceable(kind: number): boolean {
   return kind === 0 || kind === 3 || (kind >= 10000 && kind < 20000)
