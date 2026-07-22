@@ -2,10 +2,18 @@ import { useState } from 'react'
 import { Icon } from '../ui/Icon'
 import { useRelayStore } from '../../store/relayStore'
 import { useRelayStatusStore } from '../../store/relayStatusStore'
+import { useSettingsStore } from '../../store/settingsStore'
+
+function hostOf(url: string): string {
+  try { return new URL(url).host } catch { return url }
+}
 
 export function RelayManager() {
   const { relays, addRelay, removeRelay, resetToDefaults } = useRelayStore()
   const statuses = useRelayStatusStore((s) => s.statuses)
+  // Relay gestiti da servizi (es. l'inbox relay quando attivo): mostrati in lista
+  // ma NON nel pool generale (usano NIP-42, hanno un reader dedicato).
+  const managed = useSettingsStore((s) => s.dmRelayExtras)
   const [input, setInput] = useState('')
   const [error, setError] = useState('')
 
@@ -74,7 +82,7 @@ export function RelayManager() {
       <div>
         <div className="flex items-center justify-between mb-2 gap-2">
           <span className="text-sm font-medium text-gray-700 dark:text-gray-300 shrink-0">
-            Relay attivi ({relays.length})
+            Relay attivi ({relays.length + managed.length})
           </span>
           {/* whitespace-nowrap + shrink-0 impedisce troncamento */}
           <button
@@ -108,6 +116,24 @@ export function RelayManager() {
               >
                 <Icon name="close" className="w-4 h-4" />
               </button>
+            </li>
+          ))}
+
+          {/* Relay gestiti (inbox Flectos): voce read-only con badge, non rimovibile
+              da qui (si disattiva dalla sezione Inbox relay). */}
+          {managed.map((url) => (
+            <li
+              key={url}
+              className="flex items-center gap-2 px-3 py-2 bg-primary/5 dark:bg-purple-500/10 rounded-lg text-sm min-w-0"
+            >
+              <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
+                <span className="w-2 h-2 rounded-full shrink-0 bg-green-500" />
+                <span className="text-gray-700 dark:text-gray-200 truncate text-xs sm:text-sm">{hostOf(url)}</span>
+                <span className="shrink-0 text-[10px] px-1.5 py-0.5 rounded bg-primary/15 dark:bg-purple-500/20 text-primary dark:text-purple-300">
+                  Inbox · retention
+                </span>
+              </div>
+              <Icon name="lock" className="w-4 h-4 shrink-0 text-gray-300 dark:text-gray-600" />
             </li>
           ))}
         </ul>
