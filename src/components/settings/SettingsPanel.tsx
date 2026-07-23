@@ -22,6 +22,7 @@ import { DonateButton } from '../donate/DonateButton'
 import { nip19 } from 'nostr-tools'
 import { isRemoteLogin } from '../../lib/nostr/remoteSigner'
 import { useDebugStore } from '../../store/debugStore'
+import { useDriveStore } from '../../store/driveStore'
 
 interface SettingsPanelProps {
   onClose: () => void
@@ -194,10 +195,20 @@ function BlockedUsersSection() {
 export function SettingsPanel({ onClose }: SettingsPanelProps) {
   const { enabled, setEnabled, showPreview, setShowPreview } = useNotificationStore()
   const { permissionStatus, requestPermission, canNotify } = useNotifications()
-  const { showExternalAvatars, setShowExternalAvatars, showConversationPreview, setShowConversationPreview, uploadServer, setUploadServer, resetUploadServer, blossomServer, setBlossomServer, resetBlossomServer, syncBlocks, setSyncBlocks, syncContacts, setSyncContacts, encryptAtRestRemote, setEncryptAtRestRemote } = useSettingsStore()
+  const { showExternalAvatars, setShowExternalAvatars, showConversationPreview, setShowConversationPreview, uploadServer, setUploadServer, resetUploadServer, blossomServer, setBlossomServer, resetBlossomServer, syncBlocks, setSyncBlocks, syncContacts, setSyncContacts, encryptAtRestRemote, setEncryptAtRestRemote, attachmentRetentionDays, setAttachmentRetentionDays } = useSettingsStore()
   const { loginMethod, publicKey } = useAuthStore()
   const [uploadServerInput, setUploadServerInput] = useState(uploadServer)
   const [blossomServerInput, setBlossomServerInput] = useState(blossomServer)
+  // Retention allegati chat: input come stringa per gestire 0 ("Mai") e il campo vuoto.
+  const [retentionInput, setRetentionInput] = useState(String(attachmentRetentionDays))
+
+  // Applica un nuovo valore di retention: persiste e ri-sincronizza il Drive (se
+  // caricato) così un abbassamento del limite elimina subito gli allegati scaduti.
+  const applyRetention = (days: number) => {
+    setAttachmentRetentionDays(days)
+    setRetentionInput(String(days))
+    void useDriveStore.getState().resyncAttachments()
+  }
 
   return (
     <Modal onClose={onClose} title="Impostazioni" maxWidth="max-w-md">
@@ -425,6 +436,49 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
                   Ripristina
                 </button>
               </div>
+
+              {/* Retention allegati chat: cartella /allegati del Drive */}
+              <label className="text-sm text-gray-700 dark:text-gray-300 block pt-4">
+                Conserva gli allegati delle chat per
+              </label>
+              <p className="text-xs text-gray-400 dark:text-gray-600 -mt-1">
+                Trascorso il periodo, gli allegati (inviati e ricevuti) vengono eliminati dalla
+                cartella <b>allegati</b> del Drive e da Blossom. Il conteggio parte dalla data del messaggio.
+              </p>
+              <div className="flex items-center gap-2 pt-1">
+                <input
+                  type="number"
+                  min={0}
+                  inputMode="numeric"
+                  value={retentionInput}
+                  onChange={(e) => setRetentionInput(e.target.value)}
+                  onBlur={() => {
+                    const n = parseInt(retentionInput, 10)
+                    applyRetention(Number.isFinite(n) && n >= 0 ? n : attachmentRetentionDays)
+                  }}
+                  className="w-24 rounded-xl border border-gray-200 dark:border-amoled-border px-3 py-2 text-sm bg-white dark:bg-amoled-elevated text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-primary"
+                />
+                <span className="text-sm text-gray-500 dark:text-gray-400">giorni</span>
+              </div>
+              <div className="flex flex-wrap gap-2 pt-1">
+                {[90, 180, 360, 0].map((d) => (
+                  <button
+                    key={d}
+                    onClick={() => applyRetention(d)}
+                    className={`px-3 py-1.5 rounded-full text-xs border transition-colors ${
+                      attachmentRetentionDays === d
+                        ? 'border-primary-light text-white bg-gradient-to-br from-primary-light to-purple-500'
+                        : 'border-gray-200 dark:border-amoled-border text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-amoled-elevated'
+                    }`}
+                  >
+                    {d === 0 ? 'Mai' : d}
+                  </button>
+                ))}
+              </div>
+              <p className="text-xs text-gray-400 dark:text-gray-600 pt-1">
+                I file caricati direttamente nel Drive non scadono mai. Sposta un allegato fuori
+                dalla cartella <b>allegati</b> (“Conserva nel Drive”) per tenerlo per sempre.
+              </p>
             </div>
           </div>
 

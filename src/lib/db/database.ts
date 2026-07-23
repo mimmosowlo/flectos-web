@@ -275,6 +275,17 @@ export async function getMessagesByConversation(
   return _maybeDecryptAll(rows)
 }
 
+// Messaggi con allegato media dei DM (groupId assente), per popolare la cartella
+// /allegati del Drive. `mediaType` è in chiaro (non cifrato at-rest) → filtriamo
+// prima e decifriamo solo i record rilevanti. I gruppi (in chiaro NIP-96) sono
+// esclusi qui: sono la Fase 2.
+export async function getMediaMessages(): Promise<DecryptedMessage[]> {
+  const rows = await db.messages
+    .filter((m) => m.mediaType != null && m.mediaUrl != null && m.groupId == null)
+    .toArray()
+  return _maybeDecryptAll(rows)
+}
+
 export async function searchMessages(query: string): Promise<DecryptedMessage[]> {
   const q = query.toLowerCase().trim()
   if (!q) return []

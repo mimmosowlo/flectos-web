@@ -1,6 +1,8 @@
 import { create } from 'zustand'
 import { useUpgradeStore } from './upgradeStore'
 import { useAuthStore } from './authStore'
+import { useSettingsStore } from './settingsStore'
+import { indexChatAttachments, purgeExpiredAttachments } from '../lib/drive/attachments'
 import {
   loadManifest, putManifest, uploadFileBlob, deleteFileBlob, driveServer, MAX_FILE_BYTES,
   type ManifestLoad,
@@ -11,7 +13,7 @@ import { recoverManifest } from '../lib/drive/recovery'
 import { fetchDrivePointer } from '../lib/drive/pointer'
 import {
   emptyManifest, addEntry, removeEntry, renameEntry, moveEntry, normFolder, referencedChunkShas,
-  renameFolder as renameFolderOp, folderEntries, addShare, removeShare,
+  renameFolder as renameFolderOp, folderEntries, addShare, removeShare, ATTACHMENTS_FOLDER,
   type DriveManifest, type DriveEntry,
 } from '../lib/drive/manifest'
 
@@ -55,6 +57,7 @@ interface DriveState {
   undoable: DriveEntry[] | null // eliminati di recente, ripristinabili
   undoDelete: () => Promise<void>
   flushPendingGc: () => void // esegue subito la GC differita (es. su chiusura tab)
+  resyncAttachments: () => Promise<void> // re-indicizza allegati e applica la retention (es. dopo un cambio del limite)
   // Manifest non caricato per un errore (puntatore/blob): la UI va in sola lettura
   // per non sovrascrivere il puntatore ai file reali con un manifest vuoto.
   loadError: 'unreachable' | 'invalid' | null
@@ -87,6 +90,26 @@ export const useDriveStore = create<DriveState>((set, get) => {
     gcTimer = setTimeout(flushGc, UNDO_MS)
   }
 
+  // Indicizza i nuovi allegati chat in /allegati e applica la retention (scadenza).
+  // Best-effort: se il salvataggio fallisce non blocca l'apertura del Drive. Salva
+  // il manifest una sola volta, solo se qualcosa è cambiato.
+  async function syncAttachments() {
+    const cur = get().manifest
+    if (!cur || get().loadError) return
+    const retention = useSettingsStore.getState().attachmentRetentionDays
+    let next = await indexChatAttachments(cur).catch(() => cur)
+    next = await purgeExpiredAttachments(next, retention).catch(() => next)
+    if (next === cur) return
+    const old = get().manifestSha
+    try {
+      const sha = await putManifest(next)
+      set({ manifest: next, manifestSha: sha })
+      if (old && old !== sha) void deleteFileBlob(old)
+    } catch (e) {
+      console.warn('[drive] sync allegati: salvataggio manifest fallito', e)
+    }
+  }
+
   return {
   manifest: null,
   manifestSha: null,
@@ -102,6 +125,8 @@ export const useDriveStore = create<DriveState>((set, get) => {
     const r = await loadManifest().catch((): ManifestLoad => ({ ok: false, reason: 'invalid' }))
     if (r.ok) {
       set({ manifest: r.manifest, manifestSha: r.sha, loaded: true, loading: false, loadError: null })
+      // Popola /allegati con i media delle chat ed elimina gli allegati scaduti.
+      await syncAttachments()
     } else if (r.reason === 'unreachable' || r.reason === 'invalid') {
       // Puntatore presente ma manifest non leggibile: NON mostrare "vuoto" (rischio
       // di sovrascriverlo). Sola lettura finché non si risolve.
@@ -109,6 +134,9 @@ export const useDriveStore = create<DriveState>((set, get) => {
     } else {
       // no-pointer / no-key: drive nuovo o vuoto (normale).
       set({ manifest: emptyManifest(), manifestSha: null, loaded: true, loading: false, loadError: null })
+      // Anche senza Drive preesistente, popola /allegati dai media delle chat
+      // (best-effort: con no-key il putManifest fallisce e viene ignorato).
+      await syncAttachments()
     }
   },
 
@@ -263,6 +291,8 @@ export const useDriveStore = create<DriveState>((set, get) => {
   },
 
   renameFolder: async (path, newName) => {
+    // /allegati è una cartella speciale gestita dal sistema: non si rinomina.
+    if (normFolder(path) === ATTACHMENTS_FOLDER) return
     const cur = get().manifest ?? emptyManifest()
     const next = renameFolderOp(cur, path, newName)
     if (next === cur) return
@@ -276,6 +306,8 @@ export const useDriveStore = create<DriveState>((set, get) => {
   },
 
   deleteFolder: async (path) => {
+    // /allegati non si elimina come cartella (i singoli allegati sì, o scadono).
+    if (normFolder(path) === ATTACHMENTS_FOLDER) return
     const cur = get().manifest ?? emptyManifest()
     const p = normFolder(path)
     await get().removeMany(folderEntries(cur, p))
@@ -298,6 +330,8 @@ export const useDriveStore = create<DriveState>((set, get) => {
   },
 
   flushPendingGc: () => flushGc(),
+
+  resyncAttachments: () => syncAttachments(),
 
   recoverDrive: async () => {
     const { publicKey, loginMethod } = useAuthStore.getState()
