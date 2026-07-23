@@ -7,6 +7,7 @@
 // Gate: l'endpoint ammette solo pubkey in ADMIN_PUBKEYS (403 altrimenti).
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { copyText } from '../../lib/clipboard'
 import { useNavigate } from 'react-router-dom'
 import { nip19 } from 'nostr-tools'
 import { useAuthStore } from '../../store/authStore'
@@ -84,9 +85,10 @@ function OwnerCell({ pubkey }: { pubkey: string }) {
         onClick={async () => {
           if (!npub) return
           try {
-            await navigator.clipboard?.writeText(npub)
-            setCopied(true)
-            setTimeout(() => setCopied(false), 1500)
+            if (await copyText(npub)) {
+              setCopied(true)
+              setTimeout(() => setCopied(false), 1500)
+            }
           } catch {
             /* clipboard non disponibile */
           }

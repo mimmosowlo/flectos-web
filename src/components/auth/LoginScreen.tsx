@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { copyText } from '../../lib/clipboard'
 import { useAuthStore } from '../../store/authStore'
 import {
   generateKeyPair,
@@ -104,7 +105,7 @@ function BackupScreen({ publicKey, privateKey, onConfirm, onBack }: BackupScreen
   }
 
   const handleCopy = async () => {
-    await navigator.clipboard.writeText(nsec)
+    if (!(await copyText(nsec))) return
     setCopied(true)
     setTimeout(() => setCopied(false), 2000)
   }
@@ -306,23 +307,10 @@ export function LoginScreen() {
     }
   }
 
-  // Copia robusta: clipboard API con fallback execCommand (iOS/WebView dove
-  // navigator.clipboard può fallire silenziosamente) + feedback visivo.
+  // Copia robusta (clipboard API con fallback execCommand) via helper condiviso.
   const copyNip46Uri = async () => {
     if (!nip46Uri) return
-    try {
-      await navigator.clipboard.writeText(nip46Uri)
-    } catch {
-      const ta = document.createElement('textarea')
-      ta.value = nip46Uri
-      ta.style.position = 'fixed'
-      ta.style.opacity = '0'
-      document.body.appendChild(ta)
-      ta.focus()
-      ta.select()
-      try { document.execCommand('copy') } catch { /* fallback non disponibile */ }
-      document.body.removeChild(ta)
-    }
+    if (!(await copyText(nip46Uri))) return
     setCopiedUri(true)
     setTimeout(() => setCopiedUri(false), 2000)
   }

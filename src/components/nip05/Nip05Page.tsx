@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { copyText } from '../../lib/clipboard'
 import { useNavigate } from 'react-router-dom'
 import QRCode from 'qrcode'
 import { useAuthStore } from '../../store/authStore'
@@ -482,9 +483,10 @@ export function Nip05Page({ variant = 'page', onClose }: { variant?: Nip05Varian
             <button
               onClick={async () => {
                 try {
-                  await navigator.clipboard?.writeText(bolt11)
-                  setInvoiceCopied(true)
-                  setTimeout(() => setInvoiceCopied(false), 2000)
+                  if (await copyText(bolt11)) {
+                    setInvoiceCopied(true)
+                    setTimeout(() => setInvoiceCopied(false), 2000)
+                  }
                 } catch {
                   /* clipboard non disponibile */
                 }

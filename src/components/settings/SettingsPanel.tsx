@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { copyText } from '../../lib/clipboard'
 import { Modal } from '../ui/Modal'
 import { Icon } from '../ui/Icon'
 import { RelayManager } from './RelayManager'
@@ -92,7 +93,7 @@ function Nip46LogPanel() {
     const text = [...nip46Logs].reverse()
       .map(l => `${new Date(l.ts * 1000).toLocaleTimeString()} [${l.level}] ${l.text}`)
       .join('\n')
-    await navigator.clipboard.writeText(text)
+    if (!(await copyText(text))) return
     setCopied(true)
     setTimeout(() => setCopied(false), 2000)
   }

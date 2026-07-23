@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type DragEvent } from 'react'
+import { copyText } from '../../lib/clipboard'
 import { useNavigate } from 'react-router-dom'
 import { nip19 } from 'nostr-tools'
 import { Icon } from '../ui/Icon'
@@ -769,7 +770,7 @@ export function DrivePage() {
                     <div className="flex items-center gap-2 bg-gray-50 dark:bg-amoled-elevated rounded-xl p-2">
                       <input readOnly value={shareUrl} onFocus={(e) => e.target.select()} className="flex-1 bg-transparent text-xs font-mono text-gray-700 dark:text-gray-300 outline-none truncate" />
                       <button
-                        onClick={async () => { try { await navigator.clipboard?.writeText(shareUrl); setShareCopied(true); setTimeout(() => setShareCopied(false), 2000) } catch { /* no clipboard */ } }}
+                        onClick={async () => { if (await copyText(shareUrl)) { setShareCopied(true); setTimeout(() => setShareCopied(false), 2000) } }}
                         className={`shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 ${shareCopied ? 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300' : 'bg-primary/10 dark:bg-purple-500/10 text-primary dark:text-purple-300 hover:brightness-110'}`}
                       >
                         <Icon name={shareCopied ? 'check' : 'copy'} className="w-4 h-4" /> {shareCopied ? 'Copiato' : 'Copia'}
