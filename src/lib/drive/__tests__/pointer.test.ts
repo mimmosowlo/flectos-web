@@ -24,4 +24,31 @@ describe('drive pointer', () => {
     expect(t.tags).toEqual([['d', DRIVE_POINTER_D]])
     expect(DRIVE_POINTER_D).toBe('flectos/drive')
   })
+
+  // prev = rete di rollback autonomo (L2): deve fare roundtrip e restare opzionale.
+  describe('prev (rollback)', () => {
+    const B = 'b'.repeat(64)
+    const withPrev = { ...sample, prev: { sha256: B, server: 'https://old.example/blossom' } }
+
+    it('roundtrip con prev', () => {
+      expect(parseDrivePointer(serializeDrivePointer(withPrev))).toEqual(withPrev)
+    })
+    it('prev sha lowercased', () => {
+      const p = parseDrivePointer(serializeDrivePointer({ ...sample, prev: { sha256: B.toUpperCase(), server: 'https://x' } }))
+      expect(p?.prev?.sha256).toBe(B)
+    })
+    it('puntatore legacy senza prev resta valido (prev undefined)', () => {
+      const p = parseDrivePointer(serializeDrivePointer(sample))
+      expect(p).not.toBeNull()
+      expect(p?.prev).toBeUndefined()
+    })
+    it('prev malformato viene ignorato, il base resta valido', () => {
+      const p = parseDrivePointer(JSON.stringify({ ...sample, prev: { sha256: 'nothex', server: 'https://x' } }))
+      expect(p).toEqual(sample) // base ok, prev scartato
+    })
+    it('prev senza server viene ignorato', () => {
+      const p = parseDrivePointer(JSON.stringify({ ...sample, prev: { sha256: B } }))
+      expect(p?.prev).toBeUndefined()
+    })
+  })
 })

@@ -12,13 +12,33 @@ export const DRIVE_POINTER_KIND = 30078
 export const DRIVE_POINTER_D = 'flectos/drive'
 const HEX64 = /^[0-9a-f]{64}$/i
 
+/** Riferimento a un blob manifest (corrente o precedente). */
+export interface ManifestRef {
+  sha256: string
+  server: string
+}
+
 export interface DrivePointer {
   sha256: string // hash del blob manifest corrente
   server: string // base URL del server Blossom
+  // Manifest IMMEDIATAMENTE precedente: rete di sicurezza per il rollback autonomo
+  // se il corrente risulta illeggibile/corrotto (vedi loadManifest). Opzionale:
+  // i puntatori legacy non ce l'hanno → il rollback semplicemente non scatta.
+  prev?: ManifestRef
 }
 
 export function serializeDrivePointer(p: DrivePointer): string {
-  return JSON.stringify({ sha256: p.sha256.toLowerCase(), server: p.server })
+  const o: Record<string, unknown> = { sha256: p.sha256.toLowerCase(), server: p.server }
+  if (p.prev) o.prev = { sha256: p.prev.sha256.toLowerCase(), server: p.prev.server }
+  return JSON.stringify(o)
+}
+
+function parseRef(x: unknown): ManifestRef | null {
+  if (!x || typeof x !== 'object') return null
+  const r = x as Record<string, unknown>
+  if (typeof r.sha256 !== 'string' || !HEX64.test(r.sha256)) return null
+  if (typeof r.server !== 'string' || !r.server) return null
+  return { sha256: r.sha256.toLowerCase(), server: r.server }
 }
 
 export function parseDrivePointer(json: string): DrivePointer | null {
@@ -28,11 +48,10 @@ export function parseDrivePointer(json: string): DrivePointer | null {
   } catch {
     return null
   }
-  if (!o || typeof o !== 'object') return null
-  const p = o as Record<string, unknown>
-  if (typeof p.sha256 !== 'string' || !HEX64.test(p.sha256)) return null
-  if (typeof p.server !== 'string' || !p.server) return null
-  return { sha256: p.sha256.toLowerCase(), server: p.server }
+  const base = parseRef(o)
+  if (!base) return null
+  const prev = parseRef((o as Record<string, unknown>).prev)
+  return prev ? { ...base, prev } : base
 }
 
 export function buildDrivePointerTemplate(encryptedContent: string, createdAt: number): EventTemplate {
@@ -53,18 +72,40 @@ export async function publishDrivePointer(pubkey: string, pointer: DrivePointer,
   }
 }
 
-export async function fetchDrivePointer(pubkey: string, loginMethod: LoginMethod): Promise<DrivePointer | null> {
+// Esito del fetch del puntatore. Distinguere 'absent' da 'unreadable' è CRITICO
+// (L4 anti-clobber): 'absent' = Drive mai creato → si può partire da vuoto;
+// 'unreadable' = puntatore c'è ma non si decifra/parsa → NON trattare come vuoto,
+// altrimenti un upload successivo sovrascriverebbe il puntatore reale (perdita dati).
+export type PointerFetch =
+  | { status: 'ok'; pointer: DrivePointer }
+  | { status: 'absent' } // nessun evento puntatore sui relay
+  | { status: 'unreadable' } // evento presente ma content non decifrabile/parsabile
+  | { status: 'offline' } // nessun relay / relay non raggiungibili
+
+export async function fetchDrivePointerEx(pubkey: string, loginMethod: LoginMethod): Promise<PointerFetch> {
   const relays = useRelayStore.getState().relays
-  if (relays.length === 0) return null
+  if (relays.length === 0) return { status: 'offline' }
   const pool = new SimplePool()
+  let ev
   try {
-    const ev = await pool.get(relays, { kinds: [DRIVE_POINTER_KIND], authors: [pubkey], '#d': [DRIVE_POINTER_D] })
-    if (!ev || !ev.content) return null
-    if (ev.content.includes('?iv=')) return null // NIP-04 legacy
-    return parseDrivePointer(await decryptSelf(ev.content, pubkey, loginMethod))
+    ev = await pool.get(relays, { kinds: [DRIVE_POINTER_KIND], authors: [pubkey], '#d': [DRIVE_POINTER_D] })
   } catch {
-    return null
+    return { status: 'offline' }
   } finally {
     pool.close(relays)
   }
+  if (!ev || !ev.content) return { status: 'absent' }
+  if (ev.content.includes('?iv=')) return { status: 'unreadable' } // NIP-04 legacy
+  try {
+    const p = parseDrivePointer(await decryptSelf(ev.content, pubkey, loginMethod))
+    return p ? { status: 'ok', pointer: p } : { status: 'unreadable' }
+  } catch {
+    return { status: 'unreadable' } // decifratura fallita: puntatore presente ma non nostro/rotto
+  }
+}
+
+/** Compat: puntatore o null (usato da recovery/reset che non distinguono il motivo). */
+export async function fetchDrivePointer(pubkey: string, loginMethod: LoginMethod): Promise<DrivePointer | null> {
+  const r = await fetchDrivePointerEx(pubkey, loginMethod)
+  return r.status === 'ok' ? r.pointer : null
 }

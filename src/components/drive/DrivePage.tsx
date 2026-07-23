@@ -192,7 +192,7 @@ export function DrivePage() {
   }
 
   async function doReset() {
-    if (!confirm('Ripristinare il Drive? L’indice attuale (non leggibile con questo accesso) verrà sostituito da un Drive vuoto. I file già presenti non saranno più elencati. Procedere?')) return
+    if (!confirm('Ripristinare il Drive? L’indice attuale (non leggibile con questo accesso) verrà sostituito da un Drive vuoto. I file caricati a mano non saranno più elencati, ma la cartella “allegati” si ricostruisce da sola dalle chat. Procedere?')) return
     setRecovering(true)
     try {
       await resetDrive()
@@ -466,14 +466,14 @@ export function DrivePage() {
             <p className="text-xs text-gray-500 dark:text-gray-400">
               {loadError === 'unreachable'
                 ? 'Il manifest cifrato non è raggiungibile sul server in questo momento.'
-                : 'Il manifest cifrato non è leggibile con l’accesso attuale (spesso: hai cambiato metodo di login).'}
+                : 'Il manifest cifrato non è leggibile con l’accesso attuale (spesso: hai cambiato metodo di login). Ho già tentato il recupero automatico (rollback al manifest precedente + vecchie chiavi/escrow) senza riuscirci.'}
               {' '}Per sicurezza il Drive è in <b>sola lettura</b>: non carico né modifico nulla, così i tuoi file esistenti non rischiano di essere sovrascritti.
             </p>
             {recoverNote && <p className="text-xs text-amber-600 dark:text-amber-400">{recoverNote}</p>}
             <div className="flex flex-col gap-2 pt-1">
               {loadError === 'invalid' && (
                 <button onClick={doRecover} disabled={recovering} className="px-4 py-2 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium inline-flex items-center justify-center gap-2 disabled:opacity-60">
-                  <Icon name="key" className="w-4 h-4" /> {recovering ? 'Attendere…' : 'Recupera Drive'}
+                  <Icon name="key" className="w-4 h-4" /> {recovering ? 'Attendere…' : 'Riprova recupero'}
                 </button>
               )}
               <button onClick={() => void load()} disabled={recovering} className="px-4 py-2 rounded-xl border border-gray-200 dark:border-amoled-border text-sm font-medium text-gray-700 dark:text-gray-300 inline-flex items-center justify-center gap-2 disabled:opacity-60">

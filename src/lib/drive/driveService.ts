@@ -18,7 +18,7 @@ import { decryptMediaToObjectUrl } from '../media/mediaCrypto'
 import {
   encryptManifest, decryptManifest, validateManifest, type DriveManifest, type DriveEntry, type DriveChunk,
 } from './manifest'
-import { publishDrivePointer, fetchDrivePointer } from './pointer'
+import { publishDrivePointer, fetchDrivePointerEx, type ManifestRef } from './pointer'
 
 // Cap per file INTERO. Il file viene spezzato in chunk (< cap per-blob del server),
 // così si supera il limite body di Cloudflare e la memoria resta limitata a un chunk.
@@ -45,25 +45,53 @@ export function driveAvailable(): boolean {
 // "irraggiungibile/non valido" NON deve essere trattato come "vuoto", altrimenti un
 // upload successivo sovrascriverebbe il puntatore ai file reali (perdita dati).
 export type ManifestLoad =
-  | { ok: true; manifest: DriveManifest; sha: string }
+  | { ok: true; manifest: DriveManifest; sha: string; prevSha?: string; rolledBack?: boolean }
   | { ok: false; reason: 'no-key' | 'no-pointer' | 'unreachable' | 'invalid' }
+
+// Scarica+decifra+valida un singolo blob manifest. Separa 'unreachable' (blob
+// assente/rete) da 'invalid' (decifratura o validazione fallite).
+async function tryLoadBlob(ref: ManifestRef, key: CryptoKey): Promise<
+  { ok: true; manifest: DriveManifest } | { ok: false; reason: 'unreachable' | 'invalid' }
+> {
+  let res: Response
+  try {
+    res = await fetch(`${ref.server.replace(/\/+$/, '')}/${ref.sha256}`)
+  } catch {
+    return { ok: false, reason: 'unreachable' }
+  }
+  if (!res.ok) return { ok: false, reason: 'unreachable' }
+  try {
+    const m = validateManifest(await decryptManifest(new Uint8Array(await res.arrayBuffer()), key))
+    return m ? { ok: true, manifest: m } : { ok: false, reason: 'invalid' }
+  } catch {
+    return { ok: false, reason: 'invalid' }
+  }
+}
 
 export async function loadManifest(): Promise<ManifestLoad> {
   const { publicKey, loginMethod } = useAuthStore.getState()
   const key = getDbKey()
   if (!publicKey || !key) return { ok: false, reason: 'no-key' }
-  const ptr = await fetchDrivePointer(publicKey, loginMethod)
-  if (!ptr) { console.warn('[drive] manifest: puntatore non trovato sui relay'); return { ok: false, reason: 'no-pointer' } }
-  const res = await fetch(`${ptr.server.replace(/\/+$/, '')}/${ptr.sha256}`)
-  if (!res.ok) { console.warn(`[drive] manifest: blob non raggiungibile (${res.status}) ${ptr.server}/${ptr.sha256}`); return { ok: false, reason: 'unreachable' } }
-  try {
-    const m = validateManifest(await decryptManifest(new Uint8Array(await res.arrayBuffer()), key))
-    if (!m) { console.warn('[drive] manifest: decifratura/validazione fallita'); return { ok: false, reason: 'invalid' } }
-    return { ok: true, manifest: m, sha: ptr.sha256 }
-  } catch (e) {
-    console.warn('[drive] manifest: errore di decifratura', e)
-    return { ok: false, reason: 'invalid' }
+  const pf = await fetchDrivePointerEx(publicKey, loginMethod)
+  if (pf.status === 'absent') { console.warn('[drive] manifest: nessun puntatore (drive nuovo)'); return { ok: false, reason: 'no-pointer' } }
+  if (pf.status === 'offline') { console.warn('[drive] manifest: relay non raggiungibili'); return { ok: false, reason: 'unreachable' } }
+  // L4: puntatore presente ma illeggibile → NON è un drive vuoto (rischio clobber): read-only.
+  if (pf.status === 'unreadable') { console.warn('[drive] manifest: puntatore presente ma non decifrabile/valido'); return { ok: false, reason: 'invalid' } }
+
+  const ptr = pf.pointer
+  const cur = await tryLoadBlob({ sha256: ptr.sha256, server: ptr.server }, key)
+  if (cur.ok) return { ok: true, manifest: cur.manifest, sha: ptr.sha256, prevSha: ptr.prev?.sha256 }
+
+  // L2: manifest corrente illeggibile → prova il precedente (rollback autonomo).
+  if (ptr.prev) {
+    const prev = await tryLoadBlob(ptr.prev, key)
+    if (prev.ok) {
+      console.warn('[drive] manifest corrente illeggibile: rollback automatico al precedente')
+      return { ok: true, manifest: prev.manifest, sha: ptr.prev.sha256, rolledBack: true }
+    }
   }
+  console.warn(`[drive] manifest non caricabile (${cur.reason})`)
+  return { ok: false, reason: cur.reason }
 }
 
 /** Compat: manifest o null (per usi che non hanno bisogno del motivo, es. usage). */
@@ -72,17 +100,40 @@ export async function fetchManifest(): Promise<{ manifest: DriveManifest; sha: s
   return r.ok ? { manifest: r.manifest, sha: r.sha } : null
 }
 
-/** Cifra+carica il manifest e pubblica il puntatore. Ritorna il nuovo sha. */
-export async function putManifest(m: DriveManifest): Promise<string> {
+// Rilegge dal server il blob appena caricato e lo decifra/valida: garanzia
+// read-after-write. Se fallisce, il chiamante NON deve pubblicare il puntatore.
+async function verifyManifestReadable(server: string, sha: string, key: CryptoKey): Promise<void> {
+  const res = await fetch(`${server.replace(/\/+$/, '')}/${sha}`)
+  if (!res.ok) throw new Error(`verifica manifest: blob non rileggibile (${res.status})`)
+  const m = validateManifest(await decryptManifest(new Uint8Array(await res.arrayBuffer()), key))
+  if (!m) throw new Error('verifica manifest: decifratura/validazione fallita dopo l’upload')
+}
+
+/**
+ * Cifra+carica il manifest, VERIFICA che sia rileggibile (L1: read-after-write) e
+ * solo allora pubblica il puntatore (con `prev` = manifest precedente, per il
+ * rollback autonomo). Ritorna il nuovo sha. Se la verifica fallisce lancia PRIMA
+ * di toccare il puntatore → il Drive resta sul manifest precedente (mai brick).
+ */
+export async function putManifest(m: DriveManifest, prev?: ManifestRef): Promise<string> {
   const { publicKey, loginMethod } = useAuthStore.getState()
   const key = getDbKey()
   if (!publicKey || !key) throw new Error('Drive non disponibile: chiave assente.')
+  const server = driveServer()
   const bytes = await encryptManifest(m, key)
   const sha = bytesToHex(sha256(bytes))
   const file = new File([bytes as BlobPart], 'drive-manifest', { type: MANIFEST_TYPE })
-  await uploadBlobBlossom(file, driveServer(), loginMethod)
-  await publishDrivePointer(publicKey, { sha256: sha, server: driveServer() }, loginMethod)
+  await uploadBlobBlossom(file, server, loginMethod)
+  await verifyManifestReadable(server, sha, key) // L1
+  await publishDrivePointer(publicKey, { sha256: sha, server, prev }, loginMethod)
   return sha
+}
+
+/** Ripubblica SOLO il puntatore (nessun upload): usato dal self-heal del rollback. */
+export async function repointManifest(ref: ManifestRef, prev?: ManifestRef): Promise<void> {
+  const { publicKey, loginMethod } = useAuthStore.getState()
+  if (!publicKey) throw new Error('Non autenticato.')
+  await publishDrivePointer(publicKey, { sha256: ref.sha256, server: ref.server, prev }, loginMethod)
 }
 
 // --- file (chunked) ---------------------------------------------------------
