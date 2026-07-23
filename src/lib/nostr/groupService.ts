@@ -1,4 +1,5 @@
 import type { Event, EventTemplate } from 'nostr-tools'
+import { randomUUID } from '../uuid'
 import { createGiftWrapsAny } from './nip17'
 import { generateGroupKey, encryptGroupMessage, signEventTemplate } from './nip17Group'
 import {
@@ -20,7 +21,7 @@ export async function createGroup(params: {
   nostrClient: NostrClient | null
 }): Promise<{ group: Group; groupKey: GroupKey | null }> {
   const { name, picture, memberPubkeys, groupType, access, publicKey, loginMethod, nostrClient } = params
-  const groupId = crypto.randomUUID()
+  const groupId = randomUUID()
   const now = Math.floor(Date.now() / 1000)
   const allMemberPubkeys = [...memberPubkeys, publicKey]
 
