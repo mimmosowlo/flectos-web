@@ -4,7 +4,7 @@ import { useAuthStore } from './authStore'
 import { useSettingsStore } from './settingsStore'
 import { indexChatAttachments, purgeExpiredAttachments } from '../lib/drive/attachments'
 import {
-  loadManifest, putManifest, uploadFileBlob, deleteFileBlob, driveServer, MAX_FILE_BYTES,
+  loadManifest, putManifest, repointManifest, uploadFileBlob, deleteFileBlob, driveServer, MAX_FILE_BYTES,
   type ManifestLoad,
 } from '../lib/drive/driveService'
 import { createShareLink, revokeShare as revokeShareBlob } from '../lib/drive/share'
@@ -37,6 +37,9 @@ export interface UploadProgress {
 interface DriveState {
   manifest: DriveManifest | null
   manifestSha: string | null
+  // Sha del manifest IMMEDIATAMENTE precedente: tenuto vivo come rete di rollback
+  // (viene messo in pointer.prev). Il "bisnonno" (2 generazioni fa) è GC'd al commit.
+  manifestPrevSha: string | null
   loaded: boolean
   loading: boolean
   folder: string
@@ -90,6 +93,21 @@ export const useDriveStore = create<DriveState>((set, get) => {
     gcTimer = setTimeout(flushGc, UNDO_MS)
   }
 
+  // Salvataggio centralizzato del manifest. Pubblica con `prev` = manifest corrente
+  // (rete per il rollback autonomo), aggiorna lo stato e fa la GC del "bisnonno" (il
+  // manifest di 2 generazioni fa, non più referenziato né da current né da prev).
+  // putManifest VERIFICA il blob prima di puntarci (L1): se lancia, lo stato NON
+  // cambia e il Drive resta sul manifest precedente valido → mai brick.
+  async function commitManifest(next: DriveManifest): Promise<string> {
+    const prevSha = get().manifestSha
+    const grandparent = get().manifestPrevSha
+    const prevRef = prevSha ? { sha256: prevSha, server: driveServer() } : undefined
+    const sha = await putManifest(next, prevRef)
+    set({ manifest: next, manifestSha: sha, manifestPrevSha: prevSha })
+    if (grandparent && grandparent !== sha && grandparent !== prevSha) void deleteFileBlob(grandparent)
+    return sha
+  }
+
   // Indicizza i nuovi allegati chat in /allegati e applica la retention (scadenza).
   // Best-effort: se il salvataggio fallisce non blocca l'apertura del Drive. Salva
   // il manifest una sola volta, solo se qualcosa è cambiato.
@@ -100,11 +118,8 @@ export const useDriveStore = create<DriveState>((set, get) => {
     let next = await indexChatAttachments(cur).catch(() => cur)
     next = await purgeExpiredAttachments(next, retention).catch(() => next)
     if (next === cur) return
-    const old = get().manifestSha
     try {
-      const sha = await putManifest(next)
-      set({ manifest: next, manifestSha: sha })
-      if (old && old !== sha) void deleteFileBlob(old)
+      await commitManifest(next)
     } catch (e) {
       console.warn('[drive] sync allegati: salvataggio manifest fallito', e)
     }
@@ -113,6 +128,7 @@ export const useDriveStore = create<DriveState>((set, get) => {
   return {
   manifest: null,
   manifestSha: null,
+  manifestPrevSha: null,
   loaded: false,
   loading: false,
   folder: '/',
@@ -124,16 +140,31 @@ export const useDriveStore = create<DriveState>((set, get) => {
     set({ loading: true })
     const r = await loadManifest().catch((): ManifestLoad => ({ ok: false, reason: 'invalid' }))
     if (r.ok) {
-      set({ manifest: r.manifest, manifestSha: r.sha, loaded: true, loading: false, loadError: null })
+      set({ manifest: r.manifest, manifestSha: r.sha, manifestPrevSha: r.prevSha ?? null, loaded: true, loading: false, loadError: null })
+      // L2 self-heal: il manifest corrente era illeggibile e siamo tornati al
+      // precedente → rendilo il puntatore corrente (scarta il rotto).
+      if (r.rolledBack) {
+        await repointManifest({ sha256: r.sha, server: driveServer() }).catch(() => {})
+        set({ manifestPrevSha: null })
+      }
       // Popola /allegati con i media delle chat ed elimina gli allegati scaduti.
       await syncAttachments()
-    } else if (r.reason === 'unreachable' || r.reason === 'invalid') {
-      // Puntatore presente ma manifest non leggibile: NON mostrare "vuoto" (rischio
-      // di sovrascriverlo). Sola lettura finché non si risolve.
-      set({ manifest: null, manifestSha: null, loaded: true, loading: false, loadError: r.reason })
+    } else if (r.reason === 'invalid') {
+      // L3: manifest illeggibile → prova l'auto-recovery (vecchie DB-key + escrow)
+      // PRIMA di andare read-only. Copre il mismatch di chiave tra login diversi.
+      const rec = await get().recoverDrive().catch(() => 'error' as const)
+      if (rec === 'recovered') {
+        set({ loaded: true, loading: false, loadError: null })
+        await syncAttachments()
+      } else {
+        set({ manifest: null, manifestSha: null, loaded: true, loading: false, loadError: 'invalid' })
+      }
+    } else if (r.reason === 'unreachable') {
+      // Blob/relay non raggiungibili (spesso transitorio): sola lettura, non toccare.
+      set({ manifest: null, manifestSha: null, loaded: true, loading: false, loadError: 'unreachable' })
     } else {
       // no-pointer / no-key: drive nuovo o vuoto (normale).
-      set({ manifest: emptyManifest(), manifestSha: null, loaded: true, loading: false, loadError: null })
+      set({ manifest: emptyManifest(), manifestSha: null, manifestPrevSha: null, loaded: true, loading: false, loadError: null })
       // Anche senza Drive preesistente, popola /allegati dai media delle chat
       // (best-effort: con no-key il putManifest fallisce e viene ignorato).
       await syncAttachments()
@@ -193,11 +224,8 @@ export const useDriveStore = create<DriveState>((set, get) => {
     set({ progress: null })
 
     if (out.uploaded > 0) {
-      const old = get().manifestSha
       try {
-        const sha = await putManifest(manifest)
-        set({ manifest, manifestSha: sha })
-        if (old && old !== sha) void deleteFileBlob(old)
+        await commitManifest(manifest)
       } catch (e) {
         out.failed += out.uploaded
         out.uploaded = 0
@@ -211,28 +239,19 @@ export const useDriveStore = create<DriveState>((set, get) => {
   remove: async (entry) => {
     const cur = get().manifest ?? emptyManifest()
     const next = removeEntry(cur, entry.id)
-    const old = get().manifestSha
-    const sha = await putManifest(next)
-    set({ manifest: next, manifestSha: sha })
-    if (old && old !== sha) void deleteFileBlob(old)
+    await commitManifest(next)
     // GC dei chunk differita (finestra di undo); parte solo se non referenziati.
     scheduleChunkGc([entry])
   },
 
   rename: async (entry, name) => {
     const next = renameEntry(get().manifest ?? emptyManifest(), entry.id, name)
-    const old = get().manifestSha
-    const sha = await putManifest(next)
-    set({ manifest: next, manifestSha: sha })
-    if (old && old !== sha) void deleteFileBlob(old)
+    await commitManifest(next)
   },
 
   move: async (entry, folder) => {
     const next = moveEntry(get().manifest ?? emptyManifest(), entry.id, folder)
-    const old = get().manifestSha
-    const sha = await putManifest(next)
-    set({ manifest: next, manifestSha: sha })
-    if (old && old !== sha) void deleteFileBlob(old)
+    await commitManifest(next)
   },
 
   share: async (entry) => {
@@ -241,10 +260,7 @@ export const useDriveStore = create<DriveState>((set, get) => {
     const next = addShare(get().manifest ?? emptyManifest(), {
       sha, entryId: entry.id, name: entry.name, server, createdAt: Math.floor(Date.now() / 1000),
     })
-    const old = get().manifestSha
-    const nsha = await putManifest(next)
-    set({ manifest: next, manifestSha: nsha })
-    if (old && old !== nsha) void deleteFileBlob(old)
+    await commitManifest(next)
     return url
   },
 
@@ -262,10 +278,7 @@ export const useDriveStore = create<DriveState>((set, get) => {
     const ref = cur.shares.find((s) => s.sha === sha)
     if (ref) await revokeShareBlob(ref.sha, ref.server)
     const next = removeShare(cur, sha)
-    const old = get().manifestSha
-    const nsha = await putManifest(next)
-    set({ manifest: next, manifestSha: nsha })
-    if (old && old !== nsha) void deleteFileBlob(old)
+    await commitManifest(next)
   },
 
   // Azioni bulk: applicano più operazioni al manifest e salvano UNA volta sola.
@@ -273,10 +286,7 @@ export const useDriveStore = create<DriveState>((set, get) => {
     if (entries.length === 0) return
     let next = get().manifest ?? emptyManifest()
     for (const e of entries) next = removeEntry(next, e.id)
-    const old = get().manifestSha
-    const sha = await putManifest(next)
-    set({ manifest: next, manifestSha: sha })
-    if (old && old !== sha) void deleteFileBlob(old)
+    await commitManifest(next)
     scheduleChunkGc(entries)
   },
 
@@ -284,10 +294,7 @@ export const useDriveStore = create<DriveState>((set, get) => {
     if (entries.length === 0) return
     let next = get().manifest ?? emptyManifest()
     for (const e of entries) next = moveEntry(next, e.id, folder)
-    const old = get().manifestSha
-    const sha = await putManifest(next)
-    set({ manifest: next, manifestSha: sha })
-    if (old && old !== sha) void deleteFileBlob(old)
+    await commitManifest(next)
   },
 
   renameFolder: async (path, newName) => {
@@ -296,10 +303,7 @@ export const useDriveStore = create<DriveState>((set, get) => {
     const cur = get().manifest ?? emptyManifest()
     const next = renameFolderOp(cur, path, newName)
     if (next === cur) return
-    const old = get().manifestSha
-    const sha = await putManifest(next)
-    set({ manifest: next, manifestSha: sha })
-    if (old && old !== sha) void deleteFileBlob(old)
+    await commitManifest(next)
     // Se siamo dentro la cartella rinominata (o una sua sotto), torna alla root.
     const from = normFolder(path)
     if (get().folder === from || get().folder.startsWith(from + '/')) set({ folder: '/' })
@@ -323,10 +327,7 @@ export const useDriveStore = create<DriveState>((set, get) => {
     set({ undoable: null })
     let next = get().manifest ?? emptyManifest()
     for (const e of u) next = addEntry(next, e)
-    const old = get().manifestSha
-    const sha = await putManifest(next)
-    set({ manifest: next, manifestSha: sha })
-    if (old && old !== sha) void deleteFileBlob(old)
+    await commitManifest(next)
   },
 
   flushPendingGc: () => flushGc(),
@@ -341,8 +342,9 @@ export const useDriveStore = create<DriveState>((set, get) => {
       const m = await recoverManifest(publicKey, loginMethod)
       if (!m) return 'no-key'
       // Ri-cifra e ri-pubblica con la DB-key ATTUALE (migrazione al login corrente).
+      // Puntatore pulito, senza prev (il vecchio blob era illeggibile).
       const sha = await putManifest(m)
-      set({ manifest: m, manifestSha: sha, loadError: null })
+      set({ manifest: m, manifestSha: sha, manifestPrevSha: null, loadError: null })
       return 'recovered'
     } catch {
       return 'error'
@@ -359,7 +361,7 @@ export const useDriveStore = create<DriveState>((set, get) => {
     }
     const empty = emptyManifest()
     const sha = await putManifest(empty)
-    set({ manifest: empty, manifestSha: sha, folder: '/', loadError: null })
+    set({ manifest: empty, manifestSha: sha, manifestPrevSha: null, folder: '/', loadError: null })
     if (oldSha && oldSha !== sha) void deleteFileBlob(oldSha)
   },
   }
