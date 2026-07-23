@@ -1077,7 +1077,18 @@ export function ChatLayout() {
   }
 
   return (
-    <div className="flex h-[100dvh] overflow-hidden bg-gray-50 dark:bg-amoled-bg dark:text-gray-100">
+    <div
+      className="flex h-[100dvh] overflow-hidden bg-gray-50 dark:bg-amoled-bg dark:text-gray-100"
+      // Safe-area iOS (PWA standalone, status bar translucida): senza questo la
+      // sidebar e le header finiscono SOTTO orologio/batteria e i bottoni in cima
+      // non si riescono a toccare. Il bottom è gestito dai singoli componenti
+      // (MessageInput, FAB) per non raddoppiare l'inset.
+      style={{
+        paddingTop: 'env(safe-area-inset-top)',
+        paddingLeft: 'env(safe-area-inset-left)',
+        paddingRight: 'env(safe-area-inset-right)',
+      }}
+    >
 
       {needsPrivateKey && <RestoreKeyBanner />}
 
