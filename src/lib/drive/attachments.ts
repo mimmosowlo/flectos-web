@@ -9,6 +9,7 @@
 // isAttachmentExpired). Spostare fuori da /allegati = permanente.
 
 import type { DecryptedMessage } from '../../types/nostr'
+import { randomUUID } from '../uuid'
 import { getMediaMessages } from '../db/database'
 import { deleteBlobBlossom } from '../nostr/blossom'
 import { useAuthStore } from '../../store/authStore'
@@ -77,7 +78,7 @@ export function entryFromMessage(msg: DecryptedMessage): DriveEntry | null {
     ? { server: serverFromUrl(msg.mediaUrl), sha256: msg.mediaHash!, key: msg.mediaKey!, nonce: msg.mediaNonce!, size: 0, url: msg.mediaUrl }
     : { server: serverFromUrl(msg.mediaUrl), sha256: '', size: 0, url: msg.mediaUrl }
   return {
-    id: crypto.randomUUID(),
+    id: randomUUID(),
     name: attachmentName(msg),
     folder: ATTACHMENTS_FOLDER,
     size: 0, // dimensione originale non trasmessa nei messaggi; ignota

@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { randomUUID } from '../lib/uuid'
 import { useUpgradeStore } from './upgradeStore'
 import { useAuthStore } from './authStore'
 import { useSettingsStore } from './settingsStore'
@@ -191,7 +192,7 @@ export const useDriveStore = create<DriveState>((set, get) => {
           set({ progress: { name: file.name, done, total, index: i + 1, count: files.length } }),
         )
         const entry: DriveEntry = {
-          id: crypto.randomUUID(),
+          id: randomUUID(),
           name: d.name,
           folder,
           size: d.size,

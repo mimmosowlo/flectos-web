@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { randomUUID } from '../../lib/uuid'
 import { useGroupStore } from '../../store/groupStore'
 import { resolveDisplayName } from '../../lib/displayName'
 import { useAuthStore } from '../../store/authStore'
@@ -248,7 +249,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
         // buildAndPublishGroupEvent firma soltanto (la publish è separata, sotto).
         const event = await buildAndPublishGroupEvent(content, groupId, key.keyHex, loginMethod, key.keyVersion, expiration)
         const msg: DecryptedMessage = {
-          id: event.id ?? crypto.randomUUID(),
+          id: event.id ?? randomUUID(),
           conversationId: groupId,
           groupId,
           senderPubkey: publicKey,
@@ -328,7 +329,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
         const envelope = encodeGroupFileContent(mediaUrl, meta)
         const event = await buildAndPublishGroupEvent(envelope, groupId, key.keyHex, loginMethod, key.keyVersion, expiration)
         const msg: DecryptedMessage = {
-          id: event.id ?? crypto.randomUUID(), conversationId: groupId, groupId,
+          id: event.id ?? randomUUID(), conversationId: groupId, groupId,
           senderPubkey: publicKey, content: '', ...mediaFields, createdAt: now, isOwn: true, expiresAt: expiration
         }
         await saveMessage(msg)
