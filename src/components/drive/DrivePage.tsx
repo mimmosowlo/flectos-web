@@ -304,7 +304,15 @@ export function DrivePage() {
   }
 
   return (
-    <div className="flex flex-col h-[100dvh] bg-gray-50 dark:bg-amoled-bg dark:text-gray-100">
+    <div
+      className="flex flex-col h-[100dvh] bg-gray-50 dark:bg-amoled-bg dark:text-gray-100"
+      // Safe-area iOS (vedi ChatLayout): tiene header e azioni sotto lo status bar.
+      style={{
+        paddingTop: 'env(safe-area-inset-top)',
+        paddingLeft: 'env(safe-area-inset-left)',
+        paddingRight: 'env(safe-area-inset-right)',
+      }}
+    >
       {/* header */}
       <div className="flex items-center gap-2 px-4 h-14 border-b border-gray-200 dark:border-amoled-border shrink-0">
         <button onClick={() => navigate('/')} aria-label="Torna alle chat" className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-amoled-elevated">
@@ -549,7 +557,7 @@ export function DrivePage() {
                 >
                   <Icon name="check" className="w-3.5 h-3.5" />
                 </button>
-                <button onClick={() => doShare(f)} aria-label="Condividi" className="absolute top-1.5 right-1.5 w-6 h-6 rounded-md bg-white/80 dark:bg-black/50 text-gray-500 dark:text-gray-300 flex items-center justify-center opacity-0 group-hover:opacity-100">
+                <button onClick={() => doShare(f)} aria-label="Condividi" className="absolute top-1.5 right-1.5 w-7 h-7 rounded-md bg-white/80 dark:bg-black/50 text-gray-500 dark:text-gray-300 flex items-center justify-center opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100">
                   <Icon name="link" className="w-3.5 h-3.5" />
                 </button>
               </div>
@@ -584,10 +592,10 @@ export function DrivePage() {
                   {/* /allegati è una cartella di sistema: non si rinomina né elimina. */}
                   {!isAtt && (
                     <>
-                      <button onClick={() => doRenameFolder(path, sf)} aria-label="Rinomina cartella" className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-400 opacity-0 group-hover:opacity-100 hover:bg-gray-200 dark:hover:bg-amoled-muted hover:text-gray-700 dark:hover:text-gray-300">
+                      <button onClick={() => doRenameFolder(path, sf)} aria-label="Rinomina cartella" className="w-9 h-9 sm:w-8 sm:h-8 rounded-lg flex items-center justify-center text-gray-400 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100 hover:bg-gray-200 dark:hover:bg-amoled-muted hover:text-gray-700 dark:hover:text-gray-300">
                         <Icon name="edit" className="w-4 h-4" />
                       </button>
-                      <button onClick={() => doDeleteFolder(path, sf)} aria-label="Elimina cartella" className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-400 opacity-0 group-hover:opacity-100 hover:bg-red-500/10 hover:text-red-500">
+                      <button onClick={() => doDeleteFolder(path, sf)} aria-label="Elimina cartella" className="w-9 h-9 sm:w-8 sm:h-8 rounded-lg flex items-center justify-center text-gray-400 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100 hover:bg-red-500/10 hover:text-red-500">
                         <Icon name="trash" className="w-4 h-4" />
                       </button>
                     </>

@@ -355,11 +355,15 @@ export function LoginScreen() {
     // wrapper i contenuti alti (pannello QR nostrconnect) venivano tagliati e
     // non scrollabili su iOS. overflow-y-auto + min-h-full centra i contenuti
     // corti e fa scrollare quelli alti.
-    <div className="hero-glow h-full overflow-y-auto relative">
+    <div
+      className="hero-glow h-full overflow-y-auto relative"
+      // Safe-area iOS (PWA): non far scorrere il contenuto sotto lo status bar.
+      style={{ paddingTop: 'env(safe-area-inset-top)', paddingLeft: 'env(safe-area-inset-left)', paddingRight: 'env(safe-area-inset-right)' }}
+    >
       <OrbitBackdrop />
 
-      {/* Toggle tema — accessibile pre-login */}
-      <div className="absolute top-4 right-4 z-10">
+      {/* Toggle tema — accessibile pre-login. top include l'inset per non finire sotto il notch. */}
+      <div className="absolute right-4 z-10" style={{ top: 'calc(1rem + env(safe-area-inset-top))' }}>
         <ThemeToggle />
       </div>
 
