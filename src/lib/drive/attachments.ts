@@ -37,12 +37,21 @@ const LABEL: Record<NonNullable<DecryptedMessage['mediaType']>, string> = {
   image: 'Immagine', video: 'Video', audio: 'Audio', file: 'File',
 }
 
+// MIME di ripiego quando il messaggio non lo trasmette (allegati di gruppo in chiaro).
+const MIME_BY_TYPE: Record<NonNullable<DecryptedMessage['mediaType']>, string> = {
+  image: 'image/jpeg', video: 'video/mp4', audio: 'audio/mpeg', file: 'application/octet-stream',
+}
+
+/** MIME del messaggio, con ripiego sul tipo media. */
+function mimeOf(msg: DecryptedMessage): string {
+  return msg.mediaMime || MIME_BY_TYPE[msg.mediaType ?? 'file'] || 'application/octet-stream'
+}
+
 /** Nome sintetico per l'entry: "Immagine 2026-06-12.jpg". */
 function attachmentName(msg: DecryptedMessage): string {
-  const mime = msg.mediaMime || msg.mediaType || 'application/octet-stream'
   const date = new Date(msg.createdAt * 1000).toISOString().slice(0, 10)
   const label = LABEL[msg.mediaType ?? 'file'] ?? 'File'
-  return `${label} ${date}.${extFor(mime)}`
+  return `${label} ${date}.${extFor(mimeOf(msg))}`
 }
 
 /** Host Blossom da un URL di blob content-addressed (<server>/<sha>). */
@@ -52,30 +61,33 @@ function serverFromUrl(url: string): string {
 }
 
 /**
- * Entry Drive per un messaggio con allegato E2EE, o null se non ha i dati per
- * essere ricostruito (manca chiave/nonce/hash/url → non è un media E2EE indicizzabile).
+ * Entry Drive per un messaggio con allegato, o null se non ha nemmeno l'URL.
+ * Due casi:
+ *  - E2EE (DM e gruppi attuali): chiave+nonce+hash presenti → blob su Blossom,
+ *    download via mediaCrypto con verifica integrità, delete Blossom possibile.
+ *  - In chiaro (gruppi legacy): solo l'URL → download diretto, nessuna chiave,
+ *    badge "non cifrato"; alla scadenza si toglie dal Drive (blob pubblico non
+ *    cancellabile in modo affidabile).
  */
 export function entryFromMessage(msg: DecryptedMessage): DriveEntry | null {
-  if (!msg.mediaUrl || !msg.mediaHash || !msg.mediaKey || !msg.mediaNonce) return null
-  const mime = msg.mediaMime || 'application/octet-stream'
+  if (!msg.mediaUrl) return null
+  const mime = mimeOf(msg)
+  const encrypted = !!(msg.mediaHash && msg.mediaKey && msg.mediaNonce)
+  const chat = encrypted
+    ? { server: serverFromUrl(msg.mediaUrl), sha256: msg.mediaHash!, key: msg.mediaKey!, nonce: msg.mediaNonce!, size: 0, url: msg.mediaUrl }
+    : { server: serverFromUrl(msg.mediaUrl), sha256: '', size: 0, url: msg.mediaUrl }
   return {
     id: crypto.randomUUID(),
     name: attachmentName(msg),
     folder: ATTACHMENTS_FOLDER,
-    size: 0, // dimensione originale non trasmessa nei DM; ignota
+    size: 0, // dimensione originale non trasmessa nei messaggi; ignota
     mime,
     createdAt: msg.createdAt, // decorrenza scadenza = data del messaggio
     key: '', // le entry chat non usano la chiave per-file del Drive: la chiave è in `chat`
     chunks: [],
     origin: 'chat',
     msgId: msg.id,
-    chat: {
-      server: serverFromUrl(msg.mediaUrl),
-      sha256: msg.mediaHash,
-      key: msg.mediaKey,
-      nonce: msg.mediaNonce,
-      size: 0,
-    },
+    chat,
   }
 }
 

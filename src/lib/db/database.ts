@@ -275,13 +275,13 @@ export async function getMessagesByConversation(
   return _maybeDecryptAll(rows)
 }
 
-// Messaggi con allegato media dei DM (groupId assente), per popolare la cartella
-// /allegati del Drive. `mediaType` è in chiaro (non cifrato at-rest) → filtriamo
-// prima e decifriamo solo i record rilevanti. I gruppi (in chiaro NIP-96) sono
-// esclusi qui: sono la Fase 2.
+// Messaggi con allegato media (DM + gruppi), per popolare la cartella /allegati
+// del Drive. `mediaType` è in chiaro (non cifrato at-rest) → filtriamo prima e
+// decifriamo solo i record rilevanti. I media di gruppo E2EE hanno chiave/nonce
+// come i DM; i messaggi di gruppo storici possono essere in chiaro (nessuna chiave).
 export async function getMediaMessages(): Promise<DecryptedMessage[]> {
   const rows = await db.messages
-    .filter((m) => m.mediaType != null && m.mediaUrl != null && m.groupId == null)
+    .filter((m) => m.mediaType != null && m.mediaUrl != null)
     .toArray()
   return _maybeDecryptAll(rows)
 }

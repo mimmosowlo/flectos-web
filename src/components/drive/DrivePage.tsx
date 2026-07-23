@@ -529,6 +529,9 @@ export function DrivePage() {
                 </button>
                 <div className="p-2 min-w-0">
                   <p className="text-xs text-gray-800 dark:text-gray-200 truncate">{f.name}</p>
+                  {f.origin === 'chat' && f.chat && !f.chat.key && (
+                    <p className="text-[10px] text-red-600 dark:text-red-400">non cifrato</p>
+                  )}
                   {(() => {
                     const d = attachmentDaysLeft(f, attachmentRetentionDays)
                     if (d != null) return (
@@ -620,6 +623,9 @@ export function DrivePage() {
                   <p className="text-[11px] text-gray-400 dark:text-gray-600 truncate flex items-center gap-1.5">
                     {f.size > 0 && <span>{fmtBytes(f.size)}</span>}
                     {searching && f.folder !== '/' && <span>· {f.folder}</span>}
+                    {f.origin === 'chat' && f.chat && !f.chat.key && (
+                      <span className="px-1.5 py-0.5 rounded-full whitespace-nowrap bg-red-500/15 text-red-600 dark:text-red-400">non cifrato</span>
+                    )}
                     {(() => {
                       const d = attachmentDaysLeft(f, attachmentRetentionDays)
                       if (d == null) return null
