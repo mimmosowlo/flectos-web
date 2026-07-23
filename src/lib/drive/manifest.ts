@@ -24,10 +24,11 @@ export const ATTACHMENTS_FOLDER = '/allegati'
  */
 export interface ChatBlobRef {
   server: string // host Blossom dove vive il blob (server di chi ha caricato)
-  sha256: string // hash del ciphertext (== mediaHash, tag "x")
-  key?: string // AES-GCM key hex (mediaKey); assente = blob in chiaro
+  sha256: string // hash del ciphertext (== mediaHash, tag "x"). '' per il plaintext senza hash
+  key?: string // AES-GCM key hex (mediaKey); assente = blob IN CHIARO (gruppi legacy)
   nonce?: string // AES-GCM nonce hex (mediaNonce)
   size: number // byte del ciphertext, per quota/UI
+  url?: string // URL completo del blob (autoritativo per il download; usato per il plaintext NIP-96)
 }
 
 export interface DriveEntry {
@@ -301,6 +302,7 @@ function normalizeChatRef(raw: unknown): ChatBlobRef | null {
   const ref: ChatBlobRef = { server: c.server, sha256: c.sha256, size: typeof c.size === 'number' ? c.size : 0 }
   if (typeof c.key === 'string') ref.key = c.key
   if (typeof c.nonce === 'string') ref.nonce = c.nonce
+  if (typeof c.url === 'string') ref.url = c.url
   return ref
 }
 

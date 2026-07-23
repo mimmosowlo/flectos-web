@@ -206,11 +206,14 @@ export async function streamChunks(
 async function downloadChatEntry(entry: DriveEntry): Promise<Blob> {
   const c = entry.chat
   if (!c) throw new Error('entry senza riferimento chat')
-  const url = `${c.server.replace(/\/+$/, '')}/${c.sha256}`
+  // `url` è autoritativo (plaintext NIP-96); per le entry E2EE storiche senza url
+  // si ricostruisce dall'indirizzo content-addressed su Blossom.
+  const url = c.url || `${c.server.replace(/\/+$/, '')}/${c.sha256}`
   if (c.key && c.nonce) {
     const obj = await decryptMediaToObjectUrl(url, c.key, c.nonce, c.sha256, entry.mime)
     return (await fetch(obj)).blob()
   }
+  // Allegato in chiaro (gruppi legacy): download diretto, nessuna decifratura.
   const res = await fetch(url)
   if (!res.ok) throw new Error('download fallito')
   return res.blob()
