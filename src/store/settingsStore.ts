@@ -13,6 +13,11 @@ export const DEFAULT_BLOSSOM_SERVER =
 // Cambiabile in Impostazioni (self-host). Vuoto = inbox non usato.
 export const DEFAULT_INBOX_HOST = 'wss://inbox.flectos.com'
 
+// Retention degli allegati chat nel Drive (cartella /allegati): dopo N giorni dal
+// messaggio l'allegato viene eliminato (dal Drive e, best-effort, da Blossom).
+// 0 = "Mai" (nessuna scadenza). I file caricati direttamente nel Drive non scadono.
+export const DEFAULT_ATTACHMENT_RETENTION_DAYS = 360
+
 interface SettingsState {
   showExternalAvatars: boolean
   showConversationPreview: boolean
@@ -35,6 +40,8 @@ interface SettingsState {
   // che richiede un'op col signer all'avvio (possibile popup NIP-07 / round-trip
   // bunker NIP-46). Spegnere fa il downgrade dei dati in chiaro. Vedi lib/nostr/remoteDbKey.
   encryptAtRestRemote: boolean
+  // Giorni di conservazione degli allegati chat in /allegati. 0 = mai (persistito).
+  attachmentRetentionDays: number
   setShowExternalAvatars: (v: boolean) => void
   setShowConversationPreview: (v: boolean) => void
   setUploadServer: (url: string) => void
@@ -47,6 +54,7 @@ interface SettingsState {
   setSyncBlocks: (v: boolean) => void
   setSyncContacts: (v: boolean) => void
   setEncryptAtRestRemote: (v: boolean) => void
+  setAttachmentRetentionDays: (days: number) => void
 }
 
 export const useSettingsStore = create<SettingsState>()(
@@ -61,6 +69,7 @@ export const useSettingsStore = create<SettingsState>()(
       syncBlocks: false,
       syncContacts: false,
       encryptAtRestRemote: true,
+      attachmentRetentionDays: DEFAULT_ATTACHMENT_RETENTION_DAYS,
       setShowExternalAvatars: (showExternalAvatars) => set({ showExternalAvatars }),
       setShowConversationPreview: (showConversationPreview) => set({ showConversationPreview }),
       setUploadServer: (uploadServer) => set({ uploadServer }),
@@ -73,6 +82,9 @@ export const useSettingsStore = create<SettingsState>()(
       setSyncBlocks: (syncBlocks) => set({ syncBlocks }),
       setSyncContacts: (syncContacts) => set({ syncContacts }),
       setEncryptAtRestRemote: (encryptAtRestRemote) => set({ encryptAtRestRemote }),
+      // Clamp: interi >= 0. 0 = mai; NaN/negativi ricadono sul default.
+      setAttachmentRetentionDays: (days) =>
+        set({ attachmentRetentionDays: Number.isFinite(days) && days >= 0 ? Math.floor(days) : DEFAULT_ATTACHMENT_RETENTION_DAYS }),
     }),
     { name: 'nostr-settings' }
   )

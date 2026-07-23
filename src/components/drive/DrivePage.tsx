@@ -10,8 +10,15 @@ import { useContactsStore } from '../../store/contactsStore'
 import { useNicknameStore } from '../../store/nicknameStore'
 import { resolveDisplayName, shortNpub } from '../../lib/displayName'
 import { driveAvailable, downloadFileBlob, streamFileToWritable } from '../../lib/drive/driveService'
-import { listFolder, searchFiles, normFolder, allFolders, type DriveEntry } from '../../lib/drive/manifest'
+import { listFolder, searchFiles, normFolder, allFolders, ATTACHMENTS_FOLDER, type DriveEntry } from '../../lib/drive/manifest'
 import { useUpgradeStore } from '../../store/upgradeStore'
+import { useSettingsStore } from '../../store/settingsStore'
+
+// Giorni residui prima della scadenza di un allegato chat (null = "Mai"/permanente).
+function attachmentDaysLeft(entry: DriveEntry, retentionDays: number): number | null {
+  if (entry.origin !== 'chat' || entry.folder !== ATTACHMENTS_FOLDER || retentionDays <= 0) return null
+  return Math.ceil((entry.createdAt + retentionDays * 86400 - Date.now() / 1000) / 86400)
+}
 
 const EMPTY_CONTACTS: string[] = [] // riferimento stabile per il fallback del selettore
 // Oltre questa soglia, se il browser non ha lo streaming su disco (File System
@@ -36,6 +43,7 @@ export function DrivePage() {
   const contactsMap = useContactsStore((s) => s.contacts)
   const contacts = (ownerPubkey && contactsMap[ownerPubkey]) || EMPTY_CONTACTS
   const getNickname = useNicknameStore((s) => s.getNickname)
+  const attachmentRetentionDays = useSettingsStore((s) => s.attachmentRetentionDays)
   const [available] = useState(driveAvailable())
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState<string | null>(null)
@@ -122,6 +130,13 @@ export function DrivePage() {
   function doRename(entry: DriveEntry) {
     const name = prompt('Nuovo nome', entry.name)?.trim()
     if (name && name !== entry.name) void rename(entry, name)
+  }
+
+  // "Conserva nel Drive": sposta l'allegato fuori da /allegati → diventa permanente
+  // (la scadenza dipende dalla cartella). Lo mettiamo nella root.
+  function doKeep(entry: DriveEntry) {
+    void move(entry, '/')
+    setNote(`“${entry.name}” conservato nel Drive: non scadrà più.`)
   }
 
   function doRenameFolder(path: string, name: string) {
@@ -481,6 +496,7 @@ export function DrivePage() {
           <div className="max-w-4xl mx-auto grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
             {view.subfolders.map((sf) => {
               const path = normFolder(`${folder === '/' ? '' : folder}/${sf}`)
+              const isAtt = path === ATTACHMENTS_FOLDER
               return (
                 <button
                   key={sf}
@@ -490,7 +506,9 @@ export function DrivePage() {
                   onDrop={(e) => onFolderDrop(e, path)}
                   className={`flex flex-col items-center justify-center gap-2 p-3 rounded-xl border aspect-square ${dropFolder === path ? 'border-primary bg-primary/10 dark:bg-purple-500/20' : 'border-gray-100 dark:border-amoled-border hover:bg-gray-50 dark:hover:bg-amoled-elevated'}`}
                 >
-                  <span className="w-12 h-12 rounded-xl bg-primary/10 dark:bg-purple-500/10 text-primary dark:text-purple-300 flex items-center justify-center text-lg font-bold">/</span>
+                  <span className="w-12 h-12 rounded-xl bg-primary/10 dark:bg-purple-500/10 text-primary dark:text-purple-300 flex items-center justify-center text-lg font-bold">
+                    {isAtt ? <Icon name="clip" className="w-6 h-6" /> : '/'}
+                  </span>
                   <span className="text-xs text-gray-700 dark:text-gray-300 truncate w-full text-center">{sf}</span>
                 </button>
               )
@@ -511,7 +529,15 @@ export function DrivePage() {
                 </button>
                 <div className="p-2 min-w-0">
                   <p className="text-xs text-gray-800 dark:text-gray-200 truncate">{f.name}</p>
-                  <p className="text-[10px] text-gray-400 dark:text-gray-600">{fmtBytes(f.size)}</p>
+                  {(() => {
+                    const d = attachmentDaysLeft(f, attachmentRetentionDays)
+                    if (d != null) return (
+                      <p className={`text-[10px] ${d <= 30 ? 'text-amber-600 dark:text-amber-400' : 'text-gray-400 dark:text-gray-600'}`}>
+                        {d <= 0 ? 'In scadenza' : `Scade tra ${d} gg`}
+                      </p>
+                    )
+                    return <p className="text-[10px] text-gray-400 dark:text-gray-600">{fmtBytes(f.size)}</p>
+                  })()}
                 </div>
                 <button
                   onClick={() => toggleSel(f.id)}
@@ -530,6 +556,7 @@ export function DrivePage() {
           <div className="max-w-2xl mx-auto divide-y divide-gray-100 dark:divide-amoled-border">
             {view.subfolders.map((sf) => {
               const path = normFolder(`${folder === '/' ? '' : folder}/${sf}`)
+              const isAtt = path === ATTACHMENTS_FOLDER
               return (
                 <div
                   key={sf}
@@ -539,15 +566,29 @@ export function DrivePage() {
                   className={`flex items-center gap-3 py-2.5 rounded-lg px-2 group ${dropFolder === path ? 'bg-primary/10 dark:bg-purple-500/20 ring-1 ring-primary/40' : 'hover:bg-gray-100 dark:hover:bg-amoled-elevated'}`}
                 >
                   <button onClick={() => setFolder(path)} className="flex items-center gap-3 flex-1 min-w-0 text-left">
-                    <span className="w-8 h-8 rounded-lg bg-primary/10 dark:bg-purple-500/10 text-primary dark:text-purple-300 flex items-center justify-center text-xs font-bold shrink-0">/</span>
-                    <span className="flex-1 text-sm text-gray-800 dark:text-gray-200 truncate">{sf}</span>
+                    <span className="w-8 h-8 rounded-lg bg-primary/10 dark:bg-purple-500/10 text-primary dark:text-purple-300 flex items-center justify-center text-xs font-bold shrink-0">
+                      {isAtt ? <Icon name="clip" className="w-4 h-4" /> : '/'}
+                    </span>
+                    <span className="flex-1 min-w-0">
+                      <span className="block text-sm text-gray-800 dark:text-gray-200 truncate">{sf}</span>
+                      {isAtt && (
+                        <span className="block text-[11px] text-gray-400 dark:text-gray-600 truncate">
+                          {attachmentRetentionDays > 0 ? `Eliminati dopo ${attachmentRetentionDays} giorni` : 'Nessuna scadenza'}
+                        </span>
+                      )}
+                    </span>
                   </button>
-                  <button onClick={() => doRenameFolder(path, sf)} aria-label="Rinomina cartella" className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-400 opacity-0 group-hover:opacity-100 hover:bg-gray-200 dark:hover:bg-amoled-muted hover:text-gray-700 dark:hover:text-gray-300">
-                    <Icon name="edit" className="w-4 h-4" />
-                  </button>
-                  <button onClick={() => doDeleteFolder(path, sf)} aria-label="Elimina cartella" className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-400 opacity-0 group-hover:opacity-100 hover:bg-red-500/10 hover:text-red-500">
-                    <Icon name="trash" className="w-4 h-4" />
-                  </button>
+                  {/* /allegati è una cartella di sistema: non si rinomina né elimina. */}
+                  {!isAtt && (
+                    <>
+                      <button onClick={() => doRenameFolder(path, sf)} aria-label="Rinomina cartella" className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-400 opacity-0 group-hover:opacity-100 hover:bg-gray-200 dark:hover:bg-amoled-muted hover:text-gray-700 dark:hover:text-gray-300">
+                        <Icon name="edit" className="w-4 h-4" />
+                      </button>
+                      <button onClick={() => doDeleteFolder(path, sf)} aria-label="Elimina cartella" className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-400 opacity-0 group-hover:opacity-100 hover:bg-red-500/10 hover:text-red-500">
+                        <Icon name="trash" className="w-4 h-4" />
+                      </button>
+                    </>
+                  )}
                   <Icon name="chevronDown" className="w-4 h-4 -rotate-90 text-gray-300 dark:text-gray-600 shrink-0" />
                 </div>
               )
@@ -576,8 +617,18 @@ export function DrivePage() {
                   title={isPreviewable(f.mime) ? 'Anteprima' : 'Scarica'}
                 >
                   <p className="text-sm text-gray-800 dark:text-gray-200 truncate">{f.name}</p>
-                  <p className="text-[11px] text-gray-400 dark:text-gray-600 truncate">
-                    {fmtBytes(f.size)}{searching && f.folder !== '/' ? ` · ${f.folder}` : ''}
+                  <p className="text-[11px] text-gray-400 dark:text-gray-600 truncate flex items-center gap-1.5">
+                    {f.size > 0 && <span>{fmtBytes(f.size)}</span>}
+                    {searching && f.folder !== '/' && <span>· {f.folder}</span>}
+                    {(() => {
+                      const d = attachmentDaysLeft(f, attachmentRetentionDays)
+                      if (d == null) return null
+                      return (
+                        <span className={`px-1.5 py-0.5 rounded-full whitespace-nowrap ${d <= 30 ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400' : 'bg-gray-500/10 text-gray-500 dark:text-gray-400'}`}>
+                          {d <= 0 ? 'In scadenza' : `Scade tra ${d} gg`}
+                        </span>
+                      )
+                    })()}
                   </p>
                 </button>
                 {/* Azioni: inline su desktop, in un menu "…" su mobile (riga meno affollata) */}
@@ -585,6 +636,11 @@ export function DrivePage() {
                   {isPreviewable(f.mime) && (
                     <button onClick={() => doPreview(f)} aria-label="Anteprima" className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-400 hover:bg-gray-100 dark:hover:bg-amoled-elevated hover:text-gray-700 dark:hover:text-gray-300">
                       <Icon name="eye" className="w-4 h-4" />
+                    </button>
+                  )}
+                  {f.origin === 'chat' && f.folder === ATTACHMENTS_FOLDER && (
+                    <button onClick={() => doKeep(f)} aria-label="Conserva nel Drive" title="Conserva nel Drive (non scadrà)" className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-400 hover:bg-primary/10 hover:text-primary dark:hover:text-purple-300">
+                      <Icon name="star" className="w-4 h-4" />
                     </button>
                   )}
                   <button onClick={() => doShare(f)} aria-label="Condividi" className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-400 hover:bg-gray-100 dark:hover:bg-amoled-elevated hover:text-gray-700 dark:hover:text-gray-300">
@@ -613,6 +669,11 @@ export function DrivePage() {
                       {isPreviewable(f.mime) && (
                         <button onClick={() => { setRowMenu(null); doPreview(f) }} className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-left text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-amoled-bg">
                           <Icon name="eye" className="w-4 h-4 text-gray-400" /> Anteprima
+                        </button>
+                      )}
+                      {f.origin === 'chat' && f.folder === ATTACHMENTS_FOLDER && (
+                        <button onClick={() => { setRowMenu(null); doKeep(f) }} className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-left text-primary dark:text-purple-300 hover:bg-primary/10">
+                          <Icon name="star" className="w-4 h-4" /> Conserva nel Drive
                         </button>
                       )}
                       <button onClick={() => { setRowMenu(null); doShare(f) }} className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-left text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-amoled-bg">

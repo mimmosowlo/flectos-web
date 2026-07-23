@@ -14,6 +14,7 @@ import { useAuthStore } from '../../store/authStore'
 import { useSettingsStore } from '../../store/settingsStore'
 import { uploadBlobBlossom, deleteBlobBlossom } from '../nostr/blossom'
 import { encryptBytes, decryptBytes, generateFileKey, exportKeyB64, importKeyB64 } from '../crypto/blobCrypto'
+import { decryptMediaToObjectUrl } from '../media/mediaCrypto'
 import {
   encryptManifest, decryptManifest, validateManifest, type DriveManifest, type DriveEntry, type DriveChunk,
 } from './manifest'
@@ -197,13 +198,45 @@ export async function streamChunks(
   }
 }
 
-/** Scarica e decifra un file del Drive (usa il server corrente e la chiave della entry). */
+/**
+ * Scarica e decifra un allegato chat (blob singolo su Blossom, formato mediaCrypto).
+ * Con chiave+nonce verifica l'integrità (SHA-256 == chat.sha256) e decifra; senza
+ * (blob in chiaro, gruppi legacy) scarica direttamente.
+ */
+async function downloadChatEntry(entry: DriveEntry): Promise<Blob> {
+  const c = entry.chat
+  if (!c) throw new Error('entry senza riferimento chat')
+  const url = `${c.server.replace(/\/+$/, '')}/${c.sha256}`
+  if (c.key && c.nonce) {
+    const obj = await decryptMediaToObjectUrl(url, c.key, c.nonce, c.sha256, entry.mime)
+    return (await fetch(obj)).blob()
+  }
+  const res = await fetch(url)
+  if (!res.ok) throw new Error('download fallito')
+  return res.blob()
+}
+
+/** Scarica e decifra un file del Drive (chunk) o un allegato chat (blob singolo). */
 export function downloadFileBlob(entry: DriveEntry, onProgress?: (done: number, total: number) => void): Promise<Blob> {
+  if (entry.chat) { onProgress?.(1, 1); return downloadChatEntry(entry) }
   return downloadChunks(entry.chunks, entry.key, entry.mime, driveServer(), onProgress)
 }
 
 /** Streaming su disco di un file del Drive (File System Access API). Adatto a decine di GB. */
-export function streamFileToWritable(entry: DriveEntry, writable: ChunkSink, onProgress?: (done: number, total: number) => void): Promise<void> {
+export async function streamFileToWritable(entry: DriveEntry, writable: ChunkSink, onProgress?: (done: number, total: number) => void): Promise<void> {
+  // Allegato chat = blob singolo (piccolo): niente streaming a chunk, scrivi e chiudi.
+  if (entry.chat) {
+    const blob = await downloadChatEntry(entry)
+    const writer = writable.getWriter()
+    onProgress?.(0, 1)
+    try {
+      await writer.write(new Uint8Array(await blob.arrayBuffer()))
+      onProgress?.(1, 1)
+    } finally {
+      await writer.close()
+    }
+    return
+  }
   return streamChunks(entry.chunks, entry.key, driveServer(), writable, onProgress)
 }
 
