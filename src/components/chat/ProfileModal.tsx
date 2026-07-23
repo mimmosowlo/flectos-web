@@ -6,6 +6,7 @@ import { Icon } from '../ui/Icon'
 import { useProfile } from '../../hooks/useProfile'
 import { getProfileMeta, type ProfileMeta } from '../../lib/nostr/profilePublish'
 import { resolveDisplayName } from '../../lib/displayName'
+import { copyText } from '../../lib/clipboard'
 import { useAuthStore } from '../../store/authStore'
 import { useNicknameStore } from '../../store/nicknameStore'
 import { useContactsStore } from '../../store/contactsStore'
@@ -51,11 +52,11 @@ export function ProfileModal({ pubkey, nostrClient, onClose }: Props) {
   const lud16 = meta?.lud16?.trim()
   const websiteOk = website && /^https:\/\//i.test(website)
 
-  const copyNpub = () => {
-    navigator.clipboard.writeText(npub).then(() => {
+  const copyNpub = async () => {
+    if (await copyText(npub)) {
       setCopied(true)
       setTimeout(() => setCopied(false), 1500)
-    }).catch(() => {})
+    }
   }
 
   const openChat = () => {

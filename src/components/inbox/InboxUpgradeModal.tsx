@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { copyText } from '../../lib/clipboard'
 import QRCode from 'qrcode'
 import { Modal } from '../ui/Modal'
 import { Icon } from '../ui/Icon'
@@ -120,7 +121,7 @@ export function InboxUpgradeModal({ onClose, onActivated }: { onClose: () => voi
               </a>
             )}
             <button
-              onClick={async () => { try { await navigator.clipboard?.writeText(bolt11); setCopied(true); setTimeout(() => setCopied(false), 2000) } catch { /* no clipboard */ } }}
+              onClick={async () => { if (await copyText(bolt11)) { setCopied(true); setTimeout(() => setCopied(false), 2000) } }}
               className={`w-full py-2 rounded-xl text-xs font-mono break-all transition-colors ${copied ? 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300' : 'bg-gray-100 dark:bg-amoled-elevated text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-amoled-muted'}`}
             >
               {copied ? <span className="font-sans font-medium inline-flex items-center gap-1.5"><Icon name="check" className="w-4 h-4" /> Invoice copiata</span> : <>{bolt11.slice(0, 28)}… (copia)</>}

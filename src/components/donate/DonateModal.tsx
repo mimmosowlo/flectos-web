@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { copyText } from '../../lib/clipboard'
 import { Modal } from '../ui/Modal'
 import { Icon } from '../ui/Icon'
 import { useThemeStore } from '../../store/themeStore'
@@ -72,7 +73,7 @@ export function DonateModal({ onClose }: { onClose: () => void }) {
   )
 
   const copy = async (text: string, which: Exclude<Copied, null>) => {
-    await navigator.clipboard.writeText(text)
+    if (!(await copyText(text))) return
     setCopied(which)
     setTimeout(() => setCopied(null), 2000)
   }

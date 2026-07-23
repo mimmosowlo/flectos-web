@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { copyText } from '../../lib/clipboard'
 import { format } from 'date-fns'
 import { it } from 'date-fns/locale'
 import type { DecryptedMessage } from '../../types/nostr'
@@ -140,7 +141,7 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
   }
 
   const handleCopy = () => {
-    navigator.clipboard.writeText(content)
+    void copyText(content)
     setMenuPos(null)
   }
 

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { copyText } from '../../lib/clipboard'
 import { Icon } from '../ui/Icon'
 import { InboxUpgradeModal } from '../inbox/InboxUpgradeModal'
 import { useAuthStore } from '../../store/authStore'
@@ -85,7 +86,7 @@ export function InboxSection() {
                 className="flex-1 min-w-0 bg-transparent text-xs font-mono text-gray-700 dark:text-gray-300 outline-none truncate"
               />
               <button
-                onClick={async () => { try { await navigator.clipboard?.writeText(inboxRelayUrl(publicKey)); setCopied(true); setTimeout(() => setCopied(false), 2000) } catch { /* no clipboard */ } }}
+                onClick={async () => { if (await copyText(inboxRelayUrl(publicKey))) { setCopied(true); setTimeout(() => setCopied(false), 2000) } }}
                 className={`shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 ${copied ? 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300' : 'bg-primary/10 dark:bg-purple-500/10 text-primary dark:text-purple-300 hover:brightness-110'}`}
               >
                 <Icon name={copied ? 'check' : 'copy'} className="w-4 h-4" /> {copied ? 'Copiato' : 'Copia'}

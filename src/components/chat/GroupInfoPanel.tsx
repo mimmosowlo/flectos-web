@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { copyText } from '../../lib/clipboard'
 import { Modal } from '../ui/Modal'
 import { Icon } from '../ui/Icon'
 import { useGroupStore } from '../../store/groupStore'
@@ -88,9 +89,9 @@ export function GroupInfoPanel({ groupId, onClose, nostrClient }: Props) {
     }
   }
 
-  const copyInviteLink = () => {
+  const copyInviteLink = async () => {
     const url = generateInviteLink(group)
-    navigator.clipboard.writeText(url)
+    if (!(await copyText(url))) return
     setCopied(true)
     setTimeout(() => setCopied(false), 2000)
   }

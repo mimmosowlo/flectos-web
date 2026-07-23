@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
+import { copyText } from '../../lib/clipboard'
 import { useNavigate } from 'react-router-dom'
 import { Modal } from '../ui/Modal'
 import { Icon } from '../ui/Icon'
@@ -139,7 +140,7 @@ export function IdentityPanel({ onClose, onOpenNip05 }: Props) {
   }
 
   const copy = async (text: string, type: 'npub' | 'nsec') => {
-    await navigator.clipboard.writeText(text)
+    if (!(await copyText(text))) return
     setCopied(type)
     setTimeout(() => setCopied(null), 2000)
   }
