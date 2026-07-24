@@ -12,9 +12,18 @@ const NONCE = new Uint8Array(12).fill(9)
 const KEY_HEX = bytesToHex(KEY)
 const NONCE_HEX = bytesToHex(NONCE)
 
+// Copia in un ArrayBuffer "vero" (non SharedArrayBuffer): le API WebCrypto vogliono
+// BufferSource<ArrayBuffer> nelle tipizzazioni recenti, un Uint8Array<ArrayBufferLike>
+// non è assegnabile.
+function ab(u: Uint8Array): ArrayBuffer {
+  const copy = new Uint8Array(u.length)
+  copy.set(u)
+  return copy.buffer as ArrayBuffer
+}
+
 async function makeCiphertext(plain: Uint8Array): Promise<Uint8Array> {
-  const key = await crypto.subtle.importKey('raw', KEY, 'AES-GCM', false, ['encrypt'])
-  const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv: NONCE }, key, plain)
+  const key = await crypto.subtle.importKey('raw', ab(KEY), 'AES-GCM', false, ['encrypt'])
+  const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv: ab(NONCE) }, key, ab(plain))
   return new Uint8Array(ct)
 }
 function stubFetch(ct: Uint8Array) {
