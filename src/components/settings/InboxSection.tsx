@@ -3,8 +3,8 @@ import { copyText } from '../../lib/clipboard'
 import { Icon } from '../ui/Icon'
 import { InboxUpgradeModal } from '../inbox/InboxUpgradeModal'
 import { useAuthStore } from '../../store/authStore'
-import { getEntitlementStatus, type EntitlementStatus } from '../../lib/nostr/entitlementClient'
-import { publishInboxDmRelay, inboxRelayUrl } from '../../lib/nostr/inbox'
+import { type EntitlementStatus } from '../../lib/nostr/entitlementClient'
+import { publishInboxDmRelay, inboxRelayUrl, reconcileInboxMembership } from '../../lib/nostr/inbox'
 import { useSettingsStore } from '../../store/settingsStore'
 
 // Sezione "Inbox relay": stato dell'entitlement + attivazione. L'inbox è un relay
@@ -26,23 +26,10 @@ export function InboxSection() {
 
   function load() {
     setErr(false)
-    getEntitlementStatus({ service: 'inbox', loginMethod })
-      .then((s) => {
-        setStatus(s)
-        // Riconcilia: se l'inbox è attiva, dev'essere nel proprio kind:10050 (via
-        // dmRelayExtras, incluso in ogni publish); se non attiva, va tolto. Al primo
-        // riconoscimento ripubblica subito il 10050 con l'inbox.
-        if (publicKey) {
-          const url = inboxRelayUrl(publicKey)
-          const had = useSettingsStore.getState().dmRelayExtras.includes(url)
-          if (s.active) {
-            useSettingsStore.getState().addDmRelayExtra(url)
-            if (!had) void publishInboxDmRelay(publicKey, loginMethod)
-          } else {
-            useSettingsStore.getState().removeDmRelayExtra(url)
-          }
-        }
-      })
+    if (!publicKey) return
+    // Stessa riconciliazione dell'avvio (dmRelayExtras ⟵ entitlement) + status per la UI.
+    reconcileInboxMembership(publicKey, loginMethod)
+      .then((s) => { if (s) setStatus(s); else setErr(true) })
       .catch(() => setErr(true))
   }
   useEffect(() => {

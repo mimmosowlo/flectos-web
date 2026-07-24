@@ -9,6 +9,7 @@ import { SimplePool, type EventTemplate, type Event } from 'nostr-tools'
 import { useRelayStore } from '../../store/relayStore'
 import { useSettingsStore } from '../../store/settingsStore'
 import { useRelayStatusStore } from '../../store/relayStatusStore'
+import { getEntitlementStatus, type EntitlementStatus } from './entitlementClient'
 import { signEventAny } from './nip51Mute'
 import type { LoginMethod } from '../../store/authStore'
 
@@ -40,6 +41,37 @@ export async function publishInboxDmRelay(pubkey: string, loginMethod: LoginMeth
   } finally {
     pool.close(relays)
   }
+}
+
+/**
+ * Riconcilia l'appartenenza dell'inbox a `dmRelayExtras` in base all'entitlement
+ * server-side (per-pubkey). `dmRelayExtras` è LOCALE (localStorage): su un nuovo
+ * dispositivo va popolato, altrimenti l'inbox non compare nella lista relay e la
+ * sottoscrizione non parte finché non si aprono le Impostazioni. Da chiamare
+ * all'avvio (ChatLayout) oltre che dalla sezione Inbox. Ritorna lo status (o null
+ * se non recuperabile → in quel caso NON tocca dmRelayExtras, per non rimuovere
+ * l'inbox per un errore di rete transitorio).
+ */
+export async function reconcileInboxMembership(pubkey: string, loginMethod: LoginMethod): Promise<EntitlementStatus | null> {
+  const url = inboxRelayUrl(pubkey)
+  if (!url) return null
+  let s: EntitlementStatus
+  try {
+    s = await getEntitlementStatus({ service: 'inbox', loginMethod })
+  } catch {
+    return null
+  }
+  const settings = useSettingsStore.getState()
+  const had = settings.dmRelayExtras.includes(url)
+  if (s.active) {
+    if (!had) {
+      settings.addDmRelayExtra(url)
+      void publishInboxDmRelay(pubkey, loginMethod) // assicura l'inbox nel proprio kind:10050
+    }
+  } else if (had) {
+    settings.removeDmRelayExtra(url)
+  }
+  return s
 }
 
 /**
