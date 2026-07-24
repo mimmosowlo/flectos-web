@@ -147,7 +147,7 @@ export function RelayManager() {
               className="flex items-center gap-2 px-3 py-2 bg-primary/5 dark:bg-purple-500/10 rounded-lg text-sm min-w-0"
             >
               <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
-                <span className="w-2 h-2 rounded-full shrink-0 bg-green-500" />
+                <span className={`w-2 h-2 rounded-full shrink-0 ${statusDot(url)}`} />
                 <span className="text-gray-700 dark:text-gray-200 truncate text-xs sm:text-sm">{hostOf(url)}</span>
                 <span className="shrink-0 text-[10px] px-1.5 py-0.5 rounded bg-primary/15 dark:bg-purple-500/20 text-primary dark:text-purple-300">
                   Flectos Inbox{retentionDays != null ? ` · ${retentionDays} gg` : ''}
