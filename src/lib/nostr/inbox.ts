@@ -8,6 +8,7 @@
 import { SimplePool, type EventTemplate, type Event } from 'nostr-tools'
 import { useRelayStore } from '../../store/relayStore'
 import { useSettingsStore } from '../../store/settingsStore'
+import { useRelayStatusStore } from '../../store/relayStatusStore'
 import { signEventAny } from './nip51Mute'
 import type { LoginMethod } from '../../store/authStore'
 
@@ -54,9 +55,14 @@ export function subscribeInbox(pubkey: string, loginMethod: LoginMethod, onEvent
   let closed = false
   let authed = false
 
+  // Stato mostrato nella lista relay (RelayStatusBar / RelayManager). "connected"
+  // significa AUTHENTICATO (non solo WS aperta): un inbox con AUTH fallita è inutile.
+  const setStatus = useRelayStatusStore.getState().setStatus
+
   function connect() {
     if (closed) return
     authed = false
+    setStatus(url, 'connecting')
     console.debug('[inbox] connessione a', url)
     ws = new WebSocket(url)
     ws.onopen = () => console.debug('[inbox] WS aperta')
@@ -81,6 +87,7 @@ export function subscribeInbox(pubkey: string, loginMethod: LoginMethod, onEvent
         }
       } else if (msg[0] === 'OK' && msg[2] === true && !authed) {
         authed = true // auth riuscita → apri la richiesta dei propri gift wrap
+        setStatus(url, 'connected')
         console.debug('[inbox] AUTH ok → REQ gift wrap')
         ws?.send(JSON.stringify(['REQ', SUB, { kinds: [1059], '#p': [pubkey] }]))
       } else if (msg[0] === 'EVENT' && msg[1] === SUB && msg[2]) {
@@ -91,7 +98,10 @@ export function subscribeInbox(pubkey: string, loginMethod: LoginMethod, onEvent
       }
     }
     ws.onclose = () => {
-      if (!closed) setTimeout(connect, 5000) // riconnessione
+      if (!closed) {
+        setStatus(url, 'error') // disconnesso: rosso finché non riconnette
+        setTimeout(connect, 5000) // riconnessione
+      }
     }
     ws.onerror = () => {
       try {
@@ -104,6 +114,7 @@ export function subscribeInbox(pubkey: string, loginMethod: LoginMethod, onEvent
   connect()
   return () => {
     closed = true
+    useRelayStatusStore.getState().remove(url) // stop: niente voce stantia
     try {
       ws?.close()
     } catch {
