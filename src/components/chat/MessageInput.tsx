@@ -238,7 +238,7 @@ export function MessageInput({ onSend, onSendMedia, onSendLocation, disabled, st
             <span className="w-4 h-4 border-2 border-gray-400 border-t-transparent rounded-full animate-spin" />
           </div>
         ) : (
-          <VoiceRecorder onRecordingComplete={handleRecordingComplete} />
+          <VoiceRecorder onRecordingComplete={handleRecordingComplete} onError={setUploadError} />
         )}
 
         <button
