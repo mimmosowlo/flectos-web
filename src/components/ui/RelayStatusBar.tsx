@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Icon } from './Icon'
 import { useRelayStore } from '../../store/relayStore'
+import { useSettingsStore } from '../../store/settingsStore'
 import { useRelayStatusStore } from '../../store/relayStatusStore'
 import type { RelayStatus } from '../../store/relayStatusStore'
 
@@ -16,14 +17,25 @@ function statusLabel(status: RelayStatus | undefined) {
   return 'Errore'
 }
 
+function hostOf(url: string): string {
+  try { return new URL(url).host } catch { return url }
+}
+
 export function RelayStatusBar() {
   const relays = useRelayStore((s) => s.relays)
+  // Relay gestiti da servizi (l'inbox Flectos quando attivo): vivono nei
+  // dmRelayExtras, NON nel pool generale (NIP-42 + reader dedicato). Li mostriamo
+  // qui come in Impostazioni, così la lista della chat e quella dei relay attivi
+  // combaciano.
+  const managed = useSettingsStore((s) => s.dmRelayExtras)
   const statuses = useRelayStatusStore((s) => s.statuses)
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
 
-  const connected = relays.filter((u) => statuses[u] === 'connected').length
-  const total = relays.length
+  // I relay gestiti sono attivi per definizione (servizio dedicato) → contati come
+  // connessi, coerente con il conteggio "Relay attivi" delle Impostazioni.
+  const connected = relays.filter((u) => statuses[u] === 'connected').length + managed.length
+  const total = relays.length + managed.length
   const allOk = connected === total
   const allDown = connected === 0
 
@@ -68,6 +80,25 @@ export function RelayStatusBar() {
               </div>
             )
           })}
+
+          {/* Relay gestiti (inbox Flectos): read-only, si disattivano dalla sezione
+              Inbox relay in Impostazioni. Mostrati anche qui per allineare le liste. */}
+          {managed.length > 0 && (
+            <>
+              <p className="px-3 pt-2 pb-1.5 text-xs font-semibold uppercase tracking-wider text-gray-400 dark:text-gray-600">
+                Servizi
+              </p>
+              {managed.map((url) => (
+                <div key={url} className="flex items-center gap-2.5 px-3 py-2 hover:bg-gray-50 dark:hover:bg-amoled-muted">
+                  <span className="w-2 h-2 rounded-full shrink-0 bg-green-500" />
+                  <span className="flex-1 text-xs text-gray-700 dark:text-gray-300 truncate font-mono">{hostOf(url)}</span>
+                  <span className="shrink-0 text-[10px] px-1.5 py-0.5 rounded bg-primary/15 dark:bg-purple-500/20 text-primary dark:text-purple-300">
+                    Flectos Inbox
+                  </span>
+                </div>
+              ))}
+            </>
+          )}
         </div>
       )}
     </div>
