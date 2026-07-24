@@ -48,6 +48,7 @@ export default defineConfig(() => ({
         "font-src 'self'",
         "worker-src 'self' blob:",
         "manifest-src 'self'",
+        "frame-src 'self' blob:", // anteprima PDF (iframe da object URL)
         "frame-ancestors 'none'",
       ].join('; '),
     },
