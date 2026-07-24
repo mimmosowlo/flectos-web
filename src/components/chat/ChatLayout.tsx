@@ -16,8 +16,7 @@ import { useRelayStatusStore } from '../../store/relayStatusStore'
 import { useNotificationStore } from '../../store/notificationStore'
 import { NostrClient } from '../../lib/nostr/client'
 import { unwrapGiftWrapAny, createGiftWrapsAny } from '../../lib/nostr/nip17'
-import { subscribeInbox } from '../../lib/nostr/inbox'
-import { getEntitlementStatus } from '../../lib/nostr/entitlementClient'
+import { subscribeInbox, reconcileInboxMembership, inboxRelayUrl } from '../../lib/nostr/inbox'
 import { getSigner, isRemoteLogin } from '../../lib/nostr/remoteSigner'
 import { decryptGroupMessage, parseGroupContent, parseGroupControl } from '../../lib/nostr/nip17Group'
 import { addMember } from '../../lib/nostr/groupService'
@@ -103,22 +102,24 @@ export function ChatLayout() {
   const pendingGroupEventsRef = useRef<Map<string, Event[]>>(new Map())
   const onEventStable = useRef((event: Event) => onEventRef.current(event)).current
 
-  // Fase 4: se l'inbox relay è attivo, leggi da lì i gift wrap conservati (retention)
-  // facendo NIP-42 AUTH, e falli passare dalla stessa pipeline (onEventStable).
-  // `dmExtrasKey` cambia all'attivazione (l'inbox viene aggiunto ai dmRelayExtras) →
-  // l'effetto ri-parte SENZA reload, così il reader si connette subito dopo l'acquisto.
+  // Fase 4 — riconciliazione all'avvio: l'entitlement inbox è server-side (per-pubkey)
+  // ma `dmRelayExtras` è locale. Su un nuovo dispositivo va popolato qui, altrimenti
+  // l'inbox non compare nella lista relay e il reader non parte finché non si aprono
+  // le Impostazioni. Aggiunge/toglie l'inbox dai dmRelayExtras secondo l'entitlement.
+  useEffect(() => {
+    if (publicKey && loginMethod) void reconcileInboxMembership(publicKey, loginMethod)
+  }, [publicKey, loginMethod])
+
+  // Se l'inbox è tra i dmRelayExtras (⟺ attivo, popolato dal reconcile), leggi i gift
+  // wrap conservati facendo NIP-42 AUTH e passali alla stessa pipeline (onEventStable).
+  // `dmExtrasKey` cambia quando il reconcile aggiunge/toglie l'inbox → l'effetto
+  // riparte SENZA reload, così il reader si connette subito dopo l'acquisto.
   const dmExtrasKey = useSettingsStore((s) => s.dmRelayExtras.join('|'))
   useEffect(() => {
     if (!publicKey || !loginMethod) return
-    let stop: (() => void) | null = null
-    let cancelled = false
-    getEntitlementStatus({ service: 'inbox', loginMethod })
-      .then((s) => {
-        console.debug('[inbox] entitlement attivo?', s.active, 'tier:', s.tier)
-        if (!cancelled && s.active) stop = subscribeInbox(publicKey, loginMethod, onEventStable)
-      })
-      .catch((e) => console.warn('[inbox] status non recuperabile', e))
-    return () => { cancelled = true; stop?.() }
+    if (!useSettingsStore.getState().dmRelayExtras.includes(inboxRelayUrl(publicKey))) return
+    const stop = subscribeInbox(publicKey, loginMethod, onEventStable)
+    return () => stop()
   }, [publicKey, loginMethod, onEventStable, dmExtrasKey])
 
   const [showNewChat, setShowNewChat] = useState(false)
