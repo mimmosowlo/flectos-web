@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, type DragEvent } from 'react'
 import { copyText } from '../../lib/clipboard'
 import { useNavigate } from 'react-router-dom'
-import { nip19 } from 'nostr-tools'
 import { Icon } from '../ui/Icon'
 import { Modal } from '../ui/Modal'
 import { DriveThumb } from './DriveThumb'
@@ -10,6 +9,7 @@ import { useAuthStore } from '../../store/authStore'
 import { useContactsStore } from '../../store/contactsStore'
 import { useNicknameStore } from '../../store/nicknameStore'
 import { resolveDisplayName, shortNpub } from '../../lib/displayName'
+import { resolvePubkeyInput } from '../../lib/nostr/nip05'
 import { driveAvailable, downloadFileBlob, streamFileToWritable } from '../../lib/drive/driveService'
 import { listFolder, searchFiles, normFolder, allFolders, ATTACHMENTS_FOLDER, type DriveEntry } from '../../lib/drive/manifest'
 import { useUpgradeStore } from '../../store/upgradeStore'
@@ -255,15 +255,22 @@ export function DrivePage() {
     setShareBusy(false)
   }
 
-  function sendToNpub() {
+  // Accetta npub, pubkey hex O identificativo NIP-05 (nome@dominio): riusa il
+  // resolver unificato di chat/gruppi. Per il NIP-05 mostra l'indirizzo come label.
+  async function sendToRecipient() {
     const v = shareNpub.trim()
-    try {
-      const d = nip19.decode(v)
-      if (d.type !== 'npub') throw new Error('not npub')
-      void sendShareTo(d.data as string, shortNpub(d.data as string))
-    } catch {
-      setNote('npub non valido.')
+    if (!v) return
+    setShareBusy(true)
+    const res = await resolvePubkeyInput(v)
+    setShareBusy(false)
+    if (!res.ok) {
+      setNote(res.reason === 'nip05_not_found'
+        ? 'NIP-05 non trovato o non raggiungibile.'
+        : 'Destinatario non valido: usa npub o nome@dominio (NIP-05).')
+      return
     }
+    const isNip05 = v.includes('@') && !v.startsWith('npub1')
+    void sendShareTo(res.pubkey, isNip05 ? v : shortNpub(res.pubkey))
   }
 
   async function doDownload(entry: DriveEntry) {
@@ -758,8 +765,17 @@ export function DrivePage() {
                     <p className="text-xs text-gray-400 dark:text-gray-600">Nessun contatto salvato.</p>
                   )}
                   <div className="flex gap-2">
-                    <input value={shareNpub} onChange={(e) => setShareNpub(e.target.value)} placeholder="npub1…" className="flex-1 py-1.5 px-2 rounded-lg text-sm border border-gray-200 dark:border-amoled-border bg-transparent text-gray-800 dark:text-gray-200" />
-                    <button onClick={sendToNpub} disabled={shareBusy || !shareNpub.trim()} className="px-3 py-1.5 rounded-lg text-sm font-medium bg-primary/10 dark:bg-purple-500/10 text-primary dark:text-purple-300 disabled:opacity-50">Invia</button>
+                    <input
+                      value={shareNpub}
+                      onChange={(e) => setShareNpub(e.target.value)}
+                      onKeyDown={(e) => { if (e.key === 'Enter') void sendToRecipient() }}
+                      placeholder="npub1… o nome@dominio"
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                      spellCheck={false}
+                      className="flex-1 py-1.5 px-2 rounded-lg text-sm border border-gray-200 dark:border-amoled-border bg-transparent text-gray-800 dark:text-gray-200"
+                    />
+                    <button onClick={() => void sendToRecipient()} disabled={shareBusy || !shareNpub.trim()} className="px-3 py-1.5 rounded-lg text-sm font-medium bg-primary/10 dark:bg-purple-500/10 text-primary dark:text-purple-300 disabled:opacity-50">Invia</button>
                   </div>
                 </div>
 
