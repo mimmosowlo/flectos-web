@@ -95,19 +95,18 @@ export function revokeAllDecryptedMedia(): void {
 
 /**
  * Scarica il ciphertext, ne verifica lo SHA-256 contro `expectedHash` (tag "x"),
- * lo decifra e restituisce un object URL locale (blob:) col MIME originale.
- * Lancia se l'hash non combacia (file sostituito/corrotto) o se il decrypt fallisce.
+ * lo decifra e restituisce un Blob col MIME originale. Lancia se l'hash non
+ * combacia (file sostituito/corrotto) o se il decrypt fallisce. È la primitiva
+ * usata sia dal rendering in-linea (object URL) sia dal download del Drive: così
+ * il download NON deve fare `fetch()` su un blob: URL (bloccato da connect-src).
  */
-export async function decryptMediaToObjectUrl(
+export async function decryptMediaToBlob(
   url: string,
   keyHex: string,
   nonceHex: string,
   expectedHash: string,
   mimeType: string
-): Promise<string> {
-  const cached = _decryptedUrlCache.get(url)
-  if (cached) return cached
-
+): Promise<Blob> {
   const res = await fetch(url, { referrerPolicy: 'no-referrer' })
   if (!res.ok) throw new Error(`Download media fallito: ${res.status}`)
   const ciphertext = await res.arrayBuffer()
@@ -125,8 +124,24 @@ export async function decryptMediaToObjectUrl(
     key,
     ciphertext
   )
+  return new Blob([plain], { type: mimeType || 'application/octet-stream' })
+}
 
-  const objectUrl = URL.createObjectURL(new Blob([plain], { type: mimeType || 'application/octet-stream' }))
+/**
+ * Come decryptMediaToBlob ma restituisce un object URL locale (blob:) col MIME
+ * originale, con cache LRU (per il rendering in-linea nelle bolle chat).
+ */
+export async function decryptMediaToObjectUrl(
+  url: string,
+  keyHex: string,
+  nonceHex: string,
+  expectedHash: string,
+  mimeType: string
+): Promise<string> {
+  const cached = _decryptedUrlCache.get(url)
+  if (cached) return cached
+
+  const objectUrl = URL.createObjectURL(await decryptMediaToBlob(url, keyHex, nonceHex, expectedHash, mimeType))
   _cachePut(url, objectUrl)
   return objectUrl
 }
