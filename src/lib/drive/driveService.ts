@@ -14,7 +14,7 @@ import { useAuthStore } from '../../store/authStore'
 import { useSettingsStore } from '../../store/settingsStore'
 import { uploadBlobBlossom, deleteBlobBlossom } from '../nostr/blossom'
 import { encryptBytes, decryptBytes, generateFileKey, exportKeyB64, importKeyB64 } from '../crypto/blobCrypto'
-import { decryptMediaToObjectUrl } from '../media/mediaCrypto'
+import { decryptMediaToBlob } from '../media/mediaCrypto'
 import {
   encryptManifest, decryptManifest, validateManifest, type DriveManifest, type DriveEntry, type DriveChunk,
 } from './manifest'
@@ -261,8 +261,9 @@ async function downloadChatEntry(entry: DriveEntry): Promise<Blob> {
   // si ricostruisce dall'indirizzo content-addressed su Blossom.
   const url = c.url || `${c.server.replace(/\/+$/, '')}/${c.sha256}`
   if (c.key && c.nonce) {
-    const obj = await decryptMediaToObjectUrl(url, c.key, c.nonce, c.sha256, entry.mime)
-    return (await fetch(obj)).blob()
+    // Decifra direttamente in un Blob: NIENTE fetch() su un blob: URL (che
+    // connect-src bloccherebbe → l'anteprima/il download degli allegati falliva).
+    return decryptMediaToBlob(url, c.key, c.nonce, c.sha256, entry.mime)
   }
   // Allegato in chiaro (gruppi legacy): download diretto, nessuna decifratura.
   const res = await fetch(url)
