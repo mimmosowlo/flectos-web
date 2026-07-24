@@ -6,6 +6,7 @@ import { useProfileStore } from '../../store/profileStore'
 import { useNicknameStore } from '../../store/nicknameStore'
 import { useContactsStore } from '../../store/contactsStore'
 import { pushContactList } from '../../lib/nostr/nip51Contacts'
+import { pushNicknames } from '../../lib/nostr/nip51Nicknames'
 import { useReactionStore } from '../../store/reactionStore'
 import { useEphemeralTimerStore } from '../../store/ephemeralTimerStore'
 import { useDeletedMessagesStore } from '../../store/deletedMessagesStore'
@@ -434,6 +435,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
   const saveNickname = () => {
     setNickname(contactPubkey, nicknameInput)
     setEditingNickname(false)
+    if (publicKey) pushNicknames(publicKey, loginMethod ?? 'generated')
   }
 
   const startEditNickname = () => {

@@ -7,6 +7,8 @@ interface NicknameStore {
   nicknames: Record<string, string>
   setNickname: (pubkey: string, name: string) => void
   getNickname: (pubkey: string) => string | undefined
+  // Rimpiazza l'intera mappa (adozione della versione remota nel sync cross-device).
+  setNicknames: (nicknames: Record<string, string>) => void
 }
 
 export const useNicknameStore = create<NicknameStore>()(
@@ -24,6 +26,7 @@ export const useNicknameStore = create<NicknameStore>()(
         })
       },
       getNickname: (pubkey) => get().nicknames[pubkey],
+      setNicknames: (nicknames) => set({ nicknames }),
     }),
     {
       name: 'flectos-nicknames',

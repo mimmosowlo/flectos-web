@@ -35,6 +35,10 @@ interface SettingsState {
   // Sync cross-device della rubrica via NIP-51 kind:30000 cifrato (opt-in, default
   // OFF): stesso trade-off privacy di syncBlocks. Vedi lib/nostr/nip51Contacts.
   syncContacts: boolean
+  // Sync cross-device dei soprannomi (nickname per-contatto) via NIP-78 kind:30078
+  // cifrato verso sé (opt-in, default OFF). Stesso trade-off privacy: pubblica una
+  // mappa CIFRATA pubkey→nome sui relay. Vedi lib/nostr/nip51Nicknames.
+  syncNicknames: boolean
   // Cifratura at-rest dei dati locali (IndexedDB) anche con signer esterno NIP-07/46
   // (#12). Default ON (opt-out): la DB key casuale è cifrata verso sé via signer, il
   // che richiede un'op col signer all'avvio (possibile popup NIP-07 / round-trip
@@ -53,6 +57,7 @@ interface SettingsState {
   removeDmRelayExtra: (url: string) => void
   setSyncBlocks: (v: boolean) => void
   setSyncContacts: (v: boolean) => void
+  setSyncNicknames: (v: boolean) => void
   setEncryptAtRestRemote: (v: boolean) => void
   setAttachmentRetentionDays: (days: number) => void
 }
@@ -68,6 +73,7 @@ export const useSettingsStore = create<SettingsState>()(
       dmRelayExtras: [],
       syncBlocks: false,
       syncContacts: false,
+      syncNicknames: false,
       encryptAtRestRemote: true,
       attachmentRetentionDays: DEFAULT_ATTACHMENT_RETENTION_DAYS,
       setShowExternalAvatars: (showExternalAvatars) => set({ showExternalAvatars }),
@@ -81,6 +87,7 @@ export const useSettingsStore = create<SettingsState>()(
       removeDmRelayExtra: (url) => set((s) => ({ dmRelayExtras: s.dmRelayExtras.filter((u) => u !== url) })),
       setSyncBlocks: (syncBlocks) => set({ syncBlocks }),
       setSyncContacts: (syncContacts) => set({ syncContacts }),
+      setSyncNicknames: (syncNicknames) => set({ syncNicknames }),
       setEncryptAtRestRemote: (encryptAtRestRemote) => set({ encryptAtRestRemote }),
       // Clamp: interi >= 0. 0 = mai; NaN/negativi ricadono sul default.
       setAttachmentRetentionDays: (days) =>
