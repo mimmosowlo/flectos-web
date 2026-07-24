@@ -3,9 +3,30 @@ import { Icon } from '../ui/Icon'
 
 interface Props {
   onRecordingComplete: (file: File) => void
+  /** Notifica un errore leggibile (permesso negato, niente mic, non supportato…). */
+  onError?: (message: string) => void
 }
 
-export function VoiceRecorder({ onRecordingComplete }: Props) {
+// Traduce l'errore di getUserMedia/MediaRecorder in un messaggio per l'utente. I
+// nomi seguono la spec (NotAllowedError, NotFoundError, …); il default copre i casi
+// non standard (WebView, TypeError da mediaDevices assente).
+export function micErrorMessage(err: unknown): string {
+  const name = typeof err === 'object' && err && 'name' in err ? (err as { name?: string }).name : undefined
+  switch (name) {
+    case 'NotAllowedError':
+    case 'SecurityError':
+      return 'Permesso microfono negato. Consenti l’accesso al microfono per registrare.'
+    case 'NotFoundError':
+    case 'OverconstrainedError':
+      return 'Nessun microfono disponibile.'
+    case 'NotReadableError':
+      return 'Il microfono è occupato da un’altra app.'
+    default:
+      return 'Impossibile avviare la registrazione su questo browser.'
+  }
+}
+
+export function VoiceRecorder({ onRecordingComplete, onError }: Props) {
   const [isRecording, setIsRecording] = useState(false)
   const mediaRecorder = useRef<MediaRecorder | null>(null)
   const chunks = useRef<Blob[]>([])
@@ -19,6 +40,12 @@ export function VoiceRecorder({ onRecordingComplete }: Props) {
 
   const start = async () => {
     if (isStarting.current || isRecording) return
+    // Feature-detection: secure context assente o browser che non espone le API
+    // (vecchi WebView) → messaggio esplicito invece di un TypeError silenzioso.
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      onError?.('La registrazione vocale non è supportata su questo browser.')
+      return
+    }
     isStarting.current = true
     let stream: MediaStream | undefined
     try {
@@ -56,6 +83,7 @@ export function VoiceRecorder({ onRecordingComplete }: Props) {
     } catch (err) {
       stream?.getTracks().forEach(t => t.stop())
       console.error('MediaRecorder errore:', err)
+      onError?.(micErrorMessage(err))
     } finally {
       isStarting.current = false
     }
