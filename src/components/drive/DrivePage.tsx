@@ -33,6 +33,34 @@ function fmtBytes(n: number): string {
   return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GB`
 }
 
+type PreviewKind = 'image' | 'video' | 'audio' | 'pdf' | 'text'
+
+// Estensione → tipo di anteprima, per i file col MIME generico (octet-stream):
+// diversi upload perdono il type, ma l'estensione basta a decidere come mostrarli.
+const PREVIEW_EXT: Record<string, PreviewKind> = {
+  jpg: 'image', jpeg: 'image', png: 'image', gif: 'image', webp: 'image', bmp: 'image', svg: 'image', avif: 'image', heic: 'image',
+  mp4: 'video', webm: 'video', mov: 'video', m4v: 'video', ogv: 'video',
+  mp3: 'audio', wav: 'audio', ogg: 'audio', oga: 'audio', m4a: 'audio', opus: 'audio', aac: 'audio', flac: 'audio',
+  pdf: 'pdf',
+  txt: 'text', md: 'text', csv: 'text', log: 'text', json: 'text', xml: 'text', yaml: 'text', yml: 'text',
+}
+
+// Come mostrare in anteprima una entry: dal MIME, con fallback sull'estensione del
+// nome. null = nessuna anteprima possibile → si scarica. PURA. Esportata per i test.
+export function previewKind(entry: DriveEntry): PreviewKind | null {
+  const m = entry.mime
+  if (m.startsWith('image/')) return 'image'
+  if (m.startsWith('video/')) return 'video'
+  if (m.startsWith('audio/')) return 'audio'
+  if (m === 'application/pdf') return 'pdf'
+  if (m.startsWith('text/') || m === 'application/json' || m === 'application/xml') return 'text'
+  const ext = entry.name.split('.').pop()?.toLowerCase()
+  return ext ? (PREVIEW_EXT[ext] ?? null) : null
+}
+
+// Cap del testo mostrato in anteprima (i file di testo enormi non bloccano la UI).
+const PREVIEW_TEXT_MAX = 200_000
+
 // Drive cifrato E2EE (Fase Drive): file arbitrari su Blossom, indicizzati dal
 // manifest cifrato. Rotta /drive (HashRouter -> flectos.com/#/drive).
 export function DrivePage() {
@@ -58,7 +86,7 @@ export function DrivePage() {
   const [shareBusy, setShareBusy] = useState(false)
   const [shareNpub, setShareNpub] = useState('')
   const [shareSentTo, setShareSentTo] = useState<string | null>(null)
-  const [preview, setPreview] = useState<{ entry: DriveEntry; url: string } | null>(null)
+  const [preview, setPreview] = useState<{ entry: DriveEntry; url: string; kind: PreviewKind; text?: string } | null>(null)
   const [previewLoading, setPreviewLoading] = useState(false)
   const [dl, setDl] = useState<{ name: string; done: number; total: number } | null>(null)
   const [rowMenu, setRowMenu] = useState<string | null>(null) // id riga col menu "…" aperto (mobile)
@@ -203,16 +231,21 @@ export function DrivePage() {
     setRecovering(false)
   }
 
-  function isPreviewable(mime: string): boolean {
-    return mime.startsWith('image/') || mime.startsWith('video/') || mime.startsWith('audio/') || mime === 'application/pdf'
+  function isPreviewable(entry: DriveEntry): boolean {
+    return previewKind(entry) !== null
   }
 
   async function doPreview(entry: DriveEntry) {
+    const kind = previewKind(entry)
+    if (!kind) return
     setNote(null)
     setPreviewLoading(true)
     try {
       const blob = await downloadFileBlob(entry)
-      setPreview({ entry, url: URL.createObjectURL(blob) })
+      const url = URL.createObjectURL(blob)
+      // Il testo lo leggiamo qui e lo mostriamo in un <pre> (niente iframe/CSP).
+      const text = kind === 'text' ? (await blob.text()).slice(0, PREVIEW_TEXT_MAX) : undefined
+      setPreview({ entry, url, kind, text })
     } catch {
       setNote(`Anteprima di "${entry.name}" non riuscita.`)
     }
@@ -538,7 +571,7 @@ export function DrivePage() {
                 className={`relative flex flex-col rounded-xl border overflow-hidden group ${selected.has(f.id) ? 'border-primary ring-1 ring-primary/40' : 'border-gray-100 dark:border-amoled-border'} ${dragId === f.id ? 'opacity-40' : ''}`}
               >
                 <button
-                  onClick={() => (isPreviewable(f.mime) ? doPreview(f) : doDownload(f))}
+                  onClick={() => (isPreviewable(f) ? doPreview(f) : doDownload(f))}
                   className="aspect-square bg-gray-50 dark:bg-amoled-bg flex items-center justify-center overflow-hidden"
                 >
                   <DriveThumb entry={f} />
@@ -631,9 +664,9 @@ export function DrivePage() {
                   <Icon name={f.mime.startsWith('image/') ? 'image' : f.mime.startsWith('video/') ? 'video' : f.mime.startsWith('audio/') ? 'music' : 'clip'} className="w-4 h-4" />
                 </span>
                 <button
-                  onClick={() => (isPreviewable(f.mime) ? doPreview(f) : doDownload(f))}
+                  onClick={() => (isPreviewable(f) ? doPreview(f) : doDownload(f))}
                   className="flex-1 min-w-0 text-left"
-                  title={isPreviewable(f.mime) ? 'Anteprima' : 'Scarica'}
+                  title={isPreviewable(f) ? 'Anteprima' : 'Scarica'}
                 >
                   <p className="text-sm text-gray-800 dark:text-gray-200 truncate">{f.name}</p>
                   <p className="text-[11px] text-gray-400 dark:text-gray-600 truncate flex items-center gap-1.5">
@@ -655,7 +688,7 @@ export function DrivePage() {
                 </button>
                 {/* Azioni: inline su desktop, in un menu "…" su mobile (riga meno affollata) */}
                 <div className="hidden sm:flex items-center">
-                  {isPreviewable(f.mime) && (
+                  {isPreviewable(f) && (
                     <button onClick={() => doPreview(f)} aria-label="Anteprima" className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-400 hover:bg-gray-100 dark:hover:bg-amoled-elevated hover:text-gray-700 dark:hover:text-gray-300">
                       <Icon name="eye" className="w-4 h-4" />
                     </button>
@@ -688,7 +721,7 @@ export function DrivePage() {
                   </button>
                   {rowMenu === f.id && (
                     <div className="absolute right-0 top-full mt-1 z-20 min-w-[9rem] bg-white dark:bg-amoled-elevated border border-gray-100 dark:border-amoled-border rounded-xl shadow-lg py-1">
-                      {isPreviewable(f.mime) && (
+                      {isPreviewable(f) && (
                         <button onClick={() => { setRowMenu(null); doPreview(f) }} className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-left text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-amoled-bg">
                           <Icon name="eye" className="w-4 h-4 text-gray-400" /> Anteprima
                         </button>
@@ -865,12 +898,14 @@ export function DrivePage() {
         <Modal onClose={closePreview} title={preview.entry.name} maxWidth="max-w-3xl">
           <div className="p-4 space-y-3">
             <div className="flex items-center justify-center bg-black/5 dark:bg-black/40 rounded-xl overflow-hidden">
-              {preview.entry.mime.startsWith('image/') ? (
+              {preview.kind === 'image' ? (
                 <img src={preview.url} alt={preview.entry.name} className="max-h-[70vh] w-auto object-contain" />
-              ) : preview.entry.mime.startsWith('video/') ? (
+              ) : preview.kind === 'video' ? (
                 <video src={preview.url} controls autoPlay className="max-h-[70vh] w-full" />
-              ) : preview.entry.mime.startsWith('audio/') ? (
+              ) : preview.kind === 'audio' ? (
                 <audio src={preview.url} controls autoPlay className="w-full m-6" />
+              ) : preview.kind === 'text' ? (
+                <pre className="w-full max-h-[70vh] overflow-auto p-4 text-xs font-mono text-left text-gray-800 dark:text-gray-200 whitespace-pre-wrap break-words">{preview.text}</pre>
               ) : (
                 <iframe src={preview.url} title={preview.entry.name} className="w-full h-[70vh] bg-white" />
               )}
