@@ -7,6 +7,7 @@ import { useDeletedMessagesStore } from '../../store/deletedMessagesStore'
 import { useEphemeralTimerStore } from '../../store/ephemeralTimerStore'
 import { pullMuteList } from '../../lib/nostr/nip51Mute'
 import { pullContactList } from '../../lib/nostr/nip51Contacts'
+import { pullNicknames } from '../../lib/nostr/nip51Nicknames'
 import { ensureRemoteDbKeyReady } from '../../lib/nostr/remoteDbKey'
 import { useRelayStore } from '../../store/relayStore'
 import { useSettingsStore } from '../../store/settingsStore'
@@ -765,6 +766,9 @@ export function ChatLayout() {
     )
     pullContactList(publicKey, loginMethod ?? 'generated').catch((e) =>
       console.debug('[ChatLayout] pull rubrica fallito:', e)
+    )
+    pullNicknames(publicKey, loginMethod ?? 'generated').catch((e) =>
+      console.debug('[ChatLayout] pull soprannomi fallito:', e)
     )
 
     // S31: subscribeToMessages è async (attende ensureRelay + _onauth su tutti i

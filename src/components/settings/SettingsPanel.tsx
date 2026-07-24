@@ -17,6 +17,7 @@ import { useNicknameStore } from '../../store/nicknameStore'
 import { resolveDisplayName } from '../../lib/displayName'
 import { pushMuteList, mergeAndPublishMuteList } from '../../lib/nostr/nip51Mute'
 import { mergeAndPublishContactList } from '../../lib/nostr/nip51Contacts'
+import { mergeAndPublishNicknames } from '../../lib/nostr/nip51Nicknames'
 import { ensureRemoteDbKeyReady, downgradeRemoteAtRest } from '../../lib/nostr/remoteDbKey'
 import { Avatar } from '../ui/Avatar'
 import { DonateButton } from '../donate/DonateButton'
@@ -196,7 +197,7 @@ function BlockedUsersSection() {
 export function SettingsPanel({ onClose }: SettingsPanelProps) {
   const { enabled, setEnabled, showPreview, setShowPreview } = useNotificationStore()
   const { permissionStatus, requestPermission, canNotify } = useNotifications()
-  const { showExternalAvatars, setShowExternalAvatars, showConversationPreview, setShowConversationPreview, uploadServer, setUploadServer, resetUploadServer, blossomServer, setBlossomServer, resetBlossomServer, syncBlocks, setSyncBlocks, syncContacts, setSyncContacts, encryptAtRestRemote, setEncryptAtRestRemote, attachmentRetentionDays, setAttachmentRetentionDays } = useSettingsStore()
+  const { showExternalAvatars, setShowExternalAvatars, showConversationPreview, setShowConversationPreview, uploadServer, setUploadServer, resetUploadServer, blossomServer, setBlossomServer, resetBlossomServer, syncBlocks, setSyncBlocks, syncContacts, setSyncContacts, syncNicknames, setSyncNicknames, encryptAtRestRemote, setEncryptAtRestRemote, attachmentRetentionDays, setAttachmentRetentionDays } = useSettingsStore()
   const { loginMethod, publicKey } = useAuthStore()
   const [uploadServerInput, setUploadServerInput] = useState(uploadServer)
   const [blossomServerInput, setBlossomServerInput] = useState(blossomServer)
@@ -319,6 +320,20 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
                     if (v && publicKey) {
                       mergeAndPublishContactList(publicKey, loginMethod ?? 'generated')
                         .catch((e) => console.debug('[nip51] merge rubrica on enable fallito:', e))
+                    }
+                  }}
+                />
+              </div>
+              <div className="border-t border-gray-100 dark:border-amoled-border pt-4">
+                <ToggleRow
+                  label="Sincronizza i soprannomi tra dispositivi"
+                  description="Disabilitato per default: pubblica una mappa CIFRATA dei tuoi soprannomi (NIP-78) sui relay, leggibile solo da te. All'attivazione unisce i soprannomi locali con quelli già sincronizzati."
+                  checked={syncNicknames}
+                  onChange={(v) => {
+                    setSyncNicknames(v)
+                    if (v && publicKey) {
+                      mergeAndPublishNicknames(publicKey, loginMethod ?? 'generated')
+                        .catch((e) => console.debug('[nip51] merge soprannomi on enable fallito:', e))
                     }
                   }}
                 />
