@@ -30,6 +30,7 @@ export default defineConfig(() => ({
       'X-Frame-Options': 'DENY',
       'X-Content-Type-Options': 'nosniff',
       'Referrer-Policy': 'no-referrer',
+      'Cross-Origin-Opener-Policy': 'same-origin',
       // In produzione questi header vanno replicati a livello server (nginx/Caddy/Cloudflare).
       // img-src: https: per avatar NIP-01 e media NIP-96; data:/blob: per QR e preview locali.
       // media-src: https: per audio/video NIP-96; blob: per la VoiceRecorder.
@@ -49,6 +50,9 @@ export default defineConfig(() => ({
         "worker-src 'self' blob:",
         "manifest-src 'self'",
         "frame-src 'self' blob:", // anteprima PDF (iframe da object URL)
+        "object-src 'none'",
+        "base-uri 'self'",
+        "form-action 'self'",
         "frame-ancestors 'none'",
       ].join('; '),
     },
