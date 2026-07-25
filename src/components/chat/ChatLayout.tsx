@@ -40,7 +40,6 @@ import { IdentityPanel } from '../auth/IdentityPanel'
 import { Nip05Page } from '../nip05/Nip05Page'
 import { SettingsPanel } from '../settings/SettingsPanel'
 import { SearchPanel } from '../search/SearchPanel'
-import { ThemeToggle } from '../ui/ThemeToggle'
 import { Icon } from '../ui/Icon'
 import { RelayStatusBar } from '../ui/RelayStatusBar'
 import { RestoreKeyBanner } from '../auth/RestoreKeyBanner'
@@ -50,7 +49,8 @@ import { useNotifications } from '../../hooks/useNotifications'
 import { useProfileStore } from '../../store/profileStore'
 import { useNicknameStore } from '../../store/nicknameStore'
 import { resolveDisplayName } from '../../lib/displayName'
-import logoSvg from '../../assets/logo.svg'
+import { Avatar } from '../ui/Avatar'
+import { useThemeStore } from '../../store/themeStore'
 import type { Event } from 'nostr-tools'
 import type { DecryptedMessage, GroupMember, GroupRole } from '../../types/nostr'
 
@@ -124,6 +124,12 @@ export function ChatLayout() {
   }, [publicKey, loginMethod, onEventStable, dmExtrasKey])
 
   const [showNewChat, setShowNewChat] = useState(false)
+  const [showAccountMenu, setShowAccountMenu] = useState(false)
+  const accountRef = useRef<HTMLDivElement>(null)
+  const { theme, toggleTheme } = useThemeStore()
+  // Profilo/nome propri per il trigger "account" nell'header sidebar.
+  const ownProfile = useProfileStore((s) => (publicKey ? s.profiles[publicKey] : undefined))
+  const ownName = publicKey ? resolveDisplayName(null, ownProfile ?? null, publicKey) : 'La mia identità'
   const [showIdentity, setShowIdentity] = useState(false)
   const [showNip05, setShowNip05] = useState(false)
   const [showContacts, setShowContacts] = useState(false)
@@ -132,6 +138,14 @@ export function ChatLayout() {
   const [showSearch, setShowSearch] = useState(false)
   const [initialUnreadCount, setInitialUnreadCount] = useState(0)
   const [scrollToMessageId, setScrollToMessageId] = useState<string | null>(null)
+
+  // Chiude il menu account cliccando fuori.
+  useEffect(() => {
+    if (!showAccountMenu) return
+    const h = (e: MouseEvent) => { if (accountRef.current && !accountRef.current.contains(e.target as Node)) setShowAccountMenu(false) }
+    document.addEventListener('mousedown', h)
+    return () => document.removeEventListener('mousedown', h)
+  }, [showAccountMenu])
 
   // Sessione 27: click sulla notifica → naviga alla conversazione
   // handler: EventListener evita il conflitto di tipo tra nostr-tools Event e DOM Event (TS2352/TS2769 fix)
@@ -1107,69 +1121,66 @@ export function ChatLayout() {
           ${showSidebar ? 'flex' : 'hidden md:flex'}
         `}
       >
-        <div className="px-4 py-3 border-b border-gray-100 dark:border-amoled-border bg-white dark:bg-amoled-surface">
-          {/* Riga 1: logo + titolo | bottoni azione */}
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2 min-w-0">
-              <img src={logoSvg} alt="Flectos" className="w-7 h-7 shrink-0" />
-              <h1 className="font-semibold text-gray-900 dark:text-gray-100 text-sm truncate">FLECTOS</h1>
-            </div>
-            <div className="flex items-center gap-0.5 shrink-0">
-              <button
-                onClick={() => navigate('/drive')}
-                title="File"
-                aria-label="File (Drive)"
-                className="w-8 h-8 rounded-lg text-gray-500 dark:text-gray-400 flex items-center justify-center hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors"
-              >
-                <Icon name="clip" className="w-[18px] h-[18px]" />
-              </button>
-              <button
-                onClick={() => setShowSettings(true)}
-                title="Impostazioni"
-                aria-label="Impostazioni"
-                className="w-8 h-8 rounded-lg text-gray-500 dark:text-gray-400 flex items-center justify-center hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors"
-              >
-                <Icon name="gear" className="w-[18px] h-[18px]" />
-              </button>
+        <div ref={accountRef} className="relative px-3 py-2.5 border-b border-gray-100 dark:border-amoled-border bg-white dark:bg-amoled-surface">
+          {/* Riga 1: account (avatar + nome → menu) | azioni frequenti (Cerca, Nuova chat) */}
+          <div className="flex items-center justify-between gap-2">
+            <button
+              onClick={() => setShowAccountMenu((v) => !v)}
+              aria-label="Menu account"
+              aria-expanded={showAccountMenu}
+              className="flex items-center gap-2 min-w-0 rounded-xl pl-1 pr-2 py-1 hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors"
+            >
+              <Avatar pubkey={publicKey || ''} name={ownName} picture={ownProfile?.picture} size="sm" />
+              <span className="font-semibold text-gray-900 dark:text-gray-100 text-sm truncate max-w-[9rem]">{ownName}</span>
+              <Icon name="chevronDown" className={`w-4 h-4 text-gray-400 shrink-0 transition-transform ${showAccountMenu ? 'rotate-180' : ''}`} />
+            </button>
+            <div className="flex items-center gap-1 shrink-0">
               <button
                 onClick={() => setShowSearch(true)}
                 title="Cerca nei messaggi"
                 aria-label="Cerca nei messaggi"
-                className="w-8 h-8 rounded-lg text-gray-500 dark:text-gray-400 flex items-center justify-center hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors"
+                className="w-10 h-10 rounded-xl text-gray-500 dark:text-gray-400 flex items-center justify-center hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors"
               >
-                <Icon name="search" className="w-[18px] h-[18px]" />
+                <Icon name="search" className="w-5 h-5" />
               </button>
-              <button
-                onClick={() => setShowContacts(true)}
-                title="Rubrica"
-                aria-label="Apri la rubrica contatti"
-                className="w-8 h-8 rounded-lg text-gray-500 dark:text-gray-400 flex items-center justify-center hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors"
-              >
-                <Icon name="contacts" className="w-[18px] h-[18px]" />
-              </button>
-              <button
-                onClick={() => setShowIdentity(true)}
-                title="La mia identità"
-                aria-label="La mia identità"
-                className="w-8 h-8 rounded-lg text-gray-500 dark:text-gray-400 flex items-center justify-center hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors"
-              >
-                <Icon name="id" className="w-[18px] h-[18px]" />
-              </button>
-              <ThemeToggle />
               <button
                 onClick={() => setShowNewChat(true)}
                 title="Nuova conversazione"
                 aria-label="Avvia nuova conversazione"
-                className="hidden md:flex w-8 h-8 rounded-lg bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg items-center justify-center hover:brightness-110 transition"
+                className="w-10 h-10 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg flex items-center justify-center hover:brightness-110 transition shadow-sm shadow-purple-600/30"
               >
-                <Icon name="plus" className="w-[18px] h-[18px]" />
+                <Icon name="plus" className="w-5 h-5" />
               </button>
             </div>
           </div>
+
           {/* Riga 2: stato relay */}
           <div className="mt-2">
             <RelayStatusBar />
           </div>
+
+          {/* Menu account: raccoglie le azioni meno frequenti */}
+          {showAccountMenu && (
+            <div className="absolute left-3 top-full mt-1 z-40 w-60 bg-white dark:bg-amoled-elevated border border-gray-200 dark:border-amoled-border rounded-2xl shadow-xl py-1.5">
+              <button onClick={() => { setShowAccountMenu(false); setShowIdentity(true) }} className="w-full flex items-center gap-3 px-3.5 py-2.5 text-sm text-left text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-amoled-muted transition-colors">
+                <Icon name="id" className="w-[18px] h-[18px] text-gray-400" /> La mia identità
+              </button>
+              <button onClick={() => { setShowAccountMenu(false); navigate('/drive') }} className="w-full flex items-center gap-3 px-3.5 py-2.5 text-sm text-left text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-amoled-muted transition-colors">
+                <Icon name="clip" className="w-[18px] h-[18px] text-gray-400" /> File (Drive)
+              </button>
+              <button onClick={() => { setShowAccountMenu(false); setShowContacts(true) }} className="w-full flex items-center gap-3 px-3.5 py-2.5 text-sm text-left text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-amoled-muted transition-colors">
+                <Icon name="contacts" className="w-[18px] h-[18px] text-gray-400" /> Rubrica
+              </button>
+              <button onClick={() => { setShowAccountMenu(false); setShowSettings(true) }} className="w-full flex items-center gap-3 px-3.5 py-2.5 text-sm text-left text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-amoled-muted transition-colors">
+                <Icon name="gear" className="w-[18px] h-[18px] text-gray-400" /> Impostazioni
+              </button>
+              <div className="h-px bg-gray-100 dark:bg-amoled-border mx-2 my-1" />
+              <button onClick={() => toggleTheme()} className="w-full flex items-center gap-3 px-3.5 py-2.5 text-sm text-left text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-amoled-muted transition-colors">
+                <svg viewBox="0 0 24 24" className="w-[18px] h-[18px] text-gray-400" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8z" /></svg>
+                Tema {theme === 'dark' ? 'chiaro' : 'scuro'}
+              </button>
+            </div>
+          )}
         </div>
 
         <div className="flex-1 overflow-hidden flex flex-col min-h-0">
@@ -1234,21 +1245,8 @@ export function ChatLayout() {
         )}
       </main>
 
-      {/* FAB "nuova chat": solo quando è visibile la lista (mobile).
-          showSidebar è false appena si apre una DM o un gruppo → il FAB
-          non copre più il pulsante invia di MessageInput. md:hidden lo
-          esclude da desktop, dove esiste il "+" nell'header della sidebar. */}
-      {showSidebar && !activeConversation && !activeGroup && (
-        <button
-          onClick={() => setShowNewChat(true)}
-          title="Nuova conversazione"
-          aria-label="Avvia nuova conversazione"
-          className="fixed bottom-6 right-4 z-40 w-14 h-14 rounded-full bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg flex items-center justify-center shadow-lg shadow-purple-600/30 transition-all duration-200 hover:brightness-110 hover:scale-105 active:scale-95 md:hidden"
-          style={{ bottom: 'calc(1.5rem + env(safe-area-inset-bottom, 0px))' }}
-        >
-          <Icon name="plus" className="w-6 h-6" />
-        </button>
-      )}
+      {/* Nuova chat: ora sempre nell'header della sidebar (avatar-menu + Cerca +
+          Nuova chat), quindi niente FAB duplicato. */}
 
       {showNewChat && (
         <NewChatModal
