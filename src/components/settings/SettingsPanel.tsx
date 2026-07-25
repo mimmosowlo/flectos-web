@@ -194,7 +194,16 @@ function BlockedUsersSection() {
   )
 }
 
+type SettingsTab = 'privacy' | 'rete' | 'spazio' | 'info'
+const SETTINGS_TABS: { id: SettingsTab; label: string }[] = [
+  { id: 'privacy', label: 'Privacy' },
+  { id: 'rete', label: 'Rete' },
+  { id: 'spazio', label: 'Spazio' },
+  { id: 'info', label: 'Info' },
+]
+
 export function SettingsPanel({ onClose }: SettingsPanelProps) {
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>('privacy')
   const { enabled, setEnabled, showPreview, setShowPreview } = useNotificationStore()
   const { permissionStatus, requestPermission, canNotify } = useNotifications()
   const { showExternalAvatars, setShowExternalAvatars, showConversationPreview, setShowConversationPreview, uploadServer, setUploadServer, resetUploadServer, blossomServer, setBlossomServer, resetBlossomServer, syncBlocks, setSyncBlocks, syncContacts, setSyncContacts, syncNicknames, setSyncNicknames, encryptAtRestRemote, setEncryptAtRestRemote, attachmentRetentionDays, setAttachmentRetentionDays } = useSettingsStore()
@@ -214,15 +223,36 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
 
   return (
     <Modal onClose={onClose} title="Impostazioni" maxWidth="max-w-md">
+      {/* Tab segmentati: raggruppano le sezioni → scroll per pagina più corto */}
+      <div className="px-5 pt-3">
+        <div className="flex gap-1 p-1 rounded-xl bg-[#f3eeff] dark:bg-amoled-elevated text-sm font-medium">
+          {SETTINGS_TABS.map((t) => (
+            <button
+              key={t.id}
+              onClick={() => setSettingsTab(t.id)}
+              className={`flex-1 py-1.5 px-1 rounded-lg transition-all ${
+                settingsTab === t.id
+                  ? 'bg-white dark:bg-amoled-surface shadow text-primary dark:text-purple-300'
+                  : 'text-gray-500 dark:text-gray-500 hover:text-gray-700 dark:hover:text-gray-300'
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+      </div>
       <div className="p-5 space-y-6">
 
           {/* Sezione Relay */}
+          {settingsTab === 'rete' && (
           <div className="w-full min-w-0">
             <SectionHead icon="plug" label="Relay" />
             <RelayManager />
           </div>
+          )}
 
           {/* Sezione Notifiche */}
+          {settingsTab === 'rete' && (
           <div className="border-t border-gray-100 dark:border-amoled-border pt-5">
             <SectionHead icon="bell" label="Notifiche" />
 
@@ -266,17 +296,19 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
             )}
             <PushToggle />
           </div>
+          )}
 
           {/* Sezione Spazio: storage Blossom come risorsa di primo piano (media + backup) */}
-          <StorageSection />
+          {settingsTab === 'spazio' && <StorageSection />}
 
           {/* Sezione Inbox relay (Fase 4): relay personale con retention garantita */}
-          <InboxSection />
+          {settingsTab === 'rete' && <InboxSection />}
 
           {/* Sezione Backup & Sync (Fase 2): backup cifrato client-side su Blossom */}
-          <BackupSection />
+          {settingsTab === 'spazio' && <BackupSection />}
 
           {/* Sezione Privacy */}
+          {settingsTab === 'privacy' && (
           <div className="border-t border-gray-100 dark:border-amoled-border pt-5">
             <SectionHead icon="lock" label="Privacy" />
             <div className="space-y-4">
@@ -363,11 +395,13 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
               )}
             </div>
           </div>
+          )}
 
           {/* Sezione Utenti bloccati */}
-          <BlockedUsersSection />
+          {settingsTab === 'privacy' && <BlockedUsersSection />}
 
           {/* Sezione Media */}
+          {settingsTab === 'spazio' && (
           <div className="border-t border-gray-100 dark:border-amoled-border pt-5">
             <SectionHead icon="image" label="Media" />
             <div className="space-y-2">
@@ -497,9 +531,10 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
               </p>
             </div>
           </div>
+          )}
 
           {/* Sezione debug NIP-46: visibile solo con login bunker */}
-          {loginMethod === 'nip46' && (
+          {settingsTab === 'info' && loginMethod === 'nip46' && (
             <div className="border-t border-gray-100 dark:border-amoled-border pt-5">
               <SectionHead icon="search" label="Debug NIP-46" />
               <p className="text-xs text-gray-400 dark:text-gray-600 mb-3">
@@ -511,6 +546,7 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
           )}
 
           {/* Sostieni il progetto */}
+          {settingsTab === 'info' && (
           <div className="border-t border-gray-100 dark:border-amoled-border pt-5">
             <SectionHead icon="bolt" label="Sostieni Flectos" tone="warn" />
             <p className="text-xs text-gray-400 dark:text-gray-600 mb-3">
@@ -522,6 +558,7 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
               Sostieni con dei sats
             </DonateButton>
           </div>
+          )}
 
       </div>
     </Modal>
