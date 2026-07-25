@@ -424,6 +424,16 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
           <div className="flex justify-center py-8">
             <span className="w-5 h-5 border-2 border-purple-400 border-t-transparent rounded-full animate-spin" />
           </div>
+        ) : msgs.length === 0 ? (
+          <div className="flex flex-col items-center justify-center h-full gap-3 text-gray-500 dark:text-gray-400 px-8">
+            <div className="w-14 h-14 rounded-2xl bg-[#f3eeff] dark:bg-purple-500/10 text-primary dark:text-purple-300 flex items-center justify-center">
+              <Icon name="chat" className="w-7 h-7" />
+            </div>
+            <p className="text-sm text-center text-gray-600 dark:text-gray-300">Nessun messaggio nel gruppo.<br />Scrivi il primo!</p>
+            <p className="text-xs text-center inline-flex items-center gap-1.5 text-gray-500 dark:text-gray-500">
+              <Icon name="lock" className="w-3.5 h-3.5" /> I messaggi del gruppo sono cifrati
+            </p>
+          </div>
         ) : (
           <>
             {msgs.map((msg, i) => {
@@ -431,12 +441,15 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
               const showDate = !prev || !isSameDay(new Date(msg.createdAt * 1000), new Date(prev.createdAt * 1000))
               const senderProfile = msg.isOwn ? null : getProfile(msg.senderPubkey)
               const senderName = msg.isOwn ? null : resolveSenderName(msg.senderPubkey)
+              // Raggruppa messaggi consecutivi dello STESSO mittente entro 5' (angolo
+              // top squadrato + nome mostrato una sola volta per gruppo). Parità col 1:1.
+              const grouped = !!prev && !showDate && prev.senderPubkey === msg.senderPubkey && (msg.createdAt - prev.createdAt) < 300
               return (
                 <div key={msg.id}>
                   {showDate && <DateSep timestamp={msg.createdAt} />}
-                  {/* Nome mittente per messaggi altrui */}
-                  {senderName && (
-                    <p className="text-xs text-purple-500 dark:text-purple-400 font-medium ml-12 mb-0.5">
+                  {/* Nome mittente per messaggi altrui, una volta per gruppo */}
+                  {senderName && !grouped && (
+                    <p className="text-xs text-purple-500 dark:text-purple-400 font-medium ml-12 mb-0.5 mt-1.5">
                       {senderName}
                     </p>
                   )}
@@ -451,6 +464,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
                       />
                     )}
                     <MessageBubble
+                      grouped={grouped}
                       message={msg}
                       reactions={emojiMap(reactionsByRumor[reactionTargetId(msg) ?? ''])}
                       myPubkey={publicKey ?? undefined}
