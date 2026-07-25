@@ -476,18 +476,22 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
 
   const messageNodes: React.ReactNode[] = []
   let lastDateKey: string | null = null
+  let prevMsg: (typeof convMessages)[number] | null = null // per il raggruppamento visivo
   const nowSec = Math.floor(Date.now() / 1000)
   for (let i = 0; i < convMessages.length; i++) {
     const msg = convMessages[i]
+    let brokeGroup = false
     // Messaggi effimeri (NIP-40) già scaduti: non renderizzarli (il purge in DB
     // avviene nell'effetto dedicato).
     if (msg.expiresAt && msg.expiresAt <= nowSec) continue
     const dateKey = format(msg.createdAt * 1000, 'yyyy-MM-dd')
     if (dateKey !== lastDateKey) {
       lastDateKey = dateKey
+      brokeGroup = true
       messageNodes.push(<DateSeparator key={`date-${dateKey}`} timestamp={msg.createdAt} />)
     }
     if (i === firstUnreadIndex) {
+      brokeGroup = true
       messageNodes.push(
         <div
           key="unread-separator"
@@ -502,6 +506,9 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
         </div>
       )
     }
+    // Raggruppa messaggi consecutivi dello stesso mittente entro 5' (spaziatura
+    // ridotta + angolo top squadrato nella bolla). L'orario resta su OGNI messaggio.
+    const grouped = !brokeGroup && prevMsg != null && prevMsg.isOwn === msg.isOwn && (msg.createdAt - prevMsg.createdAt) < 300
     messageNodes.push(
       <div
         key={msg.id}
@@ -509,13 +516,14 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
           if (el) messageElRefs.current.set(msg.id, el)
           else messageElRefs.current.delete(msg.id)
         }}
-        className={`rounded-xl -mx-1 px-1 transition-colors duration-500 ${
+        className={`rounded-xl -mx-1 px-1 transition-colors duration-500 ${grouped ? 'mt-0.5' : 'mt-2'} ${
           highlightedMessageId === msg.id
             ? 'bg-purple-100 dark:bg-purple-900/30'
             : ''
         }`}
       >
         <MessageBubble
+          grouped={grouped}
           message={msg}
           replyToSenderLabel={
             msg.replyToContent != null && msg.replyToIsOwn != null
@@ -532,6 +540,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
         />
       </div>
     )
+    prevMsg = msg
   }
 
   return (
@@ -672,7 +681,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
       <div className="relative flex-1 min-h-0">
         <div
           onScroll={handleScroll}
-          className="absolute inset-0 overflow-y-auto overflow-x-hidden overscroll-x-none px-4 py-4 space-y-2 bg-gray-50 dark:bg-amoled-bg"
+          className="absolute inset-0 overflow-y-auto overflow-x-hidden overscroll-x-none px-4 py-4 bg-gray-50 dark:bg-amoled-bg"
         >
           {loading ? (
             <div className="flex flex-col items-center justify-center h-full gap-3 text-gray-400 dark:text-gray-600">
@@ -680,11 +689,14 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
               <p className="text-sm">Caricamento messaggi…</p>
             </div>
           ) : convMessages.length === 0 ? (
-            <div className="flex flex-col items-center justify-center h-full gap-3 text-gray-400 dark:text-gray-600">
+            <div className="flex flex-col items-center justify-center h-full gap-3 text-gray-500 dark:text-gray-400 px-8">
               <div className="w-14 h-14 rounded-2xl bg-[#f3eeff] dark:bg-purple-500/10 text-primary dark:text-purple-300 flex items-center justify-center">
                 <Icon name="chat" className="w-7 h-7" />
               </div>
-              <p className="text-sm text-center">Nessun messaggio ancora.<br />Inizia la conversazione!</p>
+              <p className="text-sm text-center text-gray-600 dark:text-gray-300">Nessun messaggio ancora.<br />Inizia la conversazione!</p>
+              <p className="text-xs text-center inline-flex items-center gap-1.5 text-gray-500 dark:text-gray-500">
+                <Icon name="lock" className="w-3.5 h-3.5" /> I messaggi sono cifrati end-to-end
+              </p>
             </div>
           ) : (
             messageNodes

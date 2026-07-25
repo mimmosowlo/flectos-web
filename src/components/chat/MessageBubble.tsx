@@ -24,6 +24,9 @@ interface Props {
   onReact?: (emoji: string) => void
   /** Elimina per tutti (best-effort, NIP-09): presente solo sui messaggi propri. */
   onDeleteForEveryone?: () => void
+  /** True se questo messaggio continua un gruppo dello stesso mittente (angolo top
+   *  squadrato + spaziatura ridotta gestita dal contenitore). */
+  grouped?: boolean
 }
 
 // Set di emoji del picker rapido delle reazioni.
@@ -81,7 +84,7 @@ function InlineImage({ src, alt }: { src?: string; alt?: string }) {
   )
 }
 
-export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey, onForward, onDelete, onReply, onReact, onDeleteForEveryone }: Props) {
+export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey, onForward, onDelete, onReply, onReact, onDeleteForEveryone, grouped }: Props) {
   const { content, createdAt, isOwn, mediaUrl, mediaType, id, mediaKey, mediaNonce, mediaHash, mediaMime } = message
   const time = format(createdAt * 1000, 'HH:mm', { locale: it })
 
@@ -293,8 +296,8 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
         <div
           className={`max-w-[75%] rounded-2xl px-4 py-2 shadow-sm select-none ${
             isOwn
-              ? 'bg-gradient-to-br from-primary-light to-purple-500 text-white rounded-br-sm'
-              : 'bg-white dark:bg-amoled-elevated text-gray-900 dark:text-gray-100 rounded-bl-sm border border-gray-100 dark:border-amoled-border'
+              ? `bg-gradient-to-br from-primary-light to-purple-500 text-white rounded-br-sm${grouped ? ' rounded-tr-sm' : ''}`
+              : `bg-white dark:bg-amoled-elevated text-gray-900 dark:text-gray-100 rounded-bl-sm border border-gray-100 dark:border-amoled-border${grouped ? ' rounded-tl-sm' : ''}`
           }`}
         >
           {/* Anteprima messaggio citato */}
@@ -441,7 +444,7 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
               (publish risolve sull'OK NIP-01, o è tornato via echo del relay).
               "Consegnato/letto" richiederebbe ricevute applicative — fuori scope. */}
           <p className={`text-xs mt-1 text-right flex items-center justify-end gap-1 ${
-            isOwn ? 'text-purple-200' : 'text-gray-400 dark:text-gray-600'
+            isOwn ? 'text-purple-100' : 'text-gray-500 dark:text-gray-400'
           }`}>
             <span>{time}</span>
             {isOwn && (
