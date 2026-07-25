@@ -355,7 +355,33 @@ export function LoginScreen() {
         <ThemeToggle />
       </div>
 
-      <div className="relative z-[1] min-h-full flex items-center justify-center p-4">
+      <div className="relative z-[1] min-h-full flex items-center justify-center gap-10 p-4">
+
+      {/* Pannello brand — solo desktop (≥md): riempie lo spazio vuoto e rinforza il
+          value-prop al momento dell'accesso. Su mobile resta solo la card. */}
+      <aside className="hidden md:flex flex-col gap-7 w-72 shrink-0">
+        <div className="flex items-center gap-2.5">
+          <img src={logoSvg} alt="" aria-hidden="true" className="w-9 h-9 rounded-xl" />
+          <span className="font-bold tracking-wide text-gray-900 dark:text-gray-100">FLECTOS</span>
+        </div>
+        <h2 className="text-3xl font-bold leading-tight text-gray-900 dark:text-gray-100">
+          Parla libero,<br /><span className="text-primary-light">resta invisibile</span>
+        </h2>
+        <ul className="space-y-4">
+          <li className="flex items-center gap-3 text-sm text-gray-600 dark:text-gray-300">
+            <span className="w-8 h-8 rounded-lg bg-white/70 dark:bg-purple-500/10 text-primary dark:text-purple-300 flex items-center justify-center shrink-0"><Icon name="lock" className="w-4 h-4" /></span>
+            Cifratura end-to-end (NIP-17)
+          </li>
+          <li className="flex items-center gap-3 text-sm text-gray-600 dark:text-gray-300">
+            <span className="w-8 h-8 rounded-lg bg-white/70 dark:bg-purple-500/10 text-primary dark:text-purple-300 flex items-center justify-center shrink-0"><Icon name="network" className="w-4 h-4" /></span>
+            Nessun server centrale
+          </li>
+          <li className="flex items-center gap-3 text-sm text-gray-600 dark:text-gray-300">
+            <span className="w-8 h-8 rounded-lg bg-white/70 dark:bg-purple-500/10 text-primary dark:text-purple-300 flex items-center justify-center shrink-0"><Icon name="shield" className="w-4 h-4" /></span>
+            Nessun numero, nessun dato personale
+          </li>
+        </ul>
+      </aside>
 
       {/* Schermata backup nsec — appare dopo "Genera nuova identità" */}
       {pendingAuth ? (
