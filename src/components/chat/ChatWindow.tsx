@@ -53,6 +53,21 @@ const EPHEMERAL_OPTIONS: { label: string; seconds: number }[] = [
   { label: '1 settimana', seconds: 604800 },
 ]
 
+// Indice del primo messaggio "non letto". Regola: tutto ciò che è arrivato DOPO il
+// tuo ultimo messaggio INVIATO è non letto (inviare implica aver letto ciò che
+// precede) → confine subito dopo l'ultimo isOwn. Se il tuo ultimo inviato è anche
+// l'ultimo in assoluto → nessun non-letto (-1). Se non hai mai inviato → fallback
+// al conteggio non-letti tracciato. PURA. -1 = nessun separatore.
+export function firstUnreadFromLastSent(msgs: readonly { isOwn: boolean }[], initialUnreadCount: number): number {
+  if (msgs.length === 0) return -1
+  let lastOwn = -1
+  for (let i = msgs.length - 1; i >= 0; i--) {
+    if (msgs[i].isOwn) { lastOwn = i; break }
+  }
+  if (lastOwn >= 0) return lastOwn < msgs.length - 1 ? lastOwn + 1 : -1
+  return initialUnreadCount > 0 ? Math.max(0, msgs.length - initialUnreadCount) : -1
+}
+
 function DateSeparator({ timestamp }: { timestamp: number }) {
   const date = new Date(timestamp * 1000)
   const today = new Date()
@@ -443,10 +458,9 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
     setEditingNickname(true)
   }
 
-  // Inserisce separatori di data e il separatore "non letti" tra i messaggi
-  const firstUnreadIndex = initialUnreadCount > 0
-    ? Math.max(0, convMessages.length - initialUnreadCount)
-    : -1
+  // Confine "non letti": subito dopo il tuo ultimo messaggio inviato (vedi helper).
+  const firstUnreadIndex = firstUnreadFromLastSent(convMessages, initialUnreadCount)
+  const unreadShown = firstUnreadIndex >= 0 ? convMessages.length - firstUnreadIndex : 0
 
   // Purge dei messaggi effimeri scaduti (NIP-40) da DB e store. Gira al mount, ad
   // ogni cambio di convMessages e ogni 30s (per le scadenze che maturano a chat aperta).
@@ -500,7 +514,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
         >
           <div className="flex-1 h-px bg-purple-200 dark:bg-purple-900/60" />
           <span className="text-xs font-medium text-purple-500 dark:text-purple-400 whitespace-nowrap">
-            {initialUnreadCount} {initialUnreadCount === 1 ? 'non letto' : 'non letti'}
+            {unreadShown} {unreadShown === 1 ? 'non letto' : 'non letti'}
           </span>
           <div className="flex-1 h-px bg-purple-200 dark:bg-purple-900/60" />
         </div>
