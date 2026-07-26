@@ -23,10 +23,11 @@ import { decryptGroupMessage, parseGroupContent, parseGroupControl } from '../..
 import { addMember } from '../../lib/nostr/groupService'
 import { RelayMonitor } from '../../lib/nostr/relayMonitor'
 import {
-  saveMessage, getLatestMessagePerConversation, getMessageById,
+  saveMessage, getConversationSummaries, getMessageById,
   getMessageByRumorId, getPendingRepliesForRumorId, deleteMessageById,
   getAllGroups, getMembersForGroup, getCurrentGroupKey, getAllGroupKeys,
-  getGroupById, upsertGroup, upsertGroupMembers, upsertGroupKey
+  getGroupById, upsertGroup, upsertGroupMembers, upsertGroupKey,
+  type ConversationSummary
 } from '../../lib/db/database'
 import { showMessageNotification, shortPubkey } from '../../lib/notifications/notificationManager'
 import { useAutoBackup } from '../../hooks/useAutoBackup'
@@ -804,17 +805,19 @@ export function ChatLayout() {
     // .catch(() => []): su iOS Safari, orderBy().uniqueKeys() lancia
     // "unable to open cursor" → promise non gestita che blocca la subscription.
     // Con il fallback a [], la lista conversazioni parte vuota ma la sub apre.
-    getLatestMessagePerConversation()
-      .catch((): DecryptedMessage[] => [])
-      .then(msgs => {
+    getConversationSummaries()
+      .catch((): ConversationSummary[] => [])
+      .then(summaries => {
         // Filtra i messaggi di gruppo (conversationId = UUID, non pubkey valida)
         // altrimenti nip19.npubEncode() lancia un'eccezione nel rendering.
-        const convs = msgs
-          .filter(m => !m.groupId)
-          .map(m => ({
-            contactPubkey: m.conversationId,
-            lastMessage: m,
-            unreadCount: 0
+        // unreadCount: badge dei non letti col principio "ultimo inviato" (calcolato
+        // dalla history, così sopravvive ai reload — coerente col separatore in chat).
+        const convs = summaries
+          .filter(s => !s.lastMessage.groupId)
+          .map(s => ({
+            contactPubkey: s.lastMessage.conversationId,
+            lastMessage: s.lastMessage,
+            unreadCount: s.unreadCount
           }))
         setConversations(convs)
 

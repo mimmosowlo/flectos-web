@@ -46,7 +46,6 @@ export const useChatStore = create<ChatStore>((set) => ({
       c => c.contactPubkey === msg.conversationId
     )
     const currentActive = state.activeConversation
-    const shouldIncrement = !msg.isOwn && currentActive !== msg.conversationId
 
     // FIX S32: non retrocedere lastMessage se arriva un messaggio con createdAt minore.
     // Con NIP-17 i messaggi storici possono arrivare fuori ordine — usiamo sempre
@@ -56,12 +55,22 @@ export const useChatStore = create<ChatStore>((set) => ({
       ? msg
       : existing!.lastMessage!
 
+    // Badge non letti col principio "ultimo inviato" (coerente col separatore in chat):
+    // - hai INVIATO (anche self-copy da un altro device) → hai letto tutto → azzera.
+    // - RICEVUTO con la chat aperta → non incrementare (lo stai leggendo).
+    // - RICEVUTO con la chat non attiva → +1. (La ri-consegna dei relay è già
+    //   deduplicata a monte da getMessageById, quindi niente doppio conteggio.)
+    const prevUnread = existing?.unreadCount ?? 0
+    const unreadCount = msg.isOwn
+      ? 0
+      : currentActive === msg.conversationId
+        ? prevUnread
+        : prevUnread + 1
+
     const upserted: Conversation = {
       contactPubkey: msg.conversationId,
       lastMessage: newLastMessage,
-      unreadCount: existing
-        ? (shouldIncrement ? existing.unreadCount + 1 : existing.unreadCount)
-        : (shouldIncrement ? 1 : 0)
+      unreadCount
     }
 
     const updatedConvs = existing
