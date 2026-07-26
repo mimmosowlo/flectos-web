@@ -15,6 +15,7 @@ import { MessageBubble } from './MessageBubble'
 import { MessageInput } from './MessageInput'
 import type { FileMeta } from '../../lib/nostr/nip17'
 import { getMessagesByConversation, saveMessage, deleteMessageById } from '../../lib/db/database'
+import { firstUnreadFromLastSent } from '../../lib/chat/unread'
 import { createGiftWrapsAny, createControlGiftWrapsAny } from '../../lib/nostr/nip17'
 import { isRemoteLogin } from '../../lib/nostr/remoteSigner'
 import { useDebugStore } from '../../store/debugStore'
@@ -52,21 +53,6 @@ const EPHEMERAL_OPTIONS: { label: string; seconds: number }[] = [
   { label: '1 giorno', seconds: 86400 },
   { label: '1 settimana', seconds: 604800 },
 ]
-
-// Indice del primo messaggio "non letto". Regola: tutto ciò che è arrivato DOPO il
-// tuo ultimo messaggio INVIATO è non letto (inviare implica aver letto ciò che
-// precede) → confine subito dopo l'ultimo isOwn. Se il tuo ultimo inviato è anche
-// l'ultimo in assoluto → nessun non-letto (-1). Se non hai mai inviato → fallback
-// al conteggio non-letti tracciato. PURA. -1 = nessun separatore.
-export function firstUnreadFromLastSent(msgs: readonly { isOwn: boolean }[], initialUnreadCount: number): number {
-  if (msgs.length === 0) return -1
-  let lastOwn = -1
-  for (let i = msgs.length - 1; i >= 0; i--) {
-    if (msgs[i].isOwn) { lastOwn = i; break }
-  }
-  if (lastOwn >= 0) return lastOwn < msgs.length - 1 ? lastOwn + 1 : -1
-  return initialUnreadCount > 0 ? Math.max(0, msgs.length - initialUnreadCount) : -1
-}
 
 // Conversazioni già aperte in questa sessione. Alla PRIMA apertura la chat si
 // posiziona sul primo messaggio non-letto; ai ritorni successivi (cambi chat e

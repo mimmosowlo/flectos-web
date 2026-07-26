@@ -1,6 +1,7 @@
 import Dexie, { type Table } from 'dexie'
 import type { DecryptedMessage, Group, GroupKey, GroupRole } from '../../types/nostr'
 import { getDbKey } from '../crypto/keys'
+import { unreadCountFromLastSent } from '../chat/unread'
 
 // Prefisso che distingue i campi cifrati AES-GCM da quelli legacy in chiaro.
 // Formato: "enc:" + base64(IV[12] || ciphertext)
@@ -430,6 +431,31 @@ export async function getLatestMessagePerConversation(): Promise<DecryptedMessag
   )
   const rows = latestRows.filter((m): m is DecryptedMessage => m !== undefined)
   return _maybeDecryptAll(rows)
+}
+
+export interface ConversationSummary {
+  lastMessage: DecryptedMessage
+  unreadCount: number
+}
+
+// Come getLatestMessagePerConversation, ma calcola anche il badge dei non letti col
+// principio "ultimo inviato" (messaggi ricevuti dopo il tuo ultimo isOwn). Il conteggio
+// usa isOwn, che è in CHIARO (indice strutturale), quindi non serve decifrare l'intera
+// history: decifriamo solo il lastMessage. Le conversazioni di altre identità (DB legacy
+// migrato) hanno il lastMessage indecifrabile → scartate, come già faceva la funzione
+// sorella.
+export async function getConversationSummaries(): Promise<ConversationSummary[]> {
+  const conversationIds = (await db.messages.orderBy('conversationId').uniqueKeys()) as string[]
+  const summaries = await Promise.all(
+    conversationIds.map(async (id) => {
+      const rows = await db.messages.where('conversationId').equals(id).sortBy('createdAt')
+      if (rows.length === 0) return undefined
+      const [lastMessage] = await _maybeDecryptAll([rows[rows.length - 1]])
+      if (!lastMessage) return undefined // riga di un'altra identità → scarta
+      return { lastMessage, unreadCount: unreadCountFromLastSent(rows) }
+    })
+  )
+  return summaries.filter((s): s is ConversationSummary => s !== undefined)
 }
 
 // --- API gruppi ---
