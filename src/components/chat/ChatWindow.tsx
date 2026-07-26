@@ -744,7 +744,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
         {!isAtBottom && (
           <button
             onClick={() => bottomRef.current?.scrollIntoView({ behavior: 'smooth' })}
-            className="absolute bottom-4 right-4 z-10 w-9 h-9 rounded-full bg-white dark:bg-amoled-elevated shadow-md border border-gray-200 dark:border-amoled-border flex items-center justify-center text-gray-500 dark:text-gray-400 hover:text-purple-600 dark:hover:text-purple-400 transition-colors relative"
+            className="absolute bottom-4 right-4 z-10 w-9 h-9 rounded-full bg-white dark:bg-amoled-elevated shadow-md border border-gray-200 dark:border-amoled-border flex items-center justify-center text-gray-500 dark:text-gray-400 hover:text-purple-600 dark:hover:text-purple-400 transition-colors"
             title={unreadBelow > 0 ? `${unreadBelow} messaggi non letti` : "Vai all'ultimo messaggio"}
             aria-label={unreadBelow > 0 ? `${unreadBelow} messaggi non letti, vai all'ultimo` : "Vai all'ultimo messaggio"}
           >
