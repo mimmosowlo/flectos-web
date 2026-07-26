@@ -68,6 +68,11 @@ export function firstUnreadFromLastSent(msgs: readonly { isOwn: boolean }[], ini
   return initialUnreadCount > 0 ? Math.max(0, msgs.length - initialUnreadCount) : -1
 }
 
+// Conversazioni già aperte in questa sessione. Alla PRIMA apertura la chat si
+// posiziona sul primo messaggio non-letto; ai ritorni successivi (cambi chat e
+// torni) apre in fondo, sull'ultimo messaggio. Si azzera al reload della pagina.
+const openedConversations = new Set<string>()
+
 function DateSeparator({ timestamp }: { timestamp: number }) {
   const date = new Date(timestamp * 1000)
   const today = new Date()
@@ -172,6 +177,10 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
   // useLayoutEffect evita il flash visivo: lo scroll avviene prima del primo paint.
   useLayoutEffect(() => {
     if (loading) return
+    // Prima apertura in sessione? Solo allora ci si posiziona sul primo non-letto;
+    // ai ritorni successivi si apre in fondo (ultimo messaggio).
+    const firstOpen = !openedConversations.has(contactPubkey)
+    openedConversations.add(contactPubkey)
     if (scrollToMessageId) {
       const el = messageElRefs.current.get(scrollToMessageId)
       if (el) {
@@ -181,7 +190,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
         const timer = setTimeout(() => setHighlightedMessageId(null), 1800)
         return () => clearTimeout(timer)
       }
-    } else if (firstUnreadRef.current) {
+    } else if (firstOpen && firstUnreadRef.current) {
       firstUnreadRef.current.scrollIntoView({ behavior: 'instant', block: 'start' })
     } else {
       bottomRef.current?.scrollIntoView({ behavior: 'instant' })
