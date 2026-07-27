@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { Group, GroupKey, DecryptedMessage } from '../types/nostr'
+import type { Group, GroupKey, DecryptedMessage, PendingGroupInvite } from '../types/nostr'
 
 interface JoinRequest {
   pubkey: string
@@ -12,6 +12,7 @@ interface GroupStore {
   groupMessages: Record<string, DecryptedMessage[]>
   groupKeys: Record<string, GroupKey>   // groupId → chiave corrente (Tipo B)
   joinRequests: Record<string, JoinRequest[]>  // groupId → richieste in attesa
+  pendingGroupInvites: PendingGroupInvite[]    // inviti Tipo B in attesa di consenso (lato invitato)
 
   setGroups: (groups: Group[]) => void
   setActiveGroup: (groupId: string | null) => void
@@ -33,6 +34,10 @@ interface GroupStore {
 
   addJoinRequest: (groupId: string, pubkey: string, requestedAt: number) => void
   removeJoinRequest: (groupId: string, pubkey: string) => void
+
+  setPendingGroupInvites: (invites: PendingGroupInvite[]) => void
+  addPendingGroupInvite: (invite: PendingGroupInvite) => void
+  removePendingGroupInvite: (groupId: string, senderPubkey: string) => void
 }
 
 export const useGroupStore = create<GroupStore>((set, get) => ({
@@ -41,6 +46,7 @@ export const useGroupStore = create<GroupStore>((set, get) => ({
   groupMessages: {},
   groupKeys: {},
   joinRequests: {},
+  pendingGroupInvites: [],
 
   setGroups: (groups) => set({ groups }),
 
@@ -139,4 +145,21 @@ export const useGroupStore = create<GroupStore>((set, get) => ({
     const existing = state.joinRequests[groupId] ?? []
     return { joinRequests: { ...state.joinRequests, [groupId]: existing.filter(r => r.pubkey !== pubkey) } }
   }),
+
+  setPendingGroupInvites: (invites) => set({ pendingGroupInvites: invites }),
+
+  // Dedup per coppia [groupId+senderPubkey] (stessa primary key di Dexie): un
+  // re-invio dello stesso mittente aggiorna l'invito invece di duplicarlo.
+  addPendingGroupInvite: (invite) => set((state) => {
+    const others = state.pendingGroupInvites.filter(
+      i => !(i.groupId === invite.groupId && i.senderPubkey === invite.senderPubkey)
+    )
+    return { pendingGroupInvites: [...others, invite] }
+  }),
+
+  removePendingGroupInvite: (groupId, senderPubkey) => set((state) => ({
+    pendingGroupInvites: state.pendingGroupInvites.filter(
+      i => !(i.groupId === groupId && i.senderPubkey === senderPubkey)
+    )
+  })),
 }))

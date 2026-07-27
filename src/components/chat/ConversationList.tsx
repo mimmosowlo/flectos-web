@@ -17,12 +17,15 @@ import { it } from 'date-fns/locale'
 import { Avatar } from '../ui/Avatar'
 import { Icon } from '../ui/Icon'
 import type { NostrClient } from '../../lib/nostr/client'
+import type { PendingGroupInvite } from '../../types/nostr'
 
 interface Props {
   onSelect: (pubkey: string) => void
   onSelectGroup?: (groupId: string) => void
   nostrClient: NostrClient | null
   onNewChat?: () => void
+  onAcceptGroupInvite?: (invite: PendingGroupInvite) => void
+  onDeclineGroupInvite?: (invite: PendingGroupInvite) => void
 }
 
 interface CtxMenu {
@@ -31,7 +34,7 @@ interface CtxMenu {
   pubkey: string
 }
 
-export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewChat }: Props) {
+export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewChat, onAcceptGroupInvite, onDeclineGroupInvite }: Props) {
   const { conversations, activeConversation, deleteConversation } = useChatStore()
   const publicKey = useAuthStore((s) => s.publicKey)
   const loginMethod = useAuthStore((s) => s.loginMethod)
@@ -40,7 +43,7 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
   // render con useSyncExternalStore (React #185).
   const blockedByOwner = useBlockStore((s) => s.blocked)
   const blocked = publicKey ? blockedByOwner[publicKey] ?? [] : []
-  const { groups, activeGroup } = useGroupStore()
+  const { groups, activeGroup, pendingGroupInvites } = useGroupStore()
   const { getProfile, isStale } = useProfileStore()
   const { getNickname } = useNicknameStore()
   const { showConversationPreview } = useSettingsStore()
@@ -67,7 +70,14 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
       fetchAndStoreProfile(nostrClient, conv.contactPubkey, signal)
         .catch(err => console.warn('[ConversationList] fetchProfile errore:', err))
     })
-  }, [conversations, nostrClient]) // eslint-disable-line
+    // Anche i mittenti degli inviti pendenti: sapere CHI invita è il punto
+    // della conferma esplicita.
+    pendingGroupInvites.forEach(inv => {
+      if (!isStale(inv.senderPubkey)) return
+      fetchAndStoreProfile(nostrClient, inv.senderPubkey, signal)
+        .catch(err => console.warn('[ConversationList] fetchProfile errore:', err))
+    })
+  }, [conversations, pendingGroupInvites, nostrClient]) // eslint-disable-line
 
   useEffect(() => {
     if (!ctxMenu) return
@@ -134,7 +144,7 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
       })
     : visibleConversations
 
-  if (visibleConversations.length === 0 && groups.length === 0) {
+  if (visibleConversations.length === 0 && groups.length === 0 && pendingGroupInvites.length === 0) {
     return (
       <div className="flex flex-col items-center justify-center h-full text-center px-6 py-12 gap-4">
         <div className="w-14 h-14 rounded-2xl bg-[#f3eeff] dark:bg-purple-500/10 text-primary dark:text-purple-300 flex items-center justify-center">
@@ -221,6 +231,49 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
       </div>
 
       <ul className="overflow-y-auto overflow-x-hidden overscroll-x-none flex-1 min-h-0">
+        {/* Inviti ai gruppi in attesa di consenso (group_key da mittente non
+            verificabile per gruppo sconosciuto — vedi groupKeyTrust.ts).
+            Sempre in cima: richiedono una decisione esplicita dell'utente. */}
+        {pendingGroupInvites.length > 0 && (
+          <>
+            <li className="flex items-center justify-between px-4 py-1.5 bg-amber-50 dark:bg-amber-950/20 border-b border-amber-100 dark:border-amber-900/40">
+              <span className="text-xs font-semibold text-amber-600 dark:text-amber-400 uppercase tracking-wider">
+                Inviti ai gruppi
+                <span className="ml-1 font-normal text-amber-400 dark:text-amber-600">{pendingGroupInvites.length}</span>
+              </span>
+            </li>
+            {pendingGroupInvites.map(inv => {
+              const profile = getProfile(inv.senderPubkey)
+              const senderName = resolveDisplayName(getNickname(inv.senderPubkey), profile, inv.senderPubkey)
+              const inviteName = inv.groupName ?? inv.groupId.slice(0, 8)
+              return (
+                <li key={`${inv.groupId}:${inv.senderPubkey}`} className="flex items-center gap-3 px-4 py-3 border-b border-gray-50 dark:border-amoled-border">
+                  <div className="w-10 h-10 rounded-full bg-amber-500 flex items-center justify-center shrink-0">
+                    <span className="text-white text-sm font-bold">{inviteName.charAt(0).toUpperCase()}</span>
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm font-medium text-gray-900 dark:text-gray-100 truncate">{inviteName}</p>
+                    <p className="text-xs text-gray-500 dark:text-gray-400 truncate">Invito da {senderName}</p>
+                  </div>
+                  <button
+                    onClick={() => onAcceptGroupInvite?.(inv)}
+                    className="px-2.5 py-1 text-xs bg-green-500 text-white rounded-lg hover:bg-green-600 transition-colors font-medium shrink-0"
+                  >
+                    Accetta
+                  </button>
+                  <button
+                    onClick={() => onDeclineGroupInvite?.(inv)}
+                    className="w-6 h-6 flex items-center justify-center rounded-full text-gray-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors shrink-0"
+                    title="Rifiuta"
+                    aria-label="Rifiuta"
+                  >
+                    <Icon name="close" className="w-3.5 h-3.5" />
+                  </button>
+                </li>
+              )
+            })}
+          </>
+        )}
         {order.map((id) => {
           // --- Sezione Gruppi ---
           if (id === 'groups') {

@@ -21,12 +21,15 @@ import { subscribeInbox, reconcileInboxMembership, inboxRelayUrl } from '../../l
 import { getSigner, isRemoteLogin } from '../../lib/nostr/remoteSigner'
 import { decryptGroupMessage, parseGroupContent, parseGroupControl } from '../../lib/nostr/nip17Group'
 import { addMember } from '../../lib/nostr/groupService'
+import { evaluateIncomingGroupKey } from '../../lib/nostr/groupKeyTrust'
+import { useDeclinedGroupInvitesStore } from '../../store/declinedGroupInvitesStore'
 import { RelayMonitor } from '../../lib/nostr/relayMonitor'
 import {
   saveMessage, getConversationSummaries, getMessageById,
   getMessageByRumorId, getPendingRepliesForRumorId, deleteMessageById,
   getAllGroups, getMembersForGroup, getCurrentGroupKey, getAllGroupKeys,
   getGroupById, upsertGroup, upsertGroupMembers, upsertGroupKey,
+  getPendingGroupInvites, upsertPendingGroupInvite, deletePendingGroupInvite,
   type ConversationSummary
 } from '../../lib/db/database'
 import { showMessageNotification, shortPubkey } from '../../lib/notifications/notificationManager'
@@ -53,7 +56,7 @@ import { resolveDisplayName } from '../../lib/displayName'
 import { Avatar } from '../ui/Avatar'
 import { useThemeStore } from '../../store/themeStore'
 import type { Event } from 'nostr-tools'
-import type { DecryptedMessage, GroupMember, GroupRole } from '../../types/nostr'
+import type { DecryptedMessage, GroupMember, GroupRole, GroupKey, PendingGroupInvite } from '../../types/nostr'
 
 // MIME → categoria di rendering della bolla (stessa logica di MessageInput).
 function mediaTypeFromMime(mime: string): 'image' | 'audio' | 'video' | 'file' {
@@ -76,7 +79,8 @@ export function ChatLayout() {
   const {
     activeGroup, setActiveGroup, addGroup, updateGroup, addGroupMessage,
     upsertGroupConversation, markGroupRead, setGroupKey,
-    addJoinRequest
+    addJoinRequest, addPendingGroupInvite, removePendingGroupInvite,
+    setPendingGroupInvites
   } = useGroupStore()
   const { setStatus, clearAll } = useRelayStatusStore()
   const { enabled: notificationsEnabled } = useNotificationStore()
@@ -103,6 +107,93 @@ export function ChatLayout() {
   // essere persi per sempre.
   const pendingGroupEventsRef = useRef<Map<string, Event[]>>(new Map())
   const onEventStable = useRef((event: Event) => onEventRef.current(event)).current
+
+  // Persiste una group key ACCETTATA (verdetto di groupKeyTrust o consenso
+  // esplicito dall'UI) e, se il gruppo è sconosciuto in locale, lo crea con
+  // mittente=admin e noi=member. Poi riprocessa gli eventi di gruppo bufferizzati
+  // in attesa della chiave (DOPO la creazione: il 39101 valida contro i membri,
+  // il 1060 decifra con la chiave appena salvata).
+  const applyAcceptedGroupKey = async (
+    keyRecord: GroupKey,
+    senderPubkey: string,
+    meta: { groupName?: string; access?: string }
+  ) => {
+    await upsertGroupKey(keyRecord)
+    setGroupKey(keyRecord)
+    const existing = await getGroupById(keyRecord.groupId)
+    if (!existing && publicKey) {
+      const now = Math.floor(Date.now() / 1000)
+      const groupRecord = {
+        groupId: keyRecord.groupId,
+        name: meta.groupName ?? keyRecord.groupId.slice(0, 8),
+        groupType: 'large' as const,
+        // Accesso reale dal payload (retrocompat: invito vecchio senza campo → 'closed').
+        access: meta.access === 'open' ? 'open' as const : 'closed' as const,
+        myRole: 'member' as const,
+        createdAt: now, lastMessageAt: now, unreadCount: 0
+      }
+      await upsertGroup(groupRecord)
+      // Registra ANCHE l'admin (chi ha inviato il group_key): senza, il membro
+      // conosce solo sé stesso e non può validare la lista membri kind:39101
+      // (che accetta solo se dall'admin). La lista completa arriva poi col 39101.
+      await upsertGroupMembers([
+        { groupId: keyRecord.groupId, pubkey: senderPubkey, role: 'admin', addedAt: now },
+        { groupId: keyRecord.groupId, pubkey: publicKey, role: 'member', addedAt: now }
+      ])
+      addGroup({ ...groupRecord, members: [
+        { pubkey: senderPubkey, role: 'admin' },
+        { pubkey: publicKey, role: 'member' }
+      ] })
+    }
+    const buffered = pendingGroupEventsRef.current.get(keyRecord.groupId)
+    if (buffered?.length) {
+      pendingGroupEventsRef.current.delete(keyRecord.groupId)
+      buffered.forEach(e => onEventRef.current(e))
+    }
+  }
+
+  // Consenso esplicito dall'UI (sezione inviti della lista conversazioni).
+  // Accetta: salva chiave + crea il gruppo come da flusso precedente. Se il
+  // gruppo è entrato nel frattempo (altro invito accettato, self-copy), la chiave
+  // ripassa da evaluateIncomingGroupKey — le regole anti-overwrite restano valide.
+  const handleAcceptGroupInvite = async (invite: PendingGroupInvite) => {
+    if (!publicKey) return
+    // Accettare un invito è un re-join esplicito: azzera l'eventuale tombstone
+    // di "uscita" (stesso gesto di GroupJoinPage).
+    useLeftGroupsStore.getState().clearLeft(publicKey, invite.groupId)
+    const existing = await getGroupById(invite.groupId)
+    let accept = true
+    if (existing) {
+      const knownKeys = await getAllGroupKeys(invite.groupId)
+      const localMembers = await getMembersForGroup(invite.groupId)
+      const verdict = evaluateIncomingGroupKey(invite, invite.senderPubkey, {
+        groupExists: true,
+        senderIsAdmin: localMembers.some(m => m.pubkey === invite.senderPubkey && m.role === 'admin'),
+        knownKeyVersions: knownKeys.map(k => k.keyVersion),
+        myPubkey: publicKey
+      })
+      accept = verdict.outcome === 'accept'
+    }
+    if (accept) {
+      await applyAcceptedGroupKey(
+        { groupId: invite.groupId, keyVersion: invite.keyVersion, keyHex: invite.keyHex },
+        invite.senderPubkey,
+        { groupName: invite.groupName, access: invite.access }
+      )
+    }
+    await deletePendingGroupInvite(invite.groupId, invite.senderPubkey)
+    removePendingGroupInvite(invite.groupId, invite.senderPubkey)
+  }
+
+  // Rifiuta: scarta l'invito e segna la coppia gruppo+mittente come rifiutata —
+  // il gift wrap resta sui relay e verrebbe ri-consegnato ad ogni reload, senza
+  // il tombstone l'invito riapparirebbe in loop.
+  const handleDeclineGroupInvite = async (invite: PendingGroupInvite) => {
+    if (!publicKey) return
+    useDeclinedGroupInvitesStore.getState().markDeclined(publicKey, invite.groupId, invite.senderPubkey)
+    await deletePendingGroupInvite(invite.groupId, invite.senderPubkey)
+    removePendingGroupInvite(invite.groupId, invite.senderPubkey)
+  }
 
   // Fase 4 — riconciliazione all'avvio: l'entitlement inbox è server-side (per-pubkey)
   // ma `dmRelayExtras` è locale. Su un nuovo dispositivo va popolato qui, altrimenti
@@ -518,44 +609,53 @@ export function ChatLayout() {
           // dai relay (i gift wrap kind:1059 non scadono subito): senza questa guardia
           // il gruppo riappare al reload. Si azzera solo con un re-join esplicito.
           if (publicKey && useLeftGroupsStore.getState().isLeft(publicKey, payload.groupId)) return
-          const keyRecord = { groupId: payload.groupId, keyVersion: payload.keyVersion, keyHex: payload.keyHex }
-          await upsertGroupKey(keyRecord)
-          setGroupKey(keyRecord)
-          const existing = await getGroupById(payload.groupId)
-          if (!existing && publicKey) {
-            const now = Math.floor(Date.now() / 1000)
-            const groupRecord = {
-              groupId: payload.groupId,
-              name: payload.groupName ?? payload.groupId.slice(0, 8),
-              groupType: 'large' as const,
-              // Accesso reale dal payload (retrocompat: invito vecchio senza campo → 'closed').
-              access: payload.access === 'open' ? 'open' as const : 'closed' as const,
-              myRole: 'member' as const,
-              createdAt: now, lastMessageAt: now, unreadCount: 0
+
+          // Autorizzazione della chiave (fix group-key injection): un group_key è
+          // un DM NIP-17 inviabile da chiunque e i groupId sono pubblici sui relay
+          // → la fiducia va decisa, non assunta. Vedi groupKeyTrust.ts.
+          const existingGroup = await getGroupById(payload.groupId)
+          const knownKeys = await getAllGroupKeys(payload.groupId)
+          const localMembers = existingGroup ? await getMembersForGroup(payload.groupId) : []
+          const verdict = evaluateIncomingGroupKey(
+            { groupId: payload.groupId, keyHex: payload.keyHex, keyVersion: payload.keyVersion },
+            senderPubkey,
+            {
+              groupExists: !!existingGroup,
+              senderIsAdmin: localMembers.some(m => m.pubkey === senderPubkey && m.role === 'admin'),
+              knownKeyVersions: knownKeys.map(k => k.keyVersion),
+              myPubkey: publicKey
             }
-            await upsertGroup(groupRecord)
-            // Registra ANCHE l'admin (chi ha inviato il group_key): senza, il
-            // membro conosce solo sé stesso e non può validare la lista membri
-            // kind:39101 (che accetta solo se dall'admin). La lista completa
-            // arriva poi col 39101.
-            await upsertGroupMembers([
-              { groupId: payload.groupId, pubkey: senderPubkey, role: 'admin', addedAt: now },
-              { groupId: payload.groupId, pubkey: publicKey, role: 'member', addedAt: now }
-            ])
-            addGroup({ ...groupRecord, members: [
-              { pubkey: senderPubkey, role: 'admin' },
-              { pubkey: publicKey, role: 'member' }
-            ] })
+          )
+
+          if (verdict.outcome === 'reject') {
+            console.debug('[onEvent] group_key rifiutato (%s), mittente:', verdict.reason, senderPubkey.slice(0, 8))
+            return
           }
-          // Riprocessa gli eventi di gruppo bufferizzati (kind:1060 e 39101) che
-          // erano arrivati prima della chiave. DOPO la creazione del gruppo: il
-          // 39101 valida contro i membri (serve l'admin già registrato sopra),
-          // il 1060 decifra con la chiave appena salvata.
-          const buffered = pendingGroupEventsRef.current.get(payload.groupId)
-          if (buffered?.length) {
-            pendingGroupEventsRef.current.delete(payload.groupId)
-            buffered.forEach(e => onEventRef.current(e))
+
+          if (verdict.outcome === 'pending-invite') {
+            // Gruppo sconosciuto da mittente terzo: NIENTE creazione silenziosa.
+            // L'invito resta in attesa di consenso esplicito (lista conversazioni).
+            // Tombstone anti-replay: un invito già rifiutato non viene riproposto.
+            if (publicKey && useDeclinedGroupInvitesStore.getState().isDeclined(publicKey, payload.groupId, senderPubkey)) return
+            const invite: PendingGroupInvite = {
+              groupId: payload.groupId,
+              senderPubkey,
+              keyHex: payload.keyHex,
+              keyVersion: payload.keyVersion,
+              groupName: typeof payload.groupName === 'string' ? payload.groupName : undefined,
+              access: payload.access === 'open' ? 'open' : 'closed',
+              receivedAt: Math.floor(Date.now() / 1000)
+            }
+            await upsertPendingGroupInvite(invite)
+            addPendingGroupInvite(invite)
+            return
           }
+
+          await applyAcceptedGroupKey(
+            { groupId: payload.groupId, keyVersion: payload.keyVersion, keyHex: payload.keyHex },
+            senderPubkey,
+            { groupName: payload.groupName, access: payload.access }
+          )
           return
         }
         if (
@@ -745,7 +845,7 @@ export function ChatLayout() {
     // visibili finché non vengono sovrascritti dal caricamento del nuovo DB.
     if (prevPubkeyRef.current !== publicKey) {
       useChatStore.setState({ conversations: [], messages: {}, activeConversation: null })
-      useGroupStore.setState({ groups: [], groupMessages: {}, groupKeys: {}, joinRequests: {}, activeGroup: null })
+      useGroupStore.setState({ groups: [], groupMessages: {}, groupKeys: {}, joinRequests: {}, pendingGroupInvites: [], activeGroup: null })
       useReactionStore.getState().reset()
       prevPubkeyRef.current = publicKey
     }
@@ -859,6 +959,13 @@ export function ChatLayout() {
       // sessione (ricevuto via group_key, creato o join via link) riceve i
       // messaggi subito, senza dover attendere un reload.
     }).catch(err => console.warn('[ChatLayout] group load failed:', err))
+
+    // Inviti di gruppo in attesa di consenso: persistiti in Dexie, la decisione
+    // dell'utente non va né riproposta come nuova né persa al reload. Dentro il
+    // gate ensureRemoteDbKeyReady perché keyHex è cifrata at-rest.
+    getPendingGroupInvites()
+      .then(invites => { if (!cancelled) setPendingGroupInvites(invites) })
+      .catch(err => console.warn('[ChatLayout] caricamento inviti pendenti fallito:', err))
     }) // fine gate ensureRemoteDbKeyReady
 
     if (hasKey) {
@@ -1198,7 +1305,7 @@ export function ChatLayout() {
               onClose={() => setShowSearch(false)}
             />
           ) : (
-            <ConversationList onSelect={handleSelectConversation} onSelectGroup={handleSelectGroup} nostrClient={clientRef.current} onNewChat={() => setShowNewChat(true)} />
+            <ConversationList onSelect={handleSelectConversation} onSelectGroup={handleSelectGroup} nostrClient={clientRef.current} onNewChat={() => setShowNewChat(true)} onAcceptGroupInvite={handleAcceptGroupInvite} onDeclineGroupInvite={handleDeclineGroupInvite} />
           )}
         </div>
       </aside>
