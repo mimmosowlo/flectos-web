@@ -70,6 +70,20 @@ export interface GroupKey {
   keyHex: string           // 32 byte hex
 }
 
+// Invito a un gruppo Tipo B in attesa di consenso esplicito: group_key ricevuto
+// per un gruppo sconosciuto in locale da un mittente non verificabile (vedi
+// groupKeyTrust.ts). Persistito in Dexie (pendingGroupInvites) con keyHex cifrata
+// at-rest come le chiavi di gruppo, così la decisione sopravvive al reload.
+export interface PendingGroupInvite {
+  groupId: string
+  senderPubkey: string
+  keyHex: string
+  keyVersion: number
+  groupName?: string
+  access?: GroupAccess
+  receivedAt: number
+}
+
 // --- NIP-01 kind:0 — profilo utente
 export interface NostrProfile {
   pubkey: string

@@ -1,5 +1,5 @@
 import Dexie, { type Table } from 'dexie'
-import type { DecryptedMessage, Group, GroupKey, GroupRole } from '../../types/nostr'
+import type { DecryptedMessage, Group, GroupKey, GroupRole, PendingGroupInvite } from '../../types/nostr'
 import { getDbKey } from '../crypto/keys'
 import { unreadCountFromLastSent } from '../chat/unread'
 
@@ -16,12 +16,14 @@ interface GroupMemberRecord {
   addedAt: number
 }
 type GroupKeyRecord = GroupKey
+type PendingGroupInviteRecord = PendingGroupInvite
 
 export class NostrDB extends Dexie {
   messages!: Table<DecryptedMessage, string>
   groups!: Table<GroupRecord, string>
   groupMembers!: Table<GroupMemberRecord, [string, string]>
   groupKeys!: Table<GroupKeyRecord, [string, number]>
+  pendingGroupInvites!: Table<PendingGroupInviteRecord, [string, string]>
 
   constructor(name: string) {
     super(name)
@@ -38,6 +40,10 @@ export class NostrDB extends Dexie {
       groups: 'groupId, lastMessageAt',
       groupMembers: '[groupId+pubkey], groupId',
       groupKeys: '[groupId+keyVersion], groupId'
+    })
+    // v4: inviti di gruppo in attesa di consenso esplicito (fix group-key injection)
+    this.version(4).stores({
+      pendingGroupInvites: '[groupId+senderPubkey], groupId'
     })
   }
 }
@@ -356,20 +362,23 @@ export async function deleteAllMessages(): Promise<void> {
 export async function rewriteAllPlaintext(): Promise<void> {
   const key = getDbKey()
   if (!key) return
-  const [rows, gks] = await Promise.all([db.messages.toArray(), db.groupKeys.toArray()])
+  const [rows, gks, invites] = await Promise.all([db.messages.toArray(), db.groupKeys.toArray(), db.pendingGroupInvites.toArray()])
   const decMsgs = (await Promise.all(rows.map(r => _tryDecryptMessage(r, key))))
     .filter((m): m is DecryptedMessage => m !== null)
   const decGks = (await Promise.all(gks.map(k => _maybeDecryptGroupKey(k))))
     .filter((k): k is GroupKeyRecord => k !== undefined)
-  await db.transaction('rw', db.messages, db.groupKeys, async () => {
+  const decInvites = (await Promise.all(invites.map(i => _maybeDecryptInvite(i))))
+    .filter((i): i is PendingGroupInviteRecord => i !== undefined)
+  await db.transaction('rw', db.messages, db.groupKeys, db.pendingGroupInvites, async () => {
     if (decMsgs.length) await db.messages.bulkPut(decMsgs) // bulkPut scrive as-is = in chiaro
     if (decGks.length) await db.groupKeys.bulkPut(decGks)
+    if (decInvites.length) await db.pendingGroupInvites.bulkPut(decInvites)
   })
 }
 
 // Versione dello schema Dexie corrente (l'ultima this.version() sopra). Salvata
 // nello snapshot di backup per la compat al restore su un altro device.
-export const DB_SCHEMA_VERSION = 3
+export const DB_SCHEMA_VERSION = 4
 
 export interface DbTablesDump {
   messages: unknown[]
@@ -408,11 +417,12 @@ export async function restoreTables(t: DbTablesDump): Promise<void> {
 // restavano e comparivano nella sidebar della nuova identità. I dati si
 // ricostruiscono dai relay al re-login (gift wrap kind:1059), come già per i messaggi.
 export async function deleteAllData(): Promise<void> {
-  await db.transaction('rw', db.messages, db.groups, db.groupMembers, db.groupKeys, async () => {
+  await db.transaction('rw', [db.messages, db.groups, db.groupMembers, db.groupKeys, db.pendingGroupInvites], async () => {
     await db.messages.clear()
     await db.groups.clear()
     await db.groupMembers.clear()
     await db.groupKeys.clear()
+    await db.pendingGroupInvites.clear()
   })
 }
 
@@ -564,4 +574,40 @@ export async function getAllGroupKeys(groupId: string): Promise<GroupKeyRecord[]
 
 export async function upsertGroupKey(key: GroupKeyRecord): Promise<void> {
   await db.groupKeys.put(await _maybeEncryptGroupKey(key))
+}
+
+// --- API inviti di gruppo in attesa ---
+// keyHex cifrata at-rest con lo stesso schema delle chiavi di gruppo: un invito
+// in attesa contiene una chiave pienamente valida e ha la stessa sensibilità.
+
+async function _maybeEncryptInvite(rec: PendingGroupInviteRecord): Promise<PendingGroupInviteRecord> {
+  const key = getDbKey()
+  if (!key) return rec
+  return { ...rec, keyHex: await _encryptField(rec.keyHex, key) }
+}
+
+async function _maybeDecryptInvite(rec: PendingGroupInviteRecord | undefined): Promise<PendingGroupInviteRecord | undefined> {
+  if (!rec) return undefined
+  const key = getDbKey()
+  if (!key) return rec
+  try {
+    return { ...rec, keyHex: await _decryptField(rec.keyHex, key) }
+  } catch {
+    // Record di un'altra identità o chiave errata: scarta (come _maybeDecryptGroupKey).
+    return undefined
+  }
+}
+
+export async function upsertPendingGroupInvite(invite: PendingGroupInviteRecord): Promise<void> {
+  await db.pendingGroupInvites.put(await _maybeEncryptInvite(invite))
+}
+
+export async function getPendingGroupInvites(): Promise<PendingGroupInviteRecord[]> {
+  const rows = await db.pendingGroupInvites.toArray()
+  const decrypted = await Promise.all(rows.map(r => _maybeDecryptInvite(r)))
+  return decrypted.filter((r): r is PendingGroupInviteRecord => r !== undefined)
+}
+
+export async function deletePendingGroupInvite(groupId: string, senderPubkey: string): Promise<void> {
+  await db.pendingGroupInvites.delete([groupId, senderPubkey])
 }
