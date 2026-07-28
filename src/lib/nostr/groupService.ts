@@ -194,8 +194,30 @@ export async function removeMember(params: {
 }): Promise<GroupKey | null> {
   const { group, pubkeyToRemove, publicKey, loginMethod, nostrClient } = params
   await removeGroupMember(group.groupId, pubkeyToRemove)
-  if (group.groupType !== 'large' || !nostrClient) return null
-  return _rotateKey({ group, publicKey, loginMethod, nostrClient, excludePubkey: pubkeyToRemove })
+  if (!nostrClient) return null
+  if (group.groupType === 'large') {
+    return _rotateKey({ group, publicKey, loginMethod, nostrClient, excludePubkey: pubkeyToRemove })
+  }
+  // Tipo A: dopo la rimozione locale, propaga la lista aggiornata ai membri
+  // RESTANTI via group_invite (stesso canale di addMember/updateGroupMetadata).
+  // I ricevitori aggiornati applicano la lista replace-style (vedi
+  // database.replaceGroupMembers) e smettono di wrappare i messaggi per
+  // l'ex-membro; in ricezione scartano i suoi rumor (gate membership in
+  // ChatLayout). Compatibilità: i client vecchi (e Android non ancora allineato)
+  // degradano in silenzio — continuano a inviare al rimosso finché non
+  // aggiornano, perché applicano la lista in modalità add-only.
+  const remaining = await getMembersForGroup(group.groupId)
+  const invitePayload = JSON.stringify({
+    type: 'group_invite', groupId: group.groupId, groupName: group.name,
+    picture: group.picture, access: group.access,
+    members: remaining.map(m => ({ pubkey: m.pubkey, role: m.role }))
+  })
+  const recipients = [...new Set([...remaining.map(m => m.pubkey), publicKey])]
+  for (const recipient of recipients) {
+    const { toRecipient } = await createGiftWrapsAny(invitePayload, publicKey, recipient, loginMethod)
+    await nostrClient.publish(toRecipient)
+  }
+  return null
 }
 
 export async function rotateGroupKey(params: {

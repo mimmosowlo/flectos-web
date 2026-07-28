@@ -15,6 +15,7 @@ import { SimplePool, type EventTemplate } from 'nostr-tools'
 import { useRelayStore } from '../../store/relayStore'
 import { useSettingsStore } from '../../store/settingsStore'
 import { useNicknameStore } from '../../store/nicknameStore'
+import { useReplaceableSyncStore } from '../../store/replaceableSyncStore'
 import { signEventAny, encryptSelf, decryptSelf } from './nip51Mute'
 import type { LoginMethod } from '../../store/authStore'
 
@@ -81,13 +82,23 @@ export async function fetchNicknames(
       '#d': [NICKNAMES_D],
     })
     if (!ev) return null
-    if (!ev.content) return {}
+    // Anti-rollback (fix F4): come la mute list — un relay può ri-servire una
+    // vecchia versione firmata del replaceable. Solo versioni strettamente nuove.
+    const syncKey = `${pubkey}:${NICKNAMES_KIND}:${NICKNAMES_D}`
+    const sync = useReplaceableSyncStore.getState()
+    if (!sync.shouldApply(syncKey, ev.created_at)) return null
+    if (!ev.content) {
+      sync.markApplied(syncKey, ev.created_at)
+      return {}
+    }
     if (ev.content.includes('?iv=')) {
       console.debug('[nip51] nickname in NIP-04 legacy — ignorati (solo NIP-44)')
       return null
     }
     const plaintext = await decryptSelf(ev.content, pubkey, loginMethod)
-    return sanitizeNicknames(JSON.parse(plaintext))
+    const nicknames = sanitizeNicknames(JSON.parse(plaintext))
+    sync.markApplied(syncKey, ev.created_at)
+    return nicknames
   } catch (e) {
     console.debug('[nip51] fetch/decrypt soprannomi fallito:', e)
     return null

@@ -2,6 +2,7 @@ import Dexie, { type Table } from 'dexie'
 import type { DecryptedMessage, Group, GroupKey, GroupRole, PendingGroupInvite } from '../../types/nostr'
 import { getDbKey } from '../crypto/keys'
 import { unreadCountFromLastSent } from '../chat/unread'
+import { planMemberListReplace } from '../nostr/groupMembershipTrust'
 
 // Prefisso che distingue i campi cifrati AES-GCM da quelli legacy in chiaro.
 // Formato: "enc:" + base64(IV[12] || ciphertext)
@@ -515,6 +516,24 @@ export async function upsertGroupMember(member: GroupMemberRecord): Promise<void
 
 export async function upsertGroupMembers(members: GroupMemberRecord[]): Promise<void> {
   await db.groupMembers.bulkPut(members)
+}
+
+// Applica una member list AUTORITATIVA (ricevuta da un admin noto via group_invite
+// o kind:39101) come STATO COMPLETO: i membri locali non confermati dalla lista
+// vengono RIMOSSI dal DB (replace, non merge). Senza questo, la rimozione di un
+// membro non si propagava mai ai client degli altri membri (bulkPut è add-only) e
+// l'ex-membro continuava a ricevere i messaggi Tipo A e a risultare membro.
+// Ruoli e addedAt secondo planMemberListReplace (ruoli dalla lista, addedAt
+// preservato per chi resta).
+export async function replaceGroupMembers(groupId: string, members: GroupMemberRecord[]): Promise<void> {
+  await db.transaction('rw', db.groupMembers, async () => {
+    const current = await db.groupMembers.where('groupId').equals(groupId).toArray()
+    const { stale, merged } = planMemberListReplace(current, members)
+    if (stale.length) {
+      await db.groupMembers.bulkDelete(stale.map(m => [m.groupId, m.pubkey] as [string, string]))
+    }
+    if (merged.length) await db.groupMembers.bulkPut(merged)
+  })
 }
 
 export async function removeGroupMember(groupId: string, pubkey: string): Promise<void> {
