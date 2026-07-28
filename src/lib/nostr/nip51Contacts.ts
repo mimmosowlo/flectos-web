@@ -16,6 +16,7 @@ import { SimplePool, type EventTemplate } from 'nostr-tools'
 import { useRelayStore } from '../../store/relayStore'
 import { useSettingsStore } from '../../store/settingsStore'
 import { useContactsStore } from '../../store/contactsStore'
+import { useReplaceableSyncStore } from '../../store/replaceableSyncStore'
 import { signEventAny, encryptSelf, decryptSelf } from './nip51Mute'
 import type { LoginMethod } from '../../store/authStore'
 
@@ -73,7 +74,15 @@ export async function fetchContactList(
       '#d': [CONTACTS_D],
     })
     if (!ev) return null
-    if (!ev.content) return []
+    // Anti-rollback (fix F4): come la mute list — un relay può ri-servire una
+    // vecchia versione firmata del replaceable. Solo versioni strettamente nuove.
+    const syncKey = `${pubkey}:${CONTACTS_KIND}:${CONTACTS_D}`
+    const sync = useReplaceableSyncStore.getState()
+    if (!sync.shouldApply(syncKey, ev.created_at)) return null
+    if (!ev.content) {
+      sync.markApplied(syncKey, ev.created_at)
+      return []
+    }
     if (ev.content.includes('?iv=')) {
       console.debug('[nip51] rubrica in NIP-04 legacy — ignorata (solo NIP-44)')
       return null
@@ -84,6 +93,7 @@ export async function fetchContactList(
     const contacts = tags
       .filter((t) => Array.isArray(t) && t[0] === 'p' && typeof t[1] === 'string' && /^[0-9a-f]{64}$/.test(t[1]))
       .map((t) => t[1] as string)
+    sync.markApplied(syncKey, ev.created_at)
     return Array.from(new Set(contacts))
   } catch (e) {
     console.debug('[nip51] fetch/decrypt rubrica fallito:', e)

@@ -18,7 +18,7 @@ import { useReactionStore } from '../../store/reactionStore'
 import { useDeletedMessagesStore } from '../../store/deletedMessagesStore'
 import { useEphemeralTimerStore } from '../../store/ephemeralTimerStore'
 import { fetchAndStoreProfile } from '../../lib/nostr/profile'
-import { getMessagesByConversation, saveMessage, getCurrentGroupKey, deleteMessageById } from '../../lib/db/database'
+import { getMessagesByConversation, saveMessage, getCurrentGroupKey, deleteMessageById, getMembersForGroup } from '../../lib/db/database'
 import type { NostrClient } from '../../lib/nostr/client'
 import type { DecryptedMessage } from '../../types/nostr'
 import type { LoginMethod } from '../../lib/nostr/nip17Group'
@@ -46,6 +46,12 @@ function emojiMap(entries?: Record<string, { emoji: string; ts: number }>): Reco
   for (const [s, e] of Object.entries(entries)) out[s] = e.emoji
   return out
 }
+
+// Member list per il wrapping Tipo A letta dal DB al momento del wrap, NON da
+// group.members dello store: dopo un replace-style (rimozione propagata, fix F2)
+// la copia zustand può essere stale e l'ex-membro continuerebbe a ricevere i wrap.
+const currentMemberPubkeys = async (groupId: string): Promise<string[]> =>
+  (await getMembersForGroup(groupId)).map(m => m.pubkey)
 
 function DateSep({ timestamp }: { timestamp: number }) {
   const date = new Date(timestamp * 1000)
@@ -160,7 +166,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
     if (!target) return
     try {
       if (group.groupType === 'small') {
-        const memberPubkeys = group.members.map(m => m.pubkey)
+        const memberPubkeys = await currentMemberPubkeys(groupId)
         const { wraps } = await createGroupControlGiftWraps(
           7, emoji, groupId, memberPubkeys, publicKey, loginMethod, [['e', target]]
         )
@@ -188,7 +194,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
     try {
       if (group.groupType === 'small') {
         if (!message.rumorId) return
-        const memberPubkeys = group.members.map(m => m.pubkey)
+        const memberPubkeys = await currentMemberPubkeys(groupId)
         const { wraps } = await createGroupControlGiftWraps(
           5, '', groupId, memberPubkeys, publicKey, loginMethod, [['e', message.rumorId]]
         )
@@ -220,7 +226,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
     const expiration = computeExpiration()
     try {
       if (group.groupType === 'small') {
-        const memberPubkeys = group.members.map(m => m.pubkey)
+        const memberPubkeys = await currentMemberPubkeys(groupId)
         const { wraps, rumorId } = await createGroupGiftWraps(
           content, groupId, memberPubkeys, publicKey, loginMethod, undefined, undefined, expiration
         )
@@ -310,7 +316,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
     }
     try {
       if (group.groupType === 'small') {
-        const memberPubkeys = group.members.map(m => m.pubkey)
+        const memberPubkeys = await currentMemberPubkeys(groupId)
         const { wraps, rumorId } = await createGroupGiftWraps(
           mediaUrl, groupId, memberPubkeys, publicKey, loginMethod, undefined, meta, expiration
         )
