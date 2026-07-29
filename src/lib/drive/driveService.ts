@@ -14,7 +14,7 @@ import { useAuthStore } from '../../store/authStore'
 import { useSettingsStore } from '../../store/settingsStore'
 import { uploadBlobBlossom, deleteBlobBlossom } from '../nostr/blossom'
 import { encryptBytes, decryptBytes, generateFileKey, exportKeyB64, importKeyB64 } from '../crypto/blobCrypto'
-import { decryptMediaToBlob } from '../media/mediaCrypto'
+import { decryptMediaToBlob, safeBlobMime } from '../media/mediaCrypto'
 import {
   encryptManifest, decryptManifest, validateManifest, type DriveManifest, type DriveEntry, type DriveChunk,
 } from './manifest'
@@ -224,7 +224,10 @@ export async function downloadChunks(
     parts.push(new Blob([(await fetchDecryptChunk(server, chunks[i].sha256, key)) as BlobPart]))
     onProgress?.(i + 1, chunks.length)
   }
-  return new Blob(parts, { type: mime || 'application/octet-stream' })
+  // MIME sanitizzato (XSS #2): `mime` viene dal ShareDescriptor / manifest, non
+  // fidato. Il preview di Drive-share (SharePage) renderizza questo blob → un
+  // type svg/html sarebbe un documento attivo. safeBlobMime lo riduce a inerte.
+  return new Blob(parts, { type: safeBlobMime(mime) })
 }
 
 // Sink minimale: compatibile sia con WritableStream<Uint8Array> sia con il

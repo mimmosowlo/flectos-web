@@ -5,7 +5,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { sha256 } from '@noble/hashes/sha256'
 import { bytesToHex } from '@noble/hashes/utils'
-import { decryptMediaToBlob } from '../mediaCrypto'
+import { decryptMediaToBlob, safeBlobMime } from '../mediaCrypto'
 
 const KEY = new Uint8Array(32).fill(7)
 const NONCE = new Uint8Array(12).fill(9)
@@ -58,5 +58,71 @@ describe('decryptMediaToBlob', () => {
     await expect(
       decryptMediaToBlob('https://blossom/x', KEY_HEX, NONCE_HEX, '', 'application/pdf'),
     ).rejects.toThrow()
+  })
+
+  // Difesa XSS #2: il MIME dichiarato dal mittente non deve mai produrre un Blob
+  // di tipo documento-attivo (svg/html/xml) — verrebbe eseguito se aperto.
+  it('un MIME image/svg+xml dichiarato viene neutralizzato a octet-stream', async () => {
+    const plain = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>')
+    const ct = await makeCiphertext(plain)
+    stubFetch(ct)
+    const blob = await decryptMediaToBlob('https://blossom/x', KEY_HEX, NONCE_HEX, bytesToHex(sha256(ct)), 'image/svg+xml')
+    expect(blob.type).toBe('application/octet-stream')
+  })
+
+  it('un MIME text/html dichiarato viene neutralizzato a octet-stream', async () => {
+    const ct = await makeCiphertext(new TextEncoder().encode('<html><body>x</body></html>'))
+    stubFetch(ct)
+    const blob = await decryptMediaToBlob('https://blossom/x', KEY_HEX, NONCE_HEX, bytesToHex(sha256(ct)), 'text/html')
+    expect(blob.type).toBe('application/octet-stream')
+  })
+
+  it('sniff anti-markup: image/png dichiarato ma corpo <svg> → octet-stream', async () => {
+    const plain = new TextEncoder().encode('  <svg onload="alert(1)"></svg>')
+    const ct = await makeCiphertext(plain)
+    stubFetch(ct)
+    const blob = await decryptMediaToBlob('https://blossom/x', KEY_HEX, NONCE_HEX, bytesToHex(sha256(ct)), 'image/png')
+    expect(blob.type).toBe('application/octet-stream')
+  })
+
+  it('un raster legittimo conserva il suo MIME', async () => {
+    // Header PNG (\x89PNG…): non è markup, resta image/png.
+    const plain = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3])
+    const ct = await makeCiphertext(plain)
+    stubFetch(ct)
+    const blob = await decryptMediaToBlob('https://blossom/x', KEY_HEX, NONCE_HEX, bytesToHex(sha256(ct)), 'image/png')
+    expect(blob.type).toBe('image/png')
+  })
+})
+
+describe('safeBlobMime', () => {
+  it('immagini: solo raster nell\'allowlist, il resto è octet-stream', () => {
+    expect(safeBlobMime('image/png')).toBe('image/png')
+    expect(safeBlobMime('image/jpeg')).toBe('image/jpeg')
+    expect(safeBlobMime('image/webp')).toBe('image/webp')
+    expect(safeBlobMime('image/svg+xml')).toBe('application/octet-stream')
+    expect(safeBlobMime('image/svg+xml; charset=utf-8')).toBe('application/octet-stream')
+  })
+
+  it('tipi documento-attivo → octet-stream', () => {
+    expect(safeBlobMime('text/html')).toBe('application/octet-stream')
+    expect(safeBlobMime('application/xhtml+xml')).toBe('application/octet-stream')
+    expect(safeBlobMime('application/xml')).toBe('application/octet-stream')
+    expect(safeBlobMime('text/xml')).toBe('application/octet-stream')
+    expect(safeBlobMime('application/javascript')).toBe('application/octet-stream')
+  })
+
+  it('audio/video noti conservati, sconosciuti no', () => {
+    expect(safeBlobMime('audio/mpeg')).toBe('audio/mpeg')
+    expect(safeBlobMime('video/mp4')).toBe('video/mp4')
+    expect(safeBlobMime('audio/x-evil')).toBe('application/octet-stream')
+  })
+
+  it('pochi non-media innocui restano, il resto è octet-stream', () => {
+    expect(safeBlobMime('application/pdf')).toBe('application/pdf')
+    expect(safeBlobMime('text/plain')).toBe('text/plain')
+    expect(safeBlobMime('application/zip')).toBe('application/octet-stream')
+    expect(safeBlobMime('')).toBe('application/octet-stream')
+    expect(safeBlobMime('garbage')).toBe('application/octet-stream')
   })
 })
