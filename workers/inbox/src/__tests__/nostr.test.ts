@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { finalizeEvent, generateSecretKey } from 'nostr-tools'
 import { getPublicKey } from 'nostr-tools'
-import { getEventId, verifyEvent, matchFilter, matchFilters, isReplaceable, isAddressable, authedPubkey, isAcceptable, type NostrEvent } from '../nostr'
+import { getEventId, verifyEvent, matchFilter, matchFilters, isReplaceable, isAddressable, authedPubkey, canonicalRelayUrl, isAcceptable, type NostrEvent } from '../nostr'
 
 const P = 'a'.repeat(64)
 const sk = generateSecretKey()
@@ -48,16 +48,43 @@ describe('matchFilter', () => {
 
 describe('authedPubkey (NIP-42)', () => {
   const now = 2_000_000
-  const mkAuth = (challenge: string, at = now) =>
-    finalizeEvent({ kind: 22242, created_at: at, tags: [['relay', 'wss://inbox'], ['challenge', challenge]], content: '' }, sk)
+  const SELF = `wss://inbox.flectos.com/${owner}`
+  const mkAuth = (challenge: string, at = now, relay = SELF) =>
+    finalizeEvent({ kind: 22242, created_at: at, tags: [['relay', relay], ['challenge', challenge]], content: '' }, sk)
 
-  it('accetta un auth valido e ritorna la pubkey', () => {
-    expect(authedPubkey(mkAuth('abc'), 'abc', now)).toBe(owner)
+  it('accetta un auth valido (challenge + relay corretti) e ritorna la pubkey', () => {
+    expect(authedPubkey(mkAuth('abc'), 'abc', now, SELF)).toBe(owner)
+  })
+  it('accetta anche se il client firma wss: e il server confronta con https: (stesso relay)', () => {
+    // Cloudflare vede la richiesta WS come https://; il client firma wss://.
+    expect(authedPubkey(mkAuth('abc'), 'abc', now, `https://inbox.flectos.com/${owner}`)).toBe(owner)
   })
   it('rifiuta challenge errata, kind errato, evento vecchio', () => {
-    expect(authedPubkey(mkAuth('abc'), 'xyz', now)).toBeNull() // challenge diversa
-    expect(authedPubkey(mkAuth('abc', now - 5000), 'abc', now)).toBeNull() // troppo vecchio
-    expect(authedPubkey(signed, 'abc', now)).toBeNull() // kind:1, non 22242
+    expect(authedPubkey(mkAuth('abc'), 'xyz', now, SELF)).toBeNull() // challenge diversa
+    expect(authedPubkey(mkAuth('abc', now - 5000), 'abc', now, SELF)).toBeNull() // troppo vecchio
+    expect(authedPubkey(signed, 'abc', now, SELF)).toBeNull() // kind:1, non 22242
+  })
+  it('rifiuta se il tag relay punta a un ALTRO relay (credential relaying)', () => {
+    expect(authedPubkey(mkAuth('abc', now, 'wss://evil.example/' + owner), 'abc', now, SELF)).toBeNull()
+    // relay giusto ma pubkey/path diverso nel path → mismatch
+    expect(authedPubkey(mkAuth('abc', now, `wss://inbox.flectos.com/${'b'.repeat(64)}`), 'abc', now, SELF)).toBeNull()
+  })
+  it('rifiuta se manca il tag relay', () => {
+    const noRelay = finalizeEvent({ kind: 22242, created_at: now, tags: [['challenge', 'abc']], content: '' }, sk)
+    expect(authedPubkey(noRelay, 'abc', now, SELF)).toBeNull()
+  })
+})
+
+describe('canonicalRelayUrl', () => {
+  it('wss e https sullo stesso host/path coincidono; slash finale ignorato', () => {
+    expect(canonicalRelayUrl('wss://Inbox.Flectos.com/abc')).toBe(canonicalRelayUrl('https://inbox.flectos.com/abc/'))
+  })
+  it('secure e insecure NON coincidono (niente downgrade)', () => {
+    expect(canonicalRelayUrl('wss://h/abc')).not.toBe(canonicalRelayUrl('ws://h/abc'))
+  })
+  it('host o path diversi → canonici diversi; input non valido → null', () => {
+    expect(canonicalRelayUrl('wss://h/a')).not.toBe(canonicalRelayUrl('wss://h/b'))
+    expect(canonicalRelayUrl('non-un-url')).toBeNull()
   })
 })
 
