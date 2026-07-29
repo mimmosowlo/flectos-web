@@ -254,6 +254,12 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-medium text-gray-900 dark:text-gray-100 truncate">{inviteName}</p>
                     <p className="text-xs text-gray-500 dark:text-gray-400 truncate">Invito da {senderName}</p>
+                    {/* TOFU visibile (decisione 28 lug): nei gruppi Tipo A non
+                        esiste un roster centrale — il primo invito È il bootstrap
+                        di fiducia e l'invitante diventa l'admin nella nostra
+                        vista. Lo diciamo esplicitamente invece di farlo in
+                        silenzio, così l'utente sa CHI sta accettando di fidarsi. */}
+                    <p className="text-xs text-amber-600 dark:text-amber-500 truncate">Accettando, {senderName} sarà l'admin nella tua vista del gruppo</p>
                   </div>
                   <button
                     onClick={() => onAcceptGroupInvite?.(inv)}
