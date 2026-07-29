@@ -18,12 +18,20 @@ import { registerRehydrate } from '../lib/crypto/dbKeyEvents'
 // la history. Pattern identico a blockStore: zustand/persist su storage cifrato
 // at-rest (i groupId e i kind applicati sono metadati dell'identità).
 //
-// Chiavi: `${groupId}:${authorPubkey}:39100` / `${groupId}:${authorPubkey}:39101`
-// per i gruppi — timeline PER AUTORE: ogni admin pubblica il proprio replaceable
-// con i propri created_at, una clock unica per gruppo scarterebbe update leciti
-// di un admin concorrente (multi-admin). `${ownerPubkey}:${kind}` o
-// `${ownerPubkey}:${kind}:${dTag}` per i replaceable NIP-51 (scoping per owner,
-// vedi blockStore per lo stesso pattern multi-account).
+// Chiavi: `${groupId}:39100` / `${groupId}:39101` per i gruppi — timeline
+// UNICA per gruppo, volutamente SENZA componente autore (revert di 6cbb581):
+// lo stato finale deve dipendere solo dal created_at massimo, non dall'ordine
+// di arrivo degli eventi. Con chiavi per-autore, un vecchio 39101 di un admin
+// B ri-servito da un relay DOPO una rimozione più recente di un admin A
+// verrebbe applicato replace-style e la annullerebbe (rollback via replay —
+// la minaccia qui è il relay, non l'admin, che già può riscrivere la lista).
+// La LWW cross-admin per created_at è la semantica NIP-01: l'update
+// "soppresso" è genuinamente superato e lo stato converge al prossimo update
+// — non è data loss. Se in futuro servisse merge multi-admin senza LWW, la
+// via è un version-counter nel payload mantenuto dagli admin, non lo split
+// per-autore. `${ownerPubkey}:${kind}` o `${ownerPubkey}:${kind}:${dTag}`
+// per i replaceable NIP-51 (scoping per owner, vedi blockStore per lo stesso
+// pattern multi-account).
 //
 // Limite noto (documentato in kimi_fix.md): la protezione vale solo DOPO un
 // primo fetch onesto. Un device fresco (o storage perso) parte con applied={} e
@@ -36,6 +44,13 @@ import { registerRehydrate } from '../lib/crypto/dbKeyEvents'
 // strettamente più nuova dell'ultima applicata (mai la stessa due volte).
 export function shouldApplyReplaceable(lastApplied: number | undefined, createdAt: number): boolean {
   return lastApplied === undefined || createdAt > lastApplied
+}
+
+// Chiave di sync per i replaceable DI GRUPPO (kind:39100/39101): timeline
+// UNICA per gruppo, senza componente autore — vedi il commento in testa al
+// file per il perché (anti-rollback cross-admin, revert di 6cbb581).
+export function groupReplaceableKey(groupId: string, kind: number): string {
+  return `${groupId}:${kind}`
 }
 
 interface ReplaceableSyncStore {

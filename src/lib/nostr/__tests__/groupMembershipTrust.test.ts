@@ -6,7 +6,7 @@ import {
   initialMembersForInvite,
   planMemberListReplace,
 } from '../groupMembershipTrust'
-import { shouldApplyReplaceable } from '../../../store/replaceableSyncStore'
+import { shouldApplyReplaceable, groupReplaceableKey } from '../../../store/replaceableSyncStore'
 import type { GroupMember } from '../../../types/nostr'
 
 const ADMIN = 'a'.repeat(64)
@@ -128,5 +128,34 @@ describe('shouldApplyReplaceable (anti-rollback F4)', () => {
 
   it('created_at più vecchio → rollback rifiutato', () => {
     expect(shouldApplyReplaceable(1000, 999)).toBe(false)
+  })
+})
+
+// Anti-regressione (revert 6cbb581): la chiave di sync dei replaceable di
+// gruppo è UNA per gruppo, senza componente autore. Con chiavi per-autore uno
+// stato finale diverso a seconda dell'ordine di arrivo: un vecchio 39101 di B
+// (con un membro rimosso) applicato DOPO la rimozione di A lo farebbe
+// rientrare. Timeline unica = LWW cross-admin per created_at (NIP-01).
+describe('groupReplaceableKey (timeline unica per gruppo)', () => {
+  it('la chiave non contiene l\'autore: stesso gruppo+kind → stessa chiave', () => {
+    expect(groupReplaceableKey('g1', 39101)).toBe('g1:39101')
+    expect(groupReplaceableKey('g1', 39100)).toBe('g1:39100')
+  })
+
+  it('scenario replay cross-admin: vecchia lista di B dopo la rimozione di A → rifiutata', () => {
+    // La chiave dell'evento di A e di quello di B è IDENTICA: l'ultimo applied
+    // è condiviso tra gli admin e il replay di B è valutato contro A.
+    const applied: Record<string, number> = {}
+    const keyA = groupReplaceableKey('g1', 39101)
+    const keyB = groupReplaceableKey('g1', 39101)
+    expect(keyB).toBe(keyA)
+    // A pubblica la lista SENZA il membro M a t=100 → applicata.
+    expect(shouldApplyReplaceable(applied[keyA], 100)).toBe(true)
+    applied[keyA] = 100
+    // Un relay ri-serve un vecchio 39101 di B a t=50 (con M ancora dentro):
+    // non strettamente più nuovo dell'ultimo applicato → replay rifiutato.
+    expect(shouldApplyReplaceable(applied[keyB], 50)).toBe(false)
+    // Un update legittimo futuro (di qualunque admin) torna ad applicarsi.
+    expect(shouldApplyReplaceable(applied[keyB], 150)).toBe(true)
   })
 })
