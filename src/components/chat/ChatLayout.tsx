@@ -24,7 +24,7 @@ import { addMember } from '../../lib/nostr/groupService'
 import { evaluateIncomingGroupKey } from '../../lib/nostr/groupKeyTrust'
 import { evaluateGroupSender, initialMembersForInvite } from '../../lib/nostr/groupMembershipTrust'
 import { useDeclinedGroupInvitesStore } from '../../store/declinedGroupInvitesStore'
-import { useReplaceableSyncStore } from '../../store/replaceableSyncStore'
+import { useReplaceableSyncStore, groupReplaceableKey } from '../../store/replaceableSyncStore'
 import { RelayMonitor } from '../../lib/nostr/relayMonitor'
 import {
   saveMessage, getConversationSummaries, getMessageById,
@@ -472,7 +472,7 @@ export function ChatLayout() {
           // può ri-servire una VECCHIA versione firmata (es. pre-rimozione) e il
           // client la ri-applicherebbe. Si adotta solo se più nuova dell'ultima
           // applicata per questa coppia gruppo+kind.
-          const syncKey = `${groupId}:39101`
+          const syncKey = groupReplaceableKey(groupId, 39101)
           const sync = useReplaceableSyncStore.getState()
           if (!sync.shouldApply(syncKey, event.created_at)) return
           const members: GroupMember[] = parsed.members
@@ -521,7 +521,7 @@ export function ChatLayout() {
           // Anti-rollback (fix F4): come il 39101, si adotta solo la versione
           // strettamente più nuova per questa coppia gruppo+kind — un relay può
           // ri-servire una vecchia versione firmata dei metadata.
-          const syncKey = `${groupId}:39100`
+          const syncKey = groupReplaceableKey(groupId, 39100)
           const sync = useReplaceableSyncStore.getState()
           if (!sync.shouldApply(syncKey, event.created_at)) return
           const existingRec = await getGroupById(groupId)
