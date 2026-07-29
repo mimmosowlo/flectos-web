@@ -41,6 +41,7 @@ export class Inbox {
   private env: Env
   private conns = new Map<WebSocket, Conn>()
   private owner = ''
+  private selfUrl = '' // URL pubblico di questo relay inbox (per la verifica NIP-42)
   private entitlementCache?: { active: boolean; retentionSec: number; until: number }
 
   constructor(state: DurableObjectState, env: Env) {
@@ -61,9 +62,13 @@ export class Inbox {
 
   async fetch(request: Request): Promise<Response> {
     // Il titolare del DO = il pubkey nel path (il Worker garantisce il routing).
-    const pk = new URL(request.url).pathname.replace(/^\/+/, '').split('/')[0].toLowerCase()
+    const reqUrl = new URL(request.url)
+    const pk = reqUrl.pathname.replace(/^\/+/, '').split('/')[0].toLowerCase()
     if (HEX64.test(pk)) this.owner = pk
     if (!this.owner) return new Response('inbox: owner non risolto', { status: 400 })
+    // URL pubblico di questo relay (schema/host reali della richiesta) + path
+    // per-pubkey: è quello che il client mette nel tag `relay` dell'AUTH NIP-42.
+    this.selfUrl = `${reqUrl.origin}/${this.owner}`
     if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') {
       return new Response('expected websocket', { status: 426 })
     }
@@ -107,7 +112,7 @@ export class Inbox {
   private onAuth(ws: WebSocket, event: unknown) {
     const conn = this.conns.get(ws)
     if (!conn) return
-    const pk = authedPubkey(event, conn.challenge, Math.floor(Date.now() / 1000))
+    const pk = authedPubkey(event, conn.challenge, Math.floor(Date.now() / 1000), this.selfUrl)
     const ok = pk === this.owner
     conn.authed = ok
     this.send(ws, ['OK', (event as NostrEvent)?.id ?? '', ok, ok ? '' : 'auth-failed: challenge/pubkey non validi'])

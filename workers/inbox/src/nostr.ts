@@ -69,16 +69,44 @@ export function matchFilters(filters: Filter[], e: NostrEvent): boolean {
   return filters.some((f) => matchFilter(f, e))
 }
 
+// Normalizza un URL di relay per il confronto NIP-42. Cloudflare consegna la
+// richiesta di upgrade WS con scheme `https:`, mentre il client firma il tag
+// `relay` con `wss:` — stesso relay: riduciamo la famiglia ws/http a
+// secure|insecure (senza però far combaciare secure con insecure). Host in
+// minuscolo, niente slash finale. null se non è un URL valido.
+export function canonicalRelayUrl(u: string): string | null {
+  try {
+    const url = new URL(u.trim())
+    const scheme =
+      url.protocol === 'wss:' || url.protocol === 'https:' ? 'secure'
+      : url.protocol === 'ws:' || url.protocol === 'http:' ? 'insecure'
+      : null
+    if (!scheme) return null
+    const path = url.pathname.replace(/\/+$/, '')
+    return `${scheme}://${url.host.toLowerCase()}${path}`
+  } catch {
+    return null
+  }
+}
+
 /**
  * Verifica un evento di AUTH NIP-42 (kind:22242) contro la challenge di questa
- * connessione. Ritorna la pubkey autenticata se valido, altrimenti null.
+ * connessione e l'URL di QUESTO relay. Ritorna la pubkey autenticata se valido,
+ * altrimenti null.
  */
-export function authedPubkey(event: unknown, challenge: string, now: number): string | null {
+export function authedPubkey(event: unknown, challenge: string, now: number, expectedRelayUrl: string): string | null {
   if (!verifyEvent(event)) return null
   if (event.kind !== 22242) return null
   if (Math.abs(now - event.created_at) > 600) return null // freschezza ±10 min
   const ch = event.tags.find((t) => t[0] === 'challenge')?.[1]
   if (ch !== challenge) return null // la challenge unica per connessione impedisce il replay
+  // NIP-42: il tag `relay` DEVE puntare a questo relay. Senza questo controllo un
+  // relay malevolo può inoltrare la challenge di un ALTRO relay al client e
+  // rigirare l'AUTH firmata lì (credential relaying) — impersonificazione.
+  const relayTag = event.tags.find((t) => t[0] === 'relay')?.[1]
+  const want = canonicalRelayUrl(expectedRelayUrl)
+  const got = relayTag ? canonicalRelayUrl(relayTag) : null
+  if (!want || !got || want !== got) return null
   return event.pubkey
 }
 
