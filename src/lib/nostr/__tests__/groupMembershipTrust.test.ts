@@ -159,3 +159,102 @@ describe('groupReplaceableKey (timeline unica per gruppo)', () => {
     expect(shouldApplyReplaceable(applied[keyB], 150)).toBe(true)
   })
 })
+
+// Integrazione del gate kind:39101 (ramo onEvent di ChatLayout): compone le
+// funzioni pure ESATTAMENTE nell'ordine del codice — isFromAdmin → shouldApply
+// (anti-rollback, chiave unica per gruppo) → replaceGroupMembers (replace-style)
+// → markApplied — e asserisce lo STATO membri risultante, non solo la decisione
+// booleana. Una regressione che riapplica una lista stale (chiavi per-autore) o
+// che bypassa l'anti-rollback fallisce qui sul set membri finale, non passa
+// inosservata come è successo con 6cbb581.
+type MemberRec = { pubkey: string; role: GroupMember['role']; addedAt: number }
+interface GroupState { members: MemberRec[]; applied: Record<string, number> }
+type ApplyResult = 'applied' | 'rejected-not-admin' | 'rejected-rollback'
+
+// event.members = lista AUTORITATIVA dichiarata dal publisher (stato completo).
+function applyMemberListEvent(
+  state: GroupState,
+  groupId: string,
+  event: { pubkey: string; created_at: number; members: MemberRec[] }
+): ApplyResult {
+  // 1. Solo un admin della lista LOCALE può riscrivere la membership.
+  const isFromAdmin = state.members.some(m => m.pubkey === event.pubkey && m.role === 'admin')
+  if (!isFromAdmin) return 'rejected-not-admin'
+  // 2. Anti-rollback: chiave UNICA per gruppo (timeline LWW cross-admin).
+  const key = groupReplaceableKey(groupId, 39101)
+  if (!shouldApplyReplaceable(state.applied[key], event.created_at)) return 'rejected-rollback'
+  // 3. Replace-style: la lista dell'admin è lo stato completo.
+  const { merged } = planMemberListReplace(state.members, event.members)
+  state.members = merged
+  // 4. Segna applicata solo dopo l'adozione.
+  state.applied[key] = event.created_at
+  return 'applied'
+}
+
+describe('gate kind:39101 — stato risultante (anti-rollback + replace-style)', () => {
+  const M = 'e'.repeat(64) // membro poi rimosso
+  const N = 'f'.repeat(64) // nuovo membro aggiunto più tardi
+  const rec = (pubkey: string, role: GroupMember['role'], addedAt = 1): MemberRec => ({ pubkey, role, addedAt })
+  const pubkeys = (s: GroupState) => s.members.map(m => m.pubkey).sort()
+
+  // Gruppo multi-admin: A e B entrambi admin, M membro, noi (ME) membri.
+  const freshState = (): GroupState => ({
+    members: [rec(ADMIN, 'admin'), rec(MEMBER, 'admin'), rec(M, 'member'), rec(ME, 'member')],
+    applied: {},
+  })
+
+  it('replay di una vecchia lista di B non riporta dentro M rimosso da A', () => {
+    const state = freshState()
+    // A rimuove M a t=100: lista completa senza M.
+    expect(applyMemberListEvent(state, 'g1', {
+      pubkey: ADMIN, created_at: 100,
+      members: [rec(ADMIN, 'admin'), rec(MEMBER, 'admin'), rec(ME, 'member')],
+    })).toBe('applied')
+    expect(state.members.some(m => m.pubkey === M)).toBe(false)
+    // Relay ri-serve un vecchio 39101 di B (t=50) che conteneva ancora M.
+    expect(applyMemberListEvent(state, 'g1', {
+      pubkey: MEMBER, created_at: 50,
+      members: [rec(ADMIN, 'admin'), rec(MEMBER, 'admin'), rec(M, 'member'), rec(ME, 'member')],
+    })).toBe('rejected-rollback')
+    // M resta fuori: la rimozione NON è stata annullata dal replay.
+    expect(state.members.some(m => m.pubkey === M)).toBe(false)
+    expect(pubkeys(state)).toEqual([ADMIN, ME, MEMBER].sort())
+  })
+
+  it('LWW cross-admin: un update più recente di un secondo admin si applica', () => {
+    const state = freshState()
+    applyMemberListEvent(state, 'g1', {
+      pubkey: ADMIN, created_at: 100,
+      members: [rec(ADMIN, 'admin'), rec(MEMBER, 'admin'), rec(ME, 'member')],
+    })
+    // B (altro admin) aggiunge N a t=150 > 100 → applicato, timeline non congelata.
+    expect(applyMemberListEvent(state, 'g1', {
+      pubkey: MEMBER, created_at: 150,
+      members: [rec(ADMIN, 'admin'), rec(MEMBER, 'admin'), rec(ME, 'member'), rec(N, 'member')],
+    })).toBe('applied')
+    expect(state.members.some(m => m.pubkey === N)).toBe(true)
+  })
+
+  it('un non-admin non può riscrivere la member list', () => {
+    const state = freshState()
+    // M (semplice membro) prova a rimuovere A → rifiutato prima dell\'anti-rollback.
+    expect(applyMemberListEvent(state, 'g1', {
+      pubkey: M, created_at: 200,
+      members: [rec(M, 'admin'), rec(ME, 'member')],
+    })).toBe('rejected-not-admin')
+    expect(pubkeys(state)).toEqual([ADMIN, M, ME, MEMBER].sort())
+  })
+
+  it('addedAt dei membri che restano è preservato attraverso un replace applicato', () => {
+    const state: GroupState = {
+      members: [rec(ADMIN, 'admin', 10), rec(MEMBER, 'admin', 20), rec(ME, 'member', 30)],
+      applied: {},
+    }
+    applyMemberListEvent(state, 'g1', {
+      pubkey: ADMIN, created_at: 100,
+      members: [rec(ADMIN, 'admin', 999), rec(ME, 'member', 999), rec(N, 'member', 999)],
+    })
+    expect(state.members.find(m => m.pubkey === ME)?.addedAt).toBe(30)
+    expect(state.members.find(m => m.pubkey === N)?.addedAt).toBe(999)
+  })
+})
