@@ -18,10 +18,19 @@ import { registerRehydrate } from '../lib/crypto/dbKeyEvents'
 // la history. Pattern identico a blockStore: zustand/persist su storage cifrato
 // at-rest (i groupId e i kind applicati sono metadati dell'identità).
 //
-// Chiavi: `${groupId}:39100` / `${groupId}:39101` per i gruppi (lo groupId è un
-// UUID, già unico per identità); `${ownerPubkey}:${kind}` o
+// Chiavi: `${groupId}:${authorPubkey}:39100` / `${groupId}:${authorPubkey}:39101`
+// per i gruppi — timeline PER AUTORE: ogni admin pubblica il proprio replaceable
+// con i propri created_at, una clock unica per gruppo scarterebbe update leciti
+// di un admin concorrente (multi-admin). `${ownerPubkey}:${kind}` o
 // `${ownerPubkey}:${kind}:${dTag}` per i replaceable NIP-51 (scoping per owner,
 // vedi blockStore per lo stesso pattern multi-account).
+//
+// Limite noto (documentato in kimi_fix.md): la protezione vale solo DOPO un
+// primo fetch onesto. Un device fresco (o storage perso) parte con applied={} e
+// la PRIMA versione ricevuta diventa la baseline — un relay malevolo che serve
+// una versione vecchia al primo sync vince se nessun relay onesto del set
+// consegna la più nuova nella stessa sessione (il fetch multi-relay e l'adozione
+// delle versioni più nuove appena arrivano mitigano, non eliminano).
 
 // Decisione pura, esportata per i test: si applica solo una versione
 // strettamente più nuova dell'ultima applicata (mai la stessa due volte).
