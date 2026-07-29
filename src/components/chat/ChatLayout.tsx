@@ -112,13 +112,32 @@ export function ChatLayout() {
 
   // Bufferizza un evento di gruppo in attesa di un prerequisito (chiave o member
   // list): verrà riprocessato da flushPendingGroupEvents. Dedup per event.id.
+  // Il buffer è LIMITATO (fix #16, memory-DoS): senza cap, un mittente ostile
+  // poteva crescerlo all'infinito con kind:1060 su groupId la cui member list o
+  // chiave non arriverà mai. Due limiti: per-gruppo (oltre il quale si scarta il
+  // più vecchio, tenendo i recenti) e totale (oltre il quale si scarta il nuovo
+  // — un attaccante può usare infiniti groupId diversi, il solo cap per-gruppo
+  // non basta). Il caso legittimo (eventi in attesa di chiave/lista) resta
+  // nell'ordine delle decine, i cap sono molto più larghi.
+  const MAX_PENDING_PER_GROUP = 200
+  const MAX_PENDING_TOTAL = 2000
   const bufferPendingGroupEvent = (groupId: string, event: Event) => {
     const buf = pendingGroupEventsRef.current
     const list = buf.get(groupId) ?? []
-    if (!list.some(e => e.id === event.id)) {
-      list.push(event)
-      buf.set(groupId, list)
+    if (list.some(e => e.id === event.id)) return
+    if (list.length >= MAX_PENDING_PER_GROUP) {
+      list.shift()
+      console.debug('[onEvent] buffer gruppo pieno, scartato l\'evento più vecchio:', groupId.slice(0, 8))
+    } else {
+      let total = 0
+      for (const l of buf.values()) total += l.length
+      if (total >= MAX_PENDING_TOTAL) {
+        console.debug('[onEvent] buffer gruppi totale al cap, evento scartato:', groupId.slice(0, 8))
+        return
+      }
     }
+    list.push(event)
+    buf.set(groupId, list)
   }
 
   // Riprocessa gli eventi bufferizzati per il gruppo (replay in onEvent): chiamata
