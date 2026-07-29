@@ -471,8 +471,11 @@ export function ChatLayout() {
           // Anti-rollback (fix F4): il 39101 è addressable/replaceable — un relay
           // può ri-servire una VECCHIA versione firmata (es. pre-rimozione) e il
           // client la ri-applicherebbe. Si adotta solo se più nuova dell'ultima
-          // applicata per questa coppia gruppo+kind.
-          const syncKey = `${groupId}:39101`
+          // applicata. La timeline è PER AUTORE (gruppo+autore+kind): ogni admin
+          // pubblica il proprio replaceable con i propri created_at — una clock
+          // unica per gruppo scarterebbe gli update leciti di un admin
+          // concorrente nei gruppi multi-admin (review 28 lug).
+          const syncKey = `${groupId}:${event.pubkey}:39101`
           const sync = useReplaceableSyncStore.getState()
           if (!sync.shouldApply(syncKey, event.created_at)) return
           const members: GroupMember[] = parsed.members
@@ -519,9 +522,10 @@ export function ChatLayout() {
           const isFromAdmin = currentMembers.some(m => m.pubkey === event.pubkey && m.role === 'admin')
           if (!isFromAdmin) return
           // Anti-rollback (fix F4): come il 39101, si adotta solo la versione
-          // strettamente più nuova per questa coppia gruppo+kind — un relay può
-          // ri-servire una vecchia versione firmata dei metadata.
-          const syncKey = `${groupId}:39100`
+          // strettamente più nuova dell'ultima applicata — un relay può
+          // ri-servire una vecchia versione firmata dei metadata. Timeline PER
+          // AUTORE (gruppo+autore+kind), stessa ragione di sopra.
+          const syncKey = `${groupId}:${event.pubkey}:39100`
           const sync = useReplaceableSyncStore.getState()
           if (!sync.shouldApply(syncKey, event.created_at)) return
           const existingRec = await getGroupById(groupId)
