@@ -93,12 +93,53 @@ export function revokeAllDecryptedMedia(): void {
   _decryptedUrlCache.clear()
 }
 
+// Il `file-type` del media sta nei tag del rumor kind:15, che è UNSIGNED dentro
+// il gift wrap NIP-59: NIP-44/NIP-17 danno confidenzialità + auth del wrapper,
+// NON integrità delle affermazioni del mittente. Quindi il MIME dichiarato è
+// input dell'attaccante. Se il blob lo eredita, un file text/html o image/svg+xml
+// aperto come documento top-level esegue script con l'origine Flectos (stored
+// XSS: potrebbe leggere DB-key/nsec). Difesa alla sorgente: il Blob riceve solo
+// un MIME da allowlist; tutto il resto (svg, html, xml, js…) diventa
+// application/octet-stream — inerte, il browser lo scarica invece di renderizzarlo.
+const RASTER_IMAGE = new Set(['png', 'jpeg', 'webp', 'gif', 'avif', 'bmp'])
+const SAFE_AUDIO = new Set(['mpeg', 'mp4', 'ogg', 'webm', 'wav', 'x-wav', 'aac', 'flac', '3gpp', 'x-m4a'])
+const SAFE_VIDEO = new Set(['mp4', 'webm', 'ogg', 'quicktime', '3gpp', 'x-matroska'])
+const OCTET = 'application/octet-stream'
+
+// Riduce un MIME dichiarato al più vicino tipo NON attivo consentito. Puro,
+// esportato per i test. Nota: image/svg+xml NON è in RASTER_IMAGE → octet-stream.
+export function safeBlobMime(declared: string): string {
+  const norm = (declared || '').toLowerCase().split(';')[0].trim()
+  const slash = norm.indexOf('/')
+  if (slash < 0) return OCTET
+  const type = norm.slice(0, slash)
+  const sub = norm.slice(slash + 1)
+  if (type === 'image') return RASTER_IMAGE.has(sub) ? `image/${sub}` : OCTET
+  if (type === 'audio') return SAFE_AUDIO.has(sub) ? `audio/${sub}` : OCTET
+  if (type === 'video') return SAFE_VIDEO.has(sub) ? `video/${sub}` : OCTET
+  // Tipi non-media: solo pochi noti-innocui (scaricati, mai renderizzati inline).
+  if (norm === 'application/pdf' || norm === 'text/plain') return norm
+  return OCTET
+}
+
+// Sniff difesa-in-profondità: se il MIME sanitizzato dice "immagine" ma il
+// plaintext inizia come markup ('<', dopo BOM/whitespace), NON è un raster — è
+// un potenziale documento attivo mascherato (es. dichiarato image/png con corpo
+// <svg>/<html>). Declassa a octet-stream così non finisce mai in un <img>.
+function startsAsMarkup(bytes: Uint8Array): boolean {
+  let i = 0
+  if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) i = 3 // BOM UTF-8
+  while (i < bytes.length && (bytes[i] === 0x20 || bytes[i] === 0x09 || bytes[i] === 0x0a || bytes[i] === 0x0d)) i++
+  return bytes[i] === 0x3c // '<'
+}
+
 /**
  * Scarica il ciphertext, ne verifica lo SHA-256 contro `expectedHash` (tag "x"),
- * lo decifra e restituisce un Blob col MIME originale. Lancia se l'hash non
- * combacia (file sostituito/corrotto) o se il decrypt fallisce. È la primitiva
- * usata sia dal rendering in-linea (object URL) sia dal download del Drive: così
- * il download NON deve fare `fetch()` su un blob: URL (bloccato da connect-src).
+ * lo decifra e restituisce un Blob con un MIME SANITIZZATO (vedi safeBlobMime:
+ * mai un tipo documento-attivo dal mittente). Lancia se l'hash non combacia
+ * (file sostituito/corrotto) o se il decrypt fallisce. È la primitiva usata sia
+ * dal rendering in-linea (object URL) sia dal download del Drive: così il
+ * download NON deve fare `fetch()` su un blob: URL (bloccato da connect-src).
  */
 export async function decryptMediaToBlob(
   url: string,
@@ -124,7 +165,9 @@ export async function decryptMediaToBlob(
     key,
     ciphertext
   )
-  return new Blob([plain], { type: mimeType || 'application/octet-stream' })
+  let safeType = safeBlobMime(mimeType)
+  if (safeType.startsWith('image/') && startsAsMarkup(new Uint8Array(plain))) safeType = OCTET
+  return new Blob([plain], { type: safeType })
 }
 
 /**

@@ -343,14 +343,17 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
           {/* Immagine media (da upload NIP-96) */}
           {safeMediaUrl && mediaType === 'image' && (
             mediaConsented ? (
-              <a href={safeMediaUrl} target="_blank" rel="noopener noreferrer">
-                <img
-                  src={safeMediaUrl}
-                  alt="immagine"
-                  referrerPolicy="no-referrer"
-                  className="rounded-lg mb-2 max-w-full cursor-pointer hover:opacity-90 transition-opacity"
-                />
-              </a>
+              // Niente <a target="_blank"> sul blob: aprire l'immagine come
+              // documento top-level eseguirebbe uno script se il MIME fosse
+              // SVG/HTML (stored XSS same-origin). Il MIME è già sanitizzato a
+              // raster in decryptMediaToBlob; qui evitiamo comunque la
+              // navigazione top-level e mostriamo solo <img> (mai attivo).
+              <img
+                src={safeMediaUrl}
+                alt="immagine"
+                referrerPolicy="no-referrer"
+                className="rounded-lg mb-2 max-w-full"
+              />
             ) : (
               <button
                 onClick={() => setMediaConsented(true)}
@@ -397,9 +400,12 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
 
           {/* File generico */}
           {safeMediaUrl && mediaType === 'file' && (
+            // download, MAI target="_blank": un blob aperto come documento
+            // top-level (es. text/html) eredita l'origine Flectos → stored XSS.
+            // Con `download` il browser salva il file, non lo renderizza.
             <a
               href={safeMediaUrl}
-              target="_blank"
+              download={fileNameFromUrl(safeMediaUrl)}
               rel="noopener noreferrer"
               className={`flex items-center gap-2 mb-2 px-3 py-2 rounded-xl text-sm font-medium transition-colors ${
                 isOwn
