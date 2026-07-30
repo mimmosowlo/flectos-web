@@ -20,11 +20,12 @@
 # Nota: "/" (landing/chat) è index.html fisico; le rotte arbitrarie restano 404
 # su cold-load (non sono entry point condivisi). I deep link reali (App.tsx)
 # sono tutti elencati qui.
+# Path esatti PRIMA del placeholder (/s/:sha) — CF li valuta più velocemente.
 /login             /index.html   200
 /drive             /index.html   200
-/s/:sha            /index.html   200
 /group/join        /index.html   200
 /nip05             /index.html   200
 /admin/reminders   /index.html   200
 /privacy           /index.html   200
 /terms             /index.html   200
+/s/:sha            /index.html   200
