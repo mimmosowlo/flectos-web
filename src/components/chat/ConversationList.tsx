@@ -259,7 +259,7 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
                         di fiducia e l'invitante diventa l'admin nella nostra
                         vista. Lo diciamo esplicitamente invece di farlo in
                         silenzio, così l'utente sa CHI sta accettando di fidarsi. */}
-                    <p className="text-xs text-amber-600 dark:text-amber-500 truncate">Accettando, {senderName} sarà l'admin nella tua vista del gruppo</p>
+                    <p className="text-xs text-amber-600 dark:text-amber-500 mt-0.5 leading-snug">Accettando, <span className="font-medium">{senderName}</span> diventa l'admin di questo gruppo nella tua vista.</p>
                   </div>
                   <button
                     onClick={() => onAcceptGroupInvite?.(inv)}
