@@ -32,6 +32,7 @@ import {
   getAllGroups, getMembersForGroup, getCurrentGroupKey, getAllGroupKeys,
   getGroupById, upsertGroup, upsertGroupMembers, replaceGroupMembers, upsertGroupKey,
   getPendingGroupInvites, upsertPendingGroupInvite, deletePendingGroupInvite,
+  deletePendingGroupInvitesForGroup,
   type ConversationSummary
 } from '../../lib/db/database'
 import { showMessageNotification, shortPubkey } from '../../lib/notifications/notificationManager'
@@ -81,7 +82,7 @@ export function ChatLayout() {
   const {
     activeGroup, setActiveGroup, addGroup, updateGroup, addGroupMessage,
     upsertGroupConversation, markGroupRead, setGroupKey,
-    addJoinRequest, addPendingGroupInvite, removePendingGroupInvite,
+    addJoinRequest, addPendingGroupInvite, removePendingGroupInvite, removePendingGroupInvitesForGroup,
     setPendingGroupInvites
   } = useGroupStore()
   const { setStatus, clearAll } = useRelayStatusStore()
@@ -188,6 +189,12 @@ export function ChatLayout() {
         { pubkey: publicKey, role: 'member' }
       ] })
     }
+    // Il gruppo è ora nostro: qualsiasi invito pendente per esso non ha più senso.
+    // Serve soprattutto sugli ALTRI dispositivi, dove il gruppo entra via self-copy
+    // (vedi handleAcceptGroupInvite): senza questo l'invito dell'invitante —
+    // ancora sui relay — resterebbe visibile lì anche dopo l'accettazione altrove.
+    await deletePendingGroupInvitesForGroup(keyRecord.groupId)
+    removePendingGroupInvitesForGroup(keyRecord.groupId)
     flushPendingGroupEvents(keyRecord.groupId)
   }
 
@@ -219,6 +226,26 @@ export function ChatLayout() {
         invite.senderPubkey,
         { groupName: invite.groupName, access: invite.access }
       )
+      // Propaga l'accettazione agli ALTRI dispositivi: pubblica una self-copy del
+      // group_key (gift wrap kind:1059 indirizzato a noi stessi). Sugli altri
+      // device il seal è firmato dalla NOSTRA chiave → evaluateIncomingGroupKey la
+      // tratta come self-copy e crea il gruppo senza mostrare di nuovo l'invito
+      // (che altrimenti si ripresenta: il group_key dell'invitante resta sui
+      // relay). Best-effort: se la pubblicazione fallisce l'accettazione locale
+      // resta valida, il gruppo semplicemente non si propaga finché non si
+      // ridistribuisce una chiave. Stesso canale delle self-copy di create/addMember.
+      if (loginMethod && clientRef.current) {
+        try {
+          const keyPayload = JSON.stringify({
+            type: 'group_key', groupId: invite.groupId, keyHex: invite.keyHex,
+            keyVersion: invite.keyVersion, groupName: invite.groupName, access: invite.access
+          })
+          const { toSelf } = await createGiftWrapsAny(keyPayload, publicKey, publicKey, loginMethod)
+          await clientRef.current.publish(toSelf)
+        } catch (e) {
+          console.warn('[invite] self-copy del group_key non pubblicata (accettazione locale comunque valida):', e)
+        }
+      }
     }
     await deletePendingGroupInvite(invite.groupId, invite.senderPubkey)
     removePendingGroupInvite(invite.groupId, invite.senderPubkey)

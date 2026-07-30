@@ -630,3 +630,10 @@ export async function getPendingGroupInvites(): Promise<PendingGroupInviteRecord
 export async function deletePendingGroupInvite(groupId: string, senderPubkey: string): Promise<void> {
   await db.pendingGroupInvites.delete([groupId, senderPubkey])
 }
+
+// Tutti gli inviti pendenti per un gruppo, da qualunque mittente. Usato quando il
+// gruppo entra (accettazione, o self-copy su un altro dispositivo): l'invito non
+// deve più comparire, a prescindere da chi l'aveva mandato.
+export async function deletePendingGroupInvitesForGroup(groupId: string): Promise<void> {
+  await db.pendingGroupInvites.where('groupId').equals(groupId).delete()
+}

@@ -38,6 +38,7 @@ interface GroupStore {
   setPendingGroupInvites: (invites: PendingGroupInvite[]) => void
   addPendingGroupInvite: (invite: PendingGroupInvite) => void
   removePendingGroupInvite: (groupId: string, senderPubkey: string) => void
+  removePendingGroupInvitesForGroup: (groupId: string) => void
 }
 
 export const useGroupStore = create<GroupStore>((set, get) => ({
@@ -161,5 +162,9 @@ export const useGroupStore = create<GroupStore>((set, get) => ({
     pendingGroupInvites: state.pendingGroupInvites.filter(
       i => !(i.groupId === groupId && i.senderPubkey === senderPubkey)
     )
+  })),
+
+  removePendingGroupInvitesForGroup: (groupId) => set((state) => ({
+    pendingGroupInvites: state.pendingGroupInvites.filter(i => i.groupId !== groupId)
   })),
 }))
