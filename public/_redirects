@@ -13,14 +13,18 @@
 # src/sw.ts. Gli asset ESISTENTI sono serviti direttamente prima di questo file;
 # i mancanti cadono su 404.html (404). Le rotte sotto non toccano /assets.
 #
+# Niente splat `*`: CF bolla anche `/s/*  /index.html` come loop e la scarta.
+# Usiamo path ESATTI e, dove serve un parametro, il PLACEHOLDER `:name` (segmento
+# singolo, non splat) — combacia con le route di App.tsx.
+#
 # Nota: "/" (landing/chat) è index.html fisico; le rotte arbitrarie restano 404
 # su cold-load (non sono entry point condivisi). I deep link reali (App.tsx)
 # sono tutti elencati qui.
-/login       /index.html   200
-/drive       /index.html   200
-/s/*         /index.html   200
-/group/*     /index.html   200
-/nip05       /index.html   200
-/admin/*     /index.html   200
-/privacy     /index.html   200
-/terms       /index.html   200
+/login             /index.html   200
+/drive             /index.html   200
+/s/:sha            /index.html   200
+/group/join        /index.html   200
+/nip05             /index.html   200
+/admin/reminders   /index.html   200
+/privacy           /index.html   200
+/terms             /index.html   200
