@@ -223,13 +223,17 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
     setOptimisticText(text)
     const currentReplyTo = replyTo
     setReplyTo(null)
+    const expiration = computeExpiration()
+    const replyToContent = currentReplyTo
+      ? (currentReplyTo.content.trim() || currentReplyTo.mediaUrl || undefined)?.slice(0, 100)
+      : undefined
+    let wraps: Awaited<ReturnType<typeof createGiftWrapsAny>> | undefined
     try {
       // Fase 1 — crea i Gift Wrap (include la firma NIP-07 se necessario).
       // A questo punto abbiamo già il rumorId: lo settiamo PRIMA di pubblicare,
       // così il controllo di visibilità della bolla ottimistica è attivo nel
       // momento esatto in cui il relay potrebbe echeggiare l'evento.
-      const expiration = computeExpiration()
-      const wraps = await createGiftWrapsAny(
+      wraps = await createGiftWrapsAny(
         text, publicKey, contactPubkey, loginMethod ?? 'generated',
         currentReplyTo?.rumorId, undefined, expiration
       )
@@ -250,20 +254,86 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
         isOwn: true,
         rumorId: wraps.rumorId,
         replyToId: currentReplyTo?.rumorId,
-        replyToContent: currentReplyTo
-          ? (currentReplyTo.content.trim() || currentReplyTo.mediaUrl || undefined)?.slice(0, 100)
-          : undefined,
+        replyToContent,
         replyToIsOwn: currentReplyTo?.isOwn,
         expiresAt: expiration
       })
     } catch (e) {
-      setSendError('Invio fallito. Controlla la connessione e riprova.')
+      // Outbox (no message loss): la pubblicazione è fallita su TUTTI i relay
+      // (publishDmPair rigetta solo in quel caso). Non scartiamo il messaggio:
+      // lo persistiamo come 'failed' → resta nella conversazione con "Riprova"
+      // e viene ritentato al ritorno della rete (listener 'online').
       console.error('Invio fallito:', e)
+      setSendError('Messaggio non inviato: tocca "Riprova" sulla bolla.')
+      await persistAndDispatch({
+        id: wraps?.toSelf.id ?? `failed-${crypto.randomUUID()}`,
+        conversationId: contactPubkey,
+        senderPubkey: publicKey,
+        content: text,
+        createdAt: Math.floor(Date.now() / 1000),
+        isOwn: true,
+        rumorId: wraps?.rumorId,
+        replyToId: currentReplyTo?.rumorId,
+        replyToContent,
+        replyToIsOwn: currentReplyTo?.isOwn,
+        expiresAt: expiration,
+        sendState: 'failed'
+      })
     } finally {
       setOptimisticText(null)
       setOptimisticRumorId(null)
     }
   }
+
+  // Ritrasmette un messaggio proprio fallito (outbox). Ricostruisce il FileMeta
+  // dai campi salvati per i media (niente re-upload: il ciphertext è già online).
+  // Al successo rimpiazza la copia 'failed' con quella inviata (nuovo id/rumorId).
+  const retrySend = async (msg: DecryptedMessage) => {
+    if ((!hasKey && !isRemoteLogin(loginMethod ?? 'generated')) || !nostrClient || !publicKey) return
+    setSendError(null)
+    try {
+      const fileMeta: FileMeta | undefined =
+        msg.mediaUrl && msg.mediaKey && msg.mediaNonce && msg.mediaHash
+          ? {
+              fileType: msg.mediaMime ?? 'application/octet-stream',
+              encryptionAlgorithm: 'aes-gcm',
+              decryptionKey: msg.mediaKey,
+              decryptionNonce: msg.mediaNonce,
+              hash: msg.mediaHash,
+            }
+          : undefined
+      const result = await sendToContact(msg.mediaUrl ?? msg.content, contactPubkey, msg.replyToId, fileMeta)
+      if (!result) return
+      await deleteMessageById(msg.id)
+      removeMessage(msg.id)
+      await persistAndDispatch({
+        ...msg,
+        id: result.event.id,
+        rumorId: result.rumorId,
+        createdAt: Math.floor(Date.now() / 1000),
+        expiresAt: result.expiresAt,
+        sendState: undefined,
+      })
+    } catch (e) {
+      console.error('Ritrasmissione fallita:', e)
+      setSendError('Ritrasmissione fallita. Riprova più tardi.')
+    }
+  }
+
+  // Auto-retry dei messaggi falliti quando la rete torna (outbox). 'online'
+  // scatta alla riconnessione: ripubblica i 'failed' di QUESTA conversazione.
+  // publishDmPair rigetta solo se TUTTI i relay hanno rifiutato → nulla è stato
+  // consegnato → il retry non duplica. Per i fallimenti transitori a rete
+  // presente resta il tap "Riprova" sulla bolla.
+  useEffect(() => {
+    const onOnline = () => {
+      const failed = (useChatStore.getState().messages[contactPubkey] ?? [])
+        .filter(m => m.isOwn && m.sendState === 'failed')
+      for (const m of failed) void retrySend(m)
+    }
+    window.addEventListener('online', onOnline)
+    return () => window.removeEventListener('online', onOnline)
+  }, [contactPubkey]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleSendMedia = async (
     mediaUrl: string,
@@ -301,8 +371,27 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
         expiresAt: result.expiresAt
       })
     } catch (e) {
-      setSendError('Invio media fallito. Controlla la connessione e riprova.')
+      // Outbox: media non perso. Il ciphertext è già caricato (mediaUrl) e i
+      // campi di decifratura sono nel messaggio → il retry ripubblica solo il
+      // rumor kind:15, senza re-upload.
       console.error('Invio media fallito:', e)
+      setSendError('Media non inviato: tocca "Riprova" sulla bolla.')
+      await persistAndDispatch({
+        id: `failed-${crypto.randomUUID()}`,
+        conversationId: contactPubkey,
+        senderPubkey: publicKey,
+        content: '',
+        mediaUrl,
+        mediaType,
+        mediaKey: meta?.decryptionKey,
+        mediaNonce: meta?.decryptionNonce,
+        mediaHash: meta?.hash,
+        mediaMime: meta?.fileType,
+        createdAt: Math.floor(Date.now() / 1000),
+        isOwn: true,
+        replyToId: currentReplyTo?.rumorId,
+        sendState: 'failed',
+      })
     }
   }
 
@@ -546,6 +635,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
           onReply={handleSetReplyTo}
           onReact={msg.rumorId ? (emoji) => handleReact(msg, emoji) : undefined}
           onDeleteForEveryone={msg.isOwn && msg.rumorId ? () => handleDeleteForEveryone(msg) : undefined}
+          onRetry={msg.isOwn && msg.sendState === 'failed' ? () => retrySend(msg) : undefined}
         />
       </div>
     )
