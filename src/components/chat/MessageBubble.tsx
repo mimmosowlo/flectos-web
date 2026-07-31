@@ -24,6 +24,8 @@ interface Props {
   onReact?: (emoji: string) => void
   /** Elimina per tutti (best-effort, NIP-09): presente solo sui messaggi propri. */
   onDeleteForEveryone?: () => void
+  /** Ripubblica un messaggio proprio fallito (outbox). Presente solo se sendState==='failed'. */
+  onRetry?: () => void
   /** True se questo messaggio continua un gruppo dello stesso mittente (angolo top
    *  squadrato + spaziatura ridotta gestita dal contenitore). */
   grouped?: boolean
@@ -84,7 +86,7 @@ function InlineImage({ src, alt }: { src?: string; alt?: string }) {
   )
 }
 
-export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey, onForward, onDelete, onReply, onReact, onDeleteForEveryone, grouped }: Props) {
+export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey, onForward, onDelete, onReply, onReact, onDeleteForEveryone, onRetry, grouped }: Props) {
   const { content, createdAt, isOwn, mediaUrl, mediaType, id, mediaKey, mediaNonce, mediaHash, mediaMime } = message
   const time = format(createdAt * 1000, 'HH:mm', { locale: it })
 
@@ -454,9 +456,20 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
           }`}>
             <span>{time}</span>
             {isOwn && (
-              <span aria-label="Inviato" title="Inviato" className="leading-none">
-                <Icon name="check" className="w-3.5 h-3.5" />
-              </span>
+              message.sendState === 'failed' ? (
+                <button
+                  onClick={onRetry}
+                  className="inline-flex items-center gap-1 font-medium text-red-200 hover:text-white transition-colors"
+                  title="Invio fallito — tocca per riprovare"
+                  aria-label="Invio fallito, riprova"
+                >
+                  <Icon name="alert" className="w-3.5 h-3.5" /> Riprova
+                </button>
+              ) : (
+                <span aria-label="Inviato" title="Inviato" className="leading-none">
+                  <Icon name="check" className="w-3.5 h-3.5" />
+                </span>
+              )
             )}
           </p>
 

@@ -31,6 +31,7 @@ export interface DecryptedMessage {
   replyToIsOwn?: boolean   // true se il messaggio citato è del mittente corrente
   groupId?: string         // undefined per DM, valorizzato per messaggi di gruppo
   expiresAt?: number       // NIP-40: unix di scadenza (dal tag "expiration" del gift wrap). Purge client-side dopo questo ts
+  sendState?: 'failed'     // solo sui PROPRI messaggi: la pubblicazione su tutti i relay è fallita → mostra "riprova" (outbox). Assente = inviato/ricevuto ok
 }
 
 export interface Conversation {
