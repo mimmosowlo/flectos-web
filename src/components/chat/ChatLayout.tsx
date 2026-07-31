@@ -160,13 +160,19 @@ export function ChatLayout() {
   const applyAcceptedGroupKey = async (
     keyRecord: GroupKey,
     senderPubkey: string,
-    meta: { groupName?: string; access?: string }
+    meta: { groupName?: string; access?: string },
+    // Admin reale del gruppo. Di norma = senderPubkey (chi ha inviato la chiave).
+    // Ma per una SELF-COPY (accettazione propagata da un nostro altro dispositivo)
+    // il senderPubkey siamo NOI: registrarci come admin darebbe "1 membro" finché
+    // non arriva il kind:39101. Il vero admin viaggia allora nel payload.
+    adminPubkey?: string
   ) => {
     await upsertGroupKey(keyRecord)
     setGroupKey(keyRecord)
     const existing = await getGroupById(keyRecord.groupId)
     if (!existing && publicKey) {
       const now = Math.floor(Date.now() / 1000)
+      const admin = adminPubkey && /^[0-9a-f]{64}$/.test(adminPubkey) ? adminPubkey : senderPubkey
       const groupRecord = {
         groupId: keyRecord.groupId,
         name: meta.groupName ?? keyRecord.groupId.slice(0, 8),
@@ -180,14 +186,15 @@ export function ChatLayout() {
       // Registra ANCHE l'admin (chi ha inviato il group_key): senza, il membro
       // conosce solo sé stesso e non può validare la lista membri kind:39101
       // (che accetta solo se dall'admin). La lista completa arriva poi col 39101.
-      await upsertGroupMembers([
-        { groupId: keyRecord.groupId, pubkey: senderPubkey, role: 'admin', addedAt: now },
-        { groupId: keyRecord.groupId, pubkey: publicKey, role: 'member', addedAt: now }
-      ])
-      addGroup({ ...groupRecord, members: [
-        { pubkey: senderPubkey, role: 'admin' },
-        { pubkey: publicKey, role: 'member' }
-      ] })
+      // `admin` ≠ noi anche nella self-copy → conteggio corretto ("2 membri").
+      const members = admin === publicKey
+        ? [{ groupId: keyRecord.groupId, pubkey: publicKey, role: 'member' as const, addedAt: now }]
+        : [
+            { groupId: keyRecord.groupId, pubkey: admin, role: 'admin' as const, addedAt: now },
+            { groupId: keyRecord.groupId, pubkey: publicKey, role: 'member' as const, addedAt: now }
+          ]
+      await upsertGroupMembers(members)
+      addGroup({ ...groupRecord, members: members.map(m => ({ pubkey: m.pubkey, role: m.role })) })
     }
     // Il gruppo è ora nostro: qualsiasi invito pendente per esso non ha più senso.
     // Serve soprattutto sugli ALTRI dispositivi, dove il gruppo entra via self-copy
@@ -238,7 +245,10 @@ export function ChatLayout() {
         try {
           const keyPayload = JSON.stringify({
             type: 'group_key', groupId: invite.groupId, keyHex: invite.keyHex,
-            keyVersion: invite.keyVersion, groupName: invite.groupName, access: invite.access
+            keyVersion: invite.keyVersion, groupName: invite.groupName, access: invite.access,
+            // Admin reale (l'invitante): sull'altro dispositivo il mittente della
+            // self-copy siamo noi, così evita di registrarci come admin ("1 membro").
+            admin: invite.senderPubkey
           })
           const { toSelf } = await createGiftWrapsAny(keyPayload, publicKey, publicKey, loginMethod)
           await clientRef.current.publish(toSelf)
@@ -776,7 +786,10 @@ export function ChatLayout() {
           await applyAcceptedGroupKey(
             { groupId: payload.groupId, keyVersion: payload.keyVersion, keyHex: payload.keyHex },
             senderPubkey,
-            { groupName: payload.groupName, access: payload.access }
+            { groupName: payload.groupName, access: payload.access },
+            // Self-copy dell'accettazione da un nostro dispositivo: l'admin reale
+            // è nel payload (senderPubkey qui siamo noi).
+            typeof payload.admin === 'string' ? payload.admin : undefined
           )
           return
         }
