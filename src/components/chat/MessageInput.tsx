@@ -127,8 +127,14 @@ export function MessageInput({ onSend, onSendMedia, onSendLocation, disabled, st
       if (m.includes('402')) {
         setUploadError(`Spazio esaurito: l'${label} supera lo spazio disponibile.`)
         useUpgradeStore.getState().show()
+      } else if (!navigator.onLine) {
+        // A differenza del testo (outbox con retry), un media fallisce all'UPLOAD,
+        // prima che esista una bolla da ritentare. Il file però non è perso: sta
+        // sul disco. Diciamo di ri-allegarlo online invece di un "Riprova" che
+        // suggerirebbe un bottone di retry inesistente.
+        setUploadError(`Nessuna connessione: ri-allega l'${label} quando torni online.`)
       } else {
-        setUploadError(`Upload ${label} fallito. Riprova.`)
+        setUploadError(`Invio ${label} non riuscito. Ri-allegalo e riprova.`)
       }
       console.error('upload error:', e)
     } finally {
