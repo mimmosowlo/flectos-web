@@ -10,6 +10,23 @@ import type { NostrClient } from './client'
 // concorrenti aspettano lo stesso risultato.
 const inFlight = new Map<string, Promise<void>>()
 
+// #7: la verifica NIP-05 in `doFetch` parte solo se showExternalAvatars era ON al
+// momento del fetch. I profili già in cache (presi con l'opzione OFF) restano con
+// nip05Verified=undefined e non ri-verificano al toggle (niente re-fetch). Qui
+// facciamo il backfill: verifica i profili con nip05 non ancora tentati. Da
+// chiamare quando l'opzione passa a ON (e all'avvio se è già ON).
+export function verifyPendingNip05(): void {
+  if (!useSettingsStore.getState().showExternalAvatars) return
+  for (const p of Object.values(useProfileStore.getState().profiles)) {
+    if (p.nip05 && p.nip05Verified === undefined) {
+      verifyNip05(p.nip05, p.pubkey).then((ok) => {
+        const current = useProfileStore.getState().getProfile(p.pubkey)
+        if (current) useProfileStore.getState().setProfile({ ...current, nip05Verified: ok })
+      })
+    }
+  }
+}
+
 /**
  * Fetcha kind:0 per `pubkey` da tutti i relay e popola il `profileStore`.
  * Avvia in background la verifica NIP-05 se il profilo dichiara un nip05.

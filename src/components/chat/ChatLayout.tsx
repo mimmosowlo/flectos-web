@@ -54,6 +54,7 @@ import { InstallBanner } from '../ui/InstallBanner'
 import { NotificationBanner } from '../ui/NotificationBanner'
 import { useNotifications } from '../../hooks/useNotifications'
 import { useProfileStore } from '../../store/profileStore'
+import { verifyPendingNip05 } from '../../lib/nostr/profile'
 import { useNicknameStore } from '../../store/nicknameStore'
 import { resolveDisplayName } from '../../lib/displayName'
 import { Avatar } from '../ui/Avatar'
@@ -290,6 +291,15 @@ export function ChatLayout() {
     const stop = subscribeInbox(publicKey, loginMethod, onEventStable)
     return () => stop()
   }, [publicKey, loginMethod, onEventStable, dmExtrasKey])
+
+  // #7: quando gli avatar esterni passano a ON (o all'avvio se già ON), verifica
+  // i NIP-05 dei profili in cache non ancora tentati (il gate in doFetch copre
+  // solo i fetch NUOVI; i profili già presi con l'opzione OFF resterebbero senza
+  // spunta fino allo scadere del TTL).
+  const showExternalAvatars = useSettingsStore((s) => s.showExternalAvatars)
+  useEffect(() => {
+    if (showExternalAvatars) verifyPendingNip05()
+  }, [showExternalAvatars])
 
   const [showNewChat, setShowNewChat] = useState(false)
   const [showAccountMenu, setShowAccountMenu] = useState(false)
