@@ -90,6 +90,18 @@ export interface UnwrappedMessage {
   file?: FileMeta
 }
 
+// #17: il created_at del rumor lo sceglie il mittente. Un valore nel FUTURO
+// manderebbe il messaggio in cima alla conversazione (che ordina per timestamp).
+// Oltre una tolleranza di clock lo riportiamo a "ora"; un ts non numerico o
+// negativo → "ora". Il passato resta valido (messaggi storici legittimi).
+// Esportata per i test.
+export const RUMOR_FUTURE_TOLERANCE_SEC = 15 * 60
+export function clampRumorCreatedAt(ts: number, nowSec: number = Math.floor(Date.now() / 1000)): number {
+  if (!Number.isFinite(ts) || ts <= 0) return nowSec
+  if (ts > nowSec + RUMOR_FUTURE_TOLERANCE_SEC) return nowSec
+  return ts
+}
+
 // Costruisce un rumor di kind arbitrario con id calcolato.
 function buildRumorRaw(kind: number, content: string, senderPubkey: string, tags: string[][]) {
   const rumorBase = {
@@ -220,7 +232,7 @@ function parseRumor(seal: Event, rumorJson: string): UnwrappedMessage {
     kind: rumor.kind,
     content: rumor.content,
     senderPubkey: seal.pubkey,
-    createdAt: rumor.created_at,
+    createdAt: clampRumorCreatedAt(rumor.created_at),
     rumorId: rumor.id ?? '',
     replyToId,
     groupId,
