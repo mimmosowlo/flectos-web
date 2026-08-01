@@ -87,11 +87,14 @@ export const useSettingsStore = create<SettingsState>()(
       attachmentRetentionDays: DEFAULT_ATTACHMENT_RETENTION_DAYS,
       setShowExternalAvatars: (showExternalAvatars) => set({ showExternalAvatars }),
       setShowConversationPreview: (showConversationPreview) => set({ showConversationPreview }),
-      setUploadServer: (uploadServer) => set({ uploadServer }),
+      // Server configurabili: accetta solo lo scheme atteso (https per upload/blossom,
+      // wss per l'inbox relay). Uno scheme diverso (http/javascript:/…) è no-op: il
+      // valore precedente valido resta. Difesa contro downgrade/URL malevoli.
+      setUploadServer: (uploadServer) => set(/^https:\/\//i.test(uploadServer) ? { uploadServer } : {}),
       resetUploadServer: () => set({ uploadServer: DEFAULT_UPLOAD_SERVER }),
-      setBlossomServer: (blossomServer) => set({ blossomServer }),
+      setBlossomServer: (blossomServer) => set(/^https:\/\//i.test(blossomServer) ? { blossomServer } : {}),
       resetBlossomServer: () => set({ blossomServer: DEFAULT_BLOSSOM_SERVER }),
-      setInboxHost: (inboxHost) => set({ inboxHost }),
+      setInboxHost: (inboxHost) => set(/^wss:\/\//i.test(inboxHost) ? { inboxHost } : {}),
       addDmRelayExtra: (url) => set((s) => ({ dmRelayExtras: [...new Set([...s.dmRelayExtras, url])] })),
       removeDmRelayExtra: (url) => set((s) => ({ dmRelayExtras: s.dmRelayExtras.filter((u) => u !== url) })),
       setSyncBlocks: (syncBlocks) => set({ syncBlocks }),
