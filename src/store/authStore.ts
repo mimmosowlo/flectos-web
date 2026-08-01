@@ -58,6 +58,11 @@ export const useAuthStore = create<AuthStore>()(
         // Revoca i blob dei media decifrati in sessione: sono plaintext in memoria,
         // non devono sopravvivere al cambio identità.
         revokeAllDecryptedMedia()
+        // Bozze messaggi (#15): plaintext in sessionStorage — svuotale al logout
+        // così non restano leggibili su un tab riaperto/condiviso.
+        for (const k of Object.keys(sessionStorage)) {
+          if (k.startsWith('draft:')) sessionStorage.removeItem(k)
+        }
         // Chiude e dimentica un'eventuale sessione NIP-46 (no-op se assente).
         disconnectBunker()
         set({
