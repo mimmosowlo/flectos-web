@@ -1,4 +1,5 @@
 import { useProfileStore } from '../../store/profileStore'
+import { useSettingsStore } from '../../store/settingsStore'
 import { verifyNip05 } from './nip05'
 import type { NostrClient } from './client'
 
@@ -100,7 +101,12 @@ function applyProfileEvent(
       fetchedAt: now
     })
 
-    if (nip05) {
+    // #7: la verifica NIP-05 fa un fetch a un dominio di terzi scelto dal
+    // profilo → IP leak ZERO-CLICK solo aprendo una chat. La avviamo in automatico
+    // SOLO se l'utente ha già scelto di contattare host esterni (stesso gate
+    // privacy di showExternalAvatars, default OFF). Altrimenti la verifica resta
+    // su azione esplicita (es. apertura del profilo).
+    if (nip05 && useSettingsStore.getState().showExternalAvatars) {
       // Verifica in background: la spunta apparirà quando il fetch a
       // .well-known/nostr.json risponde. Mai bloccare il render del profilo.
       verifyNip05(nip05, pubkey).then((ok) => {
