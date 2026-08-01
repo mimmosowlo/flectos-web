@@ -12,6 +12,11 @@ const BLOSSOM_AUTH_KIND = 24242
 // I verbi Blossom (tag `t`): retrieval, upload, list, delete.
 export type BlossomVerb = 'get' | 'upload' | 'list' | 'delete'
 
+// Finestra massima di validità di un token (tag `expiration`) rispetto ad "ora".
+// Il client Flectos usa 1h; 2h coprono la tolleranza di clock. Oltre → rifiuto,
+// così un token catturato non resta replayabile a lungo.
+const MAX_EXPIRATION_WINDOW_SEC = 2 * 60 * 60
+
 export type BlossomAuthResult =
   | { ok: true; event: Event; pubkey: string }
   | { ok: false; code: BlossomAuthErrorCode; message: string }
@@ -25,6 +30,7 @@ export type BlossomAuthErrorCode =
   | 'expired'
   | 'verb_mismatch'
   | 'blob_mismatch'
+  | 'expiration_too_far'
 
 function tagValue(event: Event, name: string): string | undefined {
   return event.tags.find((t) => t[0] === name)?.[1]
@@ -84,6 +90,12 @@ export function verifyBlossomAuth(
   const exp = Number(expRaw)
   if (!Number.isFinite(exp) || exp <= opts.now) {
     return { ok: false, code: 'expired', message: 'Evento di auth scaduto (expiration).' }
+  }
+  // Cap sul futuro: senza, un token con expiration lontanissima resta replayabile
+  // per anni (soprattutto delete). Il client usa 1h; limitiamo a 2h (tolleranza
+  // di clock). Riduce la finestra di replay di un token catturato.
+  if (exp > opts.now + MAX_EXPIRATION_WINDOW_SEC) {
+    return { ok: false, code: 'expiration_too_far', message: 'Expiration troppo lontana nel futuro.' }
   }
 
   // Il verbo dichiarato (tag `t`) deve combaciare con l'operazione richiesta.
