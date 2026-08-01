@@ -430,8 +430,12 @@ export class NostrClient {
   // lenti/transitorio → TTL corto + retry lato chiamante).
   async fetchProfile(pubkey: string): Promise<Event | 'no-profile' | 'timeout'> {
     // Step 1: scopri i relay "read" del pubkey via NIP-65 (kind:10002).
-    // Se manca o timeout, procediamo coi soli PROFILE_RELAYS fissi.
-    const userReadRelays = await this.fetchUserReadRelays(pubkey).catch(() => [])
+    // #11: SOLO se la discovery è attiva (opt-in). Di default restiamo sui
+    // PROFILE_RELAYS noti: un pubkey ostile non può indurci a contattare un
+    // relay che controlla (IP leak zero-click all'apertura della sua chat).
+    const userReadRelays = useSettingsStore.getState().relayDiscovery
+      ? await this.fetchUserReadRelays(pubkey).catch(() => [])
+      : []
 
     // Step 2: fonde con PROFILE_RELAYS, dedup, cap al fan-out massimo.
     const merged = [...new Set([...NostrClient.PROFILE_RELAYS, ...userReadRelays])]
@@ -455,7 +459,10 @@ export class NostrClient {
   async fetchDmRelays(pubkey: string): Promise<string[]> {
     const cached = this.dmRelayCache.get(pubkey)
     if (cached && Date.now() - cached.fetchedAt < NostrClient.NIP65_TTL_MS) return cached.relays
-    const userReadRelays = await this.fetchUserReadRelays(pubkey).catch(() => [])
+    // #11: fan-out sui relay del target solo con discovery attiva (vedi fetchProfile).
+    const userReadRelays = useSettingsStore.getState().relayDiscovery
+      ? await this.fetchUserReadRelays(pubkey).catch(() => [])
+      : []
     const searchRelays = [...new Set([...NostrClient.PROFILE_RELAYS, ...userReadRelays])]
       .slice(0, NostrClient.MAX_PROFILE_FANOUT)
     const event = await Promise.race([
