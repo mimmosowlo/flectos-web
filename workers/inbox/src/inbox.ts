@@ -27,6 +27,13 @@ const MAX_EVENT_BYTES = 128 * 1024
 const RATE_WINDOW_SEC = 10
 const RATE_MAX = 20
 const INBOX_QUOTA_BYTES = 200 * 1024 * 1024
+// Dedup #12: cache in-memory degli id già accettati → un replay dello STESSO id
+// salta la verifica Schnorr (costosa) e il re-store. Bounded (anti-memory-DoS);
+// alla perdita (restart DO) il DB dedup comunque via INSERT OR REPLACE.
+const SEEN_IDS_CAP = 5000
+// Backpressure #12: se il buffer di invio di una connessione supera questa
+// soglia (client lento), smettiamo di accodargli altro invece di crescere in RAM.
+const MAX_WS_BUFFER_BYTES = 4 * 1024 * 1024
 
 interface Conn {
   subs: Map<string, Filter[]>
@@ -42,6 +49,7 @@ export class Inbox {
   private conns = new Map<WebSocket, Conn>()
   private owner = ''
   private selfUrl = '' // URL pubblico di questo relay inbox (per la verifica NIP-42)
+  private seenIds = new Set<string>() // id già accettati (dedup #12, bounded)
   private entitlementCache?: { active: boolean; retentionSec: number; until: number }
 
   constructor(state: DurableObjectState, env: Env) {
@@ -119,6 +127,14 @@ export class Inbox {
   }
 
   private async onEvent(ws: WebSocket, event: unknown) {
+    // Dedup #12: un id già accettato salta la verifica Schnorr e il re-store.
+    // `claimedId` non è ancora fidato, ma una collisione con un id reale porta
+    // solo a "già ricevuto" (idempotente): nessun rischio, solo CPU risparmiata.
+    const claimedId = (event as NostrEvent)?.id
+    if (typeof claimedId === 'string' && this.seenIds.has(claimedId)) {
+      this.send(ws, ['OK', claimedId, true, 'duplicate: già ricevuto'])
+      return
+    }
     if (!verifyEvent(event)) {
       this.send(ws, ['OK', (event as NostrEvent)?.id ?? '', false, 'invalid: firma o struttura'])
       return
@@ -157,8 +173,23 @@ export class Inbox {
     }
     const expires = this.store(event, ent.retentionSec, now)
     if (expires != null) void this.ensureAlarm()
+    this.rememberId(event.id)
     this.send(ws, ['OK', event.id, true, ''])
     this.broadcast(event)
+  }
+
+  // Registra un id accettato nel dedup, con eviction bounded (ordine d'inserimento
+  // = i più vecchi vengono rimossi per primi).
+  private rememberId(id: string): void {
+    this.seenIds.add(id)
+    if (this.seenIds.size > SEEN_IDS_CAP) {
+      const excess = this.seenIds.size - SEEN_IDS_CAP
+      let i = 0
+      for (const k of this.seenIds) {
+        if (i++ >= excess) break
+        this.seenIds.delete(k)
+      }
+    }
   }
 
   /**
@@ -263,6 +294,10 @@ export class Inbox {
 
   private send(ws: WebSocket, msg: unknown) {
     try {
+      // Backpressure #12: se il client non consuma (buffer oltre soglia), non
+      // accodare altro — evita crescita illimitata della RAM del DO.
+      const buffered = (ws as unknown as { bufferedAmount?: number }).bufferedAmount
+      if (typeof buffered === 'number' && buffered > MAX_WS_BUFFER_BYTES) return
       ws.send(JSON.stringify(msg))
     } catch {
       /* ws già chiuso */
