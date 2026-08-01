@@ -1,5 +1,6 @@
 import { type StateStorage } from 'zustand/middleware'
 import { getDbKey } from './keys'
+import { useAuthStore } from '../../store/authStore'
 
 // StateStorage per zustand/persist che cifra i valori AES-GCM a riposo con la DB key
 // (la stessa dei messaggi, derivata nel worker dalla privkey). Usata dagli store che
@@ -50,10 +51,24 @@ async function decryptValue(stored: string, key: CryptoKey): Promise<string> {
   return new TextDecoder().decode(pt)
 }
 
+// Namespace la chiave di storage per identità (#14). Senza, tutti gli account
+// scrivono sullo stesso nome: il login di un secondo account (che decifra a vuoto
+// i blob del primo → store vuoto → write) sovrascriverebbe i dati del primo.
+// Pre-login (nessuna pubkey) resta il nome "legacy", migrato al primo accesso.
+function scopedName(name: string): string {
+  const pk = useAuthStore.getState().publicKey
+  return pk ? `${name}::${pk}` : name
+}
+
 export function createEncryptedStorage(): StateStorage {
   return {
     getItem: async (name) => {
-      const raw = localStorage.getItem(name)
+      const scoped = scopedName(name)
+      // Preferisci la chiave namespacizzata; in mancanza migra dal blob legacy
+      // (scritto prima del namespacing). Se il legacy è di un'altra identità il
+      // decrypt fallirà comunque → null, nessuna migrazione errata.
+      let raw = localStorage.getItem(scoped)
+      if (raw == null && scoped !== name) raw = localStorage.getItem(name)
       if (raw == null) return null
       if (!raw.startsWith(ENC_PREFIX)) return raw // legacy in chiaro: leggibile senza chiave
       const key = getDbKey()
@@ -65,19 +80,20 @@ export function createEncryptedStorage(): StateStorage {
       }
     },
     setItem: async (name, value) => {
+      const scoped = scopedName(name)
       const key = getDbKey()
       if (key) {
-        localStorage.setItem(name, await encryptValue(value, key))
+        localStorage.setItem(scoped, await encryptValue(value, key))
         return
       }
       // Nessuna chiave: NON sovrascrivere un blob cifrato esistente (anti-clobber),
       // altrimenti un write pre-rehydrate (stato vuoto) distruggerebbe i dati.
-      const existing = localStorage.getItem(name)
+      const existing = localStorage.getItem(scoped)
       if (existing && existing.startsWith(ENC_PREFIX)) return
-      localStorage.setItem(name, value) // NIP-07/46 o pre-login: plaintext, come i messaggi
+      localStorage.setItem(scoped, value) // NIP-07/46 o pre-login: plaintext, come i messaggi
     },
     removeItem: (name) => {
-      localStorage.removeItem(name)
+      localStorage.removeItem(scopedName(name))
     },
   }
 }
