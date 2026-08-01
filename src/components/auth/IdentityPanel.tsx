@@ -7,9 +7,8 @@ import { useAuthStore } from '../../store/authStore'
 import { useThemeStore } from '../../store/themeStore'
 import { useProfileStore } from '../../store/profileStore'
 import { nip19 } from 'nostr-tools'
-import { getCryptoWorker } from '../../lib/crypto/workerClient'
-import { importFromNsec } from '../../lib/crypto/keys'
-import { enrollPasskey, clearPasskey, deletePasskeyBackup, hasPasskey, isPasskeySupported } from '../../lib/auth/passkey'
+import { exportToNsec } from '../../lib/crypto/keys'
+import { enrollPasskey, clearPasskey, deletePasskeyBackup, hasPasskey, isPasskeySupported, unlockWithPasskeyFor } from '../../lib/auth/passkey'
 import { AccountSwitcher } from './AccountSwitcher'
 import { ProfileEditor } from './ProfileEditor'
 
@@ -55,8 +54,8 @@ export function IdentityPanel({ onClose, onOpenNip05 }: Props) {
     setPkBusy(true)
     setPkMsg(null)
     try {
-      const privkeyHex = importFromNsec(await getCryptoWorker().exportNsec())
-      await enrollPasskey(publicKey, privkeyHex, loginMethod)
+      // La privkey non lascia il cryptoWorker: enrollPasskey la fa cifrare in-worker (#9).
+      await enrollPasskey(publicKey, loginMethod)
       setPasskeyOn(true)
     } catch (e: unknown) {
       setPkMsg(e instanceof Error ? e.message : 'Attivazione fallita')
@@ -71,8 +70,8 @@ export function IdentityPanel({ onClose, onOpenNip05 }: Props) {
     // Rimuove anche il backup NIP-78 dai relay (best-effort), così "Disabilita" vale su
     // tutti i dispositivi e non viene ripescato da un altro device sincronizzato.
     try {
-      const privkeyHex = importFromNsec(await getCryptoWorker().exportNsec())
-      await deletePasskeyBackup(privkeyHex)
+      // Firma il tombstone/delete via worker (privkey mai nel main thread, #9).
+      await deletePasskeyBackup(publicKey)
     } catch {
       // se la nsec non è recuperabile o i relay non rispondono, procedo comunque in locale
     }
@@ -131,12 +130,25 @@ export function IdentityPanel({ onClose, onOpenNip05 }: Props) {
   }, [npub, theme])
 
   const handleShowNsec = async () => {
-    if (!showNsec && hasKey && !nsec) {
+    if (showNsec) { setShowNsec(false); return }
+    if (!hasKey) return
+    if (!nsec) {
+      // #9: la master key non è più estraibile dal worker condiviso. Per rivelarla
+      // serve la re-auth col biometrico (passkey). Chi non ha una passkey l'ha già
+      // salvata alla creazione (schermata che forza il salvataggio della nsec).
+      if (!hasPasskey(publicKey)) {
+        setPkMsg('Per rivelare la chiave qui, abilita prima una passkey (sblocco biometrico). L\'hai comunque già salvata alla creazione dell\'account.')
+        return
+      }
       try {
-        setNsec(await getCryptoWorker().exportNsec())
-      } catch { /* ignore */ }
+        const { privkeyHex } = await unlockWithPasskeyFor(publicKey)
+        setNsec(exportToNsec(privkeyHex))
+      } catch {
+        setPkMsg('Rivelazione annullata o passkey non disponibile.')
+        return
+      }
     }
-    setShowNsec(v => !v)
+    setShowNsec(true)
   }
 
   const copy = async (text: string, type: 'npub' | 'nsec') => {
