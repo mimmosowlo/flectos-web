@@ -70,28 +70,48 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
   if (!res.ok) return json({ error: 'upstream_error', status: res.status }, 502, 'upstream_error')
   if (!res.body) return json({ error: 'upstream_empty' }, 502)
 
-  // Cap dimensione (se l'upstream dichiara Content-Length) + pre-check quota.
+  // #19: il tetto di byte va applicato allo STREAM, non al solo Content-Length
+  // dichiarato — un upstream senza Content-Length (o che mente) riempirebbe
+  // altrimenti R2 e bypasserebbe la quota. Tetto = MAX_BLOB_BYTES e, per un blob
+  // nuovo, la quota residua della pubkey.
   const declaredLen = Number(res.headers.get('Content-Length'))
-  if (Number.isFinite(declaredLen) && declaredLen > MAX_BLOB_BYTES) {
-    return json({ error: 'too_large', max: MAX_BLOB_BYTES }, 413, 'blob_too_large')
-  }
   const alreadyOwns = await ownsBlob(env.DB, xHash, pubkey)
-  if (!alreadyOwns && Number.isFinite(declaredLen)) {
+  let cap = MAX_BLOB_BYTES
+  if (!alreadyOwns) {
     const { quotaBytes } = await resolveBlossomQuota(env.DB, pubkey, now)
     const usage = await getBlobUsage(env.DB, pubkey)
-    if (usage + declaredLen > quotaBytes) {
-      return json({ error: 'quota_exceeded', quota: quotaBytes, used: usage }, 402, 'quota_exceeded')
-    }
+    const remaining = quotaBytes - usage
+    if (remaining <= 0) return json({ error: 'quota_exceeded', quota: quotaBytes, used: usage }, 402, 'quota_exceeded')
+    cap = Math.min(MAX_BLOB_BYTES, remaining)
+  }
+  // Fast-reject se l'upstream dichiara già una dimensione oltre il tetto.
+  if (Number.isFinite(declaredLen) && declaredLen > cap) {
+    const overQuota = cap < MAX_BLOB_BYTES
+    return json(
+      overQuota ? { error: 'quota_exceeded', max: cap } : { error: 'too_large', max: cap },
+      overQuota ? 402 : 413,
+      overQuota ? 'quota_exceeded' : 'blob_too_large',
+    )
   }
 
   const contentType = res.headers.get('Content-Type') || 'application/octet-stream'
 
-  // Stream su R2 con verifica SHA-256: se il contenuto remoto non è il blob
-  // autorizzato (tag x), R2 rifiuta → 409 (BUD-04: hash mismatch).
+  // Stream su R2 con: (a) cap byte hard sullo stream (#19), (b) verifica SHA-256
+  // di R2 contro il tag `x` firmato (BUD-04: hash mismatch → 409).
+  let capExceeded = false
+  let total = 0
+  const capped = res.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+    transform(chunk, controller) {
+      total += chunk.byteLength
+      if (total > cap) { capExceeded = true; controller.error(new Error('cap_exceeded')); return }
+      controller.enqueue(chunk)
+    },
+  }))
   let obj: R2Object
   try {
-    obj = await bucket.put(xHash, res.body, { httpMetadata: { contentType }, sha256: xHash })
+    obj = await bucket.put(xHash, capped, { httpMetadata: { contentType }, sha256: xHash })
   } catch {
+    if (capExceeded) return json({ error: 'too_large', max: cap }, 413, 'blob_too_large')
     return json({ error: 'hash_mismatch' }, 409, 'sha256_mismatch')
   }
 
