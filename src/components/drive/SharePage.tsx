@@ -30,13 +30,13 @@ export function SharePage() {
 
   useEffect(() => {
     // Validazione dei parametri dal link (non fidati): sha = hash esadecimale,
-    // srv = URL http(s). Blocca schemi/percorsi anomali prima di fare fetch.
+    // srv = URL https. Blocca schemi/percorsi anomali (e http in chiaro) prima del fetch.
     if (!sha || !k || !srv) {
       setErr('Link di condivisione incompleto.')
       setLoading(false)
       return
     }
-    if (!/^[0-9a-f]{64}$/i.test(sha) || !/^https?:\/\//i.test(srv)) {
+    if (!/^[0-9a-f]{64}$/i.test(sha) || !/^https:\/\//i.test(srv)) {
       setErr('Link di condivisione non valido.')
       setLoading(false)
       return
