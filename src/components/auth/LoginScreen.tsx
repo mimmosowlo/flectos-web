@@ -95,7 +95,7 @@ function BackupScreen({ publicKey, privateKey, onConfirm, onBack }: BackupScreen
     setEnrollError(null)
     setEnrolling(true)
     try {
-      await enrollPasskey(publicKey, privateKey, 'generated')
+      await enrollPasskey(publicKey, 'generated', privateKey)
       onConfirm()
     } catch (e: unknown) {
       setEnrollError(e instanceof Error ? e.message : 'Attivazione passkey fallita')
