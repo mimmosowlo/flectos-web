@@ -288,6 +288,14 @@ export class Inbox {
   async alarm() {
     const now = Math.floor(Date.now() / 1000)
     this.sql.exec(`DELETE FROM events WHERE expires_at IS NOT NULL AND expires_at < ?`, now)
+    // #20: recupera lo spazio liberato dallo sweep. Senza, databaseSize (e quindi
+    // la quota per-inbox) NON scende dopo la cancellazione degli scaduti → un
+    // riempimento passato terrebbe l'inbox "piena" a vita. best-effort: se il DO
+    // SQLite non supporta VACUUM lo spazio si recupera comunque ai write futuri.
+    // NB: una quota PER-MITTENTE non è applicabile qui — i gift wrap NIP-59 sono
+    // firmati con una pubkey usa-e-getta random per wrap, quindi event.pubkey non
+    // identifica il mittente. Difese: quota globale + rate-limit per-connessione.
+    try { this.sql.exec('VACUUM') } catch { /* VACUUM non disponibile su questo runtime */ }
     const remaining = this.sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM events WHERE expires_at IS NOT NULL`).one().n
     if (remaining > 0) await this.storage.setAlarm(Date.now() + SWEEP_MS)
   }
