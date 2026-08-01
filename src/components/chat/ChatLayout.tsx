@@ -567,7 +567,9 @@ export function ChatLayout() {
           let changed = false
           if (typeof parsed.name === 'string' && parsed.name.trim() && parsed.name.trim() !== merged.name) { merged.name = parsed.name.trim(); changed = true }
           // stringa = nuova foto; null = rimossa; chiave assente = invariata.
-          if (typeof parsed.picture === 'string' && parsed.picture !== merged.picture) { merged.picture = parsed.picture; changed = true }
+          // #8: la foto gruppo è un URL scelto dall'admin (input esterno) → accetta
+          // solo https:// (blocca javascript:/data:/http tracking pixel).
+          if (typeof parsed.picture === 'string' && /^https:\/\//i.test(parsed.picture) && parsed.picture !== merged.picture) { merged.picture = parsed.picture; changed = true }
           else if (parsed.picture === null && merged.picture !== undefined) { merged.picture = undefined; changed = true }
           if ((parsed.access === 'open' || parsed.access === 'closed') && parsed.access !== merged.access) { merged.access = parsed.access; changed = true }
           if (changed) {
@@ -811,9 +813,10 @@ export function ChatLayout() {
                 .map((m: { pubkey: string; role?: string }) => ({ pubkey: m.pubkey.toLowerCase(), role: (m.role === 'admin' ? 'admin' : 'member') as GroupRole }))
             : null
           // Tri-stato: stringa = nuova foto, null = rimossa, undefined = invariata.
+          // #8: accetta solo URL https:// (input esterno dall'invitante).
           const incomingPicture: string | null | undefined =
             payload.picture === null ? null
-              : typeof payload.picture === 'string' ? payload.picture
+              : (typeof payload.picture === 'string' && /^https:\/\//i.test(payload.picture)) ? payload.picture
               : undefined
 
           const existing = await getGroupById(payload.groupId)

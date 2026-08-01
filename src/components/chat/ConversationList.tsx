@@ -46,7 +46,7 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
   const { groups, activeGroup, pendingGroupInvites } = useGroupStore()
   const { getProfile, isStale } = useProfileStore()
   const { getNickname } = useNicknameStore()
-  const { showConversationPreview } = useSettingsStore()
+  const { showConversationPreview, showExternalAvatars } = useSettingsStore()
   const { collapsed, order, toggleCollapsed, moveSection } = useListLayoutStore()
   const [ctxMenu, setCtxMenu] = useState<CtxMenu | null>(null)
   const [confirmDeleteFor, setConfirmDeleteFor] = useState<string | null>(null)
@@ -301,9 +301,10 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
                       isActive ? 'bg-purple-50 dark:bg-purple-950/30 border-l-2 border-l-purple-600' : ''
                     }`}
                   >
-                    {/* Avatar gruppo: foto o prima lettera */}
-                    {group.picture ? (
-                      <img src={group.picture} alt={group.name} className="w-10 h-10 rounded-full object-cover shrink-0" />
+                    {/* Avatar gruppo: foto o prima lettera. #8: la foto remota è
+                        caricata solo col gate privacy (evita IP leak/tracking pixel). */}
+                    {group.picture && showExternalAvatars ? (
+                      <img src={group.picture} alt={group.name} referrerPolicy="no-referrer" className="w-10 h-10 rounded-full object-cover shrink-0" />
                     ) : (
                       <div className="w-10 h-10 rounded-full bg-purple-600 flex items-center justify-center shrink-0">
                         <span className="text-white text-sm font-bold">{group.name.charAt(0).toUpperCase()}</span>

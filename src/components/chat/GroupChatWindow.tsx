@@ -4,6 +4,7 @@ import { useGroupStore } from '../../store/groupStore'
 import { resolveDisplayName } from '../../lib/displayName'
 import { useAuthStore } from '../../store/authStore'
 import { useProfileStore } from '../../store/profileStore'
+import { useSettingsStore } from '../../store/settingsStore'
 import { useNicknameStore } from '../../store/nicknameStore'
 import { MessageBubble } from './MessageBubble'
 import { MessageInput } from './MessageInput'
@@ -71,6 +72,7 @@ function DateSep({ timestamp }: { timestamp: number }) {
 
 export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: Props) {
   const { publicKey } = useAuthStore()
+  const showExternalAvatars = useSettingsStore((s) => s.showExternalAvatars)
   const { groups, groupMessages, setGroupMessages, addGroupMessage, upsertGroupConversation, removeGroupMessage, groupKeys } = useGroupStore()
   const { getProfile, isStale } = useProfileStore()
   const { getNickname } = useNicknameStore()
@@ -369,8 +371,8 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
             <Icon name="back" className="w-5 h-5" />
           </button>
         )}
-        {group.picture ? (
-          <img src={group.picture} alt={group.name} className="w-9 h-9 rounded-full object-cover shrink-0" />
+        {group.picture && showExternalAvatars ? (
+          <img src={group.picture} alt={group.name} referrerPolicy="no-referrer" className="w-9 h-9 rounded-full object-cover shrink-0" />
         ) : (
           <div className="w-9 h-9 rounded-full bg-purple-600 flex items-center justify-center shrink-0">
             <span className="text-white text-sm font-bold">{group.name.charAt(0).toUpperCase()}</span>
