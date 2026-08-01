@@ -44,6 +44,13 @@ interface SettingsState {
   // che richiede un'op col signer all'avvio (possibile popup NIP-07 / round-trip
   // bunker NIP-46). Spegnere fa il downgrade dei dati in chiaro. Vedi lib/nostr/remoteDbKey.
   encryptAtRestRemote: boolean
+  // Discovery relay per il fetch profili/relay-list (#11, opt-in, default OFF).
+  // OFF: profili e liste relay (kind:0/10002/10050) si cercano SOLO sui relay noti
+  // (aggregatori fissi). ON: si fa fan-out anche sui relay ANNUNCIATI dal target
+  // (NIP-65) → migliore copertura, ma un pubkey ostile può mettere nel suo NIP-65
+  // un relay che controlla e imparare il tuo IP quando apri la sua chat (zero-click).
+  // La PUBBLICAZIONE dei DM verso i DM-relay noti del destinatario resta comunque.
+  relayDiscovery: boolean
   // Giorni di conservazione degli allegati chat in /allegati. 0 = mai (persistito).
   attachmentRetentionDays: number
   setShowExternalAvatars: (v: boolean) => void
@@ -59,6 +66,7 @@ interface SettingsState {
   setSyncContacts: (v: boolean) => void
   setSyncNicknames: (v: boolean) => void
   setEncryptAtRestRemote: (v: boolean) => void
+  setRelayDiscovery: (v: boolean) => void
   setAttachmentRetentionDays: (days: number) => void
 }
 
@@ -75,6 +83,7 @@ export const useSettingsStore = create<SettingsState>()(
       syncContacts: false,
       syncNicknames: false,
       encryptAtRestRemote: true,
+      relayDiscovery: false,
       attachmentRetentionDays: DEFAULT_ATTACHMENT_RETENTION_DAYS,
       setShowExternalAvatars: (showExternalAvatars) => set({ showExternalAvatars }),
       setShowConversationPreview: (showConversationPreview) => set({ showConversationPreview }),
@@ -89,6 +98,7 @@ export const useSettingsStore = create<SettingsState>()(
       setSyncContacts: (syncContacts) => set({ syncContacts }),
       setSyncNicknames: (syncNicknames) => set({ syncNicknames }),
       setEncryptAtRestRemote: (encryptAtRestRemote) => set({ encryptAtRestRemote }),
+      setRelayDiscovery: (relayDiscovery) => set({ relayDiscovery }),
       // Clamp: interi >= 0. 0 = mai; NaN/negativi ricadono sul default.
       setAttachmentRetentionDays: (days) =>
         set({ attachmentRetentionDays: Number.isFinite(days) && days >= 0 ? Math.floor(days) : DEFAULT_ATTACHMENT_RETENTION_DAYS }),
