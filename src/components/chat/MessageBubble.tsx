@@ -95,6 +95,7 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
   // I messaggi propri (isOwn) hanno mediaUrl che abbiamo caricato noi: consenso implicito.
   // Per i messaggi ricevuti il caricamento automatico rivelerebbe IP + timestamp al mittente.
   const [mediaConsented, setMediaConsented] = useState(message.isOwn)
+  const [lightbox, setLightbox] = useState(false) // ingrandimento immagine in-page (no nav top-level, #2)
   const menuRef = useRef<HTMLDivElement>(null)
   const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
@@ -250,7 +251,7 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
     p: ({ children }: { children?: React.ReactNode }) => (
       <p className="mb-1 last:mb-0 whitespace-pre-wrap">{children}</p>
     ),
-    strong: ({ children }: { children?: React.ReactNode }) => <strong className="font-semibold">{children}</strong>,
+    strong: ({ children }: { children?: React.ReactNode }) => <strong className="font-bold">{children}</strong>,
     em: ({ children }: { children?: React.ReactNode }) => <em className="italic">{children}</em>,
     del: ({ children }: { children?: React.ReactNode }) => <del className="line-through opacity-70">{children}</del>,
     h1: ({ children }: { children?: React.ReactNode }) => <p className="font-bold text-base mb-1">{children}</p>,
@@ -354,7 +355,8 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
                 src={safeMediaUrl}
                 alt="immagine"
                 referrerPolicy="no-referrer"
-                className="rounded-lg mb-2 max-w-full"
+                onClick={() => setLightbox(true)}
+                className="rounded-lg mb-2 max-w-full cursor-zoom-in hover:opacity-90 transition-opacity"
               />
             ) : (
               <button
@@ -600,6 +602,26 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
               <span>Elimina per tutti</span>
             </button>
           )}
+        </div>
+      )}
+
+      {/* Lightbox in-page: ingrandisce l'immagine SENZA navigare al blob: (che
+          eseguirebbe script se fosse un documento attivo). Il blob è già
+          sanitizzato a raster in decryptMediaToBlob (#2); qui resta un <img>,
+          mai un documento top-level. Click ovunque per chiudere. */}
+      {lightbox && safeMediaUrl && (
+        <div
+          onClick={() => setLightbox(false)}
+          role="dialog"
+          aria-label="Immagine ingrandita"
+          className="fixed inset-0 z-[60] bg-black/85 flex items-center justify-center p-4 cursor-zoom-out"
+        >
+          <img
+            src={safeMediaUrl}
+            alt="immagine"
+            referrerPolicy="no-referrer"
+            className="max-w-full max-h-full object-contain rounded-lg"
+          />
         </div>
       )}
     </>
