@@ -1,6 +1,9 @@
 // DEVE restare il primo import: ridefinisce console.debug/log a noop in PROD
 // prima che qualunque altro modulo venga valutato. Vedi src/lib/silenceConsole.ts.
 import './lib/silenceConsole'
+// Subito dopo: registra la default Trusted Types policy PRIMA che qualsiasi
+// modulo crei un worker o registri il service worker (sink TrustedScriptURL).
+import './lib/trustedTypes'
 
 import React from 'react'
 import ReactDOM from 'react-dom/client'
