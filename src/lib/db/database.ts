@@ -363,17 +363,20 @@ export async function deleteAllMessages(): Promise<void> {
 export async function rewriteAllPlaintext(): Promise<void> {
   const key = getDbKey()
   if (!key) return
-  const [rows, gks, invites] = await Promise.all([db.messages.toArray(), db.groupKeys.toArray(), db.pendingGroupInvites.toArray()])
+  const [rows, gks, invites, grps] = await Promise.all([db.messages.toArray(), db.groupKeys.toArray(), db.pendingGroupInvites.toArray(), db.groups.toArray()])
   const decMsgs = (await Promise.all(rows.map(r => _tryDecryptMessage(r, key))))
     .filter((m): m is DecryptedMessage => m !== null)
   const decGks = (await Promise.all(gks.map(k => _maybeDecryptGroupKey(k))))
     .filter((k): k is GroupKeyRecord => k !== undefined)
   const decInvites = (await Promise.all(invites.map(i => _maybeDecryptInvite(i))))
     .filter((i): i is PendingGroupInviteRecord => i !== undefined)
-  await db.transaction('rw', db.messages, db.groupKeys, db.pendingGroupInvites, async () => {
+  const decGroups = (await Promise.all(grps.map(g => _maybeDecryptGroup(g))))
+    .filter((g): g is GroupRecord => g !== undefined)
+  await db.transaction('rw', db.messages, db.groupKeys, db.pendingGroupInvites, db.groups, async () => {
     if (decMsgs.length) await db.messages.bulkPut(decMsgs) // bulkPut scrive as-is = in chiaro
     if (decGks.length) await db.groupKeys.bulkPut(decGks)
     if (decInvites.length) await db.pendingGroupInvites.bulkPut(decInvites)
+    if (decGroups.length) await db.groups.bulkPut(decGroups)
   })
 }
 
@@ -472,15 +475,17 @@ export async function getConversationSummaries(): Promise<ConversationSummary[]>
 // --- API gruppi ---
 
 export async function upsertGroup(group: GroupRecord): Promise<void> {
-  await db.groups.put(group)
+  await db.groups.put(await _maybeEncryptGroup(group))
 }
 
 export async function getGroupById(groupId: string): Promise<GroupRecord | undefined> {
-  return db.groups.get(groupId)
+  return _maybeDecryptGroup(await db.groups.get(groupId))
 }
 
 export async function getAllGroups(): Promise<GroupRecord[]> {
-  return db.groups.orderBy('lastMessageAt').reverse().toArray()
+  const rows = await db.groups.orderBy('lastMessageAt').reverse().toArray()
+  const dec = await Promise.all(rows.map(r => _maybeDecryptGroup(r)))
+  return dec.filter((g): g is GroupRecord => g !== undefined)
 }
 
 export async function deleteGroup(groupId: string): Promise<void> {
@@ -555,6 +560,36 @@ async function _maybeEncryptGroupKey(rec: GroupKeyRecord): Promise<GroupKeyRecor
   const key = getDbKey()
   if (!key) return rec
   return { ...rec, keyHex: await _encryptField(rec.keyHex, key) }
+}
+
+// Metadati gruppo at-rest: cifra name e picture (i campi che rivelano l'identità
+// del gruppo). groupId resta in chiaro (è la primary key, un UUID non sensibile);
+// le pubkey dei membri NON sono cifrabili perché parte della PK di groupMembers
+// (`[groupId+pubkey]`) e AES-GCM è randomizzato → romperebbe l'indice (limite
+// strutturale documentato). access/timestamp/unreadCount restano in chiaro.
+async function _maybeEncryptGroup(rec: GroupRecord): Promise<GroupRecord> {
+  const key = getDbKey()
+  if (!key) return rec
+  const out: GroupRecord = { ...rec, name: await _encryptField(rec.name, key) }
+  if (rec.picture != null) out.picture = await _encryptField(rec.picture, key)
+  return out
+}
+
+async function _maybeDecryptGroup(rec: GroupRecord | undefined): Promise<GroupRecord | undefined> {
+  if (!rec) return undefined
+  const key = getDbKey()
+  if (!key) {
+    // Chiave assente ma name cifrato: non mostrare "enc:…" — scarta finché rehydrate.
+    if (typeof rec.name === 'string' && rec.name.startsWith(ENC_PREFIX)) return undefined
+    return rec
+  }
+  try {
+    const out: GroupRecord = { ...rec, name: await _decryptField(rec.name, key) }
+    if (rec.picture != null) out.picture = await _decryptField(rec.picture, key)
+    return out
+  } catch {
+    return undefined // record di un'altra identità / chiave errata
+  }
 }
 
 async function _maybeDecryptGroupKey(rec: GroupKeyRecord | undefined): Promise<GroupKeyRecord | undefined> {
