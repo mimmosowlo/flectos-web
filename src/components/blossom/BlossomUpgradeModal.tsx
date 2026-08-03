@@ -32,6 +32,8 @@ function fmtSats(n: number): string {
 export function BlossomUpgradeModal({ onClose, onActivated }: Props) {
   const { loginMethod } = useAuthStore()
   const [pricing, setPricing] = useState<BlossomPricing | null>(null)
+  const [trial, setTrial] = useState<{ tier: string; priceSat: number; mb: number } | null>(null)
+  const [boughtLabel, setBoughtLabel] = useState('') // etichetta del tier scelto (per i messaggi)
   const [loadErr, setLoadErr] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -46,7 +48,12 @@ export function BlossomUpgradeModal({ onClose, onActivated }: Props) {
 
   useEffect(() => {
     fetchCatalog('blossom')
-      .then(({ pricing }) => (pricing ? setPricing(pricing) : setLoadErr(true)))
+      .then(({ pricing, tiers }) => {
+        if (pricing) setPricing(pricing); else setLoadErr(true)
+        // Tier fisso trial (#21): mostrato come opzione d'assaggio a pagamento.
+        const t = tiers.find((x) => x.id === 'trial_1m')
+        if (t && t.quota?.bytes) setTrial({ tier: t.id, priceSat: t.priceSat, mb: Math.round(t.quota.bytes / (1024 * 1024)) })
+      })
       .catch(() => setLoadErr(true))
   }, [])
 
@@ -80,11 +87,10 @@ export function BlossomUpgradeModal({ onClose, onActivated }: Props) {
     }
   }, [flow, bolt11, activated, loginMethod, onActivated])
 
-  async function buy() {
-    if (!gbValid) return
-    const tier = `${gb}gb_${period}`
+  async function buy(tier: string, label: string) {
     setBusy(true)
     setError(null)
+    setBoughtLabel(label)
     try {
       let res: ReserveEntitlementResult
       try {
@@ -138,13 +144,13 @@ export function BlossomUpgradeModal({ onClose, onActivated }: Props) {
               <Icon name="check" className="w-7 h-7" />
             </div>
             <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-100">Spazio attivato!</h2>
-            <p className="text-sm text-gray-500 dark:text-gray-400">Ora hai {gb} GB di spazio cifrato.</p>
+            <p className="text-sm text-gray-500 dark:text-gray-400">Ora hai {boughtLabel} di spazio cifrato.</p>
             <button onClick={onClose} className="w-full py-2.5 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium">Fatto</button>
           </div>
         ) : flow && bolt11 ? (
           <div className="space-y-3">
             <p className="text-sm text-gray-500 dark:text-gray-400 text-center">
-              Paga questa invoice Lightning{flow.res.payment?.amount_sat ? ` (${fmtSats(flow.res.payment.amount_sat)})` : ''} per attivare {gb} GB.
+              Paga questa invoice Lightning{flow.res.payment?.amount_sat ? ` (${fmtSats(flow.res.payment.amount_sat)})` : ''} per attivare {boughtLabel}.
             </p>
             {qr && (
               <a href={`lightning:${bolt11}`} aria-label="Apri nel wallet Lightning" className="block w-fit mx-auto rounded-lg">
@@ -171,6 +177,21 @@ export function BlossomUpgradeModal({ onClose, onActivated }: Props) {
         ) : (
           <>
             <p className="text-sm text-gray-500 dark:text-gray-400">Spazio cifrato per i tuoi blob (allegati e backup). Paghi in Lightning, senza account.</p>
+
+            {/* Trial d'assaggio (#21): opzione piccola a pagamento, alternativa ai GB. */}
+            {trial && (
+              <button
+                onClick={() => void buy(trial.tier, `${trial.mb} MB`)}
+                disabled={busy}
+                className="w-full text-left p-3 rounded-xl border border-primary/40 dark:border-purple-500/40 bg-primary/5 dark:bg-purple-500/10 hover:brightness-105 transition disabled:opacity-60"
+              >
+                <span className="flex items-center justify-between">
+                  <span className="text-sm font-medium text-gray-900 dark:text-gray-100">Prova · {trial.mb} MB</span>
+                  <span className="text-sm text-primary dark:text-purple-300">{fmtSats(trial.priceSat)} / mese</span>
+                </span>
+                <span className="block text-xs text-gray-500 dark:text-gray-400 mt-0.5">Per provare gli allegati, 1 mese. Oppure scegli i GB sotto.</span>
+              </button>
+            )}
 
             {/* durata */}
             <div className="flex gap-1 p-1 bg-gray-100 dark:bg-amoled-elevated rounded-xl">
@@ -220,7 +241,7 @@ export function BlossomUpgradeModal({ onClose, onActivated }: Props) {
             {error && <p className="text-xs text-red-500 dark:text-red-400">{error}</p>}
 
             <button
-              onClick={() => void buy()}
+              onClick={() => void buy(`${gb}gb_${period}`, `${gb} GB`)}
               disabled={!gbValid || busy}
               className="w-full py-2.5 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium hover:brightness-110 transition disabled:opacity-60"
             >
