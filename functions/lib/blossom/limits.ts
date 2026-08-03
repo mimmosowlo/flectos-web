@@ -1,0 +1,90 @@
+// #21 — freni anti-abuso Blossom: cap globale del free tier (backstop) e
+// rate-limit anti-churn per-pubkey. Complementano il free tier ridotto (5MB) e il
+// trial a pagamento: quelli tolgono l'incentivo economico al Sybil, questi sono i
+// tetti duri. Le soglie arrivano da env (default sensati) → tunabili senza redeploy.
+
+const GB = 1024 * 1024 * 1024
+
+interface LimitsEnv {
+  BLOSSOM_FREE_CAP_BYTES?: string
+  BLOSSOM_RATE_MAX?: string
+  BLOSSOM_RATE_WINDOW_SEC?: string
+}
+
+function posInt(v: string | undefined, def: number): number {
+  const n = Number(v)
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : def
+}
+
+export function globalFreeCapBytes(env: LimitsEnv): number {
+  return posInt(env.BLOSSOM_FREE_CAP_BYTES, 50 * GB)
+}
+export function uploadRateMax(env: LimitsEnv): number {
+  return posInt(env.BLOSSOM_RATE_MAX, 30)
+}
+export function uploadRateWindowSec(env: LimitsEnv): number {
+  return posInt(env.BLOSSOM_RATE_WINDOW_SEC, 3600)
+}
+
+// --- Rate-limit per-pubkey (anti-churn) --------------------------------------
+// Conta gli upload della pubkey nella finestra; se sotto il limite registra il
+// nuovo upload e consente. Pota le righe scadute della pubkey nella stessa query.
+// NB: la pubkey è identità debole (chiavi gratis) → NON è un anti-Sybil, ma
+// evita che una singola chiave logori R2/D1 con upload/delete a raffica.
+export async function checkAndRecordUploadRate(
+  db: D1Database,
+  pubkey: string,
+  now: number,
+  max: number,
+  windowSec: number,
+): Promise<boolean> {
+  const since = now - windowSec
+  await db.prepare('DELETE FROM blossom_upload_log WHERE pubkey_hex = ? AND ts < ?').bind(pubkey, since).run()
+  const row = await db
+    .prepare('SELECT COUNT(*) AS n FROM blossom_upload_log WHERE pubkey_hex = ? AND ts >= ?')
+    .bind(pubkey, since)
+    .first<{ n: number }>()
+  if ((row?.n ?? 0) >= max) return false
+  await db.prepare('INSERT INTO blossom_upload_log (pubkey_hex, ts) VALUES (?, ?)').bind(pubkey, now).run()
+  return true
+}
+
+// --- Cap globale del free tier -----------------------------------------------
+export async function getFreeBytesTotal(db: D1Database): Promise<number> {
+  const row = await db.prepare("SELECT v FROM blossom_meta WHERE k = 'free_bytes'").first<{ v: number }>()
+  return row?.v ?? 0
+}
+
+// Registra un blob DISTINTO appena memorizzato (chiamare SOLO quando era nuovo:
+// countOwners == 0 prima dell'insert). Idempotente per sha256. Se il blob è del
+// pool free, incrementa il contatore globale.
+export async function recordBlobBilling(
+  db: D1Database,
+  sha256: string,
+  size: number,
+  isFree: boolean,
+): Promise<void> {
+  const existing = await db.prepare('SELECT 1 AS x FROM blob_billing WHERE sha256 = ?').bind(sha256).first()
+  if (existing) return // già contato (race di due primi-upload): non ricontare
+  await db
+    .prepare('INSERT OR IGNORE INTO blob_billing (sha256, is_free, size) VALUES (?, ?, ?)')
+    .bind(sha256, isFree ? 1 : 0, size)
+    .run()
+  if (isFree) {
+    await db.prepare("UPDATE blossom_meta SET v = v + ? WHERE k = 'free_bytes'").bind(size).run()
+  }
+}
+
+// Al GC (ultimo owner rimosso): se il blob era del pool free, decrementa il
+// contatore; rimuove la riga di billing. No-op se non tracciato.
+export async function releaseBlobBilling(db: D1Database, sha256: string): Promise<void> {
+  const row = await db
+    .prepare('SELECT is_free, size FROM blob_billing WHERE sha256 = ?')
+    .bind(sha256)
+    .first<{ is_free: number; size: number }>()
+  if (!row) return
+  if (row.is_free) {
+    await db.prepare("UPDATE blossom_meta SET v = MAX(0, v - ?) WHERE k = 'free_bytes'").bind(row.size).run()
+  }
+  await db.prepare('DELETE FROM blob_billing WHERE sha256 = ?').bind(sha256).run()
+}

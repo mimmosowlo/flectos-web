@@ -8,7 +8,11 @@ import { nowSec, type Env } from '../lib/db'
 import { HEX64, MAX_BLOB_BYTES, withCors, preflight } from '../lib/blossom/http'
 import { verifyBlossomAuth } from '../lib/blossom/auth'
 import { checkUrlSsrf } from '../lib/blossom/ssrf'
-import { resolveBlossomQuota, getBlobUsage, ownsBlob, insertBlobOwnership } from '../lib/blossom/blobs'
+import { resolveBlossomQuota, getBlobUsage, ownsBlob, insertBlobOwnership, countOwners } from '../lib/blossom/blobs'
+import {
+  checkAndRecordUploadRate, uploadRateMax, uploadRateWindowSec,
+  getFreeBytesTotal, globalFreeCapBytes, recordBlobBilling,
+} from '../lib/blossom/limits'
 
 const MAX_REDIRECTS = 3
 
@@ -77,12 +81,29 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
   const declaredLen = Number(res.headers.get('Content-Length'))
   const alreadyOwns = await ownsBlob(env.DB, xHash, pubkey)
   let cap = MAX_BLOB_BYTES
+  let isFree = false
+  let wasDistinct = false
   if (!alreadyOwns) {
-    const { quotaBytes } = await resolveBlossomQuota(env.DB, pubkey, now)
+    const { quotaBytes, tier } = await resolveBlossomQuota(env.DB, pubkey, now)
+    isFree = tier === 'free'
     const usage = await getBlobUsage(env.DB, pubkey)
     const remaining = quotaBytes - usage
     if (remaining <= 0) return json({ error: 'quota_exceeded', quota: quotaBytes, used: usage }, 402, 'quota_exceeded')
     cap = Math.min(MAX_BLOB_BYTES, remaining)
+    // Rate-limit anti-churn per-pubkey (#21).
+    if (!(await checkAndRecordUploadRate(env.DB, pubkey, now, uploadRateMax(env), uploadRateWindowSec(env)))) {
+      return json({ error: 'rate_limited', message: 'Troppi upload, riprova più tardi.' }, 429, 'rate_limited')
+    }
+    // Cap globale free (#21): blob distinto di pubkey free. Il tetto effettivo
+    // sullo stream è già il minore tra MAX/quota; qui blocchiamo in anticipo se
+    // il pool free globale è pieno.
+    wasDistinct = (await countOwners(env.DB, xHash)) === 0
+    if (isFree && wasDistinct) {
+      const freeTotal = await getFreeBytesTotal(env.DB)
+      if (freeTotal >= globalFreeCapBytes(env)) {
+        return json({ error: 'free_tier_full', message: 'Spazio free esaurito: passa al trial.' }, 507, 'free_tier_full')
+      }
+    }
   }
   // Fast-reject se l'upstream dichiara già una dimensione oltre il tetto.
   if (Number.isFinite(declaredLen) && declaredLen > cap) {
@@ -117,6 +138,9 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
 
   const size = obj.size
   await insertBlobOwnership(env.DB, { sha256: xHash, pubkey, size, type: contentType, now })
+  if (!alreadyOwns && wasDistinct) {
+    await recordBlobBilling(env.DB, xHash, size, isFree)
+  }
 
   const origin = new URL(request.url).origin
   return json({ url: `${origin}/blossom/${xHash}`, sha256: xHash, size, type: contentType, uploaded: now }, 201)
