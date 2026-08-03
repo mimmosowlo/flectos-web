@@ -35,6 +35,11 @@ export interface Env {
   VAPID_PUBLIC?: string
   VAPID_PRIVATE?: string
   VAPID_SUBJECT?: string
+  // Soglie anti-abuso Blossom (#21, opzionali → default in lib/blossom/limits.ts,
+  // così si tunano da dashboard Pages senza redeploy).
+  BLOSSOM_FREE_CAP_BYTES?: string   // cap globale byte del free tier (default 50 GB)
+  BLOSSOM_RATE_MAX?: string         // upload max per pubkey nella finestra (default 30)
+  BLOSSOM_RATE_WINDOW_SEC?: string  // finestra rate-limit in secondi (default 3600)
 }
 
 export type NameStatus = 'pending' | 'active' | 'grace' | 'revoked'

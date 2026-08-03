@@ -12,7 +12,11 @@
 import { nowSec, type Env } from '../lib/db'
 import { HEX64, MAX_BLOB_BYTES, preflight, withCors } from '../lib/blossom/http'
 import { verifyBlossomAuth } from '../lib/blossom/auth'
-import { resolveBlossomQuota, getBlobUsage, ownsBlob, insertBlobOwnership } from '../lib/blossom/blobs'
+import { resolveBlossomQuota, getBlobUsage, ownsBlob, insertBlobOwnership, countOwners } from '../lib/blossom/blobs'
+import {
+  checkAndRecordUploadRate, uploadRateMax, uploadRateWindowSec,
+  getFreeBytesTotal, globalFreeCapBytes, recordBlobBilling,
+} from '../lib/blossom/limits'
 
 function json(body: unknown, status: number, reason?: string): Response {
   const headers = withCors({ 'Content-Type': 'application/json' })
@@ -81,13 +85,32 @@ async function putUpload(request: Request, env: Env): Promise<Response> {
     return json({ error: 'too_large', max: MAX_BLOB_BYTES }, 413, 'blob_too_large')
   }
 
-  // Pre-check quota (se il blob è nuovo per questo owner). Usa Content-Length.
+  // Pre-check quota + freni anti-abuso (#21), solo per un blob NUOVO per l'owner.
   const alreadyOwns = await ownsBlob(env.DB, xHash, pubkey)
-  if (!alreadyOwns && Number.isFinite(declaredLen)) {
-    const { quotaBytes } = await resolveBlossomQuota(env.DB, pubkey, now)
-    const usage = await getBlobUsage(env.DB, pubkey)
-    if (usage + declaredLen > quotaBytes) {
-      return json({ error: 'quota_exceeded', quota: quotaBytes, used: usage }, 402, 'quota_exceeded')
+  let isFree = false
+  let wasDistinct = false
+  if (!alreadyOwns) {
+    const { quotaBytes, tier } = await resolveBlossomQuota(env.DB, pubkey, now)
+    isFree = tier === 'free'
+    // Quota per-pubkey (usa Content-Length se dichiarato).
+    if (Number.isFinite(declaredLen)) {
+      const usage = await getBlobUsage(env.DB, pubkey)
+      if (usage + declaredLen > quotaBytes) {
+        return json({ error: 'quota_exceeded', quota: quotaBytes, used: usage }, 402, 'quota_exceeded')
+      }
+    }
+    // Rate-limit anti-churn per-pubkey.
+    if (!(await checkAndRecordUploadRate(env.DB, pubkey, now, uploadRateMax(env), uploadRateWindowSec(env)))) {
+      return json({ error: 'rate_limited', message: 'Troppi upload, riprova più tardi.' }, 429, 'rate_limited')
+    }
+    // Cap globale del free tier: solo per un blob DISTINTO (nuovo su R2) di una
+    // pubkey free. I paganti (trial/GB) non sono soggetti al cap free.
+    wasDistinct = (await countOwners(env.DB, xHash)) === 0
+    if (isFree && wasDistinct && Number.isFinite(declaredLen)) {
+      const freeTotal = await getFreeBytesTotal(env.DB)
+      if (freeTotal + declaredLen > globalFreeCapBytes(env)) {
+        return json({ error: 'free_tier_full', message: 'Spazio free esaurito: passa al trial.' }, 507, 'free_tier_full')
+      }
     }
   }
 
@@ -107,6 +130,10 @@ async function putUpload(request: Request, env: Env): Promise<Response> {
 
   const size = obj.size
   await insertBlobOwnership(env.DB, { sha256: xHash, pubkey, size, type: contentType, now })
+  // Contabilizza il blob distinto nel cap globale free (#21) se era nuovo su R2.
+  if (!alreadyOwns && wasDistinct) {
+    await recordBlobBilling(env.DB, xHash, size, isFree)
+  }
 
   const origin = new URL(request.url).origin
   return json(
