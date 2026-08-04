@@ -12,6 +12,11 @@ import { getTierDef } from '../../../functions/lib/pay/services'
 export interface Env {
   INBOX: DurableObjectNamespace
   DB?: D1Database // entitlements (stesso D1 delle Pages Functions) per il gating
+  // Push event-driven (#22): quando l'inbox memorizza un gift wrap nuovo per il
+  // titolare, avvisa /api/push/notify sulle Pages (URL + secret condiviso). Se
+  // assenti, nessun trigger (il push per questo utente resterebbe via cron-poll).
+  PUSH_NOTIFY_URL?: string    // es. https://flectos.com/api/push/notify
+  PUSH_NOTIFY_SECRET?: string
 }
 
 const MAX_LIMIT = 2000
@@ -176,6 +181,25 @@ export class Inbox {
     this.rememberId(event.id)
     this.send(ws, ['OK', event.id, true, ''])
     this.broadcast(event)
+    // Push event-driven (#22): un gift wrap NUOVO per il titolare → avvisa il
+    // gateway push. La dedup a inizio onEvent (seenIds) garantisce che ci si
+    // arrivi solo per eventi non già visti.
+    if (event.kind === 1059) this.triggerPush(event.id)
+  }
+
+  // Notifica best-effort al gateway push (Pages /api/push/notify) che è arrivato
+  // un gift wrap nuovo per il titolare. Fire-and-forget: se fallisce, il messaggio
+  // è comunque memorizzato (e il cron di riconciliazione fa da rete). Zero polling
+  // di relay esterni → nessun leak di metadati per gli utenti inbox.
+  private triggerPush(eventId: string): void {
+    const url = this.env.PUSH_NOTIFY_URL
+    const secret = this.env.PUSH_NOTIFY_SECRET
+    if (!url || !secret) return
+    void fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${secret}` },
+      body: JSON.stringify({ pubkey: this.owner, ids: [eventId] }),
+    }).catch(() => { /* best-effort */ })
   }
 
   // Registra un id accettato nel dedup, con eviction bounded (ordine d'inserimento

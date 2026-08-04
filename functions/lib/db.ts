@@ -40,6 +40,9 @@ export interface Env {
   BLOSSOM_FREE_CAP_BYTES?: string   // cap globale byte del free tier (default 50 GB)
   BLOSSOM_RATE_MAX?: string         // upload max per pubkey nella finestra (default 30)
   BLOSSOM_RATE_WINDOW_SEC?: string  // finestra rate-limit in secondi (default 3600)
+  // Secret condiviso col Worker inbox per /api/push/notify (#22, push event-driven).
+  // Se assente, l'endpoint notify risponde 503 (il push resta via cron-poll).
+  PUSH_NOTIFY_SECRET?: string
 }
 
 export type NameStatus = 'pending' | 'active' | 'grace' | 'revoked'

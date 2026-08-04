@@ -7,6 +7,7 @@ import type { Env } from '../db'
 import { DEFAULT_FLECTOS_RELAYS } from '../relays'
 import { fetchRecentGiftWrapIds } from './relayScan'
 import { sendEmptyWebPush, type VapidConfig } from './webpush'
+import { checkEntitlement } from '../pay/entitlement'
 
 const SEEN_CAP = 50
 const MAX_SUBS_PER_TICK = 200
@@ -54,6 +55,70 @@ export interface PushTickSummary {
   push_pruned: number
 }
 
+/** I device (subscription) registrati per una pubkey. Usato dall'endpoint notify. */
+export async function loadDevicesForPubkey(db: D1Database, pubkey: string): Promise<SubRow[]> {
+  const res = await db
+    .prepare('SELECT pubkey_hex, endpoint, seen_ids FROM push_subs WHERE pubkey_hex = ?')
+    .bind(pubkey)
+    .all<SubRow>()
+  return res.results ?? []
+}
+
+/**
+ * Invia il push (dedup su seen_ids) ai device di UNA pubkey dati gli event id
+ * nuovi. Condiviso dal cron (id scoperti sui relay) e dall'endpoint notify (id
+ * passati dall'inbox). Aggiorna seen_ids/last_push_at, elimina le sub morte.
+ */
+export async function pushToDevices(
+  db: D1Database,
+  vapid: VapidConfig,
+  devices: SubRow[],
+  ids: string[],
+  now: number,
+): Promise<{ sent: number; pruned: number }> {
+  let sent = 0
+  let pruned = 0
+  for (const dev of devices) {
+    const plan = planPush(ids, parseSeen(dev.seen_ids))
+    if (!plan.shouldPush) continue
+    let result
+    try {
+      result = await sendEmptyWebPush(dev.endpoint, vapid, now)
+    } catch {
+      continue // endpoint transitorio: si riprova al giro dopo
+    }
+    if (result.gone) {
+      await db.prepare('DELETE FROM push_subs WHERE pubkey_hex = ? AND endpoint = ?').bind(dev.pubkey_hex, dev.endpoint).run()
+      pruned++
+      continue
+    }
+    await db
+      .prepare('UPDATE push_subs SET seen_ids = ?, last_push_at = ? WHERE pubkey_hex = ? AND endpoint = ?')
+      .bind(JSON.stringify(plan.newSeen), now, dev.pubkey_hex, dev.endpoint)
+      .run()
+    sent++
+  }
+  return { sent, pruned }
+}
+
+// Rotazione + jitter (#22): mescola i relay e ne polla un sottoinsieme per tick,
+// così nessun relay vede a ogni giro l'intero watched-set dei non-inbox. Riduce
+// la frequenza di campionamento per-relay (mitigazione, non eliminazione: quella
+// la dà il percorso inbox). Un messaggio su un relay non pollato è catturato a un
+// tick successivo. Puro/deterministico su `seed` per i test.
+export function rotatedRelays(relays: readonly string[], seed: number): string[] {
+  const arr = [...relays]
+  // Fisher-Yates con PRNG lineare seedato (jitter dell'ordine).
+  let s = (seed >>> 0) || 1
+  const rnd = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 0x100000000)
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(rnd() * (i + 1))
+    ;[arr[i], arr[j]] = [arr[j], arr[i]]
+  }
+  const subset = Math.max(1, Math.ceil(arr.length / 2))
+  return arr.slice(0, subset)
+}
+
 export async function runPushTick(db: D1Database, env: Env, now: number): Promise<PushTickSummary> {
   const vapid = getVapidConfig(env)
   if (!vapid) return { push_pubkeys: 0, push_sent: 0, push_pruned: 0 }
@@ -71,34 +136,29 @@ export async function runPushTick(db: D1Database, env: Env, now: number): Promis
     byPubkey.set(r.pubkey_hex, arr)
   }
 
+  // Jitter: ordine delle pubkey mescolato + sottoinsieme di relay ruotato per tick.
+  const pubkeys = [...byPubkey.keys()]
+  for (let i = pubkeys.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1))
+    ;[pubkeys[i], pubkeys[j]] = [pubkeys[j], pubkeys[i]]
+  }
+  const relays = rotatedRelays(DEFAULT_FLECTOS_RELAYS, now)
+
   let sent = 0
   let pruned = 0
-  for (const [pubkey, devices] of byPubkey) {
-    const ids = await fetchRecentGiftWrapIds(DEFAULT_FLECTOS_RELAYS, pubkey).catch(() => [])
+  let polled = 0
+  for (const pubkey of pubkeys) {
+    // Ibrido (#22): chi ha l'inbox attivo riceve il push per via event-driven
+    // (l'inbox chiama /api/push/notify) → il cron NON lo polla, così nessun `#p`
+    // per lui finisce ai relay esterni. Il leak resta solo per i non-inbox.
+    if ((await checkEntitlement(db, pubkey, 'inbox', now)).active) continue
+    polled++
+    const ids = await fetchRecentGiftWrapIds(relays, pubkey).catch(() => [])
     if (ids.length === 0) continue
-
-    for (const dev of devices) {
-      const plan = planPush(ids, parseSeen(dev.seen_ids))
-      if (!plan.shouldPush) continue
-
-      let result
-      try {
-        result = await sendEmptyWebPush(dev.endpoint, vapid, now)
-      } catch {
-        continue // relay/endpoint transitorio: si riprova al giro dopo
-      }
-      if (result.gone) {
-        await db.prepare('DELETE FROM push_subs WHERE pubkey_hex = ? AND endpoint = ?').bind(pubkey, dev.endpoint).run()
-        pruned++
-        continue
-      }
-      await db
-        .prepare('UPDATE push_subs SET seen_ids = ?, last_push_at = ? WHERE pubkey_hex = ? AND endpoint = ?')
-        .bind(JSON.stringify(plan.newSeen), now, pubkey, dev.endpoint)
-        .run()
-      sent++
-    }
+    const r = await pushToDevices(db, vapid, byPubkey.get(pubkey)!, ids, now)
+    sent += r.sent
+    pruned += r.pruned
   }
 
-  return { push_pubkeys: byPubkey.size, push_sent: sent, push_pruned: pruned }
+  return { push_pubkeys: polled, push_sent: sent, push_pruned: pruned }
 }
