@@ -328,11 +328,17 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
               <Icon name="alert" className="w-3.5 h-3.5 shrink-0" /> {mediaError}
             </span>
           )}
-          {mediaPending && (
+          {/* Stato "sto decifrando": skeleton per immagini/video (tiene il layout,
+              niente salto quando arriva), riga di testo per audio/file. */}
+          {mediaPending && (mediaType === 'image' || mediaType === 'video') ? (
+            <div className="mb-2 w-40 h-28 max-w-full rounded-lg bg-gray-200 dark:bg-amoled-muted animate-pulse flex items-center justify-center">
+              <Icon name="lock" className="w-4 h-4 text-gray-400 dark:text-gray-500" />
+            </div>
+          ) : mediaPending ? (
             <span className="flex items-center gap-1.5 text-xs italic text-gray-400 dark:text-gray-500 mb-2 animate-pulse">
               <Icon name="lock" className="w-3.5 h-3.5 shrink-0" /> Decifro l'allegato…
             </span>
-          )}
+          ) : null}
           {/* Consenso per media E2EE non ancora decifrati (messaggi ricevuti) */}
           {isEncryptedMedia && !mediaConsented && (
             <button
