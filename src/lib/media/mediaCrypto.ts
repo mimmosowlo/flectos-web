@@ -87,6 +87,13 @@ function _cachePut(url: string, objectUrl: string): void {
   }
 }
 
+// Object URL già decifrato per questo media, SENZA scaricare/decifrare nulla:
+// ritorna il blob: dalla cache se presente, altrimenti null. Usato per la
+// thumbnail in sidebar solo sui media già visti (nessun fetch → nessun IP leak).
+export function getCachedDecryptedMediaUrl(url: string): string | null {
+  return _decryptedUrlCache.get(url) ?? null
+}
+
 /** Revoca tutti i blob decifrati e svuota la cache (usare al logout/wipe). */
 export function revokeAllDecryptedMedia(): void {
   for (const objectUrl of _decryptedUrlCache.values()) URL.revokeObjectURL(objectUrl)

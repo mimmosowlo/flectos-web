@@ -16,6 +16,10 @@ import { formatDistanceToNow } from 'date-fns'
 import { it } from 'date-fns/locale'
 import { Avatar } from '../ui/Avatar'
 import { Icon } from '../ui/Icon'
+import { getCachedDecryptedMediaUrl } from '../../lib/media/mediaCrypto'
+
+// Etichetta leggibile del tipo di media nell'anteprima (invece di "[image]").
+const MEDIA_LABEL_IT: Record<string, string> = { image: 'Immagine', video: 'Video', audio: 'Audio', file: 'Allegato' }
 import type { NostrClient } from '../../lib/nostr/client'
 import type { PendingGroupInvite } from '../../types/nostr'
 
@@ -361,9 +365,13 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
           const isActive = activeConversation === conv.contactPubkey
           const hasUnread = conv.unreadCount > 0
           const lastText = showConversationPreview ? (conv.lastMessage?.content ?? '') : ''
-          const lastMediaLabel = showConversationPreview && !conv.lastMessage?.content && conv.lastMessage?.mediaType
-            ? `[${conv.lastMessage.mediaType}]`
-            : ''
+          const lastMedia = showConversationPreview && !conv.lastMessage?.content ? conv.lastMessage?.mediaType : undefined
+          const lastMediaLabel = lastMedia ? (MEDIA_LABEL_IT[lastMedia] ?? `[${lastMedia}]`) : ''
+          // Thumbnail SOLO per immagini GIÀ decifrate (cache-only: nessun fetch/
+          // decrypt in sidebar → nessun IP leak). Cache miss → resta l'etichetta.
+          const lastThumb = lastMedia === 'image' && conv.lastMessage?.mediaUrl
+            ? getCachedDecryptedMediaUrl(conv.lastMessage.mediaUrl)
+            : null
           const lastTime = conv.lastMessage
             ? formatDistanceToNow(conv.lastMessage.createdAt * 1000, { addSuffix: true, locale: it })
             : ''
@@ -396,11 +404,16 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
                     </span>
                   </div>
                   <div className="flex items-center justify-between gap-2 mt-0.5">
-                    <p className={`text-xs truncate ${hasUnread ? 'text-gray-800 dark:text-gray-200 font-medium' : 'text-gray-500 dark:text-gray-400'}`}>
-                      {showConversationPreview
-                        ? (lastText || lastMediaLabel || (conv.lastMessage ? '…' : ''))
-                        : (conv.lastMessage ? '•••' : '')}
-                    </p>
+                    <span className="flex items-center gap-1.5 min-w-0 flex-1">
+                      {lastThumb && (
+                        <img src={lastThumb} alt="" referrerPolicy="no-referrer" className="w-4 h-4 rounded object-cover shrink-0" />
+                      )}
+                      <span className={`text-xs truncate ${hasUnread ? 'text-gray-800 dark:text-gray-200 font-medium' : 'text-gray-500 dark:text-gray-400'}`}>
+                        {showConversationPreview
+                          ? (lastText || (lastThumb ? '' : lastMediaLabel) || (conv.lastMessage ? '…' : ''))
+                          : (conv.lastMessage ? '•••' : '')}
+                      </span>
+                    </span>
                     {hasUnread && (
                       <span className="relative shrink-0 inline-flex items-center justify-center">
                         <span className="animate-ping absolute w-full h-full rounded-full bg-purple-400 opacity-40" />
