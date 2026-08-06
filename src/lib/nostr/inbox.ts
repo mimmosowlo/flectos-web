@@ -53,7 +53,22 @@ export async function publishInboxDmRelay(pubkey: string, loginMethod: LoginMeth
  * l'inbox per un errore di rete transitorio).
  */
 export async function reconcileInboxMembership(pubkey: string, loginMethod: LoginMethod): Promise<EntitlementStatus | null> {
+  const store = useSettingsStore.getState()
   const url = inboxRelayUrl(pubkey)
+  // FIX correlazione identità: `dmRelayExtras` è nel settingsStore GLOBALE (non
+  // per-account). Cambiando identità vi restavano gli inbox di ALTRE tue pubkey
+  // (`<host>/<altraPubkey>`), che publishDmRelayList pubblicava nel proprio
+  // kind:10050 → collegava le identità. Qui li rimuoviamo (sincrono, prima che
+  // l'effect di publishDmRelayList giri): teniamo solo l'inbox della pubkey
+  // corrente. Gli altri relay custom dell'utente NON vengono toccati.
+  const host = store.inboxHost.replace(/\/+$/, '')
+  if (host) {
+    for (const extra of [...store.dmRelayExtras]) {
+      if (extra !== url && extra.startsWith(host + '/') && /\/[0-9a-f]{64}$/i.test(extra)) {
+        store.removeDmRelayExtra(extra)
+      }
+    }
+  }
   if (!url) return null
   let s: EntitlementStatus
   try {
@@ -61,15 +76,14 @@ export async function reconcileInboxMembership(pubkey: string, loginMethod: Logi
   } catch {
     return null
   }
-  const settings = useSettingsStore.getState()
-  const had = settings.dmRelayExtras.includes(url)
+  const had = useSettingsStore.getState().dmRelayExtras.includes(url)
   if (s.active) {
     if (!had) {
-      settings.addDmRelayExtra(url)
+      store.addDmRelayExtra(url)
       void publishInboxDmRelay(pubkey, loginMethod) // assicura l'inbox nel proprio kind:10050
     }
   } else if (had) {
-    settings.removeDmRelayExtra(url)
+    store.removeDmRelayExtra(url)
   }
   return s
 }
