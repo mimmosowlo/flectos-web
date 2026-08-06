@@ -301,7 +301,13 @@ export async function searchMessages(query: string): Promise<DecryptedMessage[]>
   // Processiamo in batch da 200 con yield tra ogni batch per non bloccare il
   // main thread. AES-GCM WebCrypto è hw-accelerato (~0.1ms/msg), quindi
   // 5000 messaggi ≈ 300-600ms — accettabile con lo spinner già presente.
-  const all = await db.messages.orderBy('createdAt').reverse().toArray()
+  // NB: scansione per primary key (toArray) + sort in memoria, NON orderBy('createdAt').
+  // Un indice IndexedDB non contiene i record il cui keyPath è undefined/null/NaN:
+  // orderBy('createdAt') li SALTA silenziosamente → quei messaggi comparivano in chat
+  // (getMessagesByConversation usa sortBy, in memoria) ma sparivano dalla ricerca.
+  const all = (await db.messages.toArray()).sort(
+    (a, b) => (b.createdAt || 0) - (a.createdAt || 0)
+  )
   const key = getDbKey()
   const results: DecryptedMessage[] = []
   const BATCH = 200
