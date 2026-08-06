@@ -48,8 +48,10 @@ class CryptoWorkerClient {
     return this.send<string>('GET_PUBKEY')
   }
 
-  exportNsec(): Promise<string> {
-    return this.send<string>('EXPORT_NSEC')
+  // Cifra la privkey (in-worker) con una AES key derivata dal PRF passkey.
+  // Ritorna solo il ciphertext: la master key non lascia il worker (fix #9).
+  wrapPrivkey(aesKey: CryptoKey): Promise<{ iv: ArrayBuffer; ct: ArrayBuffer }> {
+    return this.send<{ iv: ArrayBuffer; ct: ArrayBuffer }>('WRAP_PRIVKEY', { aesKey })
   }
 
   signEvent(event: EventTemplate): Promise<Event> {

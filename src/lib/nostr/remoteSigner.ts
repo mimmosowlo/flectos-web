@@ -214,6 +214,12 @@ async function withRecovery<T>(label: string, op: (b: BunkerSigner) => Promise<T
 // Il bunker richiede approvazione esplicita: apriamo l'auth_url per l'utente.
 function openAuthUrl(url: string): void {
   const safe = url.replace(/([?&]secret=[^&]*)/, '$1…').slice(0, 80)
+  // #10: l'auth_url arriva dal bunker (NIP-46, non fidato). Apriamo SOLO https://
+  // — mai javascript:/data:/blob: o schemi arbitrari (esecuzione script / phishing).
+  if (!/^https:\/\//i.test(url)) {
+    nip46log('error', `⚠️ auth_url con schema non consentito, ignorato: ${safe}`)
+    return
+  }
   nip46log('error', `⚠️ auth_url: ${safe}`)
   useDebugStore.getState().setNip46AuthPending(true)
   window.open(url, '_blank', 'noopener,noreferrer')

@@ -11,7 +11,7 @@
 // bloccare il caricamento dei messaggi. Default ON, opt-out da Impostazioni.
 
 import { getSigner, getFreshNip46Signer } from './remoteSigner'
-import { fetchDbKeyEscrow, ensureDbKeyEscrow } from './dbKeyEscrow'
+import { fetchDbKeyEscrowStatus, ensureDbKeyEscrow } from './dbKeyEscrow'
 import { setDbKeyFromRawHex, clearDbKey, getDbKey } from '../crypto/keys'
 import { rewriteAllPlaintext } from '../db/database'
 import { useSettingsStore } from '../../store/settingsStore'
@@ -32,41 +32,74 @@ async function signerFor(loginMethod: 'nip07' | 'nip46') {
   return loginMethod === 'nip46' ? getFreshNip46Signer() : getSigner('nip07')
 }
 
+// Decisione PURA su dove prendere la DB-key, isolata per i test: è l'invariante
+// anti-data-loss di #13. Regola d'oro: si GENERA una chiave nuova solo quando non
+// c'è NESSUNA prova che ne esista già una — blob locale assente E escrow che ha
+// PROVATO l'assenza (relay raggiunti). Qualsiasi incertezza (escrow irraggiungibile,
+// o blob locale presente ma non decifrato adesso) → 'abort', mai generare.
+export type DbKeyPlan = 'use-local' | 'recover-escrow' | 'generate' | 'abort'
+export function planDbKeySource(
+  localBlobPresent: boolean,
+  localDecrypted: boolean,
+  escrowStatus: 'found' | 'absent' | 'unreachable'
+): DbKeyPlan {
+  if (localBlobPresent && localDecrypted) return 'use-local'
+  if (escrowStatus === 'found') return 'recover-escrow'
+  if (escrowStatus === 'absent' && !localBlobPresent) return 'generate'
+  return 'abort'
+}
+
 async function doSetup(pubkey: string, loginMethod: 'nip07' | 'nip46'): Promise<void> {
   const signer = await signerFor(loginMethod)
-  let ct: string | null = localStorage.getItem(blobKey(pubkey))
+  const localCt = localStorage.getItem(blobKey(pubkey))
   let keyHex: string | null = null
-  let recoveredFromEscrow = false
+  let ctForEscrow: string | null = null // ciphertext da assicurare sui relay (null = già presente)
 
-  // 1) localStorage (veloce, offline).
-  if (ct) {
-    try { keyHex = await signer.nip44.decrypt(pubkey, ct) } catch { ct = null }
+  // 1) localStorage (veloce, offline). Se il signer fallisce (timeout NIP-46,
+  //    popup NIP-07 chiuso) il decrypt lancia: NON scartiamo il blob e NON
+  //    genereremo mai una chiave nuova finché `localCt` esiste (vedi sotto) —
+  //    sarebbe un fallimento TRANSITORIO, sovrascrivere = perdita dati (#13).
+  if (localCt) {
+    try {
+      keyHex = await signer.nip44.decrypt(pubkey, localCt)
+      ctForEscrow = localCt
+    } catch { /* signer indisponibile o blob corrotto: si prova l'escrow, mai generare */ }
   }
-  // 2) Escrow sui relay: ripristina la chiave dopo una pulizia del browser / su un
-  //    altro dispositivo. Il ciphertext è decifrabile solo dal nostro signer.
+
+  // 2) Escrow sui relay: ripristino dopo pulizia browser / altro dispositivo. Il
+  //    ciphertext è decifrabile solo dal nostro signer. Tri-stato per distinguere
+  //    "assente davvero" da "irraggiungibile" (#13).
   if (!keyHex) {
-    const escrowCt = await fetchDbKeyEscrow(pubkey).catch(() => null)
-    if (escrowCt) {
-      try {
-        keyHex = await signer.nip44.decrypt(pubkey, escrowCt)
-        ct = escrowCt
-        localStorage.setItem(blobKey(pubkey), ct) // ripristina la copia locale
-        recoveredFromEscrow = true
-      } catch { /* escrow non nostro/illeggibile */ }
+    const escrow = await fetchDbKeyEscrowStatus(pubkey)
+    const plan = planDbKeySource(localCt != null, false, escrow.status)
+    if (plan === 'recover-escrow' && escrow.status === 'found') {
+      // Un decrypt fallito qui è un problema di SIGNER, non assenza: lascia
+      // propagare l'errore (niente generazione, niente sovrascrittura).
+      keyHex = await signer.nip44.decrypt(pubkey, escrow.ct)
+      localStorage.setItem(blobKey(pubkey), escrow.ct) // ripristina copia locale
+      ctForEscrow = null // già sui relay
+    } else if (plan === 'generate') {
+      // Assenza POSITIVA (relay raggiunti + EOSE, nessun evento) E nessun blob
+      // locale: solo qui è sicuro dire "utente nuovo" → chiave casuale.
+      keyHex = bytesToHex(crypto.getRandomValues(new Uint8Array(32)))
+      const ct = await signer.nip44.encrypt(pubkey, keyHex)
+      localStorage.setItem(blobKey(pubkey), ct)
+      ctForEscrow = ct
+    } else {
+      // 'abort': escrow irraggiungibile, o blob locale presente ma non decifrato.
+      // NON sappiamo se una chiave esiste → MAI generare. Si degrada in chiaro per
+      // questa sessione e si ritenta al prossimo avvio.
+      throw new Error(
+        'DB-key at-rest non recuperabile ora (signer/relay non disponibili): ' +
+        'nessuna chiave nuova generata, riprovo al prossimo avvio'
+      )
     }
-  }
-  // 3) Nessuna copia recuperabile: nuova chiave casuale.
-  if (!keyHex) {
-    keyHex = bytesToHex(crypto.getRandomValues(new Uint8Array(32)))
-    ct = await signer.nip44.encrypt(pubkey, keyHex)
-    localStorage.setItem(blobKey(pubkey), ct)
   }
 
   await setDbKeyFromRawHex(keyHex) // valida il formato ed espone la key + rehydrate
 
-  // Assicura l'escrow sui relay (migrazione idempotente). Non bloccante. Se l'abbiamo
-  // appena recuperato dall'escrow, esiste già → salta.
-  if (ct && !recoveredFromEscrow) void ensureDbKeyEscrow(pubkey, signer, ct)
+  // Assicura l'escrow sui relay (migrazione idempotente, best-effort, non bloccante).
+  if (ctForEscrow) void ensureDbKeyEscrow(pubkey, signer, ctForEscrow)
 }
 
 /**

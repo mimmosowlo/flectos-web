@@ -57,7 +57,13 @@ const SERVICES: Record<Service, ServiceDef> = {
     id: 'blossom',
     graceSec: 7 * DAY,
     tiers: {
-      free: { priceSat: 0, durationSec: 30 * DAY, quota: { bytes: 100 * MB, retentionSec: 30 * DAY }, reminderDaysBefore: [] },
+      // Free SIMBOLICO (#21 anti-Sybil): 5MB, assaggio non abusabile. I messaggi
+      // di testo non usano Blossom → si chatta liberamente, è gated solo il media
+      // pesante. Chi vuole di più passa al trial (pagamento = barriera anti-Sybil).
+      free: { priceSat: 0, durationSec: 30 * DAY, quota: { bytes: 5 * MB, retentionSec: 30 * DAY }, reminderDaysBefore: [] },
+      // Trial a pagamento (#21): 300MB / 300 sat / 1 mese. Prezzo coerente col
+      // lineare (1000 sat/GB/mese × 0.3GB); non-zero = spezza il Sybil gratuito.
+      trial_1m: { priceSat: 300, durationSec: MONTH, quota: { bytes: 300 * MB }, reminderDaysBefore: [7, 1] },
     },
   },
   // Inbox relay con retention SLA. Grace 0: scaduto = smetti di ricevere, nessun
@@ -165,6 +171,11 @@ export function listTiers(service: Service): TierCatalogEntry[] {
   // personalizzati li calcola il client con getBlossomPricing (prezzo lineare).
   if (service === 'blossom') {
     const out: TierCatalogEntry[] = []
+    // Tier FISSI acquistabili (es. trial_1m); 'free' è auto-concesso, non a catalogo.
+    for (const [id, t] of Object.entries(SERVICES.blossom.tiers)) {
+      if (id === 'free') continue
+      out.push({ id, priceSat: t.priceSat, durationSec: t.durationSec, quota: t.quota })
+    }
     for (const gb of BLOSSOM_PRESETS_GB) {
       for (const period of ['1y', '1m'] as BlossomPeriod[]) {
         const def = blossomTierDef({ gb, period })

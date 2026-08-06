@@ -22,6 +22,7 @@ import { SimplePool, type EventTemplate, type Event } from 'nostr-tools'
 import { useRelayStore } from '../../store/relayStore'
 import { useSettingsStore } from '../../store/settingsStore'
 import { useBlockStore } from '../../store/blockStore'
+import { useReplaceableSyncStore } from '../../store/replaceableSyncStore'
 import { getCryptoWorker } from '../crypto/workerClient'
 import { getSigner, getFreshNip46Signer } from './remoteSigner'
 import type { LoginMethod } from '../../store/authStore'
@@ -101,7 +102,16 @@ export async function fetchMuteList(
   try {
     const ev = await pool.get(relays, { kinds: [MUTE_KIND], authors: [pubkey] })
     if (!ev) return null
-    if (!ev.content) return [] // mute list esistente ma senza item privati
+    // Anti-rollback (fix F4): il kind:10000 è replaceable — un relay può
+    // ri-servire una VECCHIA versione firmata (es. con un blocco già annullato).
+    // Si adotta solo se strettamente più nuova dell'ultima applicata (persistito).
+    const syncKey = `${pubkey}:${MUTE_KIND}`
+    const sync = useReplaceableSyncStore.getState()
+    if (!sync.shouldApply(syncKey, ev.created_at)) return null
+    if (!ev.content) {
+      sync.markApplied(syncKey, ev.created_at)
+      return [] // mute list esistente ma senza item privati
+    }
 
     // NIP-04 legacy: non lo decifriamo (worker solo NIP-44). Ignora, non fallire.
     if (ev.content.includes('?iv=')) {
@@ -115,6 +125,7 @@ export async function fetchMuteList(
     const blocked = tags
       .filter((t) => Array.isArray(t) && t[0] === 'p' && typeof t[1] === 'string' && /^[0-9a-f]{64}$/.test(t[1]))
       .map((t) => t[1] as string)
+    sync.markApplied(syncKey, ev.created_at)
     return Array.from(new Set(blocked))
   } catch (e) {
     console.debug('[nip51] fetch/decrypt mute list fallito:', e)

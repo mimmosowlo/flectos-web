@@ -31,6 +31,46 @@ export async function fetchDbKeyEscrow(pubkey: string): Promise<string | null> {
   }
 }
 
+// Esito tri-stato dell'escrow. Serve a #13: decidere se è SICURO generare una
+// DB-key nuova. `fetchDbKeyEscrow` sopra collassa "vuoto" e "irraggiungibile" in
+// null — indistinguibili, e generare su "irraggiungibile" sovrascrive una chiave
+// che esiste ma non vediamo (perdita dati permanente).
+export type DbKeyEscrowResult =
+  | { status: 'found'; ct: string } // relay raggiunto, evento presente
+  | { status: 'absent' }            // relay raggiunti + EOSE, nessun evento: assenza POSITIVA
+  | { status: 'unreachable' }       // niente relay, o nessuna EOSE entro il timeout: ignoto
+
+// Distingue assenza-provata da irraggiungibilità. Generare una chiave nuova è
+// lecito SOLO su 'absent'. La `oneose` di subscribeMany è aggregata (fira quando
+// TUTTI i relay hanno EOSE'd, abstract-pool.js); gli eventi stored precedono
+// l'EOSE per-relay, quindi 'found' si risolve prima dell'EOSE aggregato. Un relay
+// che non connette non conta nell'EOSE → nessun oneose → timeout → 'unreachable'.
+export async function fetchDbKeyEscrowStatus(pubkey: string, timeoutMs = 4000): Promise<DbKeyEscrowResult> {
+  const relays = useRelayStore.getState().relays
+  if (relays.length === 0) return { status: 'unreachable' }
+  const pool = new SimplePool()
+  return await new Promise<DbKeyEscrowResult>((resolve) => {
+    let settled = false
+    const finish = (r: DbKeyEscrowResult) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      try { sub.close() } catch { /* già chiusa */ }
+      pool.close(relays)
+      resolve(r)
+    }
+    const timer = setTimeout(() => finish({ status: 'unreachable' }), timeoutMs)
+    const sub = pool.subscribeMany(
+      relays,
+      { kinds: [KIND], authors: [pubkey], '#d': [D_TAG], limit: 1 },
+      {
+        onevent: (ev) => { if (ev.content) finish({ status: 'found', ct: ev.content }) },
+        oneose: () => finish({ status: 'absent' }),
+      }
+    )
+  })
+}
+
 /** Pubblica l'escrow (ciphertext già pronto) come evento NIP-78. Best-effort. */
 export async function publishDbKeyEscrow(signer: NostrSigner, ciphertext: string): Promise<void> {
   const relays = useRelayStore.getState().relays

@@ -9,6 +9,7 @@ import { nowSec, type Env } from '../lib/db'
 import { HEX64, corsResponse, preflight, parseRange } from '../lib/blossom/http'
 import { verifyBlossomAuth } from '../lib/blossom/auth'
 import { deleteBlobOwnership, countOwners } from '../lib/blossom/blobs'
+import { releaseBlobBilling } from '../lib/blossom/limits'
 
 export const onRequest: PagesFunction<Env> = async ({ request, params, env }) => {
   if (request.method === 'OPTIONS') return preflight()
@@ -109,9 +110,11 @@ async function handleDelete(hash: string, request: Request, env: Env): Promise<R
   const existed = await deleteBlobOwnership(env.DB, hash, auth.pubkey)
   if (!existed) return json({ error: 'not_found' }, 404)
 
-  // Ultimo owner? allora l'oggetto R2 è orfano: rimuovilo.
+  // Ultimo owner? allora l'oggetto R2 è orfano: rimuovilo e libera il billing
+  // (decrementa il cap globale free se il blob era del pool free, #21).
   if ((await countOwners(env.DB, hash)) === 0) {
     await bucket.delete(hash)
+    await releaseBlobBilling(env.DB, hash)
   }
   return json({ deleted: true, sha256: hash }, 200)
 }

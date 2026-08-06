@@ -4,6 +4,7 @@ import { useGroupStore } from '../../store/groupStore'
 import { resolveDisplayName } from '../../lib/displayName'
 import { useAuthStore } from '../../store/authStore'
 import { useProfileStore } from '../../store/profileStore'
+import { useSettingsStore } from '../../store/settingsStore'
 import { useNicknameStore } from '../../store/nicknameStore'
 import { MessageBubble } from './MessageBubble'
 import { MessageInput } from './MessageInput'
@@ -18,7 +19,7 @@ import { useReactionStore } from '../../store/reactionStore'
 import { useDeletedMessagesStore } from '../../store/deletedMessagesStore'
 import { useEphemeralTimerStore } from '../../store/ephemeralTimerStore'
 import { fetchAndStoreProfile } from '../../lib/nostr/profile'
-import { getMessagesByConversation, saveMessage, getCurrentGroupKey, deleteMessageById } from '../../lib/db/database'
+import { getMessagesByConversation, saveMessage, getCurrentGroupKey, deleteMessageById, getMembersForGroup } from '../../lib/db/database'
 import type { NostrClient } from '../../lib/nostr/client'
 import type { DecryptedMessage } from '../../types/nostr'
 import type { LoginMethod } from '../../lib/nostr/nip17Group'
@@ -47,6 +48,12 @@ function emojiMap(entries?: Record<string, { emoji: string; ts: number }>): Reco
   return out
 }
 
+// Member list per il wrapping Tipo A letta dal DB al momento del wrap, NON da
+// group.members dello store: dopo un replace-style (rimozione propagata, fix F2)
+// la copia zustand può essere stale e l'ex-membro continuerebbe a ricevere i wrap.
+const currentMemberPubkeys = async (groupId: string): Promise<string[]> =>
+  (await getMembersForGroup(groupId)).map(m => m.pubkey)
+
 function DateSep({ timestamp }: { timestamp: number }) {
   const date = new Date(timestamp * 1000)
   const today = new Date()
@@ -65,6 +72,7 @@ function DateSep({ timestamp }: { timestamp: number }) {
 
 export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: Props) {
   const { publicKey } = useAuthStore()
+  const showExternalAvatars = useSettingsStore((s) => s.showExternalAvatars)
   const { groups, groupMessages, setGroupMessages, addGroupMessage, upsertGroupConversation, removeGroupMessage, groupKeys } = useGroupStore()
   const { getProfile, isStale } = useProfileStore()
   const { getNickname } = useNicknameStore()
@@ -160,7 +168,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
     if (!target) return
     try {
       if (group.groupType === 'small') {
-        const memberPubkeys = group.members.map(m => m.pubkey)
+        const memberPubkeys = await currentMemberPubkeys(groupId)
         const { wraps } = await createGroupControlGiftWraps(
           7, emoji, groupId, memberPubkeys, publicKey, loginMethod, [['e', target]]
         )
@@ -188,7 +196,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
     try {
       if (group.groupType === 'small') {
         if (!message.rumorId) return
-        const memberPubkeys = group.members.map(m => m.pubkey)
+        const memberPubkeys = await currentMemberPubkeys(groupId)
         const { wraps } = await createGroupControlGiftWraps(
           5, '', groupId, memberPubkeys, publicKey, loginMethod, [['e', message.rumorId]]
         )
@@ -220,7 +228,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
     const expiration = computeExpiration()
     try {
       if (group.groupType === 'small') {
-        const memberPubkeys = group.members.map(m => m.pubkey)
+        const memberPubkeys = await currentMemberPubkeys(groupId)
         const { wraps, rumorId } = await createGroupGiftWraps(
           content, groupId, memberPubkeys, publicKey, loginMethod, undefined, undefined, expiration
         )
@@ -310,7 +318,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
     }
     try {
       if (group.groupType === 'small') {
-        const memberPubkeys = group.members.map(m => m.pubkey)
+        const memberPubkeys = await currentMemberPubkeys(groupId)
         const { wraps, rumorId } = await createGroupGiftWraps(
           mediaUrl, groupId, memberPubkeys, publicKey, loginMethod, undefined, meta, expiration
         )
@@ -363,8 +371,8 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
             <Icon name="back" className="w-5 h-5" />
           </button>
         )}
-        {group.picture ? (
-          <img src={group.picture} alt={group.name} className="w-9 h-9 rounded-full object-cover shrink-0" />
+        {group.picture && showExternalAvatars ? (
+          <img src={group.picture} alt={group.name} referrerPolicy="no-referrer" className="w-9 h-9 rounded-full object-cover shrink-0" />
         ) : (
           <div className="w-9 h-9 rounded-full bg-purple-600 flex items-center justify-center shrink-0">
             <span className="text-white text-sm font-bold">{group.name.charAt(0).toUpperCase()}</span>

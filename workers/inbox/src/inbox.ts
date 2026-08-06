@@ -12,6 +12,11 @@ import { getTierDef } from '../../../functions/lib/pay/services'
 export interface Env {
   INBOX: DurableObjectNamespace
   DB?: D1Database // entitlements (stesso D1 delle Pages Functions) per il gating
+  // Push event-driven (#22): quando l'inbox memorizza un gift wrap nuovo per il
+  // titolare, avvisa /api/push/notify sulle Pages (URL + secret condiviso). Se
+  // assenti, nessun trigger (il push per questo utente resterebbe via cron-poll).
+  PUSH_NOTIFY_URL?: string    // es. https://flectos.com/api/push/notify
+  PUSH_NOTIFY_SECRET?: string
 }
 
 const MAX_LIMIT = 2000
@@ -27,6 +32,13 @@ const MAX_EVENT_BYTES = 128 * 1024
 const RATE_WINDOW_SEC = 10
 const RATE_MAX = 20
 const INBOX_QUOTA_BYTES = 200 * 1024 * 1024
+// Dedup #12: cache in-memory degli id già accettati → un replay dello STESSO id
+// salta la verifica Schnorr (costosa) e il re-store. Bounded (anti-memory-DoS);
+// alla perdita (restart DO) il DB dedup comunque via INSERT OR REPLACE.
+const SEEN_IDS_CAP = 5000
+// Backpressure #12: se il buffer di invio di una connessione supera questa
+// soglia (client lento), smettiamo di accodargli altro invece di crescere in RAM.
+const MAX_WS_BUFFER_BYTES = 4 * 1024 * 1024
 
 interface Conn {
   subs: Map<string, Filter[]>
@@ -41,6 +53,8 @@ export class Inbox {
   private env: Env
   private conns = new Map<WebSocket, Conn>()
   private owner = ''
+  private selfUrl = '' // URL pubblico di questo relay inbox (per la verifica NIP-42)
+  private seenIds = new Set<string>() // id già accettati (dedup #12, bounded)
   private entitlementCache?: { active: boolean; retentionSec: number; until: number }
 
   constructor(state: DurableObjectState, env: Env) {
@@ -61,9 +75,13 @@ export class Inbox {
 
   async fetch(request: Request): Promise<Response> {
     // Il titolare del DO = il pubkey nel path (il Worker garantisce il routing).
-    const pk = new URL(request.url).pathname.replace(/^\/+/, '').split('/')[0].toLowerCase()
+    const reqUrl = new URL(request.url)
+    const pk = reqUrl.pathname.replace(/^\/+/, '').split('/')[0].toLowerCase()
     if (HEX64.test(pk)) this.owner = pk
     if (!this.owner) return new Response('inbox: owner non risolto', { status: 400 })
+    // URL pubblico di questo relay (schema/host reali della richiesta) + path
+    // per-pubkey: è quello che il client mette nel tag `relay` dell'AUTH NIP-42.
+    this.selfUrl = `${reqUrl.origin}/${this.owner}`
     if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') {
       return new Response('expected websocket', { status: 426 })
     }
@@ -107,13 +125,21 @@ export class Inbox {
   private onAuth(ws: WebSocket, event: unknown) {
     const conn = this.conns.get(ws)
     if (!conn) return
-    const pk = authedPubkey(event, conn.challenge, Math.floor(Date.now() / 1000))
+    const pk = authedPubkey(event, conn.challenge, Math.floor(Date.now() / 1000), this.selfUrl)
     const ok = pk === this.owner
     conn.authed = ok
     this.send(ws, ['OK', (event as NostrEvent)?.id ?? '', ok, ok ? '' : 'auth-failed: challenge/pubkey non validi'])
   }
 
   private async onEvent(ws: WebSocket, event: unknown) {
+    // Dedup #12: un id già accettato salta la verifica Schnorr e il re-store.
+    // `claimedId` non è ancora fidato, ma una collisione con un id reale porta
+    // solo a "già ricevuto" (idempotente): nessun rischio, solo CPU risparmiata.
+    const claimedId = (event as NostrEvent)?.id
+    if (typeof claimedId === 'string' && this.seenIds.has(claimedId)) {
+      this.send(ws, ['OK', claimedId, true, 'duplicate: già ricevuto'])
+      return
+    }
     if (!verifyEvent(event)) {
       this.send(ws, ['OK', (event as NostrEvent)?.id ?? '', false, 'invalid: firma o struttura'])
       return
@@ -152,8 +178,42 @@ export class Inbox {
     }
     const expires = this.store(event, ent.retentionSec, now)
     if (expires != null) void this.ensureAlarm()
+    this.rememberId(event.id)
     this.send(ws, ['OK', event.id, true, ''])
     this.broadcast(event)
+    // Push event-driven (#22): un gift wrap NUOVO per il titolare → avvisa il
+    // gateway push. La dedup a inizio onEvent (seenIds) garantisce che ci si
+    // arrivi solo per eventi non già visti.
+    if (event.kind === 1059) this.triggerPush(event.id)
+  }
+
+  // Notifica best-effort al gateway push (Pages /api/push/notify) che è arrivato
+  // un gift wrap nuovo per il titolare. Fire-and-forget: se fallisce, il messaggio
+  // è comunque memorizzato (e il cron di riconciliazione fa da rete). Zero polling
+  // di relay esterni → nessun leak di metadati per gli utenti inbox.
+  private triggerPush(eventId: string): void {
+    const url = this.env.PUSH_NOTIFY_URL
+    const secret = this.env.PUSH_NOTIFY_SECRET
+    if (!url || !secret) return
+    void fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${secret}` },
+      body: JSON.stringify({ pubkey: this.owner, ids: [eventId] }),
+    }).catch(() => { /* best-effort */ })
+  }
+
+  // Registra un id accettato nel dedup, con eviction bounded (ordine d'inserimento
+  // = i più vecchi vengono rimossi per primi).
+  private rememberId(id: string): void {
+    this.seenIds.add(id)
+    if (this.seenIds.size > SEEN_IDS_CAP) {
+      const excess = this.seenIds.size - SEEN_IDS_CAP
+      let i = 0
+      for (const k of this.seenIds) {
+        if (i++ >= excess) break
+        this.seenIds.delete(k)
+      }
+    }
   }
 
   /**
@@ -252,12 +312,24 @@ export class Inbox {
   async alarm() {
     const now = Math.floor(Date.now() / 1000)
     this.sql.exec(`DELETE FROM events WHERE expires_at IS NOT NULL AND expires_at < ?`, now)
+    // #20: recupera lo spazio liberato dallo sweep. Senza, databaseSize (e quindi
+    // la quota per-inbox) NON scende dopo la cancellazione degli scaduti → un
+    // riempimento passato terrebbe l'inbox "piena" a vita. best-effort: se il DO
+    // SQLite non supporta VACUUM lo spazio si recupera comunque ai write futuri.
+    // NB: una quota PER-MITTENTE non è applicabile qui — i gift wrap NIP-59 sono
+    // firmati con una pubkey usa-e-getta random per wrap, quindi event.pubkey non
+    // identifica il mittente. Difese: quota globale + rate-limit per-connessione.
+    try { this.sql.exec('VACUUM') } catch { /* VACUUM non disponibile su questo runtime */ }
     const remaining = this.sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM events WHERE expires_at IS NOT NULL`).one().n
     if (remaining > 0) await this.storage.setAlarm(Date.now() + SWEEP_MS)
   }
 
   private send(ws: WebSocket, msg: unknown) {
     try {
+      // Backpressure #12: se il client non consuma (buffer oltre soglia), non
+      // accodare altro — evita crescita illimitata della RAM del DO.
+      const buffered = (ws as unknown as { bufferedAmount?: number }).bufferedAmount
+      if (typeof buffered === 'number' && buffered > MAX_WS_BUFFER_BYTES) return
       ws.send(JSON.stringify(msg))
     } catch {
       /* ws già chiuso */

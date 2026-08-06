@@ -206,7 +206,7 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('privacy')
   const { enabled, setEnabled, showPreview, setShowPreview } = useNotificationStore()
   const { permissionStatus, requestPermission, canNotify } = useNotifications()
-  const { showExternalAvatars, setShowExternalAvatars, showConversationPreview, setShowConversationPreview, uploadServer, setUploadServer, resetUploadServer, blossomServer, setBlossomServer, resetBlossomServer, syncBlocks, setSyncBlocks, syncContacts, setSyncContacts, syncNicknames, setSyncNicknames, encryptAtRestRemote, setEncryptAtRestRemote, attachmentRetentionDays, setAttachmentRetentionDays } = useSettingsStore()
+  const { showExternalAvatars, setShowExternalAvatars, showConversationPreview, setShowConversationPreview, uploadServer, setUploadServer, resetUploadServer, blossomServer, setBlossomServer, resetBlossomServer, syncBlocks, setSyncBlocks, syncContacts, setSyncContacts, syncNicknames, setSyncNicknames, encryptAtRestRemote, setEncryptAtRestRemote, relayDiscovery, setRelayDiscovery, attachmentRetentionDays, setAttachmentRetentionDays } = useSettingsStore()
   const { loginMethod, publicKey } = useAuthStore()
   const [uploadServerInput, setUploadServerInput] = useState(uploadServer)
   const [blossomServerInput, setBlossomServerInput] = useState(blossomServer)
@@ -324,6 +324,14 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
                   description="Disabilitato per default: gli avatar remoti possono rivelare il tuo IP al server che li ospita"
                   checked={showExternalAvatars}
                   onChange={setShowExternalAvatars}
+                />
+              </div>
+              <div className="border-t border-gray-100 dark:border-amoled-border pt-4">
+                <ToggleRow
+                  label="Cerca profili sui relay altrui (discovery)"
+                  description="Disabilitato per default: se attivo, per caricare profili e liste relay Flectos contatta anche i relay ANNUNCIATI dall'altro utente — che potrebbe usarne uno suo per rilevare il tuo IP. Spento, usa solo relay noti. L'invio dei messaggi non è influenzato."
+                  checked={relayDiscovery}
+                  onChange={setRelayDiscovery}
                 />
               </div>
               <div className="border-t border-gray-100 dark:border-amoled-border pt-4">

@@ -1,0 +1,84 @@
+// Valutazione di fiducia della MEMBERSHIP di gruppo, complementare a
+// groupKeyTrust.ts (che copre la distribuzione delle chiavi). Qui la domanda è:
+// "il mittente di questo messaggio è un membro CORRENTE del gruppo?".
+//
+// Contesti d'uso:
+//  - Tipo B (kind:1060): decifrare con la group key prova solo il POSSESSO di una
+//    chiave — un ex-membro che l'ha conservata potrebbe scrivere nel gruppo per
+//    sempre (spam, impersonificazione) senza questo controllo.
+//  - Tipo A (rumor kind:1059 con tag ["g"]): un ex-membro rimosso non riceve più
+//    i wrap dagli client aggiornati, ma può ancora scrivere direttamente a noi.
+//
+// La member list LOCALE (Dexie groupMembers) è la fonte di verità. Funzioni pure:
+// lo stato lo raccoglie il chiamante, così la logica resta testabile.
+
+import type { GroupMember } from '../../types/nostr'
+
+export type MembershipVerdict =
+  | 'accept'  // mittente membro corrente della lista locale (o noi stessi)
+  | 'reject'  // mittente NON nella member list locale (es. ex-membro)
+  | 'defer'   // member list locale non ancora nota: bufferizza e rivaluta dopo
+
+// Verdetto per un messaggio di gruppo in arrivo. Regole:
+//  - i PROPRI eventi (sender === myPubkey) sono sempre accettati: la self-copy
+//    resta leggibile anche se per qualsiasi motivo non siamo nella lista locale;
+//  - lista locale VUOTA (mai caricata: i messaggi possono arrivare prima del
+//    kind:39101 / del group_invite) → NON scartare alla cieca: il chiamante
+//    bufferizza l'evento e lo riprocessa quando la lista arriva;
+//  - lista nota e mittente assente → reject.
+// Trade-off voluto e documentato: i messaggi STORICI di un ex-membro (legittimi
+// quando era dentro) vengono scartati se la lista corrente non lo include più.
+export function evaluateGroupSender(
+  senderPubkey: string,
+  localMembers: Array<{ pubkey: string }>,
+  myPubkey?: string
+): MembershipVerdict {
+  if (myPubkey && senderPubkey === myPubkey) return 'accept'
+  if (localMembers.length === 0) return 'defer'
+  return localMembers.some(m => m.pubkey === senderPubkey) ? 'accept' : 'reject'
+}
+
+// Member list iniziale per un gruppo NUOVO accettato via payload group_invite.
+// La lista dichiarata dall'invitante è interamente controllata da lui: potrebbe
+// fabbricare "N membri" mai coinvolti (la vittima vedrebbe un gruppo popolato da
+// sconosciuti). Si fidano SOLO {invitante: admin, sé: member}; i membri reali
+// entrano con gli update successivi firmati dall'admin ormai noto (applicati
+// replace-style, vedi database.replaceGroupMembers). Il conteggio membri in UI
+// riflette quindi la lista fidata, non quella dichiarata.
+// Eccezione self-invite (sender === noi): è il nostro altro dispositivo che
+// propaga un gruppo creato da noi — fiducia equivalente a noi stessi, la lista
+// dichiarata è la nostra e si accetta intera (come le self-copy in groupKeyTrust).
+export function initialMembersForInvite(
+  declared: GroupMember[] | null,
+  inviterPubkey: string,
+  myPubkey: string
+): GroupMember[] {
+  if (inviterPubkey === myPubkey) {
+    return declared && declared.length
+      ? declared
+      : [{ pubkey: myPubkey, role: 'admin' }]
+  }
+  return [
+    { pubkey: inviterPubkey, role: 'admin' },
+    { pubkey: myPubkey, role: 'member' },
+  ]
+}
+
+// Nucleo puro di database.replaceGroupMembers: dato lo stato locale e una lista
+// AUTORITATIVA ricevuta (da un admin noto), calcola chi va rimosso (i locali non
+// confermati) e la lista finale da scrivere. I ruoli arrivano dalla lista
+// ricevuta (è lei la fonte); addedAt è preservato per i membri già presenti, così
+// un update non resetta la "data di ingresso" di chi resta.
+export function planMemberListReplace<T extends { pubkey: string; addedAt: number }>(
+  current: T[],
+  incoming: T[]
+): { stale: T[]; merged: T[] } {
+  const currentByPubkey = new Map(current.map(m => [m.pubkey, m]))
+  const keep = new Set(incoming.map(m => m.pubkey))
+  const stale = current.filter(m => !keep.has(m.pubkey))
+  const merged = incoming.map(m => {
+    const prev = currentByPubkey.get(m.pubkey)
+    return prev ? { ...m, addedAt: prev.addedAt } : m
+  })
+  return { stale, merged }
+}

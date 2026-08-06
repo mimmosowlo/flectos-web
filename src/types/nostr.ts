@@ -31,6 +31,7 @@ export interface DecryptedMessage {
   replyToIsOwn?: boolean   // true se il messaggio citato è del mittente corrente
   groupId?: string         // undefined per DM, valorizzato per messaggi di gruppo
   expiresAt?: number       // NIP-40: unix di scadenza (dal tag "expiration" del gift wrap). Purge client-side dopo questo ts
+  sendState?: 'failed'     // solo sui PROPRI messaggi: la pubblicazione su tutti i relay è fallita → mostra "riprova" (outbox). Assente = inviato/ricevuto ok
 }
 
 export interface Conversation {
@@ -68,6 +69,20 @@ export interface GroupKey {
   groupId: string
   keyVersion: number
   keyHex: string           // 32 byte hex
+}
+
+// Invito a un gruppo Tipo B in attesa di consenso esplicito: group_key ricevuto
+// per un gruppo sconosciuto in locale da un mittente non verificabile (vedi
+// groupKeyTrust.ts). Persistito in Dexie (pendingGroupInvites) con keyHex cifrata
+// at-rest come le chiavi di gruppo, così la decisione sopravvive al reload.
+export interface PendingGroupInvite {
+  groupId: string
+  senderPubkey: string
+  keyHex: string
+  keyVersion: number
+  groupName?: string
+  access?: GroupAccess
+  receivedAt: number
 }
 
 // --- NIP-01 kind:0 — profilo utente

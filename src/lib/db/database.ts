@@ -1,7 +1,8 @@
 import Dexie, { type Table } from 'dexie'
-import type { DecryptedMessage, Group, GroupKey, GroupRole } from '../../types/nostr'
+import type { DecryptedMessage, Group, GroupKey, GroupRole, PendingGroupInvite } from '../../types/nostr'
 import { getDbKey } from '../crypto/keys'
 import { unreadCountFromLastSent } from '../chat/unread'
+import { planMemberListReplace } from '../nostr/groupMembershipTrust'
 
 // Prefisso che distingue i campi cifrati AES-GCM da quelli legacy in chiaro.
 // Formato: "enc:" + base64(IV[12] || ciphertext)
@@ -16,12 +17,14 @@ interface GroupMemberRecord {
   addedAt: number
 }
 type GroupKeyRecord = GroupKey
+type PendingGroupInviteRecord = PendingGroupInvite
 
 export class NostrDB extends Dexie {
   messages!: Table<DecryptedMessage, string>
   groups!: Table<GroupRecord, string>
   groupMembers!: Table<GroupMemberRecord, [string, string]>
   groupKeys!: Table<GroupKeyRecord, [string, number]>
+  pendingGroupInvites!: Table<PendingGroupInviteRecord, [string, string]>
 
   constructor(name: string) {
     super(name)
@@ -38,6 +41,10 @@ export class NostrDB extends Dexie {
       groups: 'groupId, lastMessageAt',
       groupMembers: '[groupId+pubkey], groupId',
       groupKeys: '[groupId+keyVersion], groupId'
+    })
+    // v4: inviti di gruppo in attesa di consenso esplicito (fix group-key injection)
+    this.version(4).stores({
+      pendingGroupInvites: '[groupId+senderPubkey], groupId'
     })
   }
 }
@@ -356,20 +363,26 @@ export async function deleteAllMessages(): Promise<void> {
 export async function rewriteAllPlaintext(): Promise<void> {
   const key = getDbKey()
   if (!key) return
-  const [rows, gks] = await Promise.all([db.messages.toArray(), db.groupKeys.toArray()])
+  const [rows, gks, invites, grps] = await Promise.all([db.messages.toArray(), db.groupKeys.toArray(), db.pendingGroupInvites.toArray(), db.groups.toArray()])
   const decMsgs = (await Promise.all(rows.map(r => _tryDecryptMessage(r, key))))
     .filter((m): m is DecryptedMessage => m !== null)
   const decGks = (await Promise.all(gks.map(k => _maybeDecryptGroupKey(k))))
     .filter((k): k is GroupKeyRecord => k !== undefined)
-  await db.transaction('rw', db.messages, db.groupKeys, async () => {
+  const decInvites = (await Promise.all(invites.map(i => _maybeDecryptInvite(i))))
+    .filter((i): i is PendingGroupInviteRecord => i !== undefined)
+  const decGroups = (await Promise.all(grps.map(g => _maybeDecryptGroup(g))))
+    .filter((g): g is GroupRecord => g !== undefined)
+  await db.transaction('rw', db.messages, db.groupKeys, db.pendingGroupInvites, db.groups, async () => {
     if (decMsgs.length) await db.messages.bulkPut(decMsgs) // bulkPut scrive as-is = in chiaro
     if (decGks.length) await db.groupKeys.bulkPut(decGks)
+    if (decInvites.length) await db.pendingGroupInvites.bulkPut(decInvites)
+    if (decGroups.length) await db.groups.bulkPut(decGroups)
   })
 }
 
 // Versione dello schema Dexie corrente (l'ultima this.version() sopra). Salvata
 // nello snapshot di backup per la compat al restore su un altro device.
-export const DB_SCHEMA_VERSION = 3
+export const DB_SCHEMA_VERSION = 4
 
 export interface DbTablesDump {
   messages: unknown[]
@@ -408,11 +421,12 @@ export async function restoreTables(t: DbTablesDump): Promise<void> {
 // restavano e comparivano nella sidebar della nuova identità. I dati si
 // ricostruiscono dai relay al re-login (gift wrap kind:1059), come già per i messaggi.
 export async function deleteAllData(): Promise<void> {
-  await db.transaction('rw', db.messages, db.groups, db.groupMembers, db.groupKeys, async () => {
+  await db.transaction('rw', [db.messages, db.groups, db.groupMembers, db.groupKeys, db.pendingGroupInvites], async () => {
     await db.messages.clear()
     await db.groups.clear()
     await db.groupMembers.clear()
     await db.groupKeys.clear()
+    await db.pendingGroupInvites.clear()
   })
 }
 
@@ -461,15 +475,17 @@ export async function getConversationSummaries(): Promise<ConversationSummary[]>
 // --- API gruppi ---
 
 export async function upsertGroup(group: GroupRecord): Promise<void> {
-  await db.groups.put(group)
+  await db.groups.put(await _maybeEncryptGroup(group))
 }
 
 export async function getGroupById(groupId: string): Promise<GroupRecord | undefined> {
-  return db.groups.get(groupId)
+  return _maybeDecryptGroup(await db.groups.get(groupId))
 }
 
 export async function getAllGroups(): Promise<GroupRecord[]> {
-  return db.groups.orderBy('lastMessageAt').reverse().toArray()
+  const rows = await db.groups.orderBy('lastMessageAt').reverse().toArray()
+  const dec = await Promise.all(rows.map(r => _maybeDecryptGroup(r)))
+  return dec.filter((g): g is GroupRecord => g !== undefined)
 }
 
 export async function deleteGroup(groupId: string): Promise<void> {
@@ -507,6 +523,24 @@ export async function upsertGroupMembers(members: GroupMemberRecord[]): Promise<
   await db.groupMembers.bulkPut(members)
 }
 
+// Applica una member list AUTORITATIVA (ricevuta da un admin noto via group_invite
+// o kind:39101) come STATO COMPLETO: i membri locali non confermati dalla lista
+// vengono RIMOSSI dal DB (replace, non merge). Senza questo, la rimozione di un
+// membro non si propagava mai ai client degli altri membri (bulkPut è add-only) e
+// l'ex-membro continuava a ricevere i messaggi Tipo A e a risultare membro.
+// Ruoli e addedAt secondo planMemberListReplace (ruoli dalla lista, addedAt
+// preservato per chi resta).
+export async function replaceGroupMembers(groupId: string, members: GroupMemberRecord[]): Promise<void> {
+  await db.transaction('rw', db.groupMembers, async () => {
+    const current = await db.groupMembers.where('groupId').equals(groupId).toArray()
+    const { stale, merged } = planMemberListReplace(current, members)
+    if (stale.length) {
+      await db.groupMembers.bulkDelete(stale.map(m => [m.groupId, m.pubkey] as [string, string]))
+    }
+    if (merged.length) await db.groupMembers.bulkPut(merged)
+  })
+}
+
 export async function removeGroupMember(groupId: string, pubkey: string): Promise<void> {
   await db.groupMembers.delete([groupId, pubkey])
 }
@@ -526,6 +560,36 @@ async function _maybeEncryptGroupKey(rec: GroupKeyRecord): Promise<GroupKeyRecor
   const key = getDbKey()
   if (!key) return rec
   return { ...rec, keyHex: await _encryptField(rec.keyHex, key) }
+}
+
+// Metadati gruppo at-rest: cifra name e picture (i campi che rivelano l'identità
+// del gruppo). groupId resta in chiaro (è la primary key, un UUID non sensibile);
+// le pubkey dei membri NON sono cifrabili perché parte della PK di groupMembers
+// (`[groupId+pubkey]`) e AES-GCM è randomizzato → romperebbe l'indice (limite
+// strutturale documentato). access/timestamp/unreadCount restano in chiaro.
+async function _maybeEncryptGroup(rec: GroupRecord): Promise<GroupRecord> {
+  const key = getDbKey()
+  if (!key) return rec
+  const out: GroupRecord = { ...rec, name: await _encryptField(rec.name, key) }
+  if (rec.picture != null) out.picture = await _encryptField(rec.picture, key)
+  return out
+}
+
+async function _maybeDecryptGroup(rec: GroupRecord | undefined): Promise<GroupRecord | undefined> {
+  if (!rec) return undefined
+  const key = getDbKey()
+  if (!key) {
+    // Chiave assente ma name cifrato: non mostrare "enc:…" — scarta finché rehydrate.
+    if (typeof rec.name === 'string' && rec.name.startsWith(ENC_PREFIX)) return undefined
+    return rec
+  }
+  try {
+    const out: GroupRecord = { ...rec, name: await _decryptField(rec.name, key) }
+    if (rec.picture != null) out.picture = await _decryptField(rec.picture, key)
+    return out
+  } catch {
+    return undefined // record di un'altra identità / chiave errata
+  }
 }
 
 async function _maybeDecryptGroupKey(rec: GroupKeyRecord | undefined): Promise<GroupKeyRecord | undefined> {
@@ -564,4 +628,47 @@ export async function getAllGroupKeys(groupId: string): Promise<GroupKeyRecord[]
 
 export async function upsertGroupKey(key: GroupKeyRecord): Promise<void> {
   await db.groupKeys.put(await _maybeEncryptGroupKey(key))
+}
+
+// --- API inviti di gruppo in attesa ---
+// keyHex cifrata at-rest con lo stesso schema delle chiavi di gruppo: un invito
+// in attesa contiene una chiave pienamente valida e ha la stessa sensibilità.
+
+async function _maybeEncryptInvite(rec: PendingGroupInviteRecord): Promise<PendingGroupInviteRecord> {
+  const key = getDbKey()
+  if (!key) return rec
+  return { ...rec, keyHex: await _encryptField(rec.keyHex, key) }
+}
+
+async function _maybeDecryptInvite(rec: PendingGroupInviteRecord | undefined): Promise<PendingGroupInviteRecord | undefined> {
+  if (!rec) return undefined
+  const key = getDbKey()
+  if (!key) return rec
+  try {
+    return { ...rec, keyHex: await _decryptField(rec.keyHex, key) }
+  } catch {
+    // Record di un'altra identità o chiave errata: scarta (come _maybeDecryptGroupKey).
+    return undefined
+  }
+}
+
+export async function upsertPendingGroupInvite(invite: PendingGroupInviteRecord): Promise<void> {
+  await db.pendingGroupInvites.put(await _maybeEncryptInvite(invite))
+}
+
+export async function getPendingGroupInvites(): Promise<PendingGroupInviteRecord[]> {
+  const rows = await db.pendingGroupInvites.toArray()
+  const decrypted = await Promise.all(rows.map(r => _maybeDecryptInvite(r)))
+  return decrypted.filter((r): r is PendingGroupInviteRecord => r !== undefined)
+}
+
+export async function deletePendingGroupInvite(groupId: string, senderPubkey: string): Promise<void> {
+  await db.pendingGroupInvites.delete([groupId, senderPubkey])
+}
+
+// Tutti gli inviti pendenti per un gruppo, da qualunque mittente. Usato quando il
+// gruppo entra (accettazione, o self-copy su un altro dispositivo): l'invito non
+// deve più comparire, a prescindere da chi l'aveva mandato.
+export async function deletePendingGroupInvitesForGroup(groupId: string): Promise<void> {
+  await db.pendingGroupInvites.where('groupId').equals(groupId).delete()
 }

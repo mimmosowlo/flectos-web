@@ -21,12 +21,18 @@ import { subscribeInbox, reconcileInboxMembership, inboxRelayUrl } from '../../l
 import { getSigner, isRemoteLogin } from '../../lib/nostr/remoteSigner'
 import { decryptGroupMessage, parseGroupContent, parseGroupControl } from '../../lib/nostr/nip17Group'
 import { addMember } from '../../lib/nostr/groupService'
+import { evaluateIncomingGroupKey } from '../../lib/nostr/groupKeyTrust'
+import { evaluateGroupSender, initialMembersForInvite } from '../../lib/nostr/groupMembershipTrust'
+import { useDeclinedGroupInvitesStore } from '../../store/declinedGroupInvitesStore'
+import { useReplaceableSyncStore, groupReplaceableKey } from '../../store/replaceableSyncStore'
 import { RelayMonitor } from '../../lib/nostr/relayMonitor'
 import {
   saveMessage, getConversationSummaries, getMessageById,
   getMessageByRumorId, getPendingRepliesForRumorId, deleteMessageById,
   getAllGroups, getMembersForGroup, getCurrentGroupKey, getAllGroupKeys,
-  getGroupById, upsertGroup, upsertGroupMembers, upsertGroupKey,
+  getGroupById, upsertGroup, upsertGroupMembers, replaceGroupMembers, upsertGroupKey,
+  getPendingGroupInvites, upsertPendingGroupInvite, deletePendingGroupInvite,
+  deletePendingGroupInvitesForGroup,
   type ConversationSummary
 } from '../../lib/db/database'
 import { showMessageNotification, shortPubkey } from '../../lib/notifications/notificationManager'
@@ -48,12 +54,13 @@ import { InstallBanner } from '../ui/InstallBanner'
 import { NotificationBanner } from '../ui/NotificationBanner'
 import { useNotifications } from '../../hooks/useNotifications'
 import { useProfileStore } from '../../store/profileStore'
+import { verifyPendingNip05 } from '../../lib/nostr/profile'
 import { useNicknameStore } from '../../store/nicknameStore'
 import { resolveDisplayName } from '../../lib/displayName'
 import { Avatar } from '../ui/Avatar'
 import { useThemeStore } from '../../store/themeStore'
 import type { Event } from 'nostr-tools'
-import type { DecryptedMessage, GroupMember, GroupRole } from '../../types/nostr'
+import type { DecryptedMessage, GroupMember, GroupRole, GroupKey, PendingGroupInvite } from '../../types/nostr'
 
 // MIME → categoria di rendering della bolla (stessa logica di MessageInput).
 function mediaTypeFromMime(mime: string): 'image' | 'audio' | 'video' | 'file' {
@@ -76,7 +83,8 @@ export function ChatLayout() {
   const {
     activeGroup, setActiveGroup, addGroup, updateGroup, addGroupMessage,
     upsertGroupConversation, markGroupRead, setGroupKey,
-    addJoinRequest
+    addJoinRequest, addPendingGroupInvite, removePendingGroupInvite, removePendingGroupInvitesForGroup,
+    setPendingGroupInvites
   } = useGroupStore()
   const { setStatus, clearAll } = useRelayStatusStore()
   const { enabled: notificationsEnabled } = useNotificationStore()
@@ -104,6 +112,166 @@ export function ChatLayout() {
   const pendingGroupEventsRef = useRef<Map<string, Event[]>>(new Map())
   const onEventStable = useRef((event: Event) => onEventRef.current(event)).current
 
+  // Bufferizza un evento di gruppo in attesa di un prerequisito (chiave o member
+  // list): verrà riprocessato da flushPendingGroupEvents. Dedup per event.id.
+  // Il buffer è LIMITATO (fix #16, memory-DoS): senza cap, un mittente ostile
+  // poteva crescerlo all'infinito con kind:1060 su groupId la cui member list o
+  // chiave non arriverà mai. Due limiti: per-gruppo (oltre il quale si scarta il
+  // più vecchio, tenendo i recenti) e totale (oltre il quale si scarta il nuovo
+  // — un attaccante può usare infiniti groupId diversi, il solo cap per-gruppo
+  // non basta). Il caso legittimo (eventi in attesa di chiave/lista) resta
+  // nell'ordine delle decine, i cap sono molto più larghi.
+  const MAX_PENDING_PER_GROUP = 200
+  const MAX_PENDING_TOTAL = 2000
+  const bufferPendingGroupEvent = (groupId: string, event: Event) => {
+    const buf = pendingGroupEventsRef.current
+    const list = buf.get(groupId) ?? []
+    if (list.some(e => e.id === event.id)) return
+    if (list.length >= MAX_PENDING_PER_GROUP) {
+      list.shift()
+      console.debug('[onEvent] buffer gruppo pieno, scartato l\'evento più vecchio:', groupId.slice(0, 8))
+    } else {
+      let total = 0
+      for (const l of buf.values()) total += l.length
+      if (total >= MAX_PENDING_TOTAL) {
+        console.debug('[onEvent] buffer gruppi totale al cap, evento scartato:', groupId.slice(0, 8))
+        return
+      }
+    }
+    list.push(event)
+    buf.set(groupId, list)
+  }
+
+  // Riprocessa gli eventi bufferizzati per il gruppo (replay in onEvent): chiamata
+  // quando arriva la group key OPPURE la member list (39101 / group_invite /
+  // accettazione invito), i due prerequisiti per valutare un evento di gruppo.
+  const flushPendingGroupEvents = (groupId: string) => {
+    const buffered = pendingGroupEventsRef.current.get(groupId)
+    if (buffered?.length) {
+      pendingGroupEventsRef.current.delete(groupId)
+      buffered.forEach(e => onEventRef.current(e))
+    }
+  }
+
+  // Persiste una group key ACCETTATA (verdetto di groupKeyTrust o consenso
+  // esplicito dall'UI) e, se il gruppo è sconosciuto in locale, lo crea con
+  // mittente=admin e noi=member. Poi riprocessa gli eventi di gruppo bufferizzati
+  // in attesa della chiave (DOPO la creazione: il 39101 valida contro i membri,
+  // il 1060 decifra con la chiave appena salvata).
+  const applyAcceptedGroupKey = async (
+    keyRecord: GroupKey,
+    senderPubkey: string,
+    meta: { groupName?: string; access?: string },
+    // Admin reale del gruppo. Di norma = senderPubkey (chi ha inviato la chiave).
+    // Ma per una SELF-COPY (accettazione propagata da un nostro altro dispositivo)
+    // il senderPubkey siamo NOI: registrarci come admin darebbe "1 membro" finché
+    // non arriva il kind:39101. Il vero admin viaggia allora nel payload.
+    adminPubkey?: string
+  ) => {
+    await upsertGroupKey(keyRecord)
+    setGroupKey(keyRecord)
+    const existing = await getGroupById(keyRecord.groupId)
+    if (!existing && publicKey) {
+      const now = Math.floor(Date.now() / 1000)
+      const admin = adminPubkey && /^[0-9a-f]{64}$/.test(adminPubkey) ? adminPubkey : senderPubkey
+      const groupRecord = {
+        groupId: keyRecord.groupId,
+        name: meta.groupName ?? keyRecord.groupId.slice(0, 8),
+        groupType: 'large' as const,
+        // Accesso reale dal payload (retrocompat: invito vecchio senza campo → 'closed').
+        access: meta.access === 'open' ? 'open' as const : 'closed' as const,
+        myRole: 'member' as const,
+        createdAt: now, lastMessageAt: now, unreadCount: 0
+      }
+      await upsertGroup(groupRecord)
+      // Registra ANCHE l'admin (chi ha inviato il group_key): senza, il membro
+      // conosce solo sé stesso e non può validare la lista membri kind:39101
+      // (che accetta solo se dall'admin). La lista completa arriva poi col 39101.
+      // `admin` ≠ noi anche nella self-copy → conteggio corretto ("2 membri").
+      const members = admin === publicKey
+        ? [{ groupId: keyRecord.groupId, pubkey: publicKey, role: 'member' as const, addedAt: now }]
+        : [
+            { groupId: keyRecord.groupId, pubkey: admin, role: 'admin' as const, addedAt: now },
+            { groupId: keyRecord.groupId, pubkey: publicKey, role: 'member' as const, addedAt: now }
+          ]
+      await upsertGroupMembers(members)
+      addGroup({ ...groupRecord, members: members.map(m => ({ pubkey: m.pubkey, role: m.role })) })
+    }
+    // Il gruppo è ora nostro: qualsiasi invito pendente per esso non ha più senso.
+    // Serve soprattutto sugli ALTRI dispositivi, dove il gruppo entra via self-copy
+    // (vedi handleAcceptGroupInvite): senza questo l'invito dell'invitante —
+    // ancora sui relay — resterebbe visibile lì anche dopo l'accettazione altrove.
+    await deletePendingGroupInvitesForGroup(keyRecord.groupId)
+    removePendingGroupInvitesForGroup(keyRecord.groupId)
+    flushPendingGroupEvents(keyRecord.groupId)
+  }
+
+  // Consenso esplicito dall'UI (sezione inviti della lista conversazioni).
+  // Accetta: salva chiave + crea il gruppo come da flusso precedente. Se il
+  // gruppo è entrato nel frattempo (altro invito accettato, self-copy), la chiave
+  // ripassa da evaluateIncomingGroupKey — le regole anti-overwrite restano valide.
+  const handleAcceptGroupInvite = async (invite: PendingGroupInvite) => {
+    if (!publicKey) return
+    // Accettare un invito è un re-join esplicito: azzera l'eventuale tombstone
+    // di "uscita" (stesso gesto di GroupJoinPage).
+    useLeftGroupsStore.getState().clearLeft(publicKey, invite.groupId)
+    const existing = await getGroupById(invite.groupId)
+    let accept = true
+    if (existing) {
+      const knownKeys = await getAllGroupKeys(invite.groupId)
+      const localMembers = await getMembersForGroup(invite.groupId)
+      const verdict = evaluateIncomingGroupKey(invite, invite.senderPubkey, {
+        groupExists: true,
+        senderIsAdmin: localMembers.some(m => m.pubkey === invite.senderPubkey && m.role === 'admin'),
+        knownKeyVersions: knownKeys.map(k => k.keyVersion),
+        myPubkey: publicKey
+      })
+      accept = verdict.outcome === 'accept'
+    }
+    if (accept) {
+      await applyAcceptedGroupKey(
+        { groupId: invite.groupId, keyVersion: invite.keyVersion, keyHex: invite.keyHex },
+        invite.senderPubkey,
+        { groupName: invite.groupName, access: invite.access }
+      )
+      // Propaga l'accettazione agli ALTRI dispositivi: pubblica una self-copy del
+      // group_key (gift wrap kind:1059 indirizzato a noi stessi). Sugli altri
+      // device il seal è firmato dalla NOSTRA chiave → evaluateIncomingGroupKey la
+      // tratta come self-copy e crea il gruppo senza mostrare di nuovo l'invito
+      // (che altrimenti si ripresenta: il group_key dell'invitante resta sui
+      // relay). Best-effort: se la pubblicazione fallisce l'accettazione locale
+      // resta valida, il gruppo semplicemente non si propaga finché non si
+      // ridistribuisce una chiave. Stesso canale delle self-copy di create/addMember.
+      if (loginMethod && clientRef.current) {
+        try {
+          const keyPayload = JSON.stringify({
+            type: 'group_key', groupId: invite.groupId, keyHex: invite.keyHex,
+            keyVersion: invite.keyVersion, groupName: invite.groupName, access: invite.access,
+            // Admin reale (l'invitante): sull'altro dispositivo il mittente della
+            // self-copy siamo noi, così evita di registrarci come admin ("1 membro").
+            admin: invite.senderPubkey
+          })
+          const { toSelf } = await createGiftWrapsAny(keyPayload, publicKey, publicKey, loginMethod)
+          await clientRef.current.publish(toSelf)
+        } catch (e) {
+          console.warn('[invite] self-copy del group_key non pubblicata (accettazione locale comunque valida):', e)
+        }
+      }
+    }
+    await deletePendingGroupInvite(invite.groupId, invite.senderPubkey)
+    removePendingGroupInvite(invite.groupId, invite.senderPubkey)
+  }
+
+  // Rifiuta: scarta l'invito e segna la coppia gruppo+mittente come rifiutata —
+  // il gift wrap resta sui relay e verrebbe ri-consegnato ad ogni reload, senza
+  // il tombstone l'invito riapparirebbe in loop.
+  const handleDeclineGroupInvite = async (invite: PendingGroupInvite) => {
+    if (!publicKey) return
+    useDeclinedGroupInvitesStore.getState().markDeclined(publicKey, invite.groupId, invite.senderPubkey)
+    await deletePendingGroupInvite(invite.groupId, invite.senderPubkey)
+    removePendingGroupInvite(invite.groupId, invite.senderPubkey)
+  }
+
   // Fase 4 — riconciliazione all'avvio: l'entitlement inbox è server-side (per-pubkey)
   // ma `dmRelayExtras` è locale. Su un nuovo dispositivo va popolato qui, altrimenti
   // l'inbox non compare nella lista relay e il reader non parte finché non si aprono
@@ -123,6 +291,15 @@ export function ChatLayout() {
     const stop = subscribeInbox(publicKey, loginMethod, onEventStable)
     return () => stop()
   }, [publicKey, loginMethod, onEventStable, dmExtrasKey])
+
+  // #7: quando gli avatar esterni passano a ON (o all'avvio se già ON), verifica
+  // i NIP-05 dei profili in cache non ancora tentati (il gate in doFetch copre
+  // solo i fetch NUOVI; i profili già presi con l'opzione OFF resterebbero senza
+  // spunta fino allo scadere del TTL).
+  const showExternalAvatars = useSettingsStore((s) => s.showExternalAvatars)
+  useEffect(() => {
+    if (showExternalAvatars) verifyPendingNip05()
+  }, [showExternalAvatars])
 
   const [showNewChat, setShowNewChat] = useState(false)
   const [showAccountMenu, setShowAccountMenu] = useState(false)
@@ -198,12 +375,7 @@ export function ChatLayout() {
           // Nessuna chiave ancora disponibile (il group_key DM kind:1059 arriva su
           // una sub separata e richiede l'unwrap, più lento). Bufferizza e
           // riprocessa quando la chiave viene salvata, invece di scartare.
-          const buf = pendingGroupEventsRef.current
-          const list = buf.get(groupId) ?? []
-          if (!list.some(e => e.id === event.id)) {
-            list.push(event)
-            buf.set(groupId, list)
-          }
+          bufferPendingGroupEvent(groupId, event)
           return
         }
         const cached = await getMessageById(event.id)
@@ -219,6 +391,26 @@ export function ChatLayout() {
             try { content = decryptGroupMessage(event.content, k.keyHex); break } catch { /* prova la prossima versione */ }
           }
           if (content == null) throw new Error('nessuna versione di chiave decifra l\'evento')
+
+          // Trust della membership (fix F1): decifrare il kind:1060 prova solo il
+          // POSSESSO di una group key — un ex-membro che ha conservato la vecchia
+          // chiave potrebbe altrimenti scrivere nel gruppo per sempre (spam,
+          // impersonificazione). Si accetta solo se event.pubkey è un membro
+          // CORRENTE nella lista locale; i propri eventi sempre accettati.
+          // Member list non ancora nota (vuota: i messaggi possono arrivare prima
+          // del kind:39101) → NON scartare alla cieca: bufferizza come per gli
+          // eventi in attesa di chiave e riprocessa all'arrivo della lista.
+          // Trade-off voluto: i messaggi STORICI di un ex-membro (legittimi quando
+          // era dentro) vengono scartati se la lista corrente non lo include più.
+          const senderMembership = evaluateGroupSender(event.pubkey, await getMembersForGroup(groupId), publicKey)
+          if (senderMembership === 'defer') {
+            bufferPendingGroupEvent(groupId, event)
+            return
+          }
+          if (senderMembership === 'reject') {
+            console.debug('[onEvent] kind:1060 da mittente non membro, ignorato:', event.pubkey.slice(0, 8))
+            return
+          }
 
           // --- Controllo Tipo B: reazioni (ctrl:reaction) / delete (ctrl:delete) ---
           // Veicolati come kind:1060 con content = envelope di controllo. Intercettati
@@ -307,9 +499,7 @@ export function ChatLayout() {
         if (keys.length === 0) {
           // Chiave non ancora disponibile: bufferizza come per i kind:1060 e
           // riprocessa quando arriva il group_key.
-          const buf = pendingGroupEventsRef.current
-          const list = buf.get(groupId) ?? []
-          if (!list.some(e => e.id === event.id)) { list.push(event); buf.set(groupId, list) }
+          bufferPendingGroupEvent(groupId, event)
           return
         }
         let json: string | null = null
@@ -325,6 +515,13 @@ export function ChatLayout() {
           const currentMembers = await getMembersForGroup(groupId)
           const isFromAdmin = currentMembers.some(m => m.pubkey === event.pubkey && m.role === 'admin')
           if (!isFromAdmin) return
+          // Anti-rollback (fix F4): il 39101 è addressable/replaceable — un relay
+          // può ri-servire una VECCHIA versione firmata (es. pre-rimozione) e il
+          // client la ri-applicherebbe. Si adotta solo se più nuova dell'ultima
+          // applicata per questa coppia gruppo+kind.
+          const syncKey = groupReplaceableKey(groupId, 39101)
+          const sync = useReplaceableSyncStore.getState()
+          if (!sync.shouldApply(syncKey, event.created_at)) return
           const members: GroupMember[] = parsed.members
             .filter((m: unknown): m is { pubkey: string; role?: string } =>
               !!m && typeof (m as { pubkey?: unknown }).pubkey === 'string' &&
@@ -332,8 +529,15 @@ export function ChatLayout() {
             .map((m: { pubkey: string; role?: string }) => ({ pubkey: m.pubkey.toLowerCase(), role: (m.role === 'admin' ? 'admin' : 'member') as GroupRole }))
           if (members.length === 0) return
           const now = Math.floor(Date.now() / 1000)
-          await upsertGroupMembers(members.map(m => ({ groupId, pubkey: m.pubkey, role: m.role, addedAt: now })))
+          // Replace-style (fix F2): la lista dell'admin è lo STATO COMPLETO — i
+          // membri locali non confermati vengono rimossi, altrimenti una rimozione
+          // non si propagherebbe mai (upsert è add-only).
+          await replaceGroupMembers(groupId, members.map(m => ({ groupId, pubkey: m.pubkey, role: m.role, addedAt: now })))
+          sync.markApplied(syncKey, event.created_at)
           updateGroup({ groupId, members })
+          // La lista è cambiata: rivaluta gli eventi bufferizzati in attesa della
+          // member list (gate membership F1) o della chiave.
+          flushPendingGroupEvents(groupId)
         } catch { /* JSON malformato */ }
         return
       }
@@ -347,9 +551,7 @@ export function ChatLayout() {
         if (!groupId) return
         const keys = await getAllGroupKeys(groupId)
         if (keys.length === 0) {
-          const buf = pendingGroupEventsRef.current
-          const list = buf.get(groupId) ?? []
-          if (!list.some(e => e.id === event.id)) { list.push(event); buf.set(groupId, list) }
+          bufferPendingGroupEvent(groupId, event)
           return
         }
         let json: string | null = null
@@ -363,18 +565,31 @@ export function ChatLayout() {
           const currentMembers = await getMembersForGroup(groupId)
           const isFromAdmin = currentMembers.some(m => m.pubkey === event.pubkey && m.role === 'admin')
           if (!isFromAdmin) return
+          // Anti-rollback (fix F4): come il 39101, si adotta solo la versione
+          // strettamente più nuova per questa coppia gruppo+kind — un relay può
+          // ri-servire una vecchia versione firmata dei metadata.
+          const syncKey = groupReplaceableKey(groupId, 39100)
+          const sync = useReplaceableSyncStore.getState()
+          if (!sync.shouldApply(syncKey, event.created_at)) return
           const existingRec = await getGroupById(groupId)
           if (!existingRec) return
           const merged = { ...existingRec }
           let changed = false
           if (typeof parsed.name === 'string' && parsed.name.trim() && parsed.name.trim() !== merged.name) { merged.name = parsed.name.trim(); changed = true }
           // stringa = nuova foto; null = rimossa; chiave assente = invariata.
-          if (typeof parsed.picture === 'string' && parsed.picture !== merged.picture) { merged.picture = parsed.picture; changed = true }
+          // #8: la foto gruppo è un URL scelto dall'admin (input esterno) → accetta
+          // solo https:// (blocca javascript:/data:/http tracking pixel).
+          if (typeof parsed.picture === 'string' && /^https:\/\//i.test(parsed.picture) && parsed.picture !== merged.picture) { merged.picture = parsed.picture; changed = true }
           else if (parsed.picture === null && merged.picture !== undefined) { merged.picture = undefined; changed = true }
           if ((parsed.access === 'open' || parsed.access === 'closed') && parsed.access !== merged.access) { merged.access = parsed.access; changed = true }
-          if (!changed) return
-          await upsertGroup(merged)
-          updateGroup({ groupId, name: merged.name, picture: merged.picture, access: merged.access })
+          if (changed) {
+            await upsertGroup(merged)
+            updateGroup({ groupId, name: merged.name, picture: merged.picture, access: merged.access })
+          }
+          // Segna come applicata solo DOPO l'adozione (come il 39101): se il
+          // gruppo non esisteva o la scrittura fallisce, una ri-consegna della
+          // stessa versione resta ri-valutabile.
+          sync.markApplied(syncKey, event.created_at)
         } catch { /* JSON malformato */ }
         return
       }
@@ -395,6 +610,26 @@ export function ChatLayout() {
           useBlockStore.getState().isBlocked(publicKey, senderPubkey)) {
         console.debug('[onEvent] mittente bloccato, ignorato:', senderPubkey.slice(0, 8))
         return
+      }
+
+      // Trust della membership Tipo A (fix F2): un rumor con tag ["g"] (messaggio o
+      // controllo kind:7/5) da un mittente fuori dalla member list locale viene
+      // rifiutato — stessa logica dei kind:1060 (fix F1). Un ex-membro rimosso non
+      // riceve più i wrap dagli altri membri, ma senza questo gate potrebbe ancora
+      // scrivere direttamente a noi. I payload di controllo gruppo (group_key,
+      // group_invite, join_request) NON hanno tag ["g"] e non passano da qui.
+      // Lista locale vuota (non ancora nota) → bufferizza e rivaluta all'arrivo
+      // della lista, come per i kind:1060.
+      if (groupId) {
+        const senderMembership = evaluateGroupSender(senderPubkey, await getMembersForGroup(groupId), publicKey)
+        if (senderMembership === 'defer') {
+          bufferPendingGroupEvent(groupId, event)
+          return
+        }
+        if (senderMembership === 'reject') {
+          console.debug('[onEvent] rumor di gruppo da mittente non membro, ignorato:', senderPubkey.slice(0, 8))
+          return
+        }
       }
 
       // --- Rumor di CONTROLLO: reazioni (kind:7) e delete (kind:5) ---
@@ -518,44 +753,56 @@ export function ChatLayout() {
           // dai relay (i gift wrap kind:1059 non scadono subito): senza questa guardia
           // il gruppo riappare al reload. Si azzera solo con un re-join esplicito.
           if (publicKey && useLeftGroupsStore.getState().isLeft(publicKey, payload.groupId)) return
-          const keyRecord = { groupId: payload.groupId, keyVersion: payload.keyVersion, keyHex: payload.keyHex }
-          await upsertGroupKey(keyRecord)
-          setGroupKey(keyRecord)
-          const existing = await getGroupById(payload.groupId)
-          if (!existing && publicKey) {
-            const now = Math.floor(Date.now() / 1000)
-            const groupRecord = {
-              groupId: payload.groupId,
-              name: payload.groupName ?? payload.groupId.slice(0, 8),
-              groupType: 'large' as const,
-              // Accesso reale dal payload (retrocompat: invito vecchio senza campo → 'closed').
-              access: payload.access === 'open' ? 'open' as const : 'closed' as const,
-              myRole: 'member' as const,
-              createdAt: now, lastMessageAt: now, unreadCount: 0
+
+          // Autorizzazione della chiave (fix group-key injection): un group_key è
+          // un DM NIP-17 inviabile da chiunque e i groupId sono pubblici sui relay
+          // → la fiducia va decisa, non assunta. Vedi groupKeyTrust.ts.
+          const existingGroup = await getGroupById(payload.groupId)
+          const knownKeys = await getAllGroupKeys(payload.groupId)
+          const localMembers = existingGroup ? await getMembersForGroup(payload.groupId) : []
+          const verdict = evaluateIncomingGroupKey(
+            { groupId: payload.groupId, keyHex: payload.keyHex, keyVersion: payload.keyVersion },
+            senderPubkey,
+            {
+              groupExists: !!existingGroup,
+              senderIsAdmin: localMembers.some(m => m.pubkey === senderPubkey && m.role === 'admin'),
+              knownKeyVersions: knownKeys.map(k => k.keyVersion),
+              myPubkey: publicKey
             }
-            await upsertGroup(groupRecord)
-            // Registra ANCHE l'admin (chi ha inviato il group_key): senza, il
-            // membro conosce solo sé stesso e non può validare la lista membri
-            // kind:39101 (che accetta solo se dall'admin). La lista completa
-            // arriva poi col 39101.
-            await upsertGroupMembers([
-              { groupId: payload.groupId, pubkey: senderPubkey, role: 'admin', addedAt: now },
-              { groupId: payload.groupId, pubkey: publicKey, role: 'member', addedAt: now }
-            ])
-            addGroup({ ...groupRecord, members: [
-              { pubkey: senderPubkey, role: 'admin' },
-              { pubkey: publicKey, role: 'member' }
-            ] })
+          )
+
+          if (verdict.outcome === 'reject') {
+            console.debug('[onEvent] group_key rifiutato (%s), mittente:', verdict.reason, senderPubkey.slice(0, 8))
+            return
           }
-          // Riprocessa gli eventi di gruppo bufferizzati (kind:1060 e 39101) che
-          // erano arrivati prima della chiave. DOPO la creazione del gruppo: il
-          // 39101 valida contro i membri (serve l'admin già registrato sopra),
-          // il 1060 decifra con la chiave appena salvata.
-          const buffered = pendingGroupEventsRef.current.get(payload.groupId)
-          if (buffered?.length) {
-            pendingGroupEventsRef.current.delete(payload.groupId)
-            buffered.forEach(e => onEventRef.current(e))
+
+          if (verdict.outcome === 'pending-invite') {
+            // Gruppo sconosciuto da mittente terzo: NIENTE creazione silenziosa.
+            // L'invito resta in attesa di consenso esplicito (lista conversazioni).
+            // Tombstone anti-replay: un invito già rifiutato non viene riproposto.
+            if (publicKey && useDeclinedGroupInvitesStore.getState().isDeclined(publicKey, payload.groupId, senderPubkey)) return
+            const invite: PendingGroupInvite = {
+              groupId: payload.groupId,
+              senderPubkey,
+              keyHex: payload.keyHex,
+              keyVersion: payload.keyVersion,
+              groupName: typeof payload.groupName === 'string' ? payload.groupName : undefined,
+              access: payload.access === 'open' ? 'open' : 'closed',
+              receivedAt: Math.floor(Date.now() / 1000)
+            }
+            await upsertPendingGroupInvite(invite)
+            addPendingGroupInvite(invite)
+            return
           }
+
+          await applyAcceptedGroupKey(
+            { groupId: payload.groupId, keyVersion: payload.keyVersion, keyHex: payload.keyHex },
+            senderPubkey,
+            { groupName: payload.groupName, access: payload.access },
+            // Self-copy dell'accettazione da un nostro dispositivo: l'admin reale
+            // è nel payload (senderPubkey qui siamo noi).
+            typeof payload.admin === 'string' ? payload.admin : undefined
+          )
           return
         }
         if (
@@ -576,18 +823,25 @@ export function ChatLayout() {
                 .map((m: { pubkey: string; role?: string }) => ({ pubkey: m.pubkey.toLowerCase(), role: (m.role === 'admin' ? 'admin' : 'member') as GroupRole }))
             : null
           // Tri-stato: stringa = nuova foto, null = rimossa, undefined = invariata.
+          // #8: accetta solo URL https:// (input esterno dall'invitante).
           const incomingPicture: string | null | undefined =
             payload.picture === null ? null
-              : typeof payload.picture === 'string' ? payload.picture
+              : (typeof payload.picture === 'string' && /^https:\/\//i.test(payload.picture)) ? payload.picture
               : undefined
 
           const existing = await getGroupById(payload.groupId)
           const now = Math.floor(Date.now() / 1000)
 
           if (!existing && publicKey) {
-            const members: GroupMember[] = incoming && incoming.length
-              ? incoming
-              : [{ pubkey: senderPubkey, role: 'admin' }, { pubkey: publicKey, role: 'member' }]
+            // Fix F3: per un gruppo NUOVO la lista dichiarata dall'invitante NON è
+            // fidata oltre {invitante: admin, sé: member} — è interamente controllata
+            // da lui e potrebbe fabbricare membri mai coinvolti. I membri reali
+            // entrano solo con update successivi firmati dall'admin ormai noto
+            // (ramo `existing` sotto, applicato replace-style). Eccezione self-invite
+            // (nostro altro dispositivo): la lista dichiarata è la nostra. Vedi
+            // groupMembershipTrust.initialMembersForInvite. Il conteggio membri in
+            // UI riflette la lista fidata, non quella dichiarata.
+            const members: GroupMember[] = initialMembersForInvite(incoming, senderPubkey, publicKey)
             const myRole = (members.find(m => m.pubkey === publicKey)?.role ?? 'member') as GroupRole
             const groupRecord = {
               groupId: payload.groupId,
@@ -602,10 +856,13 @@ export function ChatLayout() {
             await upsertGroup(groupRecord)
             await upsertGroupMembers(members.map(m => ({ groupId: payload.groupId, pubkey: m.pubkey, role: m.role, addedAt: now })))
             addGroup({ ...groupRecord, members })
+            // La lista iniziale esiste ora: rivaluta gli eventi bufferizzati in
+            // attesa della member list (gate membership Tipo A, fix F2).
+            flushPendingGroupEvents(payload.groupId)
           } else if (existing && incoming && incoming.length && publicKey) {
-            // Aggiornamento (addMember o rinomina/foto): applichiamo lista + metadata
-            // SOLO se il mittente è admin del gruppo — un membro qualsiasi non può
-            // riscrivere membership/metadata altrui (anti-spoofing).
+            // Aggiornamento (addMember, rimozione o rinomina/foto): applichiamo
+            // lista + metadata SOLO se il mittente è admin del gruppo — un membro
+            // qualsiasi non può riscrivere membership/metadata altrui (anti-spoofing).
             const currentMembers = await getMembersForGroup(payload.groupId)
             const isFromAdmin = currentMembers.some(m => m.pubkey === senderPubkey && m.role === 'admin')
             if (isFromAdmin) {
@@ -614,9 +871,15 @@ export function ChatLayout() {
               const picture = incomingPicture === undefined ? existing.picture
                 : incomingPicture === null ? undefined
                 : incomingPicture
-              await upsertGroupMembers(incoming.map(m => ({ groupId: payload.groupId, pubkey: m.pubkey, role: m.role, addedAt: now })))
+              // Replace-style (fix F2): la lista dell'admin è lo STATO COMPLETO —
+              // i membri locali non confermati vengono rimossi (è l'unico modo in
+              // cui una rimozione si propaga ai membri restanti).
+              await replaceGroupMembers(payload.groupId, incoming.map(m => ({ groupId: payload.groupId, pubkey: m.pubkey, role: m.role, addedAt: now })))
               await upsertGroup({ ...existing, name, picture })
               updateGroup({ groupId: payload.groupId, members: incoming, name, picture })
+              // La lista è cambiata: rivaluta gli eventi bufferizzati in attesa
+              // della member list (gate membership Tipo A, fix F2).
+              flushPendingGroupEvents(payload.groupId)
             }
           }
           return
@@ -745,7 +1008,7 @@ export function ChatLayout() {
     // visibili finché non vengono sovrascritti dal caricamento del nuovo DB.
     if (prevPubkeyRef.current !== publicKey) {
       useChatStore.setState({ conversations: [], messages: {}, activeConversation: null })
-      useGroupStore.setState({ groups: [], groupMessages: {}, groupKeys: {}, joinRequests: {}, activeGroup: null })
+      useGroupStore.setState({ groups: [], groupMessages: {}, groupKeys: {}, joinRequests: {}, pendingGroupInvites: [], activeGroup: null })
       useReactionStore.getState().reset()
       prevPubkeyRef.current = publicKey
     }
@@ -859,6 +1122,13 @@ export function ChatLayout() {
       // sessione (ricevuto via group_key, creato o join via link) riceve i
       // messaggi subito, senza dover attendere un reload.
     }).catch(err => console.warn('[ChatLayout] group load failed:', err))
+
+    // Inviti di gruppo in attesa di consenso: persistiti in Dexie, la decisione
+    // dell'utente non va né riproposta come nuova né persa al reload. Dentro il
+    // gate ensureRemoteDbKeyReady perché keyHex è cifrata at-rest.
+    getPendingGroupInvites()
+      .then(invites => { if (!cancelled) setPendingGroupInvites(invites) })
+      .catch(err => console.warn('[ChatLayout] caricamento inviti pendenti fallito:', err))
     }) // fine gate ensureRemoteDbKeyReady
 
     if (hasKey) {
@@ -1198,7 +1468,7 @@ export function ChatLayout() {
               onClose={() => setShowSearch(false)}
             />
           ) : (
-            <ConversationList onSelect={handleSelectConversation} onSelectGroup={handleSelectGroup} nostrClient={clientRef.current} onNewChat={() => setShowNewChat(true)} />
+            <ConversationList onSelect={handleSelectConversation} onSelectGroup={handleSelectGroup} nostrClient={clientRef.current} onNewChat={() => setShowNewChat(true)} onAcceptGroupInvite={handleAcceptGroupInvite} onDeclineGroupInvite={handleDeclineGroupInvite} />
           )}
         </div>
       </aside>

@@ -23,6 +23,7 @@
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils'
 import { getPublicKey, finalizeEvent, SimplePool } from 'nostr-tools'
 import { useRelayStore } from '../../store/relayStore'
+import { getCryptoWorker } from '../crypto/workerClient'
 import type { LoginMethod } from '../../store/authStore'
 
 // Salt FISSO passato a prf.eval.first: deve essere identico a enroll e unlock per
@@ -134,11 +135,16 @@ function readPrf(cred: PublicKeyCredential): ArrayBuffer | undefined {
 const PRF_UNSUPPORTED =
   'Sblocco biometrico non disponibile qui: la passkey non è presente/sincronizzata su questo dispositivo (e non viaggia via QR/«usa un altro dispositivo»). Accedi con la nsec e attiva la passkey da Impostazioni su QUESTO dispositivo, oppure usa un device dove la passkey è già sincronizzata (stesso account iCloud/Google).'
 
-// Registra una passkey che protegge `privkeyHex` per l'identità `pubkey`.
+// Registra una passkey che protegge la privkey dell'identità `pubkey`.
+// Percorso IMPOSTAZIONI (privkeyHex omesso): il cryptoWorker cifra la propria
+// chiave in-worker → la master key non tocca il main thread (fix #9).
+// Percorso CREAZIONE (privkeyHex fornito): la chiave è appena stata generata e
+// mostrata per il backup, quindi è già nel main thread (nessuna nuova esposizione)
+// e il worker potrebbe non averla ancora (pre-login) → cifriamo/firmiamo qui.
 export async function enrollPasskey(
   pubkey: string,
-  privkeyHex: string,
-  loginMethod: LoginMethod
+  loginMethod: LoginMethod,
+  privkeyHex?: string
 ): Promise<void> {
   if (!isPasskeySupported()) throw new Error(PRF_UNSUPPORTED)
 
@@ -177,36 +183,49 @@ export async function enrollPasskey(
   if (!prfOutput) throw new Error(PRF_UNSUPPORTED)
 
   const aesKey = await deriveAesKey(prfOutput)
-  const iv = randomBytes(12)
-  const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, aesKey, new Uint8Array(hexToBytes(privkeyHex)))
+  // Ciphertext della privkey: in-worker (Impostazioni) o in-thread (creazione).
+  let ivB64: string
+  let ctB64: string
+  if (privkeyHex) {
+    const iv = randomBytes(12)
+    const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, aesKey, new Uint8Array(hexToBytes(privkeyHex)))
+    ivB64 = abToB64(iv)
+    ctB64 = abToB64(ct)
+  } else {
+    const { iv, ct } = await getCryptoWorker().wrapPrivkey(aesKey)
+    ivB64 = abToB64(iv)
+    ctB64 = abToB64(ct)
+  }
 
   const blob: PasskeyBlob = {
     credentialId: abToB64(cred.rawId),
-    iv: abToB64(iv),
-    ct: abToB64(ct),
+    iv: ivB64,
+    ct: ctB64,
     loginMethod,
   }
   writeBlob(pubkey, blob)
   // Backup multi-dispositivo (best-effort): se fallisce, lo sblocco locale funziona comunque.
-  await publishBackup(privkeyHex, blob)
+  await publishBackup(blob, privkeyHex)
 }
 
-// Pubblica il blob cifrato come evento NIP-78 (kind 30078) firmato con la nsec, così un
-// altro dispositivo con la passkey sincronizzata può recuperarlo. Best-effort: non lancia.
-// L'autore dell'evento deriva dalla privkey (finalizeEvent), quindi non serve la pubkey.
-async function publishBackup(privkeyHex: string, blob: PasskeyBlob): Promise<void> {
+// Pubblica il blob cifrato come evento NIP-78 (kind 30078) firmato dal cryptoWorker,
+// così un altro dispositivo con la passkey sincronizzata può recuperarlo. L'autore
+// deriva dalla privkey nel worker (non serve la pubkey). Best-effort: non lancia.
+async function publishBackup(blob: PasskeyBlob, privkeyHex?: string): Promise<void> {
   try {
     const relays = useRelayStore.getState().relays
     if (relays.length === 0) return
-    const evt = finalizeEvent(
-      {
-        kind: BACKUP_KIND,
-        created_at: Math.floor(Date.now() / 1000),
-        tags: [['d', BACKUP_DTAG]],
-        content: JSON.stringify(blob),
-      },
-      hexToBytes(privkeyHex)
-    )
+    const template = {
+      kind: BACKUP_KIND,
+      created_at: Math.floor(Date.now() / 1000),
+      tags: [['d', BACKUP_DTAG]],
+      content: JSON.stringify(blob),
+    }
+    // Firma in-worker (Impostazioni, #9) o con la chiave in-thread (creazione,
+    // pre-login: il worker non ha ancora la chiave).
+    const evt = privkeyHex
+      ? finalizeEvent(template, hexToBytes(privkeyHex))
+      : await getCryptoWorker().signEvent(template)
     const pool = new SimplePool()
     try {
       await Promise.any(pool.publish(relays, evt))
@@ -220,41 +239,35 @@ async function publishBackup(privkeyHex: string, blob: PasskeyBlob): Promise<voi
 
 // Rimuove il backup dai relay: sovrascrive l'evento replaceable (stesso kind+d-tag) con
 // content vuoto → fetchBackup non troverà più nulla (JSON.parse('') fallisce → null).
-// Best-effort (non lancia). Richiede la nsec, disponibile quando l'utente è loggato.
-export async function deletePasskeyBackup(privkeyHex: string): Promise<void> {
+// Best-effort (non lancia). Firma via cryptoWorker (privkey mai nel main thread, fix #9):
+// `pubkey` è l'identità loggata di cui il worker detiene la chiave.
+export async function deletePasskeyBackup(pubkey: string): Promise<void> {
   try {
     const relays = useRelayStore.getState().relays
     if (relays.length === 0) return
-    const sk = hexToBytes(privkeyHex)
+    const worker = getCryptoWorker()
     // 1) Tombstone: il kind:30078 è replaceable → un evento vuoto con lo stesso
     //    d-tag sostituisce il blob cifrato sui relay che rispettano NIP-33.
-    const tombstone = finalizeEvent(
-      {
-        kind: BACKUP_KIND,
-        created_at: Math.floor(Date.now() / 1000),
-        tags: [['d', BACKUP_DTAG]],
-        content: '', // tombstone: sostituisce il blob cifrato precedente
-      },
-      sk
-    )
+    const tombstone = await worker.signEvent({
+      kind: BACKUP_KIND,
+      created_at: Math.floor(Date.now() / 1000),
+      tags: [['d', BACKUP_DTAG]],
+      content: '', // tombstone: sostituisce il blob cifrato precedente
+    })
     // 2) NIP-09 (kind:5): richiesta esplicita di CANCELLAZIONE. Il tombstone
     //    sostituisce, ma alcuni relay conservano le versioni precedenti dei
     //    replaceable: il delete request chiede di eliminarle davvero. Il tag "a"
     //    indirizza l'evento parametrizzato (kind:pubkey:d-tag), il tag "k" il kind.
-    const pk = getPublicKey(sk)
-    const deleteReq = finalizeEvent(
-      {
-        kind: 5,
-        created_at: Math.floor(Date.now() / 1000),
-        tags: [
-          ['a', `${BACKUP_KIND}:${pk}:${BACKUP_DTAG}`],
-          ['e', tombstone.id],
-          ['k', String(BACKUP_KIND)],
-        ],
-        content: 'Backup passkey revocato',
-      },
-      sk
-    )
+    const deleteReq = await worker.signEvent({
+      kind: 5,
+      created_at: Math.floor(Date.now() / 1000),
+      tags: [
+        ['a', `${BACKUP_KIND}:${pubkey}:${BACKUP_DTAG}`],
+        ['e', tombstone.id],
+        ['k', String(BACKUP_KIND)],
+      ],
+      content: 'Backup passkey revocato',
+    })
     const pool = new SimplePool()
     try {
       await Promise.any(pool.publish(relays, tombstone))

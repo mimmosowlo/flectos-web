@@ -1,4 +1,5 @@
 import { useProfileStore } from '../../store/profileStore'
+import { useSettingsStore } from '../../store/settingsStore'
 import { verifyNip05 } from './nip05'
 import type { NostrClient } from './client'
 
@@ -8,6 +9,23 @@ import type { NostrClient } from './client'
 // pubkey. Una sola promise per pubkey è sufficiente: tutte le chiamate
 // concorrenti aspettano lo stesso risultato.
 const inFlight = new Map<string, Promise<void>>()
+
+// #7: la verifica NIP-05 in `doFetch` parte solo se showExternalAvatars era ON al
+// momento del fetch. I profili già in cache (presi con l'opzione OFF) restano con
+// nip05Verified=undefined e non ri-verificano al toggle (niente re-fetch). Qui
+// facciamo il backfill: verifica i profili con nip05 non ancora tentati. Da
+// chiamare quando l'opzione passa a ON (e all'avvio se è già ON).
+export function verifyPendingNip05(): void {
+  if (!useSettingsStore.getState().showExternalAvatars) return
+  for (const p of Object.values(useProfileStore.getState().profiles)) {
+    if (p.nip05 && p.nip05Verified === undefined) {
+      verifyNip05(p.nip05, p.pubkey).then((ok) => {
+        const current = useProfileStore.getState().getProfile(p.pubkey)
+        if (current) useProfileStore.getState().setProfile({ ...current, nip05Verified: ok })
+      })
+    }
+  }
+}
 
 /**
  * Fetcha kind:0 per `pubkey` da tutti i relay e popola il `profileStore`.
@@ -100,7 +118,12 @@ function applyProfileEvent(
       fetchedAt: now
     })
 
-    if (nip05) {
+    // #7: la verifica NIP-05 fa un fetch a un dominio di terzi scelto dal
+    // profilo → IP leak ZERO-CLICK solo aprendo una chat. La avviamo in automatico
+    // SOLO se l'utente ha già scelto di contattare host esterni (stesso gate
+    // privacy di showExternalAvatars, default OFF). Altrimenti la verifica resta
+    // su azione esplicita (es. apertura del profilo).
+    if (nip05 && useSettingsStore.getState().showExternalAvatars) {
       // Verifica in background: la spunta apparirà quando il fetch a
       // .well-known/nostr.json risponde. Mai bloccare il render del profilo.
       verifyNip05(nip05, pubkey).then((ok) => {

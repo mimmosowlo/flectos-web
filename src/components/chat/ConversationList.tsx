@@ -16,13 +16,20 @@ import { formatDistanceToNow } from 'date-fns'
 import { it } from 'date-fns/locale'
 import { Avatar } from '../ui/Avatar'
 import { Icon } from '../ui/Icon'
+import { getCachedDecryptedMediaUrl } from '../../lib/media/mediaCrypto'
+
+// Etichetta leggibile del tipo di media nell'anteprima (invece di "[image]").
+const MEDIA_LABEL_IT: Record<string, string> = { image: 'Immagine', video: 'Video', audio: 'Audio', file: 'Allegato' }
 import type { NostrClient } from '../../lib/nostr/client'
+import type { PendingGroupInvite } from '../../types/nostr'
 
 interface Props {
   onSelect: (pubkey: string) => void
   onSelectGroup?: (groupId: string) => void
   nostrClient: NostrClient | null
   onNewChat?: () => void
+  onAcceptGroupInvite?: (invite: PendingGroupInvite) => void
+  onDeclineGroupInvite?: (invite: PendingGroupInvite) => void
 }
 
 interface CtxMenu {
@@ -31,7 +38,7 @@ interface CtxMenu {
   pubkey: string
 }
 
-export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewChat }: Props) {
+export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewChat, onAcceptGroupInvite, onDeclineGroupInvite }: Props) {
   const { conversations, activeConversation, deleteConversation } = useChatStore()
   const publicKey = useAuthStore((s) => s.publicKey)
   const loginMethod = useAuthStore((s) => s.loginMethod)
@@ -40,10 +47,10 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
   // render con useSyncExternalStore (React #185).
   const blockedByOwner = useBlockStore((s) => s.blocked)
   const blocked = publicKey ? blockedByOwner[publicKey] ?? [] : []
-  const { groups, activeGroup } = useGroupStore()
+  const { groups, activeGroup, pendingGroupInvites } = useGroupStore()
   const { getProfile, isStale } = useProfileStore()
   const { getNickname } = useNicknameStore()
-  const { showConversationPreview } = useSettingsStore()
+  const { showConversationPreview, showExternalAvatars } = useSettingsStore()
   const { collapsed, order, toggleCollapsed, moveSection } = useListLayoutStore()
   const [ctxMenu, setCtxMenu] = useState<CtxMenu | null>(null)
   const [confirmDeleteFor, setConfirmDeleteFor] = useState<string | null>(null)
@@ -67,7 +74,14 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
       fetchAndStoreProfile(nostrClient, conv.contactPubkey, signal)
         .catch(err => console.warn('[ConversationList] fetchProfile errore:', err))
     })
-  }, [conversations, nostrClient]) // eslint-disable-line
+    // Anche i mittenti degli inviti pendenti: sapere CHI invita è il punto
+    // della conferma esplicita.
+    pendingGroupInvites.forEach(inv => {
+      if (!isStale(inv.senderPubkey)) return
+      fetchAndStoreProfile(nostrClient, inv.senderPubkey, signal)
+        .catch(err => console.warn('[ConversationList] fetchProfile errore:', err))
+    })
+  }, [conversations, pendingGroupInvites, nostrClient]) // eslint-disable-line
 
   useEffect(() => {
     if (!ctxMenu) return
@@ -134,7 +148,7 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
       })
     : visibleConversations
 
-  if (visibleConversations.length === 0 && groups.length === 0) {
+  if (visibleConversations.length === 0 && groups.length === 0 && pendingGroupInvites.length === 0) {
     return (
       <div className="flex flex-col items-center justify-center h-full text-center px-6 py-12 gap-4">
         <div className="w-14 h-14 rounded-2xl bg-[#f3eeff] dark:bg-purple-500/10 text-primary dark:text-purple-300 flex items-center justify-center">
@@ -221,6 +235,55 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
       </div>
 
       <ul className="overflow-y-auto overflow-x-hidden overscroll-x-none flex-1 min-h-0">
+        {/* Inviti ai gruppi in attesa di consenso (group_key da mittente non
+            verificabile per gruppo sconosciuto — vedi groupKeyTrust.ts).
+            Sempre in cima: richiedono una decisione esplicita dell'utente. */}
+        {pendingGroupInvites.length > 0 && (
+          <>
+            <li className="flex items-center justify-between px-4 py-1.5 bg-amber-50 dark:bg-amber-950/20 border-b border-amber-100 dark:border-amber-900/40">
+              <span className="text-xs font-semibold text-amber-600 dark:text-amber-400 uppercase tracking-wider">
+                Inviti ai gruppi
+                <span className="ml-1 font-normal text-amber-400 dark:text-amber-600">{pendingGroupInvites.length}</span>
+              </span>
+            </li>
+            {pendingGroupInvites.map(inv => {
+              const profile = getProfile(inv.senderPubkey)
+              const senderName = resolveDisplayName(getNickname(inv.senderPubkey), profile, inv.senderPubkey)
+              const inviteName = inv.groupName ?? inv.groupId.slice(0, 8)
+              return (
+                <li key={`${inv.groupId}:${inv.senderPubkey}`} className="flex items-center gap-3 px-4 py-3 border-b border-gray-50 dark:border-amoled-border">
+                  <div className="w-10 h-10 rounded-full bg-amber-500 flex items-center justify-center shrink-0">
+                    <span className="text-white text-sm font-bold">{inviteName.charAt(0).toUpperCase()}</span>
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm font-medium text-gray-900 dark:text-gray-100 truncate">{inviteName}</p>
+                    <p className="text-xs text-gray-500 dark:text-gray-400 truncate">Invito da {senderName}</p>
+                    {/* TOFU visibile (decisione 28 lug): nei gruppi Tipo A non
+                        esiste un roster centrale — il primo invito È il bootstrap
+                        di fiducia e l'invitante diventa l'admin nella nostra
+                        vista. Lo diciamo esplicitamente invece di farlo in
+                        silenzio, così l'utente sa CHI sta accettando di fidarsi. */}
+                    <p className="text-xs text-amber-600 dark:text-amber-500 mt-0.5 leading-snug">Accettando, <span className="font-medium">{senderName}</span> diventa l'admin di questo gruppo nella tua vista.</p>
+                  </div>
+                  <button
+                    onClick={() => onAcceptGroupInvite?.(inv)}
+                    className="px-2.5 py-1 text-xs bg-green-500 text-white rounded-lg hover:bg-green-600 transition-colors font-medium shrink-0"
+                  >
+                    Accetta
+                  </button>
+                  <button
+                    onClick={() => onDeclineGroupInvite?.(inv)}
+                    className="w-6 h-6 flex items-center justify-center rounded-full text-gray-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors shrink-0"
+                    title="Rifiuta"
+                    aria-label="Rifiuta"
+                  >
+                    <Icon name="close" className="w-3.5 h-3.5" />
+                  </button>
+                </li>
+              )
+            })}
+          </>
+        )}
         {order.map((id) => {
           // --- Sezione Gruppi ---
           if (id === 'groups') {
@@ -242,9 +305,10 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
                       isActive ? 'bg-purple-50 dark:bg-purple-950/30 border-l-2 border-l-purple-600' : ''
                     }`}
                   >
-                    {/* Avatar gruppo: foto o prima lettera */}
-                    {group.picture ? (
-                      <img src={group.picture} alt={group.name} className="w-10 h-10 rounded-full object-cover shrink-0" />
+                    {/* Avatar gruppo: foto o prima lettera. #8: la foto remota è
+                        caricata solo col gate privacy (evita IP leak/tracking pixel). */}
+                    {group.picture && showExternalAvatars ? (
+                      <img src={group.picture} alt={group.name} referrerPolicy="no-referrer" className="w-10 h-10 rounded-full object-cover shrink-0" />
                     ) : (
                       <div className="w-10 h-10 rounded-full bg-purple-600 flex items-center justify-center shrink-0">
                         <span className="text-white text-sm font-bold">{group.name.charAt(0).toUpperCase()}</span>
@@ -301,9 +365,13 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
           const isActive = activeConversation === conv.contactPubkey
           const hasUnread = conv.unreadCount > 0
           const lastText = showConversationPreview ? (conv.lastMessage?.content ?? '') : ''
-          const lastMediaLabel = showConversationPreview && !conv.lastMessage?.content && conv.lastMessage?.mediaType
-            ? `[${conv.lastMessage.mediaType}]`
-            : ''
+          const lastMedia = showConversationPreview && !conv.lastMessage?.content ? conv.lastMessage?.mediaType : undefined
+          const lastMediaLabel = lastMedia ? (MEDIA_LABEL_IT[lastMedia] ?? `[${lastMedia}]`) : ''
+          // Thumbnail SOLO per immagini GIÀ decifrate (cache-only: nessun fetch/
+          // decrypt in sidebar → nessun IP leak). Cache miss → resta l'etichetta.
+          const lastThumb = lastMedia === 'image' && conv.lastMessage?.mediaUrl
+            ? getCachedDecryptedMediaUrl(conv.lastMessage.mediaUrl)
+            : null
           const lastTime = conv.lastMessage
             ? formatDistanceToNow(conv.lastMessage.createdAt * 1000, { addSuffix: true, locale: it })
             : ''
@@ -336,11 +404,16 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
                     </span>
                   </div>
                   <div className="flex items-center justify-between gap-2 mt-0.5">
-                    <p className={`text-xs truncate ${hasUnread ? 'text-gray-800 dark:text-gray-200 font-medium' : 'text-gray-500 dark:text-gray-400'}`}>
-                      {showConversationPreview
-                        ? (lastText || lastMediaLabel || (conv.lastMessage ? '…' : ''))
-                        : (conv.lastMessage ? '•••' : '')}
-                    </p>
+                    <span className="flex items-center gap-1.5 min-w-0 flex-1">
+                      {lastThumb && (
+                        <img src={lastThumb} alt="" referrerPolicy="no-referrer" className="w-4 h-4 rounded object-cover shrink-0" />
+                      )}
+                      <span className={`text-xs truncate ${hasUnread ? 'text-gray-800 dark:text-gray-200 font-medium' : 'text-gray-500 dark:text-gray-400'}`}>
+                        {showConversationPreview
+                          ? (lastText || (lastThumb ? '' : lastMediaLabel) || (conv.lastMessage ? '…' : ''))
+                          : (conv.lastMessage ? '•••' : '')}
+                      </span>
+                    </span>
                     {hasUnread && (
                       <span className="relative shrink-0 inline-flex items-center justify-center">
                         <span className="animate-ping absolute w-full h-full rounded-full bg-purple-400 opacity-40" />
