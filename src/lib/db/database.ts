@@ -678,3 +678,40 @@ export async function deletePendingGroupInvite(groupId: string, senderPubkey: st
 export async function deletePendingGroupInvitesForGroup(groupId: string): Promise<void> {
   await db.pendingGroupInvites.where('groupId').equals(groupId).delete()
 }
+
+// DIAGNOSTICO TEMPORANEO (bug ricerca). Da rimuovere dopo la diagnosi.
+// Console: await __searchDiag('parola')
+export async function __searchDiag(query: string): Promise<Record<string, unknown>> {
+  const q = String(query || '').toLowerCase().trim()
+  const all = await db.messages.toArray()
+  const key = getDbKey()
+  let enc = 0, plain = 0, decOk = 0, decFail = 0, matchDec = 0, matchRaw = 0, badCreatedAt = 0
+  const failSamples: unknown[] = []
+  for (const m of all) {
+    const c = String(m.content)
+    if (c.startsWith(ENC_PREFIX)) enc++; else plain++
+    if (!Number.isFinite(m.createdAt)) badCreatedAt++
+    if (q && c.toLowerCase().includes(q)) matchRaw++
+    if (key) {
+      const d = await _tryDecryptMessage(m, key)
+      if (d) { decOk++; if (q && String(d.content).toLowerCase().includes(q)) matchDec++ }
+      else {
+        decFail++
+        if (failSamples.length < 5) failSamples.push({
+          id: String(m.id).slice(0, 8), conv: String(m.conversationId).slice(0, 12),
+          isOwn: m.isOwn, createdAt: m.createdAt, encPrefixed: c.startsWith(ENC_PREFIX),
+        })
+      }
+    }
+  }
+  const info = {
+    dbName: db.name, total: all.length, enc, plain, keyPresent: !!key,
+    decOk, decFail, badCreatedAt, matchDecrypted: matchDec, matchRawCiphertext: matchRaw, failSamples,
+  }
+  // eslint-disable-next-line no-console
+  console.log('[flectos search diag]\n' + JSON.stringify(info, null, 2))
+  return info
+}
+if (typeof window !== 'undefined') {
+  ;(window as unknown as { __searchDiag?: unknown }).__searchDiag = __searchDiag
+}
