@@ -13,7 +13,21 @@ const NIP11 = {
   description: 'Relay personale con retention (inbox NIP-17). Indirizzato per-pubkey: /<pubkey>.',
   software: 'flectos-inbox',
   version: '0.1.0',
-  supported_nips: [1, 42],
+  // 1 (protocollo), 17 (DM privati), 42 (AUTH: solo il titolare legge),
+  // 59 (gift wrap: accetta kind:1059 #p==titolare da chiunque). Annunciare 17/59
+  // fa sì che i client DM (Yakihonne, ecc.) riconoscano l'host come DM relay valido
+  // quando compare nel kind:10050. NON annunciamo 40: la scadenza è la nostra
+  // retention SLA, non il tag `expiration` del client.
+  supported_nips: [1, 17, 42, 59],
+  // NIP-11 limitation. NB: NIENTE auth_required — le SCRITTURE sono aperte (chiunque
+  // deposita un gift wrap per il titolare senza autenticarsi); è solo la LETTURA a
+  // richiedere AUTH (gestita col CLOSED 'auth-required'). Annunciare auth_required
+  // farebbe rifiutare l'invio dei DM ai mittenti. restricted_writes segnala che non
+  // ogni evento è accettato (solo titolare o gift wrap a lui).
+  limitation: {
+    restricted_writes: true,
+    max_message_length: 128 * 1024,
+  },
 }
 
 export default {
