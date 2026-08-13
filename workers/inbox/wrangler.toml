@@ -2,6 +2,13 @@ name = "flectos-inbox"
 main = "src/index.ts"
 compatibility_date = "2025-06-01"
 
+# Push event-driven (#22): quando l'inbox memorizza un gift wrap nuovo, avvisa il
+# gateway Pages che manda il Web Push. L'URL non è segreto; il secret condiviso va
+# impostato a parte:  npx wrangler secret put PUSH_NOTIFY_SECRET
+# Se il secret non è impostato, triggerPush è no-op (push disattivato, nessun errore).
+[vars]
+PUSH_NOTIFY_URL = "https://flectos.com/api/push/notify"
+
 # Un Durable Object per-pubkey (storage SQLite nel DO).
 [[durable_objects.bindings]]
 name = "INBOX"
