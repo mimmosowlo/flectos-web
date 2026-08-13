@@ -9,7 +9,7 @@ import { useProfileStore } from '../../store/profileStore'
 import { useNicknameStore } from '../../store/nicknameStore'
 import { useSettingsStore } from '../../store/settingsStore'
 import { useListLayoutStore, type SectionId } from '../../store/listLayoutStore'
-import { deleteMessagesByConversation } from '../../lib/db/database'
+import { deleteMessagesByConversation, searchMessages } from '../../lib/db/database'
 import { fetchAndStoreProfile } from '../../lib/nostr/profile'
 import { nip19 } from 'nostr-tools'
 import { formatDistanceToNow } from 'date-fns'
@@ -21,7 +21,29 @@ import { getCachedDecryptedMediaUrl } from '../../lib/media/mediaCrypto'
 // Etichetta leggibile del tipo di media nell'anteprima (invece di "[image]").
 const MEDIA_LABEL_IT: Record<string, string> = { image: 'Immagine', video: 'Video', audio: 'Audio', file: 'Allegato' }
 import type { NostrClient } from '../../lib/nostr/client'
-import type { PendingGroupInvite } from '../../types/nostr'
+import type { PendingGroupInvite, DecryptedMessage } from '../../types/nostr'
+
+// conversationId dei gruppi = UUID; dei DM = pubkey hex (64). Distingue i due tipi
+// nei risultati della ricerca per contenuto (sezione "Nei messaggi").
+const HIT_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+
+// Snippet compatto attorno al match, con la parte trovata evidenziata.
+function highlightSnippet(text: string, query: string) {
+  const q = query.trim()
+  const idx = q ? text.toLowerCase().indexOf(q.toLowerCase()) : -1
+  if (idx < 0) return text
+  const start = Math.max(0, idx - 20)
+  const pre = (start > 0 ? '…' : '') + text.slice(start, idx)
+  const match = text.slice(idx, idx + q.length)
+  const post = text.slice(idx + q.length)
+  return (
+    <>
+      {pre}
+      <mark className="bg-yellow-200 text-yellow-900 dark:bg-yellow-300 dark:text-yellow-950 rounded px-0.5">{match}</mark>
+      {post}
+    </>
+  )
+}
 
 interface Props {
   onSelect: (pubkey: string) => void
@@ -55,6 +77,11 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
   const [ctxMenu, setCtxMenu] = useState<CtxMenu | null>(null)
   const [confirmDeleteFor, setConfirmDeleteFor] = useState<string | null>(null)
   const [search, setSearch] = useState('')
+  // Ricerca UNIFICATA: oltre a filtrare le conversazioni per nome/npub (sincrono,
+  // sotto), cerchiamo anche nel CONTENUTO dei messaggi via searchMessages (async,
+  // decifra at-rest). Debounce per non decifrare l'intero DB a ogni tasto.
+  const [msgHits, setMsgHits] = useState<DecryptedMessage[]>([])
+  const msgSearchRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const menuRef = useRef<HTMLDivElement>(null)
   // mountedRef: signal che si cancella solo all'unmount del componente, non ad ogni
   // cambio di `conversations`. Il pattern precedente (signal.cancelled = true nel
@@ -65,6 +92,21 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
     mountedRef.current = true
     return () => { mountedRef.current = false }
   }, [])
+
+  // Ricerca per contenuto messaggi, debounced. Aggiorna msgHits; si annulla se la
+  // query cambia prima che la searchMessages precedente risolva (evita risultati stale).
+  useEffect(() => {
+    const term = search.trim()
+    if (!term) { setMsgHits([]); return }
+    if (msgSearchRef.current) clearTimeout(msgSearchRef.current)
+    let cancelled = false
+    msgSearchRef.current = setTimeout(() => {
+      searchMessages(term)
+        .then(hits => { if (!cancelled) setMsgHits(hits) })
+        .catch(() => { if (!cancelled) setMsgHits([]) })
+    }, 250)
+    return () => { cancelled = true; if (msgSearchRef.current) clearTimeout(msgSearchRef.current) }
+  }, [search])
 
   useEffect(() => {
     if (!nostrClient) return
@@ -148,6 +190,23 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
       })
     : visibleConversations
 
+  // Risultati della ricerca per contenuto, raggruppati per conversazione. Escludiamo
+  // i DM bloccati e i gruppi non più presenti nella lista (es. abbandonati) — coerente
+  // con ciò che l'utente può aprire dalla lista.
+  const hitGroups = (() => {
+    if (!q || msgHits.length === 0) return [] as { key: string; isGroup: boolean; msgs: DecryptedMessage[] }[]
+    const map = new Map<string, DecryptedMessage[]>()
+    for (const m of msgHits) {
+      const key = m.conversationId
+      if (!map.has(key)) map.set(key, [])
+      map.get(key)!.push(m)
+    }
+    return Array.from(map.entries())
+      .map(([key, msgs]) => ({ key, isGroup: HIT_UUID_RE.test(key), msgs }))
+      .filter(({ key, isGroup }) => isGroup ? groups.some(g => g.groupId === key) : !blocked.includes(key))
+  })()
+  const hitCount = hitGroups.reduce((n, h) => n + h.msgs.length, 0)
+
   if (visibleConversations.length === 0 && groups.length === 0 && pendingGroupInvites.length === 0) {
     return (
       <div className="flex flex-col items-center justify-center h-full text-center px-6 py-12 gap-4">
@@ -217,7 +276,7 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
           </span>
           <input
             type="text"
-            placeholder="Cerca conversazione…"
+            placeholder="Cerca chat e messaggi…"
             value={search}
             onChange={e => setSearch(e.target.value)}
             className="w-full pl-9 pr-3 py-2 rounded-xl text-xs bg-[#f3eeff] dark:bg-amoled-elevated border-0 text-gray-800 dark:text-gray-200 placeholder:text-gray-400 dark:placeholder:text-gray-600 focus:outline-none focus:ring-2 focus:ring-primary/50"
@@ -353,9 +412,9 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
           return (
             <Fragment key="private">
               {sectionHeader('private', 'Chat private', visibleConversations.length)}
-              {!collapsed.private && filtered.length === 0 && (
+              {!collapsed.private && filtered.length === 0 && !(q && hitGroups.length > 0) && (
                 <li className="px-4 py-8 text-center text-xs text-gray-400 dark:text-gray-600">
-                  Nessuna conversazione trovata per "{search}"
+                  Nessuna chat o messaggio per "{search}"
                 </li>
               )}
               {!collapsed.private && filtered.map((conv) => {
@@ -442,6 +501,61 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
             </Fragment>
           )
         })}
+
+        {/* Nei messaggi: ricerca per CONTENUTO (unificata con il filtro nomi sopra).
+            Include DM e gruppi il cui testo contiene la query. */}
+        {q && hitGroups.length > 0 && (
+          <>
+            <li className="flex items-center px-4 py-1.5 bg-gray-50 dark:bg-amoled-muted/40 border-b border-gray-100 dark:border-amoled-border">
+              <span className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">
+                Nei messaggi
+                <span className="ml-1 font-normal text-gray-400 dark:text-gray-600">{hitCount}</span>
+              </span>
+            </li>
+            {hitGroups.map(({ key, isGroup, msgs }) => {
+              const first = msgs[0]
+              const dmProfile = isGroup ? undefined : getProfile(key)
+              const g = isGroup ? groups.find(gr => gr.groupId === key) : undefined
+              const name = isGroup
+                ? (g?.name ?? key.slice(0, 8) + '…')
+                : resolveDisplayName(getNickname(key), dmProfile, key)
+              return (
+                <li key={`hit:${key}`}>
+                  <button
+                    onClick={() => isGroup ? onSelectGroup?.(key) : onSelect(key)}
+                    className="w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-gray-50 dark:hover:bg-amoled-elevated transition-colors border-b border-gray-50 dark:border-amoled-border"
+                  >
+                    {isGroup ? (
+                      g?.picture && showExternalAvatars ? (
+                        <img src={g.picture} alt={name} referrerPolicy="no-referrer" className="w-10 h-10 rounded-full object-cover shrink-0" />
+                      ) : (
+                        <div className="w-10 h-10 rounded-full bg-purple-600 flex items-center justify-center shrink-0">
+                          <span className="text-white text-sm font-bold">{name.charAt(0).toUpperCase()}</span>
+                        </div>
+                      )
+                    ) : (
+                      <Avatar pubkey={key} picture={dmProfile?.picture} name={dmProfile?.display_name ?? dmProfile?.name} size="md" />
+                    )}
+                    <div className="flex-1 min-w-0">
+                      <div className="flex justify-between items-baseline">
+                        <span className="text-sm font-medium text-gray-900 dark:text-gray-100 truncate">
+                          {name}
+                          {isGroup && <span className="ml-1 text-xs text-purple-500 dark:text-purple-400 font-normal">gruppo</span>}
+                        </span>
+                        <span className="text-xs text-gray-400 dark:text-gray-600 shrink-0 ml-2 bg-gray-100 dark:bg-amoled-muted rounded-full px-2 py-0.5">
+                          {msgs.length}
+                        </span>
+                      </div>
+                      <p className="text-xs text-gray-500 dark:text-gray-400 truncate mt-0.5">
+                        {highlightSnippet(first.content, search)}
+                      </p>
+                    </div>
+                  </button>
+                </li>
+              )
+            })}
+          </>
+        )}
       </ul>
 
       {/* Context menu tasto destro con conferma inline */}
