@@ -135,6 +135,10 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
     const touch = e.touches[0]
     longPressTimer.current = setTimeout(() => {
       longPressTimer.current = null
+      // Se l'utente sta selezionando testo (press+drag), lascia fare la selezione
+      // nativa invece di aprire il menu opzioni sopra di essa.
+      const sel = window.getSelection()
+      if (sel && !sel.isCollapsed && sel.toString().length > 0) return
       openMenu(touch.clientX, touch.clientY)
     }, 500)
   }
@@ -447,7 +451,10 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
             ) : parseGeoUri(content) ? (
               <LocationCard content={content} isOwn={isOwn} />
             ) : (
-              <div className={`text-sm leading-relaxed break-words bubble-md ${isOwn ? 'bubble-md-sent' : 'bubble-md-received'}`}>
+              // select-text sovrascrive il select-none del bubble: il TESTO è
+              // selezionabile (copiare una parola o parte del messaggio) mentre
+              // media/controlli restano non selezionabili.
+              <div className={`text-sm leading-relaxed break-words bubble-md select-text cursor-text ${isOwn ? 'bubble-md-sent' : 'bubble-md-received'}`}>
                 <Suspense fallback={<p className="whitespace-pre-wrap">{content}</p>}>
                   <MarkdownMessage content={content} components={markdownComponents} />
                 </Suspense>
