@@ -6,8 +6,17 @@ compatibility_date = "2025-06-01"
 # gateway Pages che manda il Web Push. L'URL non è segreto; il secret condiviso va
 # impostato a parte:  npx wrangler secret put PUSH_NOTIFY_SECRET
 # Se il secret non è impostato, triggerPush è no-op (push disattivato, nessun errore).
+# PUSH_TICK_URL: endpoint chiamato dal Cron Trigger qui sotto per il push tick dei
+# non-inbox (scan relay + web push). Stesso secret PUSH_NOTIFY_SECRET.
 [vars]
 PUSH_NOTIFY_URL = "https://flectos.com/api/push/notify"
+PUSH_TICK_URL = "https://flectos.com/api/push/tick"
+
+# Cron Trigger: push tick per i non-inbox ogni 5 minuti (bassa latenza notifiche).
+# La manutenzione NIP-05/entitlement resta ORARIA sul GitHub Action (/api/nip05/cron),
+# separata da questo: qui gira SOLO runPushTick.
+[triggers]
+crons = ["*/5 * * * *"]
 
 # Un Durable Object per-pubkey (storage SQLite nel DO).
 [[durable_objects.bindings]]

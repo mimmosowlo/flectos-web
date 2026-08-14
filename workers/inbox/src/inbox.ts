@@ -17,6 +17,10 @@ export interface Env {
   // assenti, nessun trigger (il push per questo utente resterebbe via cron-poll).
   PUSH_NOTIFY_URL?: string    // es. https://flectos.com/api/push/notify
   PUSH_NOTIFY_SECRET?: string
+  // Push tick periodico (#22): il Cron Trigger del worker chiama questo endpoint
+  // Pages che esegue SOLO runPushTick (scan relay + web push) per i non-inbox.
+  // Auth col medesimo PUSH_NOTIFY_SECRET. Se assente, lo scheduled è no-op.
+  PUSH_TICK_URL?: string      // es. https://flectos.com/api/push/tick
 }
 
 const MAX_LIMIT = 2000

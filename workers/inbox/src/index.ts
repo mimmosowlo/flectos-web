@@ -52,4 +52,19 @@ export default {
     const stub = env.INBOX.get(env.INBOX.idFromName(pubkey))
     return stub.fetch(request)
   },
+
+  // Cron Trigger (#22): a intervallo fisso innesca il push tick sulle Pages, così le
+  // notifiche degli account SENZA inbox (che ricevono via cron, non event-driven)
+  // arrivano con bassa latenza. Solo una fetch autenticata: la logica (scan relay +
+  // web push) vive in /api/push/tick. No-op se URL o secret non configurati.
+  async scheduled(_event: ScheduledEvent, env: Env, ctx: ExecutionContext): Promise<void> {
+    const url = env.PUSH_TICK_URL
+    const secret = env.PUSH_NOTIFY_SECRET
+    if (!url || !secret) return
+    ctx.waitUntil(
+      fetch(url, { method: 'POST', headers: { Authorization: `Bearer ${secret}` } })
+        .then(() => undefined)
+        .catch(() => undefined),
+    )
+  },
 }
