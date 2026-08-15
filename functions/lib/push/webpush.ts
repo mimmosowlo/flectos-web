@@ -79,6 +79,22 @@ export async function sendEmptyWebPush(
     headers: {
       Authorization: `vapid t=${jwt}, k=${vapid.publicKey}`,
       TTL: String(ttlSec),
+      // RFC 8030 §5.3: senza questo header l'urgency vale `normal`, e con urgency
+      // normal FCM NON sveglia un device Android in Doze: accoda il push e lo
+      // consegna solo quando il device esce da Doze o l'utente apre la PWA. Col TTL
+      // di 24h il messaggio non viene scartato, quindi il sintomo è "la notifica
+      // arriva solo quando apro l'app" — verificato dal vivo su Chrome Android.
+      // `high` è la classe delle notifiche time-sensitive, che è ciò che è un DM.
+      Urgency: 'high',
+      // RFC 8030 §5.4: i push non ancora consegnati con lo stesso Topic si
+      // sostituiscono a vicenda, per subscription. Il nostro push è vuoto e
+      // sempre identico ("sveglia, controlla l'inbox"), e il Service Worker li
+      // collassa già in una sola notifica (tag 'flectos-push' in sw.ts): senza
+      // Topic, un device offline accumulerebbe N push per N gift wrap e ne
+      // riceverebbe N al risveglio, tutti per mostrare la stessa notifica.
+      // Da RIMUOVERE se un giorno il push porterà un payload: a quel punto i
+      // singoli push tornerebbero distinguibili e il collapse perderebbe dati.
+      Topic: 'flectos-wake',
       'Content-Length': '0',
     },
   })

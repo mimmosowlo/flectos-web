@@ -1,8 +1,8 @@
 // Il JWT VAPID autorizza l'invio push: se la firma o i claim sono sbagliati, il
 // push service rifiuta (401) e nessuna notifica parte. Genera una vera coppia
 // P-256, firma, e VERIFICA firma + claim con Web Crypto.
-import { describe, it, expect } from 'vitest'
-import { signVapidJwt, type VapidConfig } from '../webpush'
+import { describe, it, expect, vi, afterEach } from 'vitest'
+import { signVapidJwt, sendEmptyWebPush, type VapidConfig } from '../webpush'
 
 function b64urlToBytes(s: string): Uint8Array {
   const b64 = s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)
@@ -74,5 +74,66 @@ describe('signVapidJwt', () => {
     const wrongKey = await crypto.subtle.importKey('raw', b.pub, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify'])
     const valid = await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, wrongKey, b64urlToBytes(sig), new TextEncoder().encode(`${h}.${p}`))
     expect(valid).toBe(false)
+  })
+})
+
+// Gli header dell'invio non erano coperti da test, ed è così che `Urgency` è
+// rimasto fuori: il push partiva, FCM rispondeva 201, ma su Android in Doze la
+// notifica restava in coda fino all'apertura della PWA. Difetto invisibile sia
+// nei test sia nei log lato server — solo il device lo mostrava.
+describe('sendEmptyWebPush', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  async function captureRequest(status = 201): Promise<{ url: string; init: RequestInit }> {
+    const { vapid } = await genVapid()
+    let captured: { url: string; init: RequestInit } | null = null
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+      captured = { url, init }
+      return new Response(null, { status })
+    })
+    await sendEmptyWebPush(ENDPOINT, vapid, NOW)
+    if (!captured) throw new Error('fetch non chiamata')
+    return captured
+  }
+
+  it('manda Urgency: high — senza, FCM non sveglia Android in Doze', async () => {
+    const { init } = await captureRequest()
+    expect((init.headers as Record<string, string>).Urgency).toBe('high')
+  })
+
+  it('manda un Topic valido per RFC 8030 (<=32 char, alfabeto base64url)', async () => {
+    const { init } = await captureRequest()
+    const topic = (init.headers as Record<string, string>).Topic
+    expect(topic).toBe('flectos-wake')
+    expect(topic.length).toBeLessThanOrEqual(32)
+    expect(topic).toMatch(/^[A-Za-z0-9_-]+$/)
+  })
+
+  it('manda TTL e VAPID, e nessun payload', async () => {
+    const { url, init } = await captureRequest()
+    const headers = init.headers as Record<string, string>
+    expect(url).toBe(ENDPOINT)
+    expect(init.method).toBe('POST')
+    expect(headers.TTL).toBe(String(24 * 60 * 60))
+    expect(headers.Authorization).toMatch(/^vapid t=[\w-]+\.[\w-]+\.[\w-]+, k=[\w-]+$/)
+    expect(init.body).toBeUndefined()
+  })
+
+  it('404 e 410 marcano la subscription come gone (il chiamante la elimina)', async () => {
+    const { vapid } = await genVapid()
+    for (const status of [404, 410]) {
+      vi.stubGlobal('fetch', async () => new Response(null, { status }))
+      const r = await sendEmptyWebPush(ENDPOINT, vapid, NOW)
+      expect(r.gone).toBe(true)
+      expect(r.ok).toBe(false)
+    }
+  })
+
+  it('un 429 NON è gone: la subscription va conservata e ritentata', async () => {
+    const { vapid } = await genVapid()
+    vi.stubGlobal('fetch', async () => new Response(null, { status: 429 }))
+    const r = await sendEmptyWebPush(ENDPOINT, vapid, NOW)
+    expect(r.gone).toBe(false)
+    expect(r.ok).toBe(false)
   })
 })
