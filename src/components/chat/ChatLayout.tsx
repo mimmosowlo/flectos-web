@@ -54,7 +54,7 @@ import { InstallBanner } from '../ui/InstallBanner'
 import { NotificationBanner } from '../ui/NotificationBanner'
 import { useNotifications } from '../../hooks/useNotifications'
 import { useProfileStore } from '../../store/profileStore'
-import { verifyPendingNip05 } from '../../lib/nostr/profile'
+import { verifyPendingNip05, fetchAndStoreProfile } from '../../lib/nostr/profile'
 import { useNicknameStore } from '../../store/nicknameStore'
 import { resolveDisplayName } from '../../lib/displayName'
 import { Avatar } from '../ui/Avatar'
@@ -1036,6 +1036,16 @@ export function ChatLayout() {
     monitorRef.current = monitor
 
     console.debug('[ChatLayout] apertura subscription per', publicKey.slice(0, 8))
+
+    // Profilo PROPRIO (kind:0): ConversationList scarica solo i profili dei
+    // contatti, il proprio non lo caricava nessuno → resolveDisplayName ricadeva
+    // sulla npub abbreviata e l'header mostrava la chiave invece del nome.
+    // isStale evita il refetch quando è già in cache.
+    if (useProfileStore.getState().isStale(publicKey)) {
+      fetchAndStoreProfile(client, publicKey).catch((e) =>
+        console.debug('[ChatLayout] fetch profilo proprio fallito:', e)
+      )
+    }
 
     // Sync opt-in della block list: adotta la mute list remota cifrata (NIP-51)
     // come sorgente di verità. No-op se il sync è disabilitato. Fire-and-forget.
