@@ -110,15 +110,56 @@ export function clearPasskey(pubkey: string): void {
 }
 
 // Deriva la chiave AES-GCM dal segreto PRF (HKDF-SHA256 per separazione di dominio).
-async function deriveAesKey(prfOutput: ArrayBuffer): Promise<CryptoKey> {
+async function deriveAesKey(prfOutput: ArrayBuffer, info: BufferSource = HKDF_INFO): Promise<CryptoKey> {
   const ikm = await crypto.subtle.importKey('raw', prfOutput, 'HKDF', false, ['deriveKey'])
   return crypto.subtle.deriveKey(
-    { name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(0), info: HKDF_INFO },
+    { name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(0), info },
     ikm,
     { name: 'AES-GCM', length: 256 },
     false,
     ['encrypt', 'decrypt']
   )
+}
+
+// --- segreti generici protetti dalla passkey (#5) ---
+// Stesso PRF, ma HKDF `info` DIVERSA da quella che protegge la nsec: la chiave che
+// cifra la sessione NIP-46 non è la stessa che cifra la chiave privata. Domini
+// separati → compromettere un uso non espone l'altro.
+const HKDF_INFO_SECRET = new TextEncoder().encode('flectos-passkey-secret-v1')
+
+/** Blob cifrato con la passkey: base64 di IV(12) || ciphertext. */
+export interface PasskeySealed {
+  credentialId: string
+  iv: string
+  ct: string
+}
+
+/**
+ * Cifra un segreto arbitrario (stringa) richiedendo il biometrico. Il testo in
+ * chiaro non tocca mai il disco: il chiamante persiste solo il PasskeySealed.
+ * Lancia se il device non espone il PRF (il chiamante deve avere un fallback).
+ */
+export async function sealWithPasskey(plaintext: string, pubkey?: string): Promise<PasskeySealed> {
+  if (!isPasskeySupported()) throw new Error(PRF_UNSUPPORTED)
+  const allow = pubkey
+    ? listPasskeys().filter((p) => p.pubkey === pubkey).map((p) => b64ToBytes(p.credentialId))
+    : listPasskeys().map((p) => b64ToBytes(p.credentialId))
+  const got = await getPrf(allow)
+  if (!got) throw new Error(PRF_UNSUPPORTED)
+  const aesKey = await deriveAesKey(got.prf, HKDF_INFO_SECRET)
+  const iv = randomBytes(12)
+  const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, aesKey, new TextEncoder().encode(plaintext))
+  return { credentialId: got.credId, iv: abToB64(iv), ct: abToB64(ct) }
+}
+
+/** Inverso di sealWithPasskey: richiede il biometrico, ritorna il testo in chiaro. */
+export async function openWithPasskey(sealed: PasskeySealed): Promise<string> {
+  if (!isPasskeySupported()) throw new Error(PRF_UNSUPPORTED)
+  const got = await getPrf([b64ToBytes(sealed.credentialId)])
+  if (!got) throw new Error(PRF_UNSUPPORTED)
+  const aesKey = await deriveAesKey(got.prf, HKDF_INFO_SECRET)
+  const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64ToBytes(sealed.iv) }, aesKey, b64ToBytes(sealed.ct))
+  return new TextDecoder().decode(plain)
 }
 
 // Estrae il segreto PRF da un risultato WebAuthn (i tipi DOM non includono prf → cast).

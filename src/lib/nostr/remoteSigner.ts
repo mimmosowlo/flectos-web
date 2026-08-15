@@ -23,6 +23,7 @@ import { bytesToHex, hexToBytes } from '@noble/hashes/utils'
 import type { Event, EventTemplate } from 'nostr-tools'
 import type { LoginMethod } from '../../store/authStore'
 import { useDebugStore } from '../../store/debugStore'
+import { sealWithPasskey, openWithPasskey, type PasskeySealed } from '../auth/passkey'
 
 // Interfaccia signer comune a NIP-07 (window.nostr) e NIP-46 (bunker remoto).
 export interface NostrSigner {
@@ -152,13 +153,12 @@ async function tryWarm(bunker: BunkerSigner, attempts: number): Promise<boolean>
 // Distrugge il vecchio pool zombie (BunkerSigner.close chiude solo la sub, non il pool).
 // Chiamata SOLO dentro ensureHealthy → mai concorrente con sé stessa.
 async function rebuildActiveBunker(): Promise<boolean> {
-  const raw = localStorage.getItem(STORAGE_KEY)
-  if (!raw) return false
+  // SOLO dalla memoria: questa gira dentro il recovery automatico, non deve mai
+  // far comparire un prompt biometrico a metà di un invio.
+  const session = sessionCache
+  if (!session) return false
   try {
-    const { clientSecretKey, bp } = JSON.parse(raw) as {
-      clientSecretKey: string
-      bp: BunkerPointer
-    }
+    const { clientSecretKey, bp } = session
     const sk = hexToBytes(clientSecretKey)
     const old = activeBunker
     const bunker = BunkerSigner.fromBunker(sk, bp, { onauth: openAuthUrl, pool: makeBunkerPool(sk) })
@@ -225,11 +225,55 @@ function openAuthUrl(url: string): void {
   window.open(url, '_blank', 'noopener,noreferrer')
 }
 
-function persist(clientSecretKey: Uint8Array, bp: BunkerPointer): void {
-  localStorage.setItem(
-    STORAGE_KEY,
-    JSON.stringify({ clientSecretKey: bytesToHex(clientSecretKey), bp })
-  )
+// #5 — la sessione NIP-46 (clientSecretKey effimera + BunkerPointer) NON va su
+// disco in chiaro: chi la legge (XSS, accesso al profilo browser) può far firmare
+// eventi a tuo nome finché il grant è valido. Non possiamo cifrarla con la DB key
+// at-rest perché per i login NIP-46 quella è in escrow presso il signer stesso →
+// dipendenza circolare. Base indipendente: il PRF della passkey.
+// Strategia: la sessione vive SEMPRE in memoria; su disco solo la versione
+// sigillata dalla passkey. Senza PRF non si persiste affatto (memoria sola,
+// riconnessione al bunker dopo un reload) — mai plaintext.
+interface Nip46Session {
+  clientSecretKey: string
+  bp: BunkerPointer
+}
+let sessionCache: Nip46Session | null = null
+
+async function persist(clientSecretKey: Uint8Array, bp: BunkerPointer): Promise<void> {
+  sessionCache = { clientSecretKey: bytesToHex(clientSecretKey), bp }
+  try {
+    const sealed = await sealWithPasskey(JSON.stringify(sessionCache))
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ v: 2, ...sealed }))
+  } catch {
+    // Niente passkey/PRF (o biometrico rifiutato): nessuna persistenza su disco.
+    localStorage.removeItem(STORAGE_KEY)
+  }
+}
+
+/**
+ * Sessione corrente: memoria se già caricata, altrimenti dal disco. Il blob v2 è
+ * sigillato dalla passkey → richiede il biometrico. Un blob LEGACY in chiaro viene
+ * caricato in memoria e subito RIMOSSO dal disco (elimina l'esposizione); tornerà
+ * persistito, sigillato, al prossimo persist().
+ */
+async function loadSession(): Promise<Nip46Session | null> {
+  if (sessionCache) return sessionCache
+  const raw = localStorage.getItem(STORAGE_KEY)
+  if (!raw) return null
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown>
+    if (parsed.v === 2) {
+      const json = await openWithPasskey(parsed as unknown as PasskeySealed)
+      sessionCache = JSON.parse(json) as Nip46Session
+      return sessionCache
+    }
+    sessionCache = { clientSecretKey: parsed.clientSecretKey as string, bp: parsed.bp as BunkerPointer }
+    localStorage.removeItem(STORAGE_KEY)
+    console.debug('[NIP-46] sessione legacy in chiaro migrata in memoria e rimossa dal disco')
+    return sessionCache
+  } catch {
+    return null
+  }
 }
 
 // Signer NIP-46 condiviso (un'unica istanza per invio E ricezione). Ogni operazione legge
@@ -286,16 +330,14 @@ export function startNostrConnect(): { uri: string; connected: Promise<string> }
 }
 
 // Ricostruisce il bunker dalla sessione persistita (chiamata al reload).
-export function restoreBunkerSession(): boolean {
-  const raw = localStorage.getItem(STORAGE_KEY)
-  if (!raw) return false
+// Async: un blob sigillato richiede il biometrico per essere aperto. Senza sessione
+// (o con biometrico rifiutato) l'utente rifà il login col bunker.
+export async function restoreBunkerSession(): Promise<boolean> {
   try {
-    const { clientSecretKey, bp } = JSON.parse(raw) as {
-      clientSecretKey: string
-      bp: BunkerPointer
-    }
-    const sk = hexToBytes(clientSecretKey)
-    activeBunker = BunkerSigner.fromBunker(sk, bp, { onauth: openAuthUrl, pool: makeBunkerPool(sk) })
+    const session = await loadSession()
+    if (!session) return false
+    const sk = hexToBytes(session.clientSecretKey)
+    activeBunker = BunkerSigner.fromBunker(sk, session.bp, { onauth: openAuthUrl, pool: makeBunkerPool(sk) })
     return true
   } catch {
     localStorage.removeItem(STORAGE_KEY)
@@ -306,6 +348,7 @@ export function restoreBunkerSession(): boolean {
 export function disconnectBunker(): void {
   activeBunker?.close().catch(() => {})
   activeBunker = null
+  sessionCache = null // il segreto non deve sopravvivere in memoria al logout
   localStorage.removeItem(STORAGE_KEY)
 }
 
