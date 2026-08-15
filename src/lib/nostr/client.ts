@@ -520,14 +520,20 @@ export class NostrClient {
   }
 
   async publishDmRelayList(retries = 3): Promise<void> {
-    const tags = [...new Set([...this.relays, ...useSettingsStore.getState().dmRelayExtras])].map(url => ['relay', url])
-    const event = await getCryptoWorker().signEvent(
-      { kind: 10050, content: '', created_at: Math.floor(Date.now() / 1000), tags }
-    )
     const targets = this._allRelays()
     for (let attempt = 0; attempt < retries; attempt++) {
       try {
         if (attempt === 0) await new Promise(r => setTimeout(r, 2000))
+        // Tag ed evento costruiti DOPO l'attesa, non prima: `dmRelayExtras` viene
+        // popolato in modo asincrono da reconcileInboxMembership (fetch entitlement).
+        // Con lo snapshot preso subito, al login su un device nuovo si catturava una
+        // lista SENZA inbox e, dopo i 2s, si sovrascriveva il kind:10050 corretto
+        // appena pubblicato dalla riconciliazione → l'inbox spariva dalla lista
+        // pubblicata, i mittenti non lo usavano e il push event-driven non partiva.
+        const tags = [...new Set([...this.relays, ...useSettingsStore.getState().dmRelayExtras])].map(url => ['relay', url])
+        const event = await getCryptoWorker().signEvent(
+          { kind: 10050, content: '', created_at: Math.floor(Date.now() / 1000), tags }
+        )
         const results = this.pool.publish(targets, event)
         const outcomes = await Promise.allSettled(results)
         const ok = outcomes.filter(o => o.status === 'fulfilled').length
