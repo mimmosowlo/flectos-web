@@ -494,15 +494,29 @@ export class NostrClient {
   // Fallback: senza DM-relay noti, entrambi ai propri relay (comportamento pre-#1).
   async publishDmPair(toRecipient: Event, toSelf: Event, recipientPubkey: string): Promise<void> {
     const cached = this.dmRelayCache.get(recipientPubkey)?.relays ?? []
-    // Popola la cache per i prossimi invii (fire-and-forget, non blocca questo invio).
-    if (!this.dmRelayCache.has(recipientPubkey)) {
-      this.fetchDmRelays(recipientPubkey).catch(() => { /* best-effort */ })
-    }
     const recipientTargets = cached.length ? [...new Set([...cached, ...this.relays])] : this.relays
+    // Cache MISS (primo invio verso questo destinatario in questa sessione): il
+    // routing sopra userebbe solo i propri relay e il gift wrap non arriverebbe MAI
+    // ai DM-relay esclusivi del destinatario — tipicamente il suo inbox. Con l'inbox
+    // ciò significa nessun push event-driven, e nemmeno il fallback via cron (che
+    // salta di proposito chi ha l'inbox): notifica persa del tutto.
+    // Restiamo non bloccanti sull'invio principale, ma appena i 10050 sono noti
+    // ripubblichiamo SOLO sui relay nuovi (la consegna è idempotente per event id).
+    const followUp = cached.length
+      ? null
+      : this.fetchDmRelays(recipientPubkey)
+          .then((relays) => {
+            const extra = relays.filter((r) => !recipientTargets.includes(r))
+            return extra.length ? this.publish(toRecipient, extra) : undefined
+          })
+          .catch(() => { /* best-effort: restano i propri relay */ })
     await Promise.all([
       this.publish(toRecipient, recipientTargets),
       this.publish(toSelf, this.relays),
     ])
+    // Atteso dopo i publish principali: non ritarda la comparsa del messaggio, ma
+    // garantisce che la ripubblicazione avvenga prima che il chiamante concluda.
+    if (followUp) await followUp
   }
 
   async publishDmRelayList(retries = 3): Promise<void> {
