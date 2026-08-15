@@ -92,6 +92,12 @@ export async function pushToDevices(
       pruned++
       continue
     }
+    // Solo un invio ANDATO A BUON FINE marca gli id come visti. Un errore non
+    // definitivo (429 rate-limit, 5xx del push service) prima veniva contato come
+    // `sent` e scritto in seen_ids: la notifica era persa per sempre, perché il
+    // tick successivo considerava quegli id già inviati. Ora si lascia lo stato
+    // invariato e il giro dopo riprova.
+    if (!result.ok) continue
     await db
       .prepare('UPDATE push_subs SET seen_ids = ?, last_push_at = ? WHERE pubkey_hex = ? AND endpoint = ?')
       .bind(JSON.stringify(plan.newSeen), now, dev.pubkey_hex, dev.endpoint)
