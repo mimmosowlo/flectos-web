@@ -44,6 +44,56 @@ export async function publishInboxDmRelay(pubkey: string, loginMethod: LoginMeth
 }
 
 /**
+ * Legge il PROPRIO kind:10050 dai relay. Nessuna firma: è un evento pubblico,
+ * quindi funziona anche quando il signer non è disponibile — che è esattamente il
+ * caso in cui serve (bunker NIP-46 irraggiungibile, offline).
+ */
+async function fetchOwnDmRelayList(pubkey: string): Promise<Event | null> {
+  const relays = useRelayStore.getState().relays
+  if (relays.length === 0) return null
+  const pool = new SimplePool()
+  try {
+    return await Promise.race([
+      pool.get(relays, { kinds: [10050], authors: [pubkey] }),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 4_000)),
+    ])
+  } catch {
+    return null
+  } finally {
+    pool.close(relays)
+  }
+}
+
+/**
+ * Rete di riserva all'entitlement: deduce l'inbox dal proprio kind:10050. Può solo
+ * AGGIUNGERLA a `dmRelayExtras`, mai toglierla.
+ *
+ * L'asimmetria non è pigrizia, è la lezione di un bug reale sull'app Android: lì la
+ * stessa idratazione era autorevole in entrambe le direzioni, e una copia stantia del
+ * 10050 servita da un relay — un replaceable, quindi capita — spegneva l'inbox appena
+ * accesa. I due errori non costano uguale: tenerla accesa a torto lascia un relay
+ * inerte in lista (il server rifiuta comunque le scritture di chi non ha il piano),
+ * spegnerla a torto rompe in silenzio consegna dei messaggi e push.
+ *
+ * Ritorna true se l'ha aggiunta. Non pubblica nulla: pubblicare richiederebbe una
+ * firma, e qui siamo proprio nel caso in cui il signer può non rispondere.
+ */
+async function hydrateInboxFromOwnDmRelayList(pubkey: string): Promise<boolean> {
+  const url = inboxRelayUrl(pubkey)
+  if (!url) return false
+  if (useSettingsStore.getState().dmRelayExtras.includes(url)) return false
+  const event = await fetchOwnDmRelayList(pubkey)
+  if (!event) return false
+  const listed = event.tags.some(
+    (t) => t[0] === 'relay' && typeof t[1] === 'string' && t[1].toLowerCase() === url.toLowerCase(),
+  )
+  if (!listed) return false
+  console.debug('[inbox] entitlement non raggiungibile: inbox dedotta dal proprio kind:10050')
+  useSettingsStore.getState().addDmRelayExtra(url)
+  return true
+}
+
+/**
  * Riconcilia l'appartenenza dell'inbox a `dmRelayExtras` in base all'entitlement
  * server-side (per-pubkey). `dmRelayExtras` è LOCALE (localStorage): su un nuovo
  * dispositivo va popolato, altrimenti l'inbox non compare nella lista relay e la
@@ -74,6 +124,11 @@ export async function reconcileInboxMembership(pubkey: string, loginMethod: Logi
   try {
     s = await getEntitlementStatus({ service: 'inbox', loginMethod })
   } catch {
+    // L'entitlement è la fonte autorevole — sa anche degli abbonamenti scaduti,
+    // cosa che il 10050 non può sapere — ma quando non risponde restavamo senza
+    // inbox su un dispositivo nuovo, perché `dmRelayExtras` è locale e vuoto.
+    // Caso concreto: login NIP-46 con il bunker irraggiungibile all'avvio.
+    await hydrateInboxFromOwnDmRelayList(pubkey).catch(() => false)
     return null
   }
   const had = useSettingsStore.getState().dmRelayExtras.includes(url)
