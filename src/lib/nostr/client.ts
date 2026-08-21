@@ -21,6 +21,29 @@ const DISCOVERY_RELAYS = [
   'wss://relay.snort.social'
 ]
 
+/**
+ * Sceglie i DM-relay da un kind:10050, tenendo SEMPRE l'inbox personale del
+ * titolare anche oltre il cap.
+ *
+ * Un inbox relay ha per costruzione il path `/<pubkey del titolare>`, e chi lo usa
+ * lo mette in coda al proprio 10050 (vedi publishInboxDmRelay). Con un troncamento
+ * cieco bastava che il destinatario avesse `cap` relay normali perché l'inbox
+ * venisse scartata proprio a lui: nessuna consegna sull'inbox, quindi nessun push
+ * event-driven e nemmeno il fallback via cron, che salta di proposito gli utenti
+ * con inbox. Il guasto dipendeva dal NUMERO di relay altrui — silenzioso, e
+ * invisibile finché il 10050 restava corto. Stesso fix applicato sull'app Android
+ * (DmRelayRepository).
+ *
+ * Puro ed esportato per i test.
+ */
+export function pickDmRelays(all: string[], pubkey: string, cap = 6): string[] {
+  const suffix = `/${pubkey.toLowerCase()}`
+  const isTheirInbox = (u: string) => u.toLowerCase().endsWith(suffix)
+  const inbox = all.filter(isTheirInbox)
+  const others = all.filter((u) => !isTheirInbox(u))
+  return [...inbox, ...others].slice(0, Math.max(cap, inbox.length))
+}
+
 export class NostrClient {
   private pool: SimplePool
   private relays: string[]
@@ -469,17 +492,17 @@ export class NostrClient {
       this.profilePool.get(searchRelays, { kinds: [10050], authors: [pubkey] }),
       new Promise<null>(resolve => setTimeout(() => resolve(null), 2_000))
     ])
-    const relays: string[] = []
+    const all: string[] = []
     if (event) {
       for (const tag of event.tags) {
         if (tag[0] !== 'relay' || typeof tag[1] !== 'string') continue
         try {
           const url = new URL(tag[1])
-          if (url.protocol === 'wss:' && url.hostname.length > 0) relays.push(tag[1])
+          if (url.protocol === 'wss:' && url.hostname.length > 0) all.push(tag[1])
         } catch { /* URL malformati ignorati */ }
-        if (relays.length >= 6) break
       }
     }
+    const relays = pickDmRelays(all, pubkey)
     for (const url of relays) this.profileRelaysOpened.add(url)
     this.dmRelayCache.set(pubkey, { relays, fetchedAt: Date.now() })
     return relays
