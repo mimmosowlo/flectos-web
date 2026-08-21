@@ -148,7 +148,13 @@ export async function resolvePubkeyInput(input: string): Promise<ResolvePubkeyRe
  * In ogni altro caso (network error, timeout, JSON malformato, name assente,
  * pubkey diversa) → false. Non solleva mai eccezioni.
  */
-export async function verifyNip05(nip05: string, pubkey: string): Promise<boolean> {
+/**
+ * @returns true se il server conferma la mappatura name → pubkey;
+ *          false se il server ha RISPOSTO e la mappatura non regge (esito
+ *          definitivo); null se non è stato possibile verificare ORA (rete,
+ *          DNS, timeout, CORS) — che non è un fallimento della verifica.
+ */
+export async function verifyNip05(nip05: string, pubkey: string): Promise<boolean | null> {
   const parsed = parseNip05(nip05)
   if (!parsed) return false
   if (!/^[0-9a-f]{64}$/i.test(pubkey)) return false
@@ -180,7 +186,12 @@ export async function verifyNip05(nip05: string, pubkey: string): Promise<boolea
     if (typeof claimed !== 'string') return false
     return claimed.toLowerCase() === pubkey.toLowerCase()
   } catch {
-    return false
+    // Rete assente, DNS giù, timeout, CORS non concesso: il server non ha detto
+    // nulla, quindi non sappiamo. `null` — non `false` — così il chiamante non
+    // incide una spunta negativa che poi resta in cache (i profili sono
+    // persistiti) e fa apparire non verificato un contatto legittimo fino al
+    // refresh successivo. Stesso fix applicato sull'app Android (Nip05Verifier).
+    return null
   } finally {
     clearTimeout(timer)
   }

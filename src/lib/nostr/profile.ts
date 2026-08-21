@@ -20,6 +20,9 @@ export function verifyPendingNip05(): void {
   for (const p of Object.values(useProfileStore.getState().profiles)) {
     if (p.nip05 && p.nip05Verified === undefined) {
       verifyNip05(p.nip05, p.pubkey).then((ok) => {
+        // null = non verificabile ora: si lascia `undefined`, così il backfill
+        // riproverà, invece di incidere una spunta negativa dovuta alla rete.
+        if (ok === null) return
         const current = useProfileStore.getState().getProfile(p.pubkey)
         if (current) useProfileStore.getState().setProfile({ ...current, nip05Verified: ok })
       })
@@ -128,6 +131,10 @@ function applyProfileEvent(
       // .well-known/nostr.json risponde. Mai bloccare il render del profilo.
       verifyNip05(nip05, pubkey).then((ok) => {
         if (signal?.cancelled) return
+        // null = non verificabile ORA: si lascia lo stato com'era invece di
+        // scrivere una spunta negativa, che essendo persistita farebbe apparire
+        // non verificato un contatto legittimo fino al refresh successivo.
+        if (ok === null) return
         const current = useProfileStore.getState().getProfile(pubkey)
         if (!current) return
         useProfileStore.getState().setProfile({ ...current, nip05Verified: ok })
