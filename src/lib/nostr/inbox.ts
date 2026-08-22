@@ -13,6 +13,12 @@ import { getEntitlementStatus, type EntitlementStatus } from './entitlementClien
 import { signEventAny } from './nip51Mute'
 import type { LoginMethod } from '../../store/authStore'
 
+// Tetto ai relay dichiarati nel kind:10050. La fusione con quanto pubblicato da
+// altri client può far crescere la lista, e ogni relay dichiarato costa una
+// connessione a OGNI mittente, a ogni invio. L'inbox è messa per prima, quindi
+// sopravvive sempre al taglio. Allineato a MAX_PUBLISHED_DM_RELAYS dell'app Android.
+const MAX_PUBLISHED_DM_RELAYS = 8
+
 /** URL del relay inbox per una pubkey: <host>/<pubkey>. Vuoto se host non impostato. */
 export function inboxRelayUrl(pubkey: string, host?: string): string {
   const h = (host ?? useSettingsStore.getState().inboxHost).replace(/\/+$/, '')
@@ -27,7 +33,20 @@ export async function publishInboxDmRelay(pubkey: string, loginMethod: LoginMeth
   const relays = useRelayStore.getState().relays
   const inbox = inboxRelayUrl(pubkey)
   if (!inbox || relays.length === 0) return
-  const urls = [...new Set([...relays, inbox])]
+  // FONDE con il kind:10050 già pubblicato invece di sostituirlo. La lista relay è
+  // locale a ogni dispositivo e non viene sincronizzata: app e sito ne hanno di
+  // diverse. Riscrivendo la dichiarazione con la sola lista di questo client si
+  // cancellano i relay aggiunti dall'altro, e chi scrive smette di recapitare lì
+  // senza alcun errore visibile. Senza questa fusione anche sul web, i due client
+  // si rimpallerebbero la dichiarazione a ogni pubblicazione.
+  const existing = await fetchOwnDmRelayList(pubkey).catch(() => null)
+  const declared = (existing?.tags ?? [])
+    .filter((t) => t[0] === 'relay' && typeof t[1] === 'string' && t[1].startsWith('wss://'))
+    .map((t) => t[1])
+  // L'inbox per prima: così sopravvive al cap, stessa trappola già vista in lettura
+  // (pickDmRelays). Il cap evita che l'unione cresca senza limite — ogni relay
+  // dichiarato costa una connessione a OGNI mittente, a ogni invio.
+  const urls = [...new Set([inbox, ...relays, ...declared])].slice(0, MAX_PUBLISHED_DM_RELAYS)
   const template: EventTemplate = {
     kind: 10050,
     content: '',
