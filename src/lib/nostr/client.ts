@@ -3,6 +3,7 @@ import type { Event, Filter, EventTemplate, VerifiedEvent } from 'nostr-tools'
 import type { AbstractRelay } from 'nostr-tools/abstract-relay'
 import { useDebugStore } from '../../store/debugStore'
 import { useSettingsStore } from '../../store/settingsStore'
+import { useDeliveryTraceStore } from '../../store/deliveryTraceStore'
 import { getCryptoWorker } from '../crypto/workerClient'
 import type { NostrSigner } from './remoteSigner'
 
@@ -140,6 +141,17 @@ export class NostrClient {
   // Un relay non ancora contattato dal pool non compare nella mappa.
   getConnectionStatus(): Map<string, boolean> {
     return this.pool.listConnectionStatus()
+  }
+
+  /**
+   * Relay da cui un evento è ARRIVATO. SimplePool mantiene `seenOn` per conto suo,
+   * quindi si legge al momento invece di registrarlo alla ricezione: il filtro
+   * anti-duplicati scarta gli arrivi successivi allo stesso evento, e registrando
+   * si perderebbero proprio i relay che l'hanno consegnato per secondi.
+   */
+  getSeenOn(eventId: string): string[] {
+    const set = this.pool.seenOn.get(eventId)
+    return set ? [...set].map((r) => r.url) : []
   }
 
   // Abilita AUTH NIP-42 con chiave locale (Worker).
@@ -338,6 +350,10 @@ export class NostrClient {
       {
         onauth: this._canAuth() ? this._onauthSigner : undefined,
         onevent: (event) => {
+          // PRIMA del filtro duplicati: è proprio il secondo arrivo dello stesso
+          // evento a rivelare un relay in più che l'ha consegnato. Scartandolo
+          // qui sopra, la traccia resterebbe ferma al primo relay.
+          useDeliveryTraceStore.getState().recordSeen(event.id, this.getSeenOn(event.id))
           if (this._isDuplicateLive(event.id)) {
             // Stesso evento già consegnato in questa sessione (da un altro
             // relay) → niente di nuovo, ma non è una perdita.
@@ -365,6 +381,21 @@ export class NostrClient {
   async publish(event: Event, relays?: string[]): Promise<void> {
     const target = relays ?? this.relays
     const results = this.pool.publish(target, event)
+
+    // Traccia di consegna: `results` ha un elemento per relay, NELLO STESSO ORDINE
+    // di `target`, quindi l'indice basta ad attribuire l'esito. Registrarlo è
+    // l'unico modo per sapere dopo se un relay ha rifiutato — altrimenti un
+    // messaggio "inviato" e uno rifiutato in silenzio sono indistinguibili.
+    Promise.allSettled(results).then((outcomes) => {
+      useDeliveryTraceStore.getState().recordSent(
+        event.id,
+        outcomes.map((o, i) => ({
+          relay: target[i],
+          ok: o.status === 'fulfilled',
+          reason: o.status === 'rejected' ? String(o.reason).slice(0, 160) : undefined,
+        })),
+      )
+    })
 
     // C (multi-relay, primo che vince): risolve appena UN relay accetta, così
     // l'invio è percepito immediato anche se un relay è lento/irraggiungibile.
@@ -540,6 +571,11 @@ export class NostrClient {
     // Atteso dopo i publish principali: non ritarda la comparsa del messaggio, ma
     // garantisce che la ripubblicazione avvenga prima che il chiamante concluda.
     if (followUp) await followUp
+    // In chat il messaggio è salvato con l'id di `toSelf`, ma quello che conta per la
+    // consegna è `toRecipient`: è lui a viaggiare verso i relay del destinatario e la
+    // sua inbox. Senza questo alias il pannello mostrerebbe i relay della copia per
+    // sé, cioè proprio l'informazione che non serve.
+    useDeliveryTraceStore.getState().alias(toRecipient.id, toSelf.id)
   }
 
   async publishDmRelayList(retries = 3): Promise<void> {

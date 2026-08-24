@@ -8,6 +8,7 @@ import { decryptMediaToObjectUrl } from '../../lib/media/mediaCrypto'
 import { LocationCard } from './LocationCard'
 import { DriveShareCard, parseShareMessage } from './DriveShareCard'
 import { Icon } from '../ui/Icon'
+import { DeliveryDetails } from './DeliveryDetails'
 
 const MarkdownMessage = lazy(() => import('./MarkdownMessage'))
 
@@ -95,6 +96,7 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
   // I messaggi propri (isOwn) hanno mediaUrl che abbiamo caricato noi: consenso implicito.
   // Per i messaggi ricevuti il caricamento automatico rivelerebbe IP + timestamp al mittente.
   const [mediaConsented, setMediaConsented] = useState(message.isOwn)
+  const [showDelivery, setShowDelivery] = useState(false)
   const [lightbox, setLightbox] = useState(false) // ingrandimento immagine in-page (no nav top-level, #2)
   const menuRef = useRef<HTMLDivElement>(null)
   const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -546,6 +548,13 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
               ))}
             </div>
           )}
+          <button
+            onClick={() => { setMenuPos(null); setShowDelivery(true) }}
+            className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-amoled-muted transition-colors text-left"
+          >
+            <Icon name="link" className="w-4 h-4 shrink-0" />
+            <span>Dettagli consegna</span>
+          </button>
           {content && (
             <button
               onClick={handleCopy}
@@ -622,6 +631,10 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
           eseguirebbe script se fosse un documento attivo). Il blob è già
           sanitizzato a raster in decryptMediaToBlob (#2); qui resta un <img>,
           mai un documento top-level. Click ovunque per chiudere. */}
+      {showDelivery && (
+        <DeliveryDetails messageId={id} isOwn={isOwn} onClose={() => setShowDelivery(false)} />
+      )}
+
       {lightbox && safeMediaUrl && (
         <div
           onClick={() => setLightbox(false)}

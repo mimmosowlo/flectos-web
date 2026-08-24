@@ -1,0 +1,92 @@
+import { create } from 'zustand'
+
+/** Esito della pubblicazione su UN relay. */
+export interface RelayOutcome {
+  relay: string
+  ok: boolean
+  /** Motivo del rifiuto, così com'è arrivato dal relay. Presente solo se !ok. */
+  reason?: string
+}
+
+export interface DeliveryTrace {
+  /** Relay su cui abbiamo PUBBLICATO, con l'esito di ciascuno. */
+  sent?: RelayOutcome[]
+  /** Relay da cui l'evento è ARRIVATO (SimplePool.seenOn). */
+  seen?: string[]
+  /** Ultimo aggiornamento, per l'ordinamento e la potatura. */
+  at: number
+}
+
+// Quante tracce tenere. Sono diagnostica, non dati: oltre questa soglia si
+// buttano le più vecchie invece di far crescere la memoria senza limite.
+const CAP = 400
+
+interface DeliveryTraceStore {
+  traces: Record<string, DeliveryTrace>
+  /**
+   * id mostrato in chat → id dell'evento che è stato davvero pubblicato.
+   * È un PUNTATORE, risolto in lettura, non una copia: la traccia viene scritta
+   * quando i relay rispondono, cioè dopo che l'alias è stato registrato. Copiando
+   * si copierebbe il vuoto.
+   */
+  aliases: Record<string, string>
+  recordSent: (id: string, outcomes: RelayOutcome[]) => void
+  recordSeen: (id: string, relays: string[]) => void
+  /** Lega l'id mostrato in chat a quello dell'evento pubblicato. */
+  alias: (displayedId: string, publishedId: string) => void
+  get: (id: string) => DeliveryTrace | undefined
+  clear: () => void
+}
+
+function prune(traces: Record<string, DeliveryTrace>): Record<string, DeliveryTrace> {
+  const keys = Object.keys(traces)
+  if (keys.length <= CAP) return traces
+  const sorted = keys.sort((a, b) => traces[b].at - traces[a].at).slice(0, CAP)
+  const out: Record<string, DeliveryTrace> = {}
+  for (const k of sorted) out[k] = traces[k]
+  return out
+}
+
+/**
+ * Dove è passato ogni messaggio: su quali relay è stato pubblicato e con che
+ * esito, e da quali è arrivato.
+ *
+ * Serve a rispondere a una domanda che altrimenti richiede la console del browser:
+ * "questo messaggio è finito sull'inbox del destinatario, o no?". Senza, un push
+ * mancante è indistinguibile da un relay che ha rifiutato in silenzio — ed è
+ * costato giorni di tentativi alla cieca.
+ *
+ * Volutamente SOLO in memoria: è diagnostica, non contenuto. Si perde al reload,
+ * e va bene così — non aggiunge nulla da proteggere sul disco.
+ */
+export const useDeliveryTraceStore = create<DeliveryTraceStore>((set, get) => ({
+  traces: {},
+  aliases: {},
+
+  recordSent: (id, outcomes) =>
+    set((s) => ({
+      traces: prune({ ...s.traces, [id]: { ...s.traces[id], sent: outcomes, at: Date.now() } }),
+    })),
+
+  recordSeen: (id, relays) =>
+    set((s) => {
+      // Unione: lo stesso evento arriva da più relay in momenti diversi, e ogni
+      // arrivo aggiunge un'informazione invece di sostituirla.
+      const prev = s.traces[id]?.seen ?? []
+      const merged = [...new Set([...prev, ...relays])]
+      return { traces: prune({ ...s.traces, [id]: { ...s.traces[id], seen: merged, at: Date.now() } }) }
+    }),
+
+  alias: (displayedId, publishedId) =>
+    set((s) => ({ aliases: { ...s.aliases, [displayedId]: publishedId } })),
+
+  get: (id) => {
+    const s = get()
+    // Diretta se l'id è già quello pubblicato (messaggi ricevuti), altrimenti si
+    // segue il puntatore (messaggi inviati: in chat si vede la copia per sé, ma
+    // la consegna che conta è quella verso il destinatario).
+    return s.traces[id] ?? (s.aliases[id] ? s.traces[s.aliases[id]] : undefined)
+  },
+
+  clear: () => set({ traces: {}, aliases: {} }),
+}))
