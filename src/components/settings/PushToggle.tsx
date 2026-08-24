@@ -70,6 +70,12 @@ export function PushToggle() {
               opzione le ricevi da tutte, ma il server delle notifiche saprà che quelle
               identità usano lo stesso dispositivo — e quindi che sono la stessa persona.
             </p>
+            {pushAllAccounts && (
+              <p className="text-xs text-amber-600 dark:text-amber-400 mt-1">
+                Le altre identità cominceranno a notificare dopo che ci sarai passato
+                almeno una volta: la registrazione va firmata con la loro chiave.
+              </p>
+            )}
           </div>
           <div
             onClick={() => {

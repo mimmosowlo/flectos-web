@@ -110,5 +110,16 @@ export async function syncPushForActiveIdentity(
   if (!isPushSupported() || Notification.permission !== 'granted') return
   const reg = await navigator.serviceWorker.ready
   if (!(await reg.pushManager.getSubscription())) return
-  await subscribeToPush(loginMethod, exclusive).catch(() => false)
+  try {
+    const ok = await subscribeToPush(loginMethod, exclusive)
+    if (!ok) {
+      // Non e' innocuo: il gateway resta legato all'identita' PRECEDENTE, quindi
+      // continuano ad arrivare le sue notifiche mentre se ne usa un'altra — e il
+      // toggle in Impostazioni mostra "attivo", perche' guarda la subscription del
+      // browser e non chi sia registrato sul server. Va detto, non ingoiato.
+      console.warn('[push] riallineamento all\'identita\' attiva non riuscito: le notifiche potrebbero restare quelle dell\'identita\' precedente')
+    }
+  } catch (e) {
+    console.warn('[push] riallineamento all\'identita\' attiva fallito:', e)
+  }
 }
