@@ -445,6 +445,9 @@ export class NostrClient {
   // il proprio kind:0 (la maggior parte dei client lo pubblica su tutti i
   // propri relay). TTL 24h: kind:10002 cambia raramente.
   private static readonly NIP65_TTL_MS = 24 * 60 * 60 * 1000
+  // Quanto vale un esito VUOTO della discovery DM-relay. Corto di proposito: un
+  // elenco vuoto è quasi sempre un timeout, non un dato. Vedi cachedDmRelays.
+  private static readonly NIP65_EMPTY_TTL_MS = 60 * 1000
   private readonly nip65Cache = new Map<string, { relays: string[], fetchedAt: number }>()
 
   // Set di relay aperti dal profilePool — serve per chiuderli tutti in close()
@@ -510,9 +513,25 @@ export class NostrClient {
   // Scopre i DM-relay (kind:10050 NIP-17) di un pubkey via profilePool (no AUTH).
   // Ritorna [] se assenti/timeout. Cache 24h. I relay scoperti vengono registrati
   // in profileRelaysOpened così close() li chiude.
-  async fetchDmRelays(pubkey: string): Promise<string[]> {
+  /**
+   * DM-relay in cache, o null se assenti o scaduti.
+   *
+   * Un esito VUOTO vale pochissimo: significa quasi sempre che la discovery è
+   * andata in timeout (2s, facilissimi mentre il pool si sta ancora connettendo),
+   * non che l'utente non abbia DM-relay. Trattandolo come un risultato valido per
+   * 24 ore, un singolo istante sfortunato faceva saltare l'inbox del destinatario
+   * a OGNI invio successivo — e quindi il push — per un giorno intero.
+   */
+  private cachedDmRelays(pubkey: string): string[] | null {
     const cached = this.dmRelayCache.get(pubkey)
-    if (cached && Date.now() - cached.fetchedAt < NostrClient.NIP65_TTL_MS) return cached.relays
+    if (!cached) return null
+    const ttl = cached.relays.length ? NostrClient.NIP65_TTL_MS : NostrClient.NIP65_EMPTY_TTL_MS
+    return Date.now() - cached.fetchedAt < ttl ? cached.relays : null
+  }
+
+  async fetchDmRelays(pubkey: string): Promise<string[]> {
+    const cached = this.cachedDmRelays(pubkey)
+    if (cached) return cached
     // #11: fan-out sui relay del target solo con discovery attiva (vedi fetchProfile).
     const userReadRelays = useSettingsStore.getState().relayDiscovery
       ? await this.fetchUserReadRelays(pubkey).catch(() => [])
@@ -547,7 +566,9 @@ export class NostrClient {
   // nessuna latenza in invio); la cache si popola in background per il prossimo invio.
   // Fallback: senza DM-relay noti, entrambi ai propri relay (comportamento pre-#1).
   async publishDmPair(toRecipient: Event, toSelf: Event, recipientPubkey: string): Promise<void> {
-    const cached = this.dmRelayCache.get(recipientPubkey)?.relays ?? []
+    // Rispetta la scadenza: leggendo la Map direttamente si usava anche una voce
+    // vecchia di giorni, e non c'era modo di uscirne.
+    const cached = this.cachedDmRelays(recipientPubkey) ?? []
     const recipientTargets = cached.length ? [...new Set([...cached, ...this.relays])] : this.relays
     // Cache MISS (primo invio verso questo destinatario in questa sessione): il
     // routing sopra userebbe solo i propri relay e il gift wrap non arriverebbe MAI

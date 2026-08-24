@@ -48,6 +48,25 @@ describe('deliveryTraceStore', () => {
     expect(t?.sent?.[0].reason).toBe('blocked')
   })
 
+  it('unisce le pubblicazioni in due riprese invece di sostituirle', () => {
+    // Caso reale: prima si pubblica sui relay noti, poi su quelli scoperti dopo
+    // (l'inbox del destinatario). Sostituendo, i primi sparirebbero dal pannello.
+    const s = useDeliveryTraceStore.getState()
+    s.recordSent(RECIPIENT, [{ relay: 'wss://nos.lol', ok: true }])
+    s.recordSent(RECIPIENT, [{ relay: 'wss://inbox.flectos.com/x', ok: true }])
+    const sent = useDeliveryTraceStore.getState().get(RECIPIENT)?.sent ?? []
+    expect(sent.map((o) => o.relay).sort()).toEqual(['wss://inbox.flectos.com/x', 'wss://nos.lol'])
+  })
+
+  it('un nuovo esito sullo STESSO relay aggiorna il precedente', () => {
+    const s = useDeliveryTraceStore.getState()
+    s.recordSent(RECIPIENT, [{ relay: 'wss://nos.lol', ok: false, reason: 'timeout' }])
+    s.recordSent(RECIPIENT, [{ relay: 'wss://nos.lol', ok: true }])
+    const sent = useDeliveryTraceStore.getState().get(RECIPIENT)?.sent ?? []
+    expect(sent).toHaveLength(1)
+    expect(sent[0].ok).toBe(true)
+  })
+
   it('un id sconosciuto non ha traccia', () => {
     expect(useDeliveryTraceStore.getState().get('c'.repeat(64))).toBeUndefined()
   })

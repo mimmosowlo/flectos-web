@@ -64,9 +64,17 @@ export const useDeliveryTraceStore = create<DeliveryTraceStore>((set, get) => ({
   aliases: {},
 
   recordSent: (id, outcomes) =>
-    set((s) => ({
-      traces: prune({ ...s.traces, [id]: { ...s.traces[id], sent: outcomes, at: Date.now() } }),
-    })),
+    set((s) => {
+      // UNIONE per relay, non sostituzione: lo stesso evento viene pubblicato in
+      // due riprese — prima sui relay noti, poi su quelli scoperti dopo (tipicamente
+      // l'inbox del destinatario). Sostituendo, il pannello mostrerebbe solo la
+      // seconda ripresa e sembrerebbe che i primi relay non fossero mai stati usati.
+      const byRelay = new Map((s.traces[id]?.sent ?? []).map((o) => [o.relay, o]))
+      for (const o of outcomes) byRelay.set(o.relay, o)
+      return {
+        traces: prune({ ...s.traces, [id]: { ...s.traces[id], sent: [...byRelay.values()], at: Date.now() } }),
+      }
+    }),
 
   recordSeen: (id, relays) =>
     set((s) => {
