@@ -50,6 +50,30 @@ export function DeliveryDetails({ messageId, isOwn, onClose }: Props) {
         {isOwn && (
           <section className="mb-5">
             <h4 className="text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400 mb-2">
+              DM-relay del destinatario
+            </h4>
+            {!trace?.discovery ? (
+              <p className="text-sm text-gray-500 dark:text-gray-400">Nessun dato.</p>
+            ) : trace.discovery.relays.length === 0 ? (
+              <p className="text-sm text-amber-600">
+                Nessuno trovato — {trace.discovery.source}. Il messaggio è partito solo sui
+                tuoi relay: se il destinatario ha un inbox, non lo riceverà lì.
+              </p>
+            ) : (
+              <ul className="space-y-1 mb-1">
+                {trace.discovery.relays.map((r) => (
+                  <li key={r} className="text-sm text-gray-800 dark:text-gray-200 truncate">
+                    {short(r)}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        )}
+
+        {isOwn && (
+          <section className="mb-5">
+            <h4 className="text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400 mb-2">
               Pubblicato su {sent.length > 0 && `— ${accepted}/${sent.length} accettato`}
             </h4>
             {sent.length === 0 ? (

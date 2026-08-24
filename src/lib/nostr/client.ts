@@ -448,6 +448,10 @@ export class NostrClient {
   // Quanto vale un esito VUOTO della discovery DM-relay. Corto di proposito: un
   // elenco vuoto è quasi sempre un timeout, non un dato. Vedi cachedDmRelays.
   private static readonly NIP65_EMPTY_TTL_MS = 60 * 1000
+  // Budget della discovery dei DM-relay. Generoso rispetto ai 2s di prima: non
+  // blocca l'invio (il messaggio parte comunque sui propri relay), e tagliare
+  // corto significa perdere l'inbox del destinatario — cioè le sue notifiche.
+  private static readonly DM_DISCOVERY_MS = 6_000
   private readonly nip65Cache = new Map<string, { relays: string[], fetchedAt: number }>()
 
   // Set di relay aperti dal profilePool — serve per chiuderli tutti in close()
@@ -538,9 +542,26 @@ export class NostrClient {
       : []
     const searchRelays = [...new Set([...NostrClient.PROFILE_RELAYS, ...userReadRelays])]
       .slice(0, NostrClient.MAX_PROFILE_FANOUT)
+    const filter = { kinds: [10050], authors: [pubkey] }
+    // Si interrogano IN PARALLELO i propri relay (connessioni del pool principale
+    // già aperte: rispondono subito) e i relay di profilo (che invece richiedono un
+    // handshake nuovo, e su una rete lenta non stanno dentro pochi secondi). Il
+    // kind:10050 sta di norma su entrambi, quindi vince chi risponde per primo.
+    //
+    // Non è un Promise.race secco: `get` risolve con null a EOSE senza eventi, e un
+    // null veloce batterebbe un evento lento. Qui l'assenza viene trasformata in
+    // rigetto, così Promise.any aspetta il primo risultato VERO.
+    const firstEvent = async (p: Promise<Event | null>): Promise<Event> => {
+      const e = await p
+      if (!e) throw new Error('nessun kind:10050')
+      return e
+    }
     const event = await Promise.race([
-      this.profilePool.get(searchRelays, { kinds: [10050], authors: [pubkey] }),
-      new Promise<null>(resolve => setTimeout(() => resolve(null), 2_000))
+      Promise.any([
+        firstEvent(this.pool.get(this.relays, filter)),
+        firstEvent(this.profilePool.get(searchRelays, filter)),
+      ]).catch(() => null),
+      new Promise<null>(resolve => setTimeout(() => resolve(null), NostrClient.DM_DISCOVERY_MS))
     ])
     const all: string[] = []
     if (event) {
@@ -577,14 +598,22 @@ export class NostrClient {
     // salta di proposito chi ha l'inbox): notifica persa del tutto.
     // Restiamo non bloccanti sull'invio principale, ma appena i 10050 sono noti
     // ripubblichiamo SOLO sui relay nuovi (la consegna è idempotente per event id).
+    const trace = useDeliveryTraceStore.getState()
+    if (cached.length) trace.recordDiscovery(toRecipient.id, cached, 'cache')
     const followUp = cached.length
       ? null
       : this.fetchDmRelays(recipientPubkey)
           .then((relays) => {
+            // Registrato SEMPRE, anche vuoto: "non ho pubblicato sull'inbox" e "non
+            // sapevo che esistesse" sono due guasti diversi, e senza questo dato il
+            // pannello non li distingue.
+            trace.recordDiscovery(toRecipient.id, relays, relays.length ? 'discovery' : 'nessun DM-relay trovato')
             const extra = relays.filter((r) => !recipientTargets.includes(r))
             return extra.length ? this.publish(toRecipient, extra) : undefined
           })
-          .catch(() => { /* best-effort: restano i propri relay */ })
+          .catch((e) => {
+            trace.recordDiscovery(toRecipient.id, [], `discovery fallita: ${String(e).slice(0, 80)}`)
+          })
     await Promise.all([
       this.publish(toRecipient, recipientTargets),
       this.publish(toSelf, this.relays),

@@ -13,6 +13,13 @@ export interface DeliveryTrace {
   sent?: RelayOutcome[]
   /** Relay da cui l'evento è ARRIVATO (SimplePool.seenOn). */
   seen?: string[]
+  /**
+   * DM-relay del destinatario trovati dalla discovery (kind:10050), e da dove.
+   * Serve a distinguere "non ho pubblicato sull'inbox" da "non sapevo che
+   * esistesse": senza, i due casi sono indistinguibili nel pannello e la diagnosi
+   * si riduce a indovinare.
+   */
+  discovery?: { relays: string[]; source: string }
   /** Ultimo aggiornamento, per l'ordinamento e la potatura. */
   at: number
 }
@@ -32,6 +39,7 @@ interface DeliveryTraceStore {
   aliases: Record<string, string>
   recordSent: (id: string, outcomes: RelayOutcome[]) => void
   recordSeen: (id: string, relays: string[]) => void
+  recordDiscovery: (id: string, relays: string[], source: string) => void
   /** Lega l'id mostrato in chat a quello dell'evento pubblicato. */
   alias: (displayedId: string, publishedId: string) => void
   get: (id: string) => DeliveryTrace | undefined
@@ -84,6 +92,11 @@ export const useDeliveryTraceStore = create<DeliveryTraceStore>((set, get) => ({
       const merged = [...new Set([...prev, ...relays])]
       return { traces: prune({ ...s.traces, [id]: { ...s.traces[id], seen: merged, at: Date.now() } }) }
     }),
+
+  recordDiscovery: (id, relays, source) =>
+    set((s) => ({
+      traces: prune({ ...s.traces, [id]: { ...s.traces[id], discovery: { relays, source }, at: Date.now() } }),
+    })),
 
   alias: (displayedId, publishedId) =>
     set((s) => ({ aliases: { ...s.aliases, [displayedId]: publishedId } })),
