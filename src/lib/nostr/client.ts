@@ -625,7 +625,7 @@ export class NostrClient {
     // consegna è `toRecipient`: è lui a viaggiare verso i relay del destinatario e la
     // sua inbox. Senza questo alias il pannello mostrerebbe i relay della copia per
     // sé, cioè proprio l'informazione che non serve.
-    useDeliveryTraceStore.getState().alias(toRecipient.id, toSelf.id)
+    useDeliveryTraceStore.getState().alias({ displayed: toSelf.id, published: toRecipient.id })
   }
 
   async publishDmRelayList(retries = 3): Promise<void> {

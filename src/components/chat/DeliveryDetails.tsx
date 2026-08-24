@@ -22,7 +22,10 @@ export function DeliveryDetails({ messageId, isOwn, onClose }: Props) {
   // spesso DOPO l'apertura del pannello. Leggendola una volta sola resterebbe vuota.
   const traces = useDeliveryTraceStore((s) => s.traces)
   const aliases = useDeliveryTraceStore((s) => s.aliases)
-  const trace = traces[messageId] ?? (aliases[messageId] ? traces[aliases[messageId]] : undefined)
+  // Stessa precedenza di deliveryTraceStore.get: l'alias PRIMA dell'id diretto,
+  // altrimenti su un messaggio inviato si mostrerebbe la copia per sé.
+  const aliased = aliases[messageId]
+  const trace = (aliased ? traces[aliased] : undefined) ?? traces[messageId]
 
   const sent = trace?.sent ?? []
   const seen = trace?.seen ?? []

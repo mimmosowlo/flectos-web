@@ -40,8 +40,13 @@ interface DeliveryTraceStore {
   recordSent: (id: string, outcomes: RelayOutcome[]) => void
   recordSeen: (id: string, relays: string[]) => void
   recordDiscovery: (id: string, relays: string[], source: string) => void
-  /** Lega l'id mostrato in chat a quello dell'evento pubblicato. */
-  alias: (displayedId: string, publishedId: string) => void
+  /**
+   * Lega l'id mostrato in chat a quello dell'evento pubblicato.
+   * Parametro a oggetto di proposito: due stringhe posizionali sono identiche per
+   * il compilatore, e invertirle non da' alcun errore — il pannello mostra la
+   * traccia sbagliata e sembra solo che manchino i dati. E' successo davvero.
+   */
+  alias: (ids: { displayed: string; published: string }) => void
   get: (id: string) => DeliveryTrace | undefined
   clear: () => void
 }
@@ -98,15 +103,18 @@ export const useDeliveryTraceStore = create<DeliveryTraceStore>((set, get) => ({
       traces: prune({ ...s.traces, [id]: { ...s.traces[id], discovery: { relays, source }, at: Date.now() } }),
     })),
 
-  alias: (displayedId, publishedId) =>
-    set((s) => ({ aliases: { ...s.aliases, [displayedId]: publishedId } })),
+  alias: ({ displayed, published }) =>
+    set((s) => ({ aliases: { ...s.aliases, [displayed]: published } })),
 
   get: (id) => {
     const s = get()
-    // Diretta se l'id è già quello pubblicato (messaggi ricevuti), altrimenti si
-    // segue il puntatore (messaggi inviati: in chat si vede la copia per sé, ma
-    // la consegna che conta è quella verso il destinatario).
-    return s.traces[id] ?? (s.aliases[id] ? s.traces[s.aliases[id]] : undefined)
+    // L'ALIAS HA LA PRECEDENZA. Per un messaggio inviato esistono DUE tracce: la
+    // copia per sé (salvata proprio con l'id mostrato in chat) e l'evento diretto
+    // al destinatario. Cercando prima l'id diretto vincerebbe sempre la copia per
+    // sé — che è pubblicata solo sui propri relay e quindi non dice nulla su dove
+    // è finito il messaggio per l'altro.
+    const aliased = s.aliases[id]
+    return (aliased ? s.traces[aliased] : undefined) ?? s.traces[id]
   },
 
   clear: () => set({ traces: {}, aliases: {} }),

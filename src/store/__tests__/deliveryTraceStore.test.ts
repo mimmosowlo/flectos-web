@@ -13,7 +13,7 @@ describe('deliveryTraceStore', () => {
 
   it('risolve l\'alias anche se registrato PRIMA della traccia', () => {
     const s = useDeliveryTraceStore.getState()
-    s.alias(SELF, RECIPIENT)
+    s.alias({ displayed: SELF, published: RECIPIENT })
     // La traccia arriva dopo: è l'ordine reale, i relay rispondono più tardi.
     s.recordSent(RECIPIENT, [{ relay: 'wss://nos.lol', ok: true }])
     expect(useDeliveryTraceStore.getState().get(SELF)?.sent).toHaveLength(1)
@@ -65,6 +65,19 @@ describe('deliveryTraceStore', () => {
     const sent = useDeliveryTraceStore.getState().get(RECIPIENT)?.sent ?? []
     expect(sent).toHaveLength(1)
     expect(sent[0].ok).toBe(true)
+  })
+
+  it('con ENTRAMBE le tracce presenti, vince quella aliasata', () => {
+    // Il caso che ha nascosto il bug: per un messaggio inviato esiste anche la
+    // traccia della copia per se', salvata proprio con l'id mostrato in chat.
+    // Cercando prima l'id diretto si mostravano i propri relay invece di quelli
+    // del destinatario — e sembrava solo che mancassero i dati.
+    const s = useDeliveryTraceStore.getState()
+    s.recordSent(SELF, [{ relay: 'wss://miei-relay.example', ok: true }])
+    s.alias({ displayed: SELF, published: RECIPIENT })
+    s.recordSent(RECIPIENT, [{ relay: 'wss://inbox.flectos.com/x', ok: true }])
+    expect(useDeliveryTraceStore.getState().get(SELF)?.sent?.[0].relay)
+      .toBe('wss://inbox.flectos.com/x')
   })
 
   it('un id sconosciuto non ha traccia', () => {
