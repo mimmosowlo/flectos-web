@@ -21,6 +21,12 @@ export const DEFAULT_ATTACHMENT_RETENTION_DAYS = 360
 interface SettingsState {
   showExternalAvatars: boolean
   showConversationPreview: boolean
+  /**
+   * Le notifiche push arrivano per TUTTE le identità su questo dispositivo, non solo
+   * per quella attiva. Default false: legare lo stesso endpoint a più pubkey dice al
+   * gateway che quelle identità sono la stessa persona.
+   */
+  pushAllAccounts: boolean
   uploadServer: string
   blossomServer: string
   inboxHost: string
@@ -55,6 +61,7 @@ interface SettingsState {
   attachmentRetentionDays: number
   setShowExternalAvatars: (v: boolean) => void
   setShowConversationPreview: (v: boolean) => void
+  setPushAllAccounts: (v: boolean) => void
   setUploadServer: (url: string) => void
   resetUploadServer: () => void
   setBlossomServer: (url: string) => void
@@ -75,6 +82,7 @@ export const useSettingsStore = create<SettingsState>()(
     (set) => ({
       showExternalAvatars: false,
       showConversationPreview: true,
+      pushAllAccounts: false,
       uploadServer: DEFAULT_UPLOAD_SERVER,
       blossomServer: DEFAULT_BLOSSOM_SERVER,
       inboxHost: DEFAULT_INBOX_HOST,
@@ -87,6 +95,7 @@ export const useSettingsStore = create<SettingsState>()(
       attachmentRetentionDays: DEFAULT_ATTACHMENT_RETENTION_DAYS,
       setShowExternalAvatars: (showExternalAvatars) => set({ showExternalAvatars }),
       setShowConversationPreview: (showConversationPreview) => set({ showConversationPreview }),
+      setPushAllAccounts: (pushAllAccounts) => set({ pushAllAccounts }),
       // Server configurabili: accetta solo lo scheme atteso (https per upload/blossom,
       // wss per l'inbox relay). Uno scheme diverso (http/javascript:/…) è no-op: il
       // valore precedente valido resta. Difesa contro downgrade/URL malevoli.

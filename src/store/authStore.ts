@@ -5,6 +5,8 @@ import { openDbForIdentity, closeDb } from '../lib/db/database'
 import { useAccountsStore } from './accountsStore'
 import { restoreBunkerSession, disconnectBunker } from '../lib/nostr/remoteSigner'
 import { revokeAllDecryptedMedia } from '../lib/media/mediaCrypto'
+import { syncPushForActiveIdentity } from '../lib/push/pushClient'
+import { useSettingsStore } from './settingsStore'
 
 export type LoginMethod = 'generated' | 'nsec' | 'nip07' | 'nip46'
 
@@ -44,6 +46,14 @@ export const useAuthStore = create<AuthStore>()(
           needsPrivateKey: false,
           hasKey: !!state.privateKey,
         })
+        // Riallinea il push all'identità appena attivata. Senza, la sottoscrizione
+        // restava legata alla PRIMA identità: le altre non ricevevano nulla, e
+        // arrivavano invece notifiche generiche della prima mentre se ne usava
+        // un'altra. No-op se il push non è mai stato attivato su questo browser.
+        void syncPushForActiveIdentity(
+          state.loginMethod,
+          !useSettingsStore.getState().pushAllAccounts,
+        )
       },
 
       restorePrivateKey: async (privateKey) => {

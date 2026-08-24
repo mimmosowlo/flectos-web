@@ -37,7 +37,25 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
     .bind(auth.pubkey, sub.endpoint, sub.p256dh, sub.auth, now)
     .run()
 
-  return json({ ok: true }, 201)
+  // `exclusive` (default true): questo endpoint notifica SOLO l'identità che si è
+  // appena registrata, e le associazioni precedenti vengono rimosse.
+  //
+  // È il default perché un endpoint è un dispositivo: legarlo a più pubkey direbbe al
+  // gateway che quelle identità sono la stessa persona — proprio la correlazione che
+  // il multi-account serve a evitare. Chi la accetta in cambio della comodità passa
+  // exclusive:false (impostazione esplicita nell'app, con l'avviso).
+  //
+  // Rimuovere associazioni altrui è legittimo qui e solo qui: l'endpoint è una URL
+  // capability: conoscerla implica possedere quella subscription, cioè quel browser.
+  // Il vincolo su endpoint nella WHERE è ciò che impedisce di toccare altri device.
+  const exclusive = (parsed as { exclusive?: unknown }).exclusive !== false
+  if (exclusive) {
+    await env.DB.prepare('DELETE FROM push_subs WHERE endpoint = ? AND pubkey_hex != ?')
+      .bind(sub.endpoint, auth.pubkey)
+      .run()
+  }
+
+  return json({ ok: true, exclusive }, 201)
 }
 
 export const onRequestDelete: PagesFunction<Env> = async ({ request, env }) => {

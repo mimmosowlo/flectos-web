@@ -58,7 +58,15 @@ export async function isSubscribed(): Promise<boolean> {
  * la subscription sul gateway. Ritorna false se non supportato / permesso negato /
  * push non configurato lato server.
  */
-export async function subscribeToPush(loginMethod: LoginMethod): Promise<boolean> {
+export async function subscribeToPush(
+  loginMethod: LoginMethod,
+  /**
+   * true (default): questo dispositivo notifica SOLO l'identità attiva, e le
+   * registrazioni precedenti sullo stesso endpoint vengono rimosse. false: ogni
+   * identità si somma — comodo, ma dice al gateway che condividono un dispositivo.
+   */
+  exclusive = true,
+): Promise<boolean> {
   if (!isPushSupported()) return false
   if (Notification.permission !== 'granted') {
     if ((await Notification.requestPermission()) !== 'granted') return false
@@ -71,7 +79,7 @@ export async function subscribeToPush(loginMethod: LoginMethod): Promise<boolean
     (await reg.pushManager.getSubscription()) ??
     (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64urlToBytes(vapidPublic) as BufferSource }))
 
-  const res = await signedFetch('/api/push/register', 'POST', { subscription: sub.toJSON() }, loginMethod)
+  const res = await signedFetch('/api/push/register', 'POST', { subscription: sub.toJSON(), exclusive }, loginMethod)
   return res.ok
 }
 
@@ -84,4 +92,23 @@ export async function unsubscribeFromPush(loginMethod: LoginMethod): Promise<voi
   const endpoint = sub.endpoint
   await sub.unsubscribe().catch(() => {})
   await signedFetch('/api/push/register', 'DELETE', { endpoint }, loginMethod).catch(() => {})
+}
+
+/**
+ * Riallinea la registrazione push all'identità attiva. No-op se il push non è mai
+ * stato attivato su questo browser: cambiare identità non deve chiedere permessi
+ * che l'utente non aveva concesso.
+ *
+ * Senza questo, la sottoscrizione restava legata alla PRIMA identità: le altre non
+ * ricevevano nulla, e arrivavano invece notifiche generiche della prima mentre se ne
+ * usava un'altra — impossibile capire per chi fossero.
+ */
+export async function syncPushForActiveIdentity(
+  loginMethod: LoginMethod,
+  exclusive: boolean,
+): Promise<void> {
+  if (!isPushSupported() || Notification.permission !== 'granted') return
+  const reg = await navigator.serviceWorker.ready
+  if (!(await reg.pushManager.getSubscription())) return
+  await subscribeToPush(loginMethod, exclusive).catch(() => false)
 }
