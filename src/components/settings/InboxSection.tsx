@@ -38,6 +38,11 @@ export function InboxSection() {
   }, [publicKey])
 
   const active = status?.active === true
+  // `reconcileInboxMembership` restituisce null SOLO se la verifica non è riuscita:
+  // chi non ha il piano riceve `active: false`. Quindi err senza dati precedenti
+  // significa "non lo so", non "non attiva" — e proporre l'acquisto in quello stato
+  // rivende il piano a chi l'ha già pagato (successo su Android col bug R8).
+  const unknown = err && status === null
 
   return (
     <div className="border-t border-gray-100 dark:border-amoled-border pt-5">
@@ -55,12 +60,27 @@ export function InboxSection() {
 
         <div className="bg-gray-50 dark:bg-amoled-elevated rounded-xl p-3 flex items-center justify-between">
           <span className="text-sm text-gray-700 dark:text-gray-300">
-            {err ? 'Stato non disponibile' : planLabel(status?.tier ?? null)}
+            {unknown ? 'Impossibile verificare il piano' : planLabel(status?.tier ?? null)}
           </span>
-          <span className={`text-xs font-medium ${active ? 'text-green-600 dark:text-green-400' : 'text-gray-400 dark:text-gray-600'}`}>
-            {active ? 'Attiva' : 'Non attiva'}
+          <span
+            className={`text-xs font-medium ${
+              unknown
+                ? 'text-amber-600 dark:text-amber-400'
+                : active
+                  ? 'text-green-600 dark:text-green-400'
+                  : 'text-gray-400 dark:text-gray-600'
+            }`}
+          >
+            {unknown ? 'Non verificabile' : active ? 'Attiva' : 'Non attiva'}
           </span>
         </div>
+
+        {err && status !== null && (
+          <p className="text-[11px] text-amber-600 dark:text-amber-400">
+            Stato non aggiornato: l’ultima verifica non è riuscita.{' '}
+            <button onClick={load} className="underline hover:no-underline">Riprova</button>
+          </p>
+        )}
 
         {active && publicKey && (
           <div className="space-y-1">
@@ -83,10 +103,10 @@ export function InboxSection() {
         )}
 
         <button
-          onClick={() => setModal(true)}
+          onClick={() => (unknown ? load() : setModal(true))}
           className="w-full py-2 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium hover:brightness-110 transition"
         >
-          {active ? 'Cambia piano / rinnova' : 'Attiva l’inbox'}
+          {unknown ? 'Riprova' : active ? 'Cambia piano / rinnova' : 'Attiva l’inbox'}
         </button>
       </div>
 
