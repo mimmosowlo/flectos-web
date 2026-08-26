@@ -68,6 +68,12 @@ export interface Group {
   // flag il rimosso continuava a scrivere nel vuoto: il messaggio partiva e gli
   // altri lo scartavano in silenzio, senza alcun errore visibile.
   removed?: boolean
+  // La member list e' ancora quella minima di bootstrap ({invitante, sé}): il
+  // gruppo e' nato da un invito e la lista dichiarata dall'invitante NON e' fidata
+  // (fix F3, initialMembersForInvite). Si azzera al primo aggiornamento firmato
+  // dall'admin ormai noto. Finche' e' true, un mittente fuori lista va messo in
+  // attesa e non rifiutato: non sappiamo ancora chi siano i membri veri.
+  membersProvisional?: boolean
 }
 
 export interface GroupKey {

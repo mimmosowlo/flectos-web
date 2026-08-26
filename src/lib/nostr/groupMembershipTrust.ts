@@ -31,11 +31,22 @@ export type MembershipVerdict =
 export function evaluateGroupSender(
   senderPubkey: string,
   localMembers: Array<{ pubkey: string }>,
-  myPubkey?: string
+  myPubkey?: string,
+  /**
+   * La lista locale e' ancora quella MINIMA di bootstrap ({invitante, sé}), perché
+   * il gruppo è nato da un invito e l'admin non ha ancora confermato i membri veri
+   * (vedi initialMembersForInvite). In quello stato "non nella lista" non significa
+   * "non è membro": significa "non lo so ancora".
+   */
+  membersProvisional?: boolean
 ): MembershipVerdict {
   if (myPubkey && senderPubkey === myPubkey) return 'accept'
   if (localMembers.length === 0) return 'defer'
-  return localMembers.some(m => m.pubkey === senderPubkey) ? 'accept' : 'reject'
+  if (localMembers.some(m => m.pubkey === senderPubkey)) return 'accept'
+  // Senza questo ramo F3 e il gate si sommavano in un guasto: la lista troncata
+  // faceva scartare i messaggi di TUTTI i membri veri tranne l'invitante, e niente
+  // li recuperava piu'. Ora restano in attesa e compaiono appena l'admin conferma.
+  return membersProvisional ? 'defer' : 'reject'
 }
 
 // Member list iniziale per un gruppo NUOVO accettato via payload group_invite.

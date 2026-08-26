@@ -403,7 +403,10 @@ export function ChatLayout() {
           // eventi in attesa di chiave e riprocessa all'arrivo della lista.
           // Trade-off voluto: i messaggi STORICI di un ex-membro (legittimi quando
           // era dentro) vengono scartati se la lista corrente non lo include più.
-          const senderMembership = evaluateGroupSender(event.pubkey, await getMembersForGroup(groupId), publicKey)
+          const grpB = await getGroupById(groupId)
+          const senderMembership = evaluateGroupSender(
+            event.pubkey, await getMembersForGroup(groupId), publicKey, grpB?.membersProvisional
+          )
           if (senderMembership === 'defer') {
             bufferPendingGroupEvent(groupId, event)
             return
@@ -535,7 +538,11 @@ export function ChatLayout() {
           // non si propagherebbe mai (upsert è add-only).
           await replaceGroupMembers(groupId, members.map(m => ({ groupId, pubkey: m.pubkey, role: m.role, addedAt: now })))
           sync.markApplied(syncKey, event.created_at)
-          updateGroup({ groupId, members })
+          // Lista confermata da un admin noto: il gate puo' smettere di mettere in
+          // attesa e iniziare a rifiutare davvero chi non c'e'.
+          const grp39101 = await getGroupById(groupId)
+          if (grp39101?.membersProvisional) await upsertGroup({ ...grp39101, membersProvisional: false })
+          updateGroup({ groupId, members, membersProvisional: false })
           // La lista è cambiata: rivaluta gli eventi bufferizzati in attesa della
           // member list (gate membership F1) o della chiave.
           flushPendingGroupEvents(groupId)
@@ -622,7 +629,10 @@ export function ChatLayout() {
       // Lista locale vuota (non ancora nota) → bufferizza e rivaluta all'arrivo
       // della lista, come per i kind:1060.
       if (groupId) {
-        const senderMembership = evaluateGroupSender(senderPubkey, await getMembersForGroup(groupId), publicKey)
+        const grpA = await getGroupById(groupId)
+        const senderMembership = evaluateGroupSender(
+          senderPubkey, await getMembersForGroup(groupId), publicKey, grpA?.membersProvisional
+        )
         if (senderMembership === 'defer') {
           bufferPendingGroupEvent(groupId, event)
           return
@@ -869,6 +879,10 @@ export function ChatLayout() {
               // Accesso reale dal payload (retrocompat: invito vecchio senza campo → 'closed').
               access: payload.access === 'open' ? 'open' as const : 'closed' as const,
               myRole,
+              // Lista NON fidata finche' l'admin non la conferma (fix F3). Il
+              // self-invite fa eccezione: e' il nostro altro dispositivo, la lista
+              // dichiarata e' la nostra e si accetta intera.
+              membersProvisional: senderPubkey !== publicKey,
               createdAt: now, lastMessageAt: now, unreadCount: 0
             }
             await upsertGroup(groupRecord)
@@ -893,8 +907,10 @@ export function ChatLayout() {
               // i membri locali non confermati vengono rimossi (è l'unico modo in
               // cui una rimozione si propaga ai membri restanti).
               await replaceGroupMembers(payload.groupId, incoming.map(m => ({ groupId: payload.groupId, pubkey: m.pubkey, role: m.role, addedAt: now })))
-              await upsertGroup({ ...existing, name, picture })
-              updateGroup({ groupId: payload.groupId, members: incoming, name, picture })
+              // Lista confermata da un admin noto: da qui in poi "fuori lista"
+              // significa davvero "non e' membro", e il gate puo' rifiutare.
+              await upsertGroup({ ...existing, name, picture, membersProvisional: false })
+              updateGroup({ groupId: payload.groupId, members: incoming, name, picture, membersProvisional: false })
               // La lista è cambiata: rivaluta gli eventi bufferizzati in attesa
               // della member list (gate membership Tipo A, fix F2).
               flushPendingGroupEvents(payload.groupId)
@@ -1346,6 +1362,10 @@ export function ChatLayout() {
             const groupRecord = {
               groupId, name: groupName, groupType: 'large' as const,
               access: 'open' as const, myRole: 'member' as const,
+              // Entrati da link: degli altri membri non sappiamo nulla finche' non
+              // arriva il kind:39101 dell'admin. Fino ad allora i loro messaggi
+              // vanno messi in attesa, non rifiutati.
+              membersProvisional: true,
               createdAt: now, lastMessageAt: now, unreadCount: 0
             }
             await upsertGroup(groupRecord)
