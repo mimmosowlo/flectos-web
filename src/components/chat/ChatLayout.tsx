@@ -865,14 +865,12 @@ export function ChatLayout() {
           const now = Math.floor(Date.now() / 1000)
 
           if (!existing && publicKey) {
-            // Fix F3: per un gruppo NUOVO la lista dichiarata dall'invitante NON è
-            // fidata oltre {invitante: admin, sé: member} — è interamente controllata
-            // da lui e potrebbe fabbricare membri mai coinvolti. I membri reali
-            // entrano solo con update successivi firmati dall'admin ormai noto
-            // (ramo `existing` sotto, applicato replace-style). Eccezione self-invite
-            // (nostro altro dispositivo): la lista dichiarata è la nostra. Vedi
-            // groupMembershipTrust.initialMembersForInvite. Il conteggio membri in
-            // UI riflette la lista fidata, non quella dichiarata.
+            // La lista dichiarata dall'invitante viene accettata. Il tentativo di
+            // non fidarsene (fix F3) e' stato rimosso: non proteggeva (bastava un
+            // secondo group_invite per far applicare la lista fabbricata) e rompeva
+            // ogni gruppo nuovo, perche' il gate scartava i messaggi di tutti i
+            // membri veri tranne l'invitante. Vedi
+            // groupMembershipTrust.initialMembersForInvite.
             const members: GroupMember[] = initialMembersForInvite(incoming, senderPubkey, publicKey)
             const myRole = (members.find(m => m.pubkey === publicKey)?.role ?? 'member') as GroupRole
             const groupRecord = {
@@ -883,10 +881,12 @@ export function ChatLayout() {
               // Accesso reale dal payload (retrocompat: invito vecchio senza campo → 'closed').
               access: payload.access === 'open' ? 'open' as const : 'closed' as const,
               myRole,
-              // Lista NON fidata finche' l'admin non la conferma (fix F3). Il
-              // self-invite fa eccezione: e' il nostro altro dispositivo, la lista
-              // dichiarata e' la nostra e si accetta intera.
-              membersProvisional: senderPubkey !== publicKey,
+              // Provvisoria SOLO se la lista non e' arrivata (invito vecchio): li'
+              // conosciamo davvero solo {invitante, noi} e i messaggi degli altri
+              // vanno messi in attesa. Se la lista c'e', e' completa e il gate puo'
+              // lavorare subito — vedi initialMembersForInvite sul perche' non la
+              // trattiamo piu' come non fidata.
+              membersProvisional: !incoming || incoming.length === 0,
               createdAt: now, lastMessageAt: now, unreadCount: 0
             }
             await upsertGroup(groupRecord)

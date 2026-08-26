@@ -49,23 +49,24 @@ describe('evaluateGroupSender', () => {
 describe('initialMembersForInvite', () => {
   const declared = [member(ADMIN, 'admin'), member(MEMBER), member(STRANGER)]
 
-  it('gruppo nuovo da invitante terzo: fiducia solo a {invitante: admin, sé: member}', () => {
-    const members = initialMembersForInvite(declared, ADMIN, ME)
-    expect(members).toEqual([member(ADMIN, 'admin'), member(ME)])
+  // Il fix F3 (fidarsi solo di {invitante, sé}) e' stato RIMOSSO: non proteggeva —
+  // bastava un secondo group_invite per far applicare la lista fabbricata — e
+  // rompeva ogni gruppo nuovo, perche' il gate scartava i messaggi di tutti i
+  // membri veri tranne l'invitante.
+  it('gruppo nuovo: la lista dichiarata viene accettata intera', () => {
+    expect(initialMembersForInvite(declared, ADMIN, ME)).toEqual(declared)
   })
 
-  it('i membri dichiarati in più non entrano nella trust list iniziale', () => {
-    const members = initialMembersForInvite(declared, ADMIN, ME)
-    expect(members.some(m => m.pubkey === MEMBER)).toBe(false)
-    expect(members.some(m => m.pubkey === STRANGER)).toBe(false)
-  })
-
-  it('lista dichiarata assente (invito vecchio): stesso bootstrap {invitante, sé}', () => {
+  it('lista dichiarata assente (invito vecchio): bootstrap {invitante, sé}', () => {
     const members = initialMembersForInvite(null, ADMIN, ME)
     expect(members).toEqual([member(ADMIN, 'admin'), member(ME)])
   })
 
-  it('self-invite (nostro altro dispositivo): la lista dichiarata è la nostra, si accetta intera', () => {
+  it('lista dichiarata vuota: stesso bootstrap', () => {
+    expect(initialMembersForInvite([], ADMIN, ME)).toEqual([member(ADMIN, 'admin'), member(ME)])
+  })
+
+  it('self-invite (nostro altro dispositivo): la lista dichiarata e la nostra', () => {
     const own = [member(ME, 'admin'), member(MEMBER)]
     expect(initialMembersForInvite(own, ME, ME)).toEqual(own)
   })

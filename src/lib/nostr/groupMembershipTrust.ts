@@ -50,25 +50,31 @@ export function evaluateGroupSender(
 }
 
 // Member list iniziale per un gruppo NUOVO accettato via payload group_invite.
-// La lista dichiarata dall'invitante è interamente controllata da lui: potrebbe
-// fabbricare "N membri" mai coinvolti (la vittima vedrebbe un gruppo popolato da
-// sconosciuti). Si fidano SOLO {invitante: admin, sé: member}; i membri reali
-// entrano con gli update successivi firmati dall'admin ormai noto (applicati
-// replace-style, vedi database.replaceGroupMembers). Il conteggio membri in UI
-// riflette quindi la lista fidata, non quella dichiarata.
-// Eccezione self-invite (sender === noi): è il nostro altro dispositivo che
-// propaga un gruppo creato da noi — fiducia equivalente a noi stessi, la lista
-// dichiarata è la nostra e si accetta intera (come le self-copy in groupKeyTrust).
+//
+// Si accetta la lista DICHIARATA dall'invitante. C'e' stato un tentativo (fix F3)
+// di non fidarsene e tenere solo {invitante: admin, sé: member}, contro un
+// invitante che elencasse persone mai coinvolte per dare autorevolezza al gruppo.
+// E' stato rimosso, per due ragioni misurate:
+//
+//  1. Non proteggeva. Il bootstrap rende l'invitante admin nella lista locale, e
+//     il ramo di aggiornamento accetta qualsiasi lista da un admin: bastava un
+//     SECONDO group_invite subito dopo per far applicare quella fabbricata.
+//     Costo per l'attaccante: un messaggio in piu'.
+//  2. Rompeva ogni gruppo nuovo. Con la lista troncata, il gate membership
+//     scartava i messaggi di tutti i membri veri tranne l'invitante, e niente li
+//     recuperava: l'admin non ha motivo di ripubblicare la lista. Verificato su
+//     produzione il 2026-08-27 (B e C non si vedevano fra loro; solo i messaggi
+//     dell'admin arrivavano a entrambi).
+//
+// Resta il fallback quando la lista NON c'e' (invito vecchio): li' si conosce
+// davvero solo {invitante, sé}, e il chiamante marca il gruppo come provvisorio.
 export function initialMembersForInvite(
   declared: GroupMember[] | null,
   inviterPubkey: string,
   myPubkey: string
 ): GroupMember[] {
-  if (inviterPubkey === myPubkey) {
-    return declared && declared.length
-      ? declared
-      : [{ pubkey: myPubkey, role: 'admin' }]
-  }
+  if (declared && declared.length) return declared
+  if (inviterPubkey === myPubkey) return [{ pubkey: myPubkey, role: 'admin' }]
   return [
     { pubkey: inviterPubkey, role: 'admin' },
     { pubkey: myPubkey, role: 'member' },
