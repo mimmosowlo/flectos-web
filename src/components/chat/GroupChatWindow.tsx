@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { randomUUID } from '../../lib/uuid'
 import { useGroupStore } from '../../store/groupStore'
+import { useChatStore } from '../../store/chatStore'
 import { resolveDisplayName } from '../../lib/displayName'
 import { useAuthStore } from '../../store/authStore'
 import { useProfileStore } from '../../store/profileStore'
@@ -12,9 +13,11 @@ import { Avatar } from '../ui/Avatar'
 import { Icon } from '../ui/Icon'
 import { ProfileModal } from './ProfileModal'
 import { GroupInfoPanel } from './GroupInfoPanel'
+import { Modal } from '../ui/Modal'
 import { format, isSameDay } from 'date-fns'
 import { it } from 'date-fns/locale'
 import { createGroupGiftWraps, createGroupControlGiftWraps, buildAndPublishGroupEvent, encodeGroupFileContent, encodeGroupControl } from '../../lib/nostr/nip17Group'
+import { createGiftWrapsAny } from '../../lib/nostr/nip17'
 import { useReactionStore } from '../../store/reactionStore'
 import { useDeletedMessagesStore } from '../../store/deletedMessagesStore'
 import { useEphemeralTimerStore } from '../../store/ephemeralTimerStore'
@@ -74,6 +77,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
   const { publicKey } = useAuthStore()
   const showExternalAvatars = useSettingsStore((s) => s.showExternalAvatars)
   const { groups, groupMessages, setGroupMessages, addGroupMessage, upsertGroupConversation, removeGroupMessage, groupKeys } = useGroupStore()
+  const { conversations, addMessage, upsertConversation } = useChatStore()
   const { getProfile, isStale } = useProfileStore()
   const { getNickname } = useNicknameStore()
   const reactionsByRumor = useReactionStore((s) => s.byRumor)
@@ -92,6 +96,8 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
   // buildGroupEventTemplate), quindi li' la citazione non viaggerebbe e mostrarla
   // in locale sarebbe una bugia: la vedrebbe solo chi l'ha scritta.
   const [replyTo, setReplyTo] = useState<DecryptedMessage | null>(null)
+  const [forwardContent, setForwardContent] = useState<string | null>(null)
+  const [forwardToast, setForwardToast] = useState(false)
   const [sendError, setSendError] = useState<string | null>(null)
   const [optimisticText, setOptimisticText] = useState<string | null>(null)
   const [optimisticRumorId, setOptimisticRumorId] = useState<string | null>(null)
@@ -211,6 +217,98 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
   // Elimina per tutti in un gruppo (best-effort, NIP-09). Tipo A: kind:5 wrappato a
   // tutti i membri (target = rumorId). Tipo B: envelope di controllo delete in un
   // kind:1060 (target = id del messaggio). Rimuove subito la copia locale + tombstone.
+  const handleForward = (content: string) => setForwardContent(content)
+
+  const forwardDone = () => {
+    setForwardContent(null)
+    setForwardToast(true)
+    setTimeout(() => setForwardToast(false), 2500)
+  }
+
+  /** Inoltro a un contatto: DM NIP-17 normale, come dalla chat 1:1. */
+  const handleForwardToContact = async (targetPubkey: string) => {
+    if (!forwardContent || !nostrClient || !publicKey) return
+    try {
+      const { toRecipient, toSelf, rumorId } = await createGiftWrapsAny(
+        forwardContent, publicKey, targetPubkey, loginMethod
+      )
+      await nostrClient.publishDmPair(toRecipient, toSelf, targetPubkey)
+      const msg: DecryptedMessage = {
+        id: toSelf.id,
+        conversationId: targetPubkey,
+        senderPubkey: publicKey,
+        content: forwardContent,
+        createdAt: Math.floor(Date.now() / 1000),
+        isOwn: true,
+        rumorId
+      }
+      await saveMessage(msg)
+      addMessage(msg)
+      upsertConversation(msg)
+      forwardDone()
+    } catch (e) {
+      console.error('Inoltro a contatto fallito:', e)
+      setSendError(e instanceof Error ? e.message : 'Inoltro fallito')
+    }
+  }
+
+  /**
+   * Inoltro a un ALTRO gruppo. Il testo riparte da zero come messaggio nuovo di
+   * quel gruppo: niente citazione, niente riferimento all'origine. E' voluto —
+   * portarsi dietro il gruppo di provenienza direbbe al destinatario dove
+   * eravamo, ed e' un metadato che non gli spetta.
+   */
+  const handleForwardToGroup = async (targetGroupId: string) => {
+    if (!forwardContent || !nostrClient || !publicKey) return
+    const target = groups.find(g => g.groupId === targetGroupId)
+    if (!target) return
+    try {
+      if (target.groupType === 'small') {
+        const memberPubkeys = await currentMemberPubkeys(targetGroupId)
+        const { wraps, rumorId } = await createGroupGiftWraps(
+          forwardContent, targetGroupId, memberPubkeys, publicKey, loginMethod
+        )
+        const msg: DecryptedMessage = {
+          id: rumorId,
+          conversationId: targetGroupId,
+          groupId: targetGroupId,
+          senderPubkey: publicKey,
+          content: forwardContent,
+          createdAt: Math.floor(Date.now() / 1000),
+          isOwn: true,
+          rumorId
+        }
+        await saveMessage(msg)
+        addGroupMessage(msg)
+        upsertGroupConversation(msg)
+        await Promise.all(wraps.map(w => nostrClient.publish(w)))
+      } else {
+        const key = await getCurrentGroupKey(targetGroupId)
+        if (!key) throw new Error('Nessuna group key disponibile')
+        const event = await buildAndPublishGroupEvent(
+          forwardContent, targetGroupId, key.keyHex, loginMethod, key.keyVersion
+        )
+        const msg: DecryptedMessage = {
+          id: event.id ?? randomUUID(),
+          conversationId: targetGroupId,
+          groupId: targetGroupId,
+          senderPubkey: publicKey,
+          content: forwardContent,
+          createdAt: Math.floor(Date.now() / 1000),
+          isOwn: true
+        }
+        await saveMessage(msg)
+        addGroupMessage(msg)
+        upsertGroupConversation(msg)
+        await nostrClient.publishGroupEvent(event as any)  // eslint-disable-line @typescript-eslint/no-explicit-any
+      }
+      forwardDone()
+    } catch (e) {
+      console.error('Inoltro a gruppo fallito:', e)
+      setSendError(e instanceof Error ? e.message : 'Inoltro fallito')
+    }
+  }
+
   /** Elimina solo la PROPRIA copia (nessun evento sui relay), come nella chat 1:1. */
   const handleDeleteMessage = async (id: string) => {
     await deleteMessageById(id)
@@ -520,7 +618,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
                       // Inoltro non implementato nei gruppi: undefined e non una
                       // funzione vuota, cosi' la voce non compare nel menu
                       // (MessageBubble decide con Boolean(onForward)).
-                      onForward={undefined}
+                      onForward={handleForward}
                       onReact={reactionTargetId(msg) ? (emoji) => handleReact(msg, emoji) : undefined}
                       onDeleteForEveryone={msg.isOwn ? () => handleDeleteForEveryone(msg) : undefined}
                     />
@@ -572,6 +670,58 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
       {showInfo && (
         <GroupInfoPanel groupId={groupId} onClose={() => setShowInfo(false)} nostrClient={nostrClient} />
       )}
+      {forwardToast && (
+        <div className="absolute bottom-24 left-1/2 -translate-x-1/2 px-3 py-1.5 rounded-full bg-green-50 dark:bg-green-950/40 border border-green-200 dark:border-green-900/40 shadow-sm">
+          <p className="text-xs text-green-600 dark:text-green-400 flex items-center gap-1.5">
+            <Icon name="forward" className="w-3.5 h-3.5" /> Messaggio inoltrato
+          </p>
+        </div>
+      )}
+
+      {forwardContent !== null && (
+        <Modal onClose={() => setForwardContent(null)} title="Inoltra a…">
+          <div>
+            {conversations.length === 0 && groups.filter(g => g.groupId !== groupId).length === 0 && (
+              <p className="text-sm text-gray-400 text-center py-8">Nessuna destinazione disponibile.</p>
+            )}
+
+            {groups.filter(g => g.groupId !== groupId && !g.removed).length > 0 && (
+              <p className="px-4 pt-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-gray-400 dark:text-gray-600">Gruppi</p>
+            )}
+            {groups.filter(g => g.groupId !== groupId && !g.removed).map(g => (
+              <button
+                key={g.groupId}
+                onClick={() => handleForwardToGroup(g.groupId)}
+                className="w-full flex items-center gap-3 px-4 py-3 hover:bg-gray-50 dark:hover:bg-amoled-elevated transition-colors text-left"
+              >
+                <span className="w-8 h-8 rounded-full bg-primary/10 dark:bg-purple-500/10 text-primary dark:text-purple-300 flex items-center justify-center shrink-0">
+                  <Icon name="contacts" className="w-4 h-4" />
+                </span>
+                <span className="text-sm font-medium text-gray-900 dark:text-gray-100 truncate">{g.name}</span>
+              </button>
+            ))}
+
+            {conversations.length > 0 && (
+              <p className="px-4 pt-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-gray-400 dark:text-gray-600">Contatti</p>
+            )}
+            {conversations.map(conv => {
+              const p = getProfile(conv.contactPubkey)
+              const name = resolveDisplayName(getNickname(conv.contactPubkey), p, conv.contactPubkey)
+              return (
+                <button
+                  key={conv.contactPubkey}
+                  onClick={() => handleForwardToContact(conv.contactPubkey)}
+                  className="w-full flex items-center gap-3 px-4 py-3 hover:bg-gray-50 dark:hover:bg-amoled-elevated transition-colors text-left"
+                >
+                  <Avatar pubkey={conv.contactPubkey} picture={p?.picture} name={p?.display_name ?? p?.name} size="sm" />
+                  <span className="text-sm font-medium text-gray-900 dark:text-gray-100 truncate">{name}</span>
+                </button>
+              )
+            })}
+          </div>
+        </Modal>
+      )}
+
       {profilePubkey && (
         <ProfileModal pubkey={profilePubkey} nostrClient={nostrClient} onClose={() => setProfilePubkey(null)} />
       )}
