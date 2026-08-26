@@ -182,6 +182,10 @@ export function ChatLayout() {
         // Accesso reale dal payload (retrocompat: invito vecchio senza campo → 'closed').
         access: meta.access === 'open' ? 'open' as const : 'closed' as const,
         myRole: 'member' as const,
+        // Conosciamo solo chi ci ha mandato la chiave e noi stessi: la lista
+        // completa arriva col kind:39101 (vedi sotto). Fino ad allora i messaggi
+        // degli altri membri vanno messi in attesa, non rifiutati.
+        membersProvisional: true,
         createdAt: now, lastMessageAt: now, unreadCount: 0
       }
       await upsertGroup(groupRecord)
