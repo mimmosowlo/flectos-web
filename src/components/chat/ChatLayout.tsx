@@ -31,6 +31,7 @@ import {
   getMessageByRumorId, getPendingRepliesForRumorId, deleteMessageById,
   getAllGroups, getMembersForGroup, getCurrentGroupKey, getAllGroupKeys,
   getGroupById, upsertGroup, upsertGroupMembers, replaceGroupMembers, upsertGroupKey,
+  removeGroupMember,
   getPendingGroupInvites, upsertPendingGroupInvite, deletePendingGroupInvite,
   deletePendingGroupInvitesForGroup,
   type ConversationSummary
@@ -882,6 +883,30 @@ export function ChatLayout() {
               flushPendingGroupEvents(payload.groupId)
             }
           }
+          return
+        }
+        if (
+          payload.type === 'group_removed' &&
+          typeof payload.groupId === 'string' &&
+          publicKey
+        ) {
+          // Accettato SOLO da un admin di quel gruppo, stesso controllo del
+          // group_invite: senza, chiunque potrebbe buttarti fuori da un gruppo
+          // mandandoti un messaggio.
+          const existing = await getGroupById(payload.groupId)
+          if (!existing || existing.removed) return
+          const currentMembers = await getMembersForGroup(payload.groupId)
+          const isFromAdmin = currentMembers.some(m => m.pubkey === senderPubkey && m.role === 'admin')
+          if (!isFromAdmin) {
+            console.debug('[onEvent] group_removed da non-admin, ignorato:', senderPubkey.slice(0, 8))
+            return
+          }
+          // Storico conservato: sono anche messaggi nostri. Cambia solo `removed`,
+          // che blocca l'invio. La nostra pubkey esce dalla lista locale cosi' non
+          // ci wrappiamo piu' messaggi da soli.
+          await upsertGroup({ ...existing, removed: true })
+          await removeGroupMember(payload.groupId, publicKey)
+          updateGroup({ groupId: payload.groupId, removed: true })
           return
         }
         if (

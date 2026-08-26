@@ -185,6 +185,23 @@ export async function updateGroupMetadata(params: {
   return updated
 }
 
+/**
+ * Avvisa CHI e' stato rimosso. Senza, il suo client continua a mostrargli il gruppo:
+ * scrive, il messaggio parte, gli altri lo scartano in silenzio e lui non vede alcun
+ * errore. Il ricevente accetta solo da un admin (vedi ChatLayout).
+ */
+async function _notifyRemoved(
+  groupId: string,
+  removedPubkey: string,
+  publicKey: string,
+  loginMethod: LoginMethod,
+  nostrClient: NostrClient
+): Promise<void> {
+  const payload = JSON.stringify({ type: 'group_removed', groupId })
+  const { toRecipient } = await createGiftWrapsAny(payload, publicKey, removedPubkey, loginMethod)
+  await nostrClient.publish(toRecipient)
+}
+
 export async function removeMember(params: {
   group: Group
   pubkeyToRemove: string
@@ -196,16 +213,19 @@ export async function removeMember(params: {
   await removeGroupMember(group.groupId, pubkeyToRemove)
   if (!nostrClient) return null
   if (group.groupType === 'large') {
-    return _rotateKey({ group, publicKey, loginMethod, nostrClient, excludePubkey: pubkeyToRemove })
+    const rotated = await _rotateKey({ group, publicKey, loginMethod, nostrClient, excludePubkey: pubkeyToRemove })
+    // Anche nel Tipo B: la rotazione della chiave lo taglia fuori ma non glielo dice.
+    await _notifyRemoved(group.groupId, pubkeyToRemove, publicKey, loginMethod, nostrClient).catch(() => {})
+    return rotated
   }
   // Tipo A: dopo la rimozione locale, propaga la lista aggiornata ai membri
   // RESTANTI via group_invite (stesso canale di addMember/updateGroupMetadata).
   // I ricevitori aggiornati applicano la lista replace-style (vedi
   // database.replaceGroupMembers) e smettono di wrappare i messaggi per
   // l'ex-membro; in ricezione scartano i suoi rumor (gate membership in
-  // ChatLayout). Compatibilità: i client vecchi (e Android non ancora allineato)
-  // degradano in silenzio — continuano a inviare al rimosso finché non
-  // aggiornano, perché applicano la lista in modalità add-only.
+  // ChatLayout). Compatibilità: i client vecchi degradano in silenzio — continuano
+  // a inviare al rimosso finché non aggiornano, perché applicano la lista in
+  // modalità add-only.
   const remaining = await getMembersForGroup(group.groupId)
   const invitePayload = JSON.stringify({
     type: 'group_invite', groupId: group.groupId, groupName: group.name,
@@ -217,6 +237,7 @@ export async function removeMember(params: {
     const { toRecipient } = await createGiftWrapsAny(invitePayload, publicKey, recipient, loginMethod)
     await nostrClient.publish(toRecipient)
   }
+  await _notifyRemoved(group.groupId, pubkeyToRemove, publicKey, loginMethod, nostrClient).catch(() => {})
   return null
 }
 

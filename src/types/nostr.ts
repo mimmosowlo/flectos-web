@@ -63,6 +63,11 @@ export interface Group {
   createdAt: number
   lastMessageAt: number
   unreadCount: number
+  // L'admin ci ha rimossi dal gruppo (payload group_removed). Lo storico resta
+  // leggibile — sono anche messaggi nostri — ma l'invio è bloccato. Senza questo
+  // flag il rimosso continuava a scrivere nel vuoto: il messaggio partiva e gli
+  // altri lo scartavano in silenzio, senza alcun errore visibile.
+  removed?: boolean
 }
 
 export interface GroupKey {

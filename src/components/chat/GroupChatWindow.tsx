@@ -505,7 +505,20 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
         </div>
       )}
 
-      <MessageInput onSend={handleSend} onSendMedia={handleSendMedia} encryptMedia />
+      {group?.removed ? (
+        // Prende il POSTO dell'input invece di limitarsi a disabilitarlo: un campo
+        // grigio non spiega niente, ed era proprio l'ambiguità da togliere — prima il
+        // messaggio partiva, gli altri lo scartavano in silenzio e qui non compariva
+        // alcun errore. Lo storico resta: sono anche messaggi nostri.
+        <div className="px-4 py-3.5 bg-gray-50 dark:bg-amoled-elevated border-t border-gray-100 dark:border-amoled-border shrink-0 flex items-center gap-2.5">
+          <Icon name="alert" className="w-4 h-4 text-gray-400 dark:text-gray-600 shrink-0" />
+          <p className="text-xs text-gray-500 dark:text-gray-400">
+            Non fai più parte di questo gruppo. Puoi ancora leggere i messaggi.
+          </p>
+        </div>
+      ) : (
+        <MessageInput onSend={handleSend} onSendMedia={handleSendMedia} encryptMedia />
+      )}
 
       {showInfo && (
         <GroupInfoPanel groupId={groupId} onClose={() => setShowInfo(false)} nostrClient={nostrClient} />
