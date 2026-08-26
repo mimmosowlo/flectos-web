@@ -10,9 +10,9 @@ export const DONATION_LN_ADDRESS = 'donazioni@flectos.com'
 // È lo stesso account che firma le zap receipt (kind:9735) e che deve avere
 // lud16 = DONATION_LN_ADDRESS nel proprio profilo kind:0.
 //
-// TODO(pre-deploy): inserire l'npub reale del servizio. Se resta vuoto, la
-// sezione "zap da un client Nostr" nel modale non viene mostrata (il pagamento
-// via Lightning Address continua a funzionare comunque).
+// Verificato dal titolare (2026-08-26): e' l'npub reale del servizio. Se un
+// domani venisse svuotato, la sezione "zap da un client Nostr" nel modale non
+// viene mostrata e il pagamento via Lightning Address continua a funzionare.
 export const FLECTOS_SERVICE_NPUB = 'npub192jvran3a7vvsvmzlschugz75hrnup6hhxg503llwaathnaw3w4qrmz4st'
 
 // Importi preimpostati (in sats) mostrati come chip nel modale. 21k è un

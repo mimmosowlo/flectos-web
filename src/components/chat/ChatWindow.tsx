@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useChatStore } from '../../store/chatStore'
+import { useGroupStore } from '../../store/groupStore'
 import { resolveDisplayName } from '../../lib/displayName'
 import { useAuthStore } from '../../store/authStore'
 import { useProfileStore } from '../../store/profileStore'
@@ -14,9 +15,10 @@ import { nip19 } from 'nostr-tools'
 import { MessageBubble } from './MessageBubble'
 import { MessageInput } from './MessageInput'
 import type { FileMeta } from '../../lib/nostr/nip17'
-import { getMessagesByConversation, saveMessage, deleteMessageById } from '../../lib/db/database'
+import { getMessagesByConversation, saveMessage, deleteMessageById, getCurrentGroupKey, getMembersForGroup } from '../../lib/db/database'
 import { firstUnreadFromLastSent } from '../../lib/chat/unread'
 import { createGiftWrapsAny, createControlGiftWrapsAny } from '../../lib/nostr/nip17'
+import { createGroupGiftWraps, buildAndPublishGroupEvent } from '../../lib/nostr/nip17Group'
 import { isRemoteLogin } from '../../lib/nostr/remoteSigner'
 import { useDebugStore } from '../../store/debugStore'
 import { useProfile } from '../../hooks/useProfile'
@@ -83,6 +85,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
   const { publicKey, hasKey, loginMethod } = useAuthStore()
   const nip46AuthPending = useDebugStore((s) => s.nip46AuthPending)
   const { messages, addMessage, upsertConversation, removeMessage, conversations } = useChatStore()
+  const { groups, addGroupMessage, upsertGroupConversation } = useGroupStore()
   const { getProfile } = useProfileStore()
   const { getNickname, setNickname } = useNicknameStore()
   const addContact = useContactsStore((s) => s.addContact)
@@ -502,6 +505,64 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
     setReplyTo(message)
   }
 
+  /**
+   * Inoltro verso un GRUPPO. Il testo riparte da zero come messaggio nuovo di quel
+   * gruppo: niente citazione, niente riferimento a chi ce l'aveva mandato — dire ai
+   * membri da quale chat privata arriva e' un metadato che non gli spetta. Stessa
+   * regola dell'inoltro verso un contatto, che manda solo il testo.
+   */
+  const handleSendForwardToGroup = async (targetGroupId: string) => {
+    if (!forwardContent || !nostrClient || !publicKey) return
+    const target = groups.find(g => g.groupId === targetGroupId)
+    if (!target) return
+    try {
+      if (target.groupType === 'small') {
+        const members = await getMembersForGroup(targetGroupId)
+        const { wraps, rumorId } = await createGroupGiftWraps(
+          forwardContent, targetGroupId, members.map(m => m.pubkey), publicKey, loginMethod
+        )
+        const msg: DecryptedMessage = {
+          id: rumorId,
+          conversationId: targetGroupId,
+          groupId: targetGroupId,
+          senderPubkey: publicKey,
+          content: forwardContent,
+          createdAt: Math.floor(Date.now() / 1000),
+          isOwn: true,
+          rumorId
+        }
+        await saveMessage(msg)
+        addGroupMessage(msg)
+        upsertGroupConversation(msg)
+        await Promise.all(wraps.map(w => nostrClient.publish(w)))
+      } else {
+        const key = await getCurrentGroupKey(targetGroupId)
+        if (!key) throw new Error('Nessuna group key disponibile')
+        const event = await buildAndPublishGroupEvent(
+          forwardContent, targetGroupId, key.keyHex, loginMethod, key.keyVersion
+        )
+        const msg: DecryptedMessage = {
+          id: event.id ?? `fwd-${crypto.randomUUID()}`,
+          conversationId: targetGroupId,
+          groupId: targetGroupId,
+          senderPubkey: publicKey,
+          content: forwardContent,
+          createdAt: Math.floor(Date.now() / 1000),
+          isOwn: true
+        }
+        await saveMessage(msg)
+        addGroupMessage(msg)
+        upsertGroupConversation(msg)
+        await nostrClient.publishGroupEvent(event as any)  // eslint-disable-line @typescript-eslint/no-explicit-any
+      }
+      setForwardContent(null)
+      setForwardToast(true)
+      setTimeout(() => setForwardToast(false), 2500)
+    } catch (e) {
+      console.error('Inoltro a gruppo fallito:', e)
+    }
+  }
+
   const handleSendForward = async (targetPubkey: string) => {
     if (!forwardContent || !nostrClient || !publicKey) return
     try {
@@ -877,8 +938,29 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
       {forwardContent !== null && (
         <Modal onClose={() => setForwardContent(null)} title="Inoltra a…">
           <div>
-            {conversations.length === 0 && (
-              <p className="text-sm text-gray-400 text-center py-8">Nessuna conversazione disponibile.</p>
+            {conversations.filter(c => c.contactPubkey !== contactPubkey).length === 0 &&
+              groups.filter(g => !g.removed).length === 0 && (
+              <p className="text-sm text-gray-400 text-center py-8">Nessuna destinazione disponibile.</p>
+            )}
+
+            {groups.filter(g => !g.removed).length > 0 && (
+              <p className="px-4 pt-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-gray-400 dark:text-gray-600">Gruppi</p>
+            )}
+            {groups.filter(g => !g.removed).map(g => (
+              <button
+                key={g.groupId}
+                onClick={() => handleSendForwardToGroup(g.groupId)}
+                className="w-full flex items-center gap-3 px-4 py-3 hover:bg-gray-50 dark:hover:bg-amoled-elevated transition-colors text-left"
+              >
+                <span className="w-8 h-8 rounded-full bg-primary/10 dark:bg-purple-500/10 text-primary dark:text-purple-300 flex items-center justify-center shrink-0">
+                  <Icon name="contacts" className="w-4 h-4" />
+                </span>
+                <span className="text-sm font-medium text-gray-900 dark:text-gray-100 truncate">{g.name}</span>
+              </button>
+            ))}
+
+            {conversations.filter(c => c.contactPubkey !== contactPubkey).length > 0 && (
+              <p className="px-4 pt-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-gray-400 dark:text-gray-600">Contatti</p>
             )}
             {conversations.filter(c => c.contactPubkey !== contactPubkey).map(conv => {
               const p = getProfile(conv.contactPubkey)
