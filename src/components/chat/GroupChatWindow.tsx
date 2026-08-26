@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { randomUUID } from '../../lib/uuid'
 import { useGroupStore } from '../../store/groupStore'
 import { resolveDisplayName } from '../../lib/displayName'
@@ -88,6 +88,10 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
   const resolveSenderName = (pubkey: string): string =>
     resolveDisplayName(getNickname(pubkey), getProfile(pubkey), pubkey)
   const [loading, setLoading] = useState(true)
+  // Risposte: solo Tipo A. Il kind:1060 del Tipo B non porta un tag "e" (vedi
+  // buildGroupEventTemplate), quindi li' la citazione non viaggerebbe e mostrarla
+  // in locale sarebbe una bugia: la vedrebbe solo chi l'ha scritta.
+  const [replyTo, setReplyTo] = useState<DecryptedMessage | null>(null)
   const [sendError, setSendError] = useState<string | null>(null)
   const [optimisticText, setOptimisticText] = useState<string | null>(null)
   const [optimisticRumorId, setOptimisticRumorId] = useState<string | null>(null)
@@ -99,6 +103,22 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
 
   const group = groups.find(g => g.groupId === groupId)
   const msgs = groupMessages[groupId] ?? []
+  // Autore del messaggio CITATO, per rumorId. In un gruppo non si puo' dedurre
+  // dall'interlocutore come nella chat 1:1: chi ha scritto il messaggio citato puo'
+  // essere chiunque, e `replyToIsOwn` distingue solo noi da "un altro".
+  const authorByRumorId = useMemo(() => {
+    const m = new Map<string, string>()
+    for (const x of msgs) if (x.rumorId) m.set(x.rumorId, x.senderPubkey)
+    return m
+  }, [msgs])
+  const citedAuthorLabel = (msg: DecryptedMessage): string | undefined => {
+    if (msg.replyToContent == null || msg.replyToIsOwn == null) return undefined
+    if (msg.replyToIsOwn) return 'Tu'
+    const author = msg.replyToId ? authorByRumorId.get(msg.replyToId) : undefined
+    // Citato non piu' in memoria (scrollato via, o arrivato prima di noi): meglio
+    // un'etichetta generica che un nome sbagliato.
+    return author ? resolveSenderName(author) : 'Messaggio citato'
+  }
   const groupKey = groupKeys[groupId]
 
   // Carica messaggi da DB
@@ -191,6 +211,12 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
   // Elimina per tutti in un gruppo (best-effort, NIP-09). Tipo A: kind:5 wrappato a
   // tutti i membri (target = rumorId). Tipo B: envelope di controllo delete in un
   // kind:1060 (target = id del messaggio). Rimuove subito la copia locale + tombstone.
+  /** Elimina solo la PROPRIA copia (nessun evento sui relay), come nella chat 1:1. */
+  const handleDeleteMessage = async (id: string) => {
+    await deleteMessageById(id)
+    removeGroupMessage(id)
+  }
+
   const handleDeleteForEveryone = async (message: DecryptedMessage) => {
     if (!nostrClient || !publicKey || !group || !message.isOwn) return
     try {
@@ -229,8 +255,17 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
     try {
       if (group.groupType === 'small') {
         const memberPubkeys = await currentMemberPubkeys(groupId)
+        // Si cita il rumorId, non l'id locale: nel Tipo A ogni destinatario riceve
+        // un gift wrap con id diverso, quindi solo il rumorId e' un'ancora che
+        // anche gli ALTRI sanno risolvere (ChatLayout, getMessageByRumorId).
+        const citedRumorId = replyTo?.rumorId
+        const citedContent = replyTo
+          ? (replyTo.content.trim() || replyTo.mediaUrl || undefined)?.slice(0, 100)
+          : undefined
+        const citedIsOwn = replyTo?.isOwn
+        setReplyTo(null)
         const { wraps, rumorId } = await createGroupGiftWraps(
-          content, groupId, memberPubkeys, publicKey, loginMethod, undefined, undefined, expiration
+          content, groupId, memberPubkeys, publicKey, loginMethod, citedRumorId, undefined, expiration
         )
         const msg: DecryptedMessage = {
           id: rumorId,
@@ -241,6 +276,9 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
           createdAt: Math.floor(Date.now() / 1000),
           isOwn: true,
           rumorId,
+          replyToId: citedRumorId,
+          replyToContent: citedContent,
+          replyToIsOwn: citedIsOwn,
           expiresAt: expiration
         }
         // Salva in DB prima di pubblicare: quando il relay echeggia il gift wrap,
@@ -474,11 +512,15 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
                     <MessageBubble
                       grouped={grouped}
                       message={msg}
+                      replyToSenderLabel={citedAuthorLabel(msg)}
                       reactions={emojiMap(reactionsByRumor[reactionTargetId(msg) ?? ''])}
                       myPubkey={publicKey ?? undefined}
-                      onReply={() => {}}
-                      onDelete={() => {}}
-                      onForward={() => {}}
+                      onReply={group?.groupType === 'small' ? () => setReplyTo(msg) : undefined}
+                      onDelete={() => handleDeleteMessage(msg.id)}
+                      // Inoltro non implementato nei gruppi: undefined e non una
+                      // funzione vuota, cosi' la voce non compare nel menu
+                      // (MessageBubble decide con Boolean(onForward)).
+                      onForward={undefined}
                       onReact={reactionTargetId(msg) ? (emoji) => handleReact(msg, emoji) : undefined}
                       onDeleteForEveryone={msg.isOwn ? () => handleDeleteForEveryone(msg) : undefined}
                     />
@@ -517,7 +559,14 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
           </p>
         </div>
       ) : (
-        <MessageInput onSend={handleSend} onSendMedia={handleSendMedia} encryptMedia />
+        <MessageInput
+          onSend={handleSend}
+          onSendMedia={handleSendMedia}
+          encryptMedia
+          replyTo={replyTo}
+          replyToSenderLabel={replyTo ? (replyTo.isOwn ? 'Tu' : resolveSenderName(replyTo.senderPubkey)) : null}
+          onCancelReply={() => setReplyTo(null)}
+        />
       )}
 
       {showInfo && (

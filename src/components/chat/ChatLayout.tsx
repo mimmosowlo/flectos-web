@@ -702,6 +702,21 @@ export function ChatLayout() {
           if (cachedByRumor) return
         }
         const isOwn = senderPubkey === publicKey
+        // Anteprima del messaggio citato, come gia' nel percorso 1:1. Senza, la
+        // risposta arrivava con l'ancora ma senza testo, quindi la bolla non
+        // mostrava nulla sopra: la citazione esisteva solo per chi l'aveva scritta.
+        let gReplyToContent: string | undefined
+        let gReplyToIsOwn: boolean | undefined
+        if (replyToId) {
+          const storeMsgs = useGroupStore.getState().groupMessages[groupId] ?? []
+          const cited = storeMsgs.find(m => m.rumorId === replyToId)
+            ?? await getMessageByRumorId(replyToId)
+          if (cited) {
+            gReplyToContent = (cited.content.trim() || cited.mediaUrl || undefined)?.slice(0, 100)
+            gReplyToIsOwn = cited.isOwn
+          }
+        }
+
         const msg: DecryptedMessage = {
           id: event.id,
           conversationId: groupId,
@@ -713,6 +728,8 @@ export function ChatLayout() {
           isOwn,
           rumorId: rumorId || undefined,
           replyToId,
+          replyToContent: gReplyToContent,
+          replyToIsOwn: gReplyToIsOwn,
           expiresAt
         }
         await saveMessage(msg)
