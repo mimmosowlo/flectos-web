@@ -10,6 +10,51 @@ import type { NostrClient } from './client'
 // concorrenti aspettano lo stesso risultato.
 const inFlight = new Map<string, Promise<void>>()
 
+// Retry ritardato dopo un timeout persistente: se i relay sono temporaneamente
+// lenti/giù (purplepag.es TLS-hang sul 2026-08-27, damus 503 sporadici), il
+// TTL "failed" di 15s aspetta un trigger esterno (nuovo messaggio, cambio
+// tab) per riprovare. Se l'utente è fermo sulla chat senza messaggi in
+// arrivo, la cache resta su npub a oltranza. Scheduliamo qui un terzo
+// tentativo a 10-20s: copre l'outage breve, si auto-ritira se nel frattempo
+// un altro path (effetto rilanciato) ha già riprovato con successo.
+// Limite: una sola schedulazione per pubkey (Map.has). Se il retry ritardato
+// fallisce ancora, NON ne schedula un altro: il prossimo trigger (isStale →
+// effetto rilanciato) gestisce. Evita una pioggia di timer se un relay è
+// cronicamente giù.
+const backgroundRetries = new Map<string, ReturnType<typeof setTimeout>>()
+const BG_RETRY_MIN_MS = 10_000
+const BG_RETRY_JITTER_MS = 10_000
+
+function scheduleBackgroundRetry(
+  client: NostrClient,
+  pubkey: string,
+  signal?: { cancelled: boolean }
+): void {
+  if (backgroundRetries.has(pubkey)) return
+  if (signal?.cancelled) return
+  const delay = BG_RETRY_MIN_MS + Math.random() * BG_RETRY_JITTER_MS
+  const timer = setTimeout(() => {
+    backgroundRetries.delete(pubkey)
+    if (signal?.cancelled) return
+    // Rientra nello stesso dedup di fetchAndStoreProfile. Il flag
+    // `skipBackgroundRetry` impedisce la RI-schedulazione se anche questo
+    // fetch va in timeout: altrimenti un relay cronicamente giù produrrebbe
+    // una pioggia di timer (uno per ogni retry che fallisce). Lasciamo che
+    // il prossimo trigger esterno (nuovo messaggio, cambio tab, riapertura
+    // chat) gestisca un secondo BG retry.
+    fetchAndStoreProfile(client, pubkey, signal, { skipBackgroundRetry: true })
+      .catch(() => { /* retry fallito: tollerante */ })
+  }, delay)
+  backgroundRetries.set(pubkey, timer)
+}
+
+// Cancella i retry pendenti — chiamato al logout/switch identità per non
+// aggiornare lo store con un profilo "di un altro" dopo che l'utente è uscito.
+export function cancelBackgroundProfileRetries(): void {
+  for (const t of backgroundRetries.values()) clearTimeout(t)
+  backgroundRetries.clear()
+}
+
 // #7: la verifica NIP-05 in `doFetch` parte solo se showExternalAvatars era ON al
 // momento del fetch. I profili già in cache (presi con l'opzione OFF) restano con
 // nip05Verified=undefined e non ri-verificano al toggle (niente re-fetch). Qui
@@ -42,11 +87,12 @@ export function verifyPendingNip05(): void {
 export async function fetchAndStoreProfile(
   client: NostrClient,
   pubkey: string,
-  signal?: { cancelled: boolean }
+  signal?: { cancelled: boolean },
+  options?: { skipBackgroundRetry?: boolean }
 ): Promise<void> {
   const pending = inFlight.get(pubkey)
   if (pending) return pending
-  const task = doFetch(client, pubkey, signal).finally(() => {
+  const task = doFetch(client, pubkey, signal, options?.skipBackgroundRetry).finally(() => {
     inFlight.delete(pubkey)
   })
   inFlight.set(pubkey, task)
@@ -56,7 +102,8 @@ export async function fetchAndStoreProfile(
 async function doFetch(
   client: NostrClient,
   pubkey: string,
-  signal?: { cancelled: boolean }
+  signal?: { cancelled: boolean },
+  skipBackgroundRetry?: boolean
 ): Promise<void> {
   let result = await client.fetchProfile(pubkey)
   if (signal?.cancelled) return
@@ -77,8 +124,13 @@ async function doFetch(
 
   if (result === 'timeout') {
     // Ancora nessuna risposta dopo il retry: cache "failed" con TTL corto →
-    // verrà ritentato presto (vedi PROFILE_TTL_FAILED_SECONDS).
+    // verrà ritentato presto (vedi PROFILE_TTL_FAILED_SECONDS). In più
+    // scheduliamo un retry ritardato per coprire l'outage breve quando
+    // l'utente è fermo sulla chat (vedi scheduleBackgroundRetry sopra). Il
+    // flag skipBackgroundRetry evita la pioggia di timer quando il BG retry
+    // stesso fallisce.
     store.setProfile({ pubkey, fetchedAt: now, fetchFailed: true })
+    if (!skipBackgroundRetry) scheduleBackgroundRetry(client, pubkey, signal)
     return
   }
 

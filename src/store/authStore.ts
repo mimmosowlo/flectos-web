@@ -6,6 +6,7 @@ import { useAccountsStore } from './accountsStore'
 import { restoreBunkerSession, disconnectBunker } from '../lib/nostr/remoteSigner'
 import { revokeAllDecryptedMedia } from '../lib/media/mediaCrypto'
 import { syncPushForActiveIdentity } from '../lib/push/pushClient'
+import { cancelBackgroundProfileRetries } from '../lib/nostr/profile'
 import { useSettingsStore } from './settingsStore'
 
 export type LoginMethod = 'generated' | 'nsec' | 'nip07' | 'nip46'
@@ -73,6 +74,11 @@ export const useAuthStore = create<AuthStore>()(
         for (const k of Object.keys(sessionStorage)) {
           if (k.startsWith('draft:')) sessionStorage.removeItem(k)
         }
+        // Cancella i retry profilo schedulati: dopo il logout il loro effetto
+        // (aggiornare il profileStore) non ha più senso — l'utente potrebbe
+        // loggarsi con un'altra identità e il vecchio retry riempirebbe
+        // silenziosamente lo store con dati di un altro account.
+        cancelBackgroundProfileRetries()
         // Chiude e dimentica un'eventuale sessione NIP-46 (no-op se assente).
         disconnectBunker()
         set({
