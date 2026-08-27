@@ -30,6 +30,17 @@ export async function createGroup(page, { name, members, type = 'Piccolo (≤10)
   return body.split('\n').find(l => /fallit|errore|non riuscit/i.test(l)) || 'modale ancora aperta'
 }
 
+/** Apre una chat 1:1 verso `npub`. */
+export async function apriChatPrivata(page, npub) {
+  await page.locator('[aria-label="Avvia nuova conversazione"]').first().click()
+  await page.waitForTimeout(800)
+  await page.getByRole('button', { name: 'Chat privata' }).click()
+  await page.waitForTimeout(700)
+  await page.locator('input[placeholder*="npub1"]').fill(npub)
+  await page.getByRole('button', { name: 'Inizia chat' }).click()
+  await page.waitForTimeout(3000)
+}
+
 /** La conversazione compare nella lista laterale? */
 export function inLista(page, nome) {
   return page.getByRole('button', { name: new RegExp(nome) }).count().then(n => n > 0)
@@ -81,11 +92,35 @@ export function vede(page, testo, timeout = 60000) {
   return waitFor(async () => (await conta(page, testo)) > 0, timeout)
 }
 
-/** Apre il menu contestuale della bolla che contiene `testo`. */
+/**
+ * Apre il menu contestuale della bolla il cui testo è ESATTAMENTE `testo`.
+ *
+ * Si risale dal nodo di testo al primo antenato che contiene UN SOLO pulsante
+ * "Opzioni messaggio". Serve precisione: in una chat 1:1 i messaggi consecutivi
+ * dello stesso mittente stanno in un contenitore comune, e prendere un antenato
+ * troppo alto apriva il menu del messaggio sbagliato — cancellandone un altro.
+ */
 export async function menuDi(page, testo) {
-  const bolla = page.getByText(testo, { exact: true }).first()
-  const riga = bolla.locator('xpath=ancestor::*[.//button[@aria-label="Opzioni messaggio"]][1]')
-  await riga.locator('button[aria-label="Opzioni messaggio"]').first().click()
+  const marcato = await page.evaluate((txt) => {
+    // TUTTE le occorrenze, non la prima: lo stesso testo compare anche
+    // nell'anteprima della barra laterale, che non ha alcun pulsante opzioni.
+    const leaves = [...document.querySelectorAll('*')]
+      .filter(e => e.children.length === 0 && e.textContent.trim() === txt)
+    for (const leaf of leaves) {
+      let n = leaf
+      while (n) {
+        const btns = n.querySelectorAll('button[aria-label="Opzioni messaggio"]')
+        if (btns.length === 1) { btns[0].setAttribute('data-e2e-target', '1'); return true }
+        if (btns.length > 1) break
+        n = n.parentElement
+      }
+    }
+    return false
+  }, testo)
+  if (!marcato) throw new Error(`bolla non trovata o ambigua: ${testo}`)
+  await page.locator('button[data-e2e-target="1"]').click()
+  await page.evaluate(() =>
+    document.querySelectorAll('[data-e2e-target]').forEach(e => e.removeAttribute('data-e2e-target')))
   await page.waitForTimeout(1000)
 }
 

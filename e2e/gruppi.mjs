@@ -106,6 +106,42 @@ async function testGruppoPiccolo(browser) {
   await sA.ctx.close(); await sB.ctx.close(); await sC.ctx.close()
 }
 
+/**
+ * La chat 1:1 e' il percorso piu' usato dell'app, e la guardia sui messaggi
+ * eliminati in locale ci passa attraverso: va coperta o una modifica a quella
+ * guardia resta senza rete.
+ */
+async function testChatPrivata(browser) {
+  console.log('\n\x1b[1mCHAT 1:1\x1b[0m')
+  const A = newIdentity('A'), B = newIdentity('B')
+  const sA = await openSession(browser, A)
+  const sB = await openSession(browser, B)
+  const t = tag()
+
+  await UI.apriChatPrivata(sA.page, B.npub)
+  await UI.invia(sA.page, `dm-A-${t}`)
+  ok('A → B', await UI.vede(sB.page, `dm-A-${t}`))
+  await UI.attendiEApri(sB.page, `dm-A-${t}`).catch(() => {})
+  await UI.apriChatPrivata(sB.page, A.npub)
+  await UI.invia(sB.page, `dm-B-${t}`)
+  ok('B → A', await UI.vede(sA.page, `dm-B-${t}`))
+
+  await UI.rispondiA(sA.page, `dm-B-${t}`, `dm-risp-${t}`)
+  ok('la risposta arriva a B', await UI.vede(sB.page, `dm-risp-${t}`))
+  ok('B vede il testo citato', (await sB.page.locator('body').innerText()).includes(`dm-B-${t}`))
+
+  await UI.eliminaPerMe(sA.page, `dm-A-${t}`)
+  ok('sparisce dalla vista di A', (await UI.conta(sA.page, `dm-A-${t}`)) === 0)
+  ok('resta visibile a B', (await UI.conta(sB.page, `dm-A-${t}`)) > 0)
+  await reloadSession(sA)
+  await UI.apriChatPrivata(sA.page, B.npub)
+  ok('DOPO IL RELOAD resta sparito — messaggio PROPRIO',
+    (await UI.conta(sA.page, `dm-A-${t}`)) === 0)
+  ok('gli ALTRI messaggi non sono spariti', (await UI.conta(sA.page, `dm-B-${t}`)) > 0)
+
+  await sA.ctx.close(); await sB.ctx.close()
+}
+
 async function testInoltro(browser) {
   console.log('\n\x1b[1mINOLTRO\x1b[0m')
   const A = newIdentity('A'), B = newIdentity('B')
@@ -125,6 +161,10 @@ async function testInoltro(browser) {
   const dest = await UI.destinazioniInoltro(sA.page, `orig-${g1}`)
   ok('il selettore mostra la sezione Gruppi', dest.haGruppi)
   await UI.scegliDestinazione(sA.page, g2)
+  // Riaprire g2 su B prima del controllo: sotto carico la sua vista poteva essere
+  // rimasta su un'altra conversazione, e il test falliva per posizione, non per
+  // consegna mancata.
+  await UI.apri(sB.page, g2)
   ok('il messaggio inoltrato arriva a B nel secondo gruppo', await UI.vede(sB.page, `orig-${g1}`))
   ok('il testo inoltrato non cita il gruppo di origine',
     !/[Ii]noltrato da/.test(await sB.page.locator('body').innerText()))
@@ -250,6 +290,7 @@ async function testMedia(browser) {
 const suite = {
   relay: testRelay,
   piccolo: testGruppoPiccolo,
+  privata: testChatPrivata,
   inoltro: testInoltro,
   rimozione: testRimozione,
   grande: testGruppoGrande,
