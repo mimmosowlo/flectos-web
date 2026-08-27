@@ -24,6 +24,7 @@ import { addMember } from '../../lib/nostr/groupService'
 import { evaluateIncomingGroupKey } from '../../lib/nostr/groupKeyTrust'
 import { evaluateGroupSender, initialMembersForInvite } from '../../lib/nostr/groupMembershipTrust'
 import { useDeclinedGroupInvitesStore } from '../../store/declinedGroupInvitesStore'
+import { useHiddenMessagesStore } from '../../store/hiddenMessagesStore'
 import { useReplaceableSyncStore, groupReplaceableKey } from '../../store/replaceableSyncStore'
 import { RelayMonitor } from '../../lib/nostr/relayMonitor'
 import {
@@ -473,6 +474,10 @@ export function ChatLayout() {
             isOwn,
             expiresAt: expiresAt1060
           }
+          // Eliminato in locale su questo dispositivo: il gift wrap resta sui relay e
+          // senza questa guardia tornerebbe alla prima ri-consegna. Vedi
+          // hiddenMessagesStore — e' una scelta locale, non un kind:5.
+          if (publicKey && useHiddenMessagesStore.getState().isHidden(publicKey, msg.id)) return
           await saveMessage(msg)
           addGroupMessage(msg)
           upsertGroupConversation(msg)
@@ -746,6 +751,10 @@ export function ChatLayout() {
           replyToIsOwn: gReplyToIsOwn,
           expiresAt
         }
+        // Eliminato in locale su questo dispositivo: il gift wrap resta sui relay e
+        // senza questa guardia tornerebbe alla prima ri-consegna. Vedi
+        // hiddenMessagesStore — e' una scelta locale, non un kind:5.
+        if (publicKey && useHiddenMessagesStore.getState().isHidden(publicKey, msg.id)) return
         await saveMessage(msg)
         addGroupMessage(msg)
         upsertGroupConversation(msg)
@@ -1039,6 +1048,10 @@ export function ChatLayout() {
         replyToIsOwn,
         expiresAt
       }
+      // Eliminato in locale su questo dispositivo: il gift wrap resta sui relay e
+      // senza questa guardia tornerebbe alla prima ri-consegna. Vedi
+      // hiddenMessagesStore — e' una scelta locale, non un kind:5.
+      if (publicKey && useHiddenMessagesStore.getState().isHidden(publicKey, msg.id)) return
       await saveMessage(msg)
       addMessage(msg)
       upsertConversation(msg)

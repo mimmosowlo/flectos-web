@@ -20,6 +20,7 @@ import { createGroupGiftWraps, createGroupControlGiftWraps, buildAndPublishGroup
 import { createGiftWrapsAny } from '../../lib/nostr/nip17'
 import { useReactionStore } from '../../store/reactionStore'
 import { useDeletedMessagesStore } from '../../store/deletedMessagesStore'
+import { useHiddenMessagesStore } from '../../store/hiddenMessagesStore'
 import { useEphemeralTimerStore } from '../../store/ephemeralTimerStore'
 import { fetchAndStoreProfile } from '../../lib/nostr/profile'
 import { getMessagesByConversation, saveMessage, getCurrentGroupKey, deleteMessageById, getMembersForGroup } from '../../lib/db/database'
@@ -311,6 +312,9 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
 
   /** Elimina solo la PROPRIA copia (nessun evento sui relay), come nella chat 1:1. */
   const handleDeleteMessage = async (id: string) => {
+    // Tombstone PRIMA della cancellazione: il gift wrap resta sui relay e senza
+    // questo il messaggio tornava alla prima ri-consegna.
+    if (publicKey) useHiddenMessagesStore.getState().hide(publicKey, id)
     await deleteMessageById(id)
     removeGroupMessage(id)
   }

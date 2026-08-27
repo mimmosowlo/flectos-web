@@ -11,6 +11,7 @@ import { pushNicknames } from '../../lib/nostr/nip51Nicknames'
 import { useReactionStore } from '../../store/reactionStore'
 import { useEphemeralTimerStore } from '../../store/ephemeralTimerStore'
 import { useDeletedMessagesStore } from '../../store/deletedMessagesStore'
+import { useHiddenMessagesStore } from '../../store/hiddenMessagesStore'
 import { nip19 } from 'nostr-tools'
 import { MessageBubble } from './MessageBubble'
 import { MessageInput } from './MessageInput'
@@ -431,6 +432,9 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
   }
 
   const handleDeleteMessage = async (id: string) => {
+    // Tombstone PRIMA della cancellazione: vedi hiddenMessagesStore. Valeva anche
+    // qui, da prima dei gruppi — il messaggio tornava al reload.
+    if (publicKey) useHiddenMessagesStore.getState().hide(publicKey, id)
     await deleteMessageById(id)
     removeMessage(id)
   }
