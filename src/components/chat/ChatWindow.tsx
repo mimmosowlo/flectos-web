@@ -114,6 +114,13 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
   const [isAtBottom, setIsAtBottom] = useState(true)
   const [unreadBelow, setUnreadBelow] = useState(initialUnreadCount)
   const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(null)
+  // Questa apertura e' la prima in sessione per questa conversazione? Deciso una
+  // volta all'ingresso e tenuto in un ref, perche' il ri-ancoraggio gira piu'
+  // volte mentre i messaggi arrivano e non deve cambiare bersaglio a meta'.
+  const primaAperturaRef = useRef(false)
+  // L'utente ha mosso la scrollbar: da li' in poi la posizione e' una sua scelta
+  // e il ri-ancoraggio automatico si ferma.
+  const utenteHaScorsoRef = useRef(false)
   const bottomRef = useRef<HTMLDivElement>(null)
   const firstUnreadRef = useRef<HTMLDivElement>(null)
   const messageElRefs = useRef<Map<string, HTMLDivElement>>(new Map())
@@ -134,6 +141,9 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
     setSendError(null)
     setIsAtBottom(true)
     setUnreadBelow(initialUnreadCount)
+    primaAperturaRef.current = !openedConversations.has(contactPubkey)
+    openedConversations.add(contactPubkey)
+    utenteHaScorsoRef.current = false
   }, [contactPubkey]) // eslint-disable-line
 
   useEffect(() => {
@@ -167,10 +177,8 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
   // useLayoutEffect evita il flash visivo: lo scroll avviene prima del primo paint.
   useLayoutEffect(() => {
     if (loading) return
-    // Prima apertura in sessione? Solo allora ci si posiziona sul primo non-letto;
-    // ai ritorni successivi si apre in fondo (ultimo messaggio).
-    const firstOpen = !openedConversations.has(contactPubkey)
-    openedConversations.add(contactPubkey)
+    // L'utente ha gia' scelto dove stare: non gli si sposta la vista sotto le mani.
+    if (utenteHaScorsoRef.current) return
     if (scrollToMessageId) {
       const el = messageElRefs.current.get(scrollToMessageId)
       if (el) {
@@ -180,12 +188,12 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
         const timer = setTimeout(() => setHighlightedMessageId(null), 1800)
         return () => clearTimeout(timer)
       }
-    } else if (firstOpen && firstUnreadRef.current) {
+    } else if (primaAperturaRef.current && firstUnreadRef.current) {
       firstUnreadRef.current.scrollIntoView({ behavior: 'instant', block: 'start' })
     } else {
       bottomRef.current?.scrollIntoView({ behavior: 'instant' })
     }
-  }, [loading, contactPubkey, scrollToMessageId]) // eslint-disable-line
+  }, [loading, contactPubkey, scrollToMessageId, convMessages.length]) // eslint-disable-line
 
   // Scroll smooth ai nuovi messaggi e alla bolla ottimistica, solo se già in fondo
   useEffect(() => {
@@ -196,6 +204,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
   }, [convMessages.length, optimisticText]) // eslint-disable-line
 
   const handleScroll = (e: React.UIEvent<HTMLDivElement>) => {
+    utenteHaScorsoRef.current = true
     const el = e.currentTarget
     const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80
     setIsAtBottom(atBottom)

@@ -63,13 +63,20 @@ export function MessageInput({ onSend, onSendMedia, onSendLocation, disabled, st
 
   // Persist draft on change — sessionStorage: dura solo la sessione del tab,
   // non sopravvive alla chiusura del browser (nessuna bozza in chiaro persistente).
+  //
+  // Scrittura DIFFERITA: sessionStorage.setItem e' sincrono e bloccava il thread a
+  // ogni singolo tasto. Su iOS, insieme al reflow dell'autosize, si sentiva come
+  // tastiera che risponde in ritardo. 400ms di quiete sono impercettibili per
+  // l'utente e riducono le scritture di un ordine di grandezza; la bozza viene
+  // comunque salvata subito allo smontaggio (cambio chat, chiusura del pannello).
   useEffect(() => {
     if (!storageKey) return
-    if (text) {
-      sessionStorage.setItem(`draft:${storageKey}`, text)
-    } else {
-      sessionStorage.removeItem(`draft:${storageKey}`)
+    const salva = () => {
+      if (text) sessionStorage.setItem(`draft:${storageKey}`, text)
+      else sessionStorage.removeItem(`draft:${storageKey}`)
     }
+    const timer = setTimeout(salva, 400)
+    return () => { clearTimeout(timer); salva() }
   }, [text, storageKey])
 
   const handleSend = () => {
@@ -93,9 +100,30 @@ export function MessageInput({ onSend, onSendMedia, onSendLocation, disabled, st
 
   const handleChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     setText(e.target.value)
-    const el = e.target
-    el.style.height = 'auto'
-    el.style.height = Math.min(el.scrollHeight, 128) + 'px'
+    autoRidimensiona(e.target)
+  }
+
+  /**
+   * Adatta l'altezza del campo al contenuto, SENZA bloccare la digitazione.
+   *
+   * `height = 'auto'` invalida il layout e la lettura successiva di `scrollHeight`
+   * ne forza il ricalcolo SINCRONO — e in una chat il documento contiene l'intera
+   * lista messaggi, quindi il costo cresce con la conversazione. Farlo dentro il
+   * gestore del tasto significa far aspettare ogni carattere: su iOS era percepito
+   * come tastiera lenta.
+   *
+   * In requestAnimationFrame il ricalcolo avviene comunque, ma dopo che il
+   * carattere e' gia' comparso. Una sola misura in volo alla volta: se si digita
+   * in fretta le richieste intermedie vengono annullate, e l'ultima vince.
+   */
+  const rafRef = useRef<number | null>(null)
+  const autoRidimensiona = (el: HTMLTextAreaElement) => {
+    if (rafRef.current !== null) cancelAnimationFrame(rafRef.current)
+    rafRef.current = requestAnimationFrame(() => {
+      rafRef.current = null
+      el.style.height = 'auto'
+      el.style.height = Math.min(el.scrollHeight, 128) + 'px'
+    })
   }
 
   const handleUploadFile = async (file: File) => {

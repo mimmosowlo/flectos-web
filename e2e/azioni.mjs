@@ -83,6 +83,16 @@ export async function invia(page, testo) {
   await page.waitForTimeout(3500)
 }
 
+/**
+ * Invio rapido, per COSTRUIRE una cronologia lunga: attende poco e non verifica
+ * nulla. Da non usare quando l'esito dell'invio e' il soggetto del test.
+ */
+export async function inviaVeloce(page, testo) {
+  await page.locator(MSG_INPUT).fill(testo)
+  await page.getByRole('button', { name: 'Invia' }).click()
+  await page.waitForTimeout(600)
+}
+
 /** Quante bolle contengono ESATTAMENTE questo testo. */
 export function conta(page, testo) {
   return page.getByText(testo, { exact: true }).count()

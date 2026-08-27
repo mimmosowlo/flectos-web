@@ -220,9 +220,73 @@ async function testCambioIdentita(browser) {
   await sA.ctx.close()
 }
 
+/**
+ * Apertura di una chat da una SESSIONE NUOVA: la vista deve puntare subito dopo
+ * l'ultimo messaggio che HO inviato, non all'inizio della cronologia.
+ *
+ * Il caso rompeva perche' in una sessione nuova IndexedDB e' vuoto: `loading`
+ * diventa false quasi subito e l'ancora finiva calcolata su un insieme parziale,
+ * prima che i propri messaggi arrivassero dai relay. Senza un proprio messaggio
+ * l'euristica ripiega sul conteggio dei non letti e cade all'inizio.
+ */
+async function testAperturaSessioneNuova(browser) {
+  console.log('\n\x1b[1mAPERTURA DA SESSIONE NUOVA\x1b[0m')
+  const A = newIdentity('A'), B = newIdentity('B')
+  const sA = await openSession(browser, A)
+  const sB = await openSession(browser, B)
+  const t = tag()
+
+  // Cronologia: B parla, A risponde, poi B scrive ancora. L'ancora corretta e'
+  // subito DOPO il messaggio di A.
+  await UI.apriChatPrivata(sB.page, A.npub)
+  await UI.invia(sB.page, `vecchio-1-${t}`)
+  // Cronologia LUNGA: con pochi messaggi entrano tutti nella stessa schermata e
+  // il test non distingue "ancorato in fondo" da "ancorato all'inizio".
+  for (let i = 2; i <= 22; i++) await UI.inviaVeloce(sB.page, `vecchio-${i}-${t}`)
+  await UI.attendiEApri(sA.page, `vecchio-1-${t}`).catch(() => {})
+  await UI.apriChatPrivata(sA.page, B.npub)
+  await UI.invia(sA.page, `mio-ultimo-${t}`)
+  for (let i = 1; i <= 6; i++) await UI.inviaVeloce(sB.page, `dopo-${i}-${t}`)
+  await UI.invia(sB.page, `dopo-fine-${t}`)
+  ok('la cronologia e\' completa su A', await UI.vede(sA.page, `dopo-fine-${t}`))
+
+  // Sessione NUOVA con la stessa identita': tutto si ricostruisce dai relay.
+  const sA2 = await openSession(browser, A)
+  // Si entra SUBITO, senza aspettare che la sincronizzazione finisca: e' quello che
+  // fa un utente, ed e' la condizione in cui l'ancora rischia di essere calcolata
+  // su un insieme parziale.
+  await UI.apriChatPrivata(sA2.page, B.npub)
+  const inLista = await waitFor(async () =>
+    (await sA2.page.locator('body').innerText()).includes(`mio-ultimo-${t}`), 90000)
+  ok('la conversazione si ricostruisce nella sessione nuova', inLista)
+  if (!inLista) { await sA.ctx.close(); await sA2.ctx.close(); await sB.ctx.close(); return }
+
+  // Si lascia sedimentare l'arrivo dei messaggi dai relay, poi si guarda DOVE
+  // e' finita la vista: l'ancora deve essere l'ultimo messaggio proprio.
+  await sA2.page.waitForTimeout(12000)
+  const visibile = await sA2.page.evaluate((needles) => {
+    const dentro = (txt) => {
+      const el = [...document.querySelectorAll('*')]
+        .find(e => e.children.length === 0 && e.textContent.trim() === txt)
+      if (!el) return null
+      const r = el.getBoundingClientRect()
+      return r.top >= 0 && r.bottom <= window.innerHeight
+    }
+    return Object.fromEntries(needles.map(n => [n, dentro(n)]))
+  }, [`vecchio-1-${t}`, `mio-ultimo-${t}`, `dopo-fine-${t}`])
+
+  info(`in viewport → ${JSON.stringify(visibile)}`)
+  ok('la vista NON e\' all\'inizio della cronologia', visibile[`vecchio-1-${t}`] !== true)
+  ok('si vede il proprio ultimo messaggio o cio\' che lo segue',
+    visibile[`mio-ultimo-${t}`] === true || visibile[`dopo-fine-${t}`] === true)
+
+  await sA.ctx.close(); await sA2.ctx.close(); await sB.ctx.close()
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 
 const suite = {
+  apertura: testAperturaSessioneNuova,
   rubrica: testRubricaENickname,
   blocco: testBlocco,
   ricerca: testRicerca,
