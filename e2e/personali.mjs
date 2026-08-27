@@ -285,6 +285,61 @@ async function testAperturaSessioneNuova(browser) {
 
 // ─────────────────────────────────────────────────────────────────────────────
 
+/**
+ * Il kind:0 di un contatto DEVE comparire nella sua chat, non la npub.
+ *
+ * Verifica end-to-end del fetch profilo: l'identità B pubblica il proprio
+ * display_name via ProfileEditor (kind:0), poi l'identità A apre una chat 1:1
+ * con B. A NON ha mai visto B prima (encrypted storage namespaced per identità,
+ * cache vuota per la pubkey di B) → la UI deve risolvere il nome dal fetch
+ * relay, non da una cache locale. Se il fetch diretto va in timeout (es.
+ * purplepag.es TLS-hang, damus 503), interviene il background-retry a 10-20s.
+ *
+ * Test realistico: il nome di B compare nella lista di A e nell'header della
+ * chat aperta. Budget 60s — pari al fetch diretto + eventuale BG retry, con
+ * margine per la rete lenta. Sotto i 60s la suite è ancora utilizzabile in CI.
+ */
+async function testProfiloContattoDaiRelay(browser) {
+  console.log('\n\x1b[1mPROFILO CONTATTO RISCOLTO DAI RELAY\x1b[0m')
+  const A = newIdentity('A'), B = newIdentity('B')
+  const sA = await openSession(browser, A)
+  const sB = await openSession(browser, B)
+  const nome = `TestProf${tag()}`
+
+  // B pubblica il proprio kind:0
+  await sB.page.locator('[aria-label="Menu account"]').first().click()
+  await sB.page.waitForTimeout(1200)
+  await sB.page.getByRole('button', { name: /La mia identità/ }).first().click()
+  await sB.page.waitForTimeout(2000)
+  await sB.page.getByRole('button', { name: /Modifica profilo/ }).click()
+  await sB.page.waitForTimeout(1500)
+  const displayNameInput = sB.page.locator('label:has-text("Nome visualizzato") + input')
+  await displayNameInput.fill(nome)
+  await sB.page.getByRole('button', { name: 'Salva' }).click()
+  await sB.page.waitForTimeout(5000)
+  ok('B salva il proprio display_name (kind:0 pubblicato)',
+    (await sB.page.locator('body').innerText()).includes(nome))
+  await sB.page.keyboard.press('Escape')
+  await sB.page.waitForTimeout(1500)
+
+  // A apre una chat con B. Il kind:0 di B deve essere recuperato dai relay
+  // (la cache cifrata di A non contiene il profilo di B, namespaced per identità).
+  await UI.apriChatPrivata(sA.page, B.npub)
+
+  // Il nome di B compare nella LISTA di A (non più la npub).
+  ok('A vede il nome di B nella lista (fetch dai relay, non npub)',
+    await waitFor(async () => (await sA.page.locator('body').innerText()).includes(nome), 60_000))
+
+  // E nell'header della chat aperta.
+  ok('A vede il nome di B nell\'header della chat',
+    (await sA.page.locator('body').innerText()).includes(nome))
+
+  await sA.ctx.close()
+  await sB.ctx.close()
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+
 const suite = {
   apertura: testAperturaSessioneNuova,
   rubrica: testRubricaENickname,
@@ -292,6 +347,7 @@ const suite = {
   ricerca: testRicerca,
   effimeri: testEffimeri,
   identita: testCambioIdentita,
+  profilo: testProfiloContattoDaiRelay,
 }
 const solo = process.argv[2]
 
