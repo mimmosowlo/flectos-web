@@ -14,12 +14,14 @@ import type { NostrSigner } from './remoteSigner'
 // l'Outbox Model e pubblicano sui relay popolari del destinatario.
 // relay.nostr.band rimosso: spesso irraggiungibile/con AUTH dal browser utente →
 // il browser logga ripetutamente "WebSocket connection failed" (non sopprimibile da
-// JS). Gli altri big-relay coprono l'intercettazione outbox dei gift wrap.
+// JS). relay.snort.social rimosso per lo stesso motivo (503 continuativo, verificato
+// il 2026-08-27): era l'unica fonte del warning "ensureRelay/pre-AUTH fallito" che
+// comparirebbe a ogni utente. Gli altri big-relay coprono l'intercettazione outbox
+// dei gift wrap.
 const DISCOVERY_RELAYS = [
   'wss://relay.damus.io',
   'wss://nos.lol',
-  'wss://relay.primal.net',
-  'wss://relay.snort.social'
+  'wss://relay.primal.net'
 ]
 
 /**

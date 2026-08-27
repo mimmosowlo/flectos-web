@@ -19,7 +19,6 @@ const DEFAULT_RELAYS = [
   'wss://nos.lol',
   'wss://relay.primal.net',
   'wss://relay.damus.io',
-  'wss://relay.snort.social',
   'wss://relay.0xchat.com',
 ]
 
@@ -29,6 +28,11 @@ const DEPRECATED_RELAYS = new Set<string>([
   'wss://nostr.wine',
   'wss://nostr.bans',
   'wss://relay.nostr.band',
+  // 503 continuativo, verificato il 2026-08-27 su due sessioni di test
+  // indipendenti e con una richiesta diretta. Lasciarlo significa mostrare a
+  // ogni utente "4/5 relay" e un warning ripetuto in console per un relay che
+  // non consegna nulla. Se torna su, riaggiungerlo e' una riga.
+  'wss://relay.snort.social',
 ])
 
 interface RelayStore {
