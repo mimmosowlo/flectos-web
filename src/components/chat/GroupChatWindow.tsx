@@ -311,12 +311,22 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
   }
 
   /** Elimina solo la PROPRIA copia (nessun evento sui relay), come nella chat 1:1. */
-  const handleDeleteMessage = async (id: string) => {
+  const handleDeleteMessage = async (m: DecryptedMessage) => {
     // Tombstone PRIMA della cancellazione: il gift wrap resta sui relay e senza
     // questo il messaggio tornava alla prima ri-consegna.
-    if (publicKey) useHiddenMessagesStore.getState().hide(publicKey, id)
-    await deleteMessageById(id)
-    removeGroupMessage(id)
+    //
+    // Si nascondono ENTRAMBI gli id, e serve davvero: i PROPRI messaggi di gruppo
+    // vengono salvati all'invio con id = rumorId, mentre l'eco che torna dai relay
+    // sarebbe salvata con l'id del gift wrap. Due id per lo stesso messaggio —
+    // nascondendone uno solo, il proprio messaggio riappariva al reload mentre
+    // quello altrui (che ha un id solo) restava nascosto.
+    if (publicKey) {
+      const hide = useHiddenMessagesStore.getState().hide
+      hide(publicKey, m.id)
+      if (m.rumorId && m.rumorId !== m.id) hide(publicKey, m.rumorId)
+    }
+    await deleteMessageById(m.id)
+    removeGroupMessage(m.id)
   }
 
   const handleDeleteForEveryone = async (message: DecryptedMessage) => {
@@ -618,7 +628,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
                       reactions={emojiMap(reactionsByRumor[reactionTargetId(msg) ?? ''])}
                       myPubkey={publicKey ?? undefined}
                       onReply={group?.groupType === 'small' ? () => setReplyTo(msg) : undefined}
-                      onDelete={() => handleDeleteMessage(msg.id)}
+                      onDelete={() => handleDeleteMessage(msg)}
                       // Inoltro non implementato nei gruppi: undefined e non una
                       // funzione vuota, cosi' la voce non compare nel menu
                       // (MessageBubble decide con Boolean(onForward)).

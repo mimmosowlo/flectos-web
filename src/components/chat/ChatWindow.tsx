@@ -433,8 +433,15 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
 
   const handleDeleteMessage = async (id: string) => {
     // Tombstone PRIMA della cancellazione: vedi hiddenMessagesStore. Valeva anche
-    // qui, da prima dei gruppi — il messaggio tornava al reload.
-    if (publicKey) useHiddenMessagesStore.getState().hide(publicKey, id)
+    // qui, da prima dei gruppi — il messaggio tornava al reload. Si nasconde anche
+    // il rumorId: nella 1:1 oggi coincide col percorso per id, ma l'invariante e'
+    // "nascondi tutti gli id sotto cui questo messaggio puo' essere risalvato".
+    if (publicKey) {
+      const m = convMessages.find(x => x.id === id)
+      const hide = useHiddenMessagesStore.getState().hide
+      hide(publicKey, id)
+      if (m?.rumorId && m.rumorId !== id) hide(publicKey, m.rumorId)
+    }
     await deleteMessageById(id)
     removeMessage(id)
   }

@@ -904,6 +904,13 @@ export function ChatLayout() {
             // La lista iniziale esiste ora: rivaluta gli eventi bufferizzati in
             // attesa della member list (gate membership Tipo A, fix F2).
             flushPendingGroupEvents(payload.groupId)
+          } else if (existing?.removed) {
+            // Siamo stati rimossi da questo gruppo: gli inviti VECCHI restano sui
+            // relay e vengono ri-consegnati al reload. Applicarli rimetterebbe la
+            // lista membri com'era prima della rimozione — la sidebar tornava a
+            // mostrare il conteggio vecchio, in contraddizione con l'avviso in chat.
+            // Stessa logica del tombstone leftGroups per chi esce di sua volonta'.
+            return
           } else if (existing && incoming && incoming.length && publicKey) {
             // Aggiornamento (addMember, rimozione o rinomina/foto): applichiamo
             // lista + metadata SOLO se il mittente è admin del gruppo — un membro
