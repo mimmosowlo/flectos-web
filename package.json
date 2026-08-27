@@ -8,7 +8,8 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test": "vitest run"
+    "test": "vitest run",
+    "e2e": "node e2e/gruppi.mjs"
   },
   "dependencies": {
     "@noble/curves": "1.9.7",
@@ -36,6 +37,7 @@
     "@types/react-dom": "^18.3.0",
     "@vitejs/plugin-react": "^6.0.0",
     "autoprefixer": "^10.4.0",
+    "playwright": "^1.62.1",
     "postcss": "^8.5.25",
     "tailwindcss": "^3.4.0",
     "typescript": "^5.5.0",
