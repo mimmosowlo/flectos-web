@@ -3,7 +3,7 @@ import { randomUUID } from '../uuid'
 import { createGiftWrapsAny } from './nip17'
 import { generateGroupKey, encryptGroupMessage, signEventTemplate } from './nip17Group'
 import {
-  upsertGroup, upsertGroupMembers, upsertGroupKey,
+  upsertGroup, upsertGroupMembers, upsertGroupKey, deleteGroup,
   removeGroupMember, getMembersForGroup, getCurrentGroupKey
 } from '../db/database'
 import type { NostrClient } from './client'
@@ -66,13 +66,30 @@ export async function createGroup(params: {
       const keyPayload = JSON.stringify({
         type: 'group_key', groupId, keyHex, keyVersion: 1, groupName: name.trim(), access
       })
-      for (const recipient of memberPubkeys) {
-        const { toRecipient, toSelf } = await createGiftWrapsAny(keyPayload, publicKey, recipient, loginMethod)
-        await nostrClient.publish(toRecipient)
-        await nostrClient.publish(toSelf)
+      try {
+        for (const recipient of memberPubkeys) {
+          const { toRecipient, toSelf } = await createGiftWrapsAny(keyPayload, publicKey, recipient, loginMethod)
+          await nostrClient.publish(toRecipient)
+          await nostrClient.publish(toSelf)
+        }
+      } catch (e) {
+        // Le chiavi sono l'unica cosa senza cui il gruppo non esiste per nessun
+        // altro. Se non partono, il record locale va rimosso: `upsertGroup` e'
+        // gia' avvenuto sopra, e lasciarlo li' produce un gruppo che compare in
+        // sidebar, non si apre e non e' ricreabile - nessuno ripubblica le chiavi
+        // dopo. Meglio un errore onesto e un secondo tentativo pulito.
+        await deleteGroup(groupId)
+        throw e
       }
+      // Metadata (39100) e lista membri (39101) sono RECUPERABILI: vengono
+      // ripubblicati a ogni cambio di composizione o di nome. Un relay che li
+      // rifiuta - sono kind addressable poco comuni - non deve far fallire la
+      // creazione dopo che le chiavi sono gia' partite: il gruppo funzionerebbe
+      // comunque, ma l'utente si ritrovava con un errore e un gruppo monco.
       await _publishMetadata(group, groupKey, loginMethod, nostrClient)
+        .catch(e => console.warn('[createGroup] publish 39100 fallita, si riprova al prossimo aggiornamento:', e))
       await _publishMemberList(group, groupKey, loginMethod, nostrClient)
+        .catch(e => console.warn('[createGroup] publish 39101 fallita, si riprova al prossimo aggiornamento:', e))
     }
   } else {
     if (nostrClient) {
@@ -84,14 +101,23 @@ export async function createGroup(params: {
         type: 'group_invite', groupId, groupName: name.trim(), picture, access,
         members: members.map(m => ({ pubkey: m.pubkey, role: m.role }))
       })
-      for (const recipient of memberPubkeys) {
-        const { toRecipient } = await createGiftWrapsAny(invitePayload, publicKey, recipient, loginMethod)
-        await nostrClient.publish(toRecipient)
+      try {
+        for (const recipient of memberPubkeys) {
+          const { toRecipient } = await createGiftWrapsAny(invitePayload, publicKey, recipient, loginMethod)
+          await nostrClient.publish(toRecipient)
+        }
+      } catch (e) {
+        // Come per il Tipo B: senza inviti il gruppo non esiste per nessun altro e
+        // non c'e' modo di rimandarli. Si rimuove il record locale.
+        await deleteGroup(groupId)
+        throw e
       }
       // Self-invite: altri dispositivi del creatore (es. Android) scoprono il gruppo
-      // processando questo gift wrap dalla propria inbox kind:1059.
+      // processando questo gift wrap dalla propria inbox kind:1059. Best-effort: se
+      // fallisce il gruppo funziona lo stesso su questo dispositivo.
       const { toRecipient: selfWrap } = await createGiftWrapsAny(invitePayload, publicKey, publicKey, loginMethod)
       await nostrClient.publish(selfWrap)
+        .catch(e => console.warn('[createGroup] self-invite non pubblicato:', e))
     }
   }
 
