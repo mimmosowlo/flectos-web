@@ -943,7 +943,15 @@ export function ChatLayout() {
           // ci wrappiamo piu' messaggi da soli.
           await upsertGroup({ ...existing, removed: true })
           await removeGroupMember(payload.groupId, publicKey)
-          updateGroup({ groupId: payload.groupId, removed: true })
+          // Anche `members` nello store, non solo il flag: la sidebar conta da li' e
+          // senza questo continuava a mostrare il totale vecchio ("3 membri") a chi
+          // era gia' stato rimosso, in contraddizione col banner nella chat.
+          const afterRemoval = await getMembersForGroup(payload.groupId)
+          updateGroup({
+            groupId: payload.groupId,
+            removed: true,
+            members: afterRemoval.map(m => ({ pubkey: m.pubkey, role: m.role }))
+          })
           return
         }
         if (
