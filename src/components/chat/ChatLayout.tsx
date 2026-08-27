@@ -25,6 +25,20 @@ import { evaluateIncomingGroupKey } from '../../lib/nostr/groupKeyTrust'
 import { evaluateGroupSender, initialMembersForInvite } from '../../lib/nostr/groupMembershipTrust'
 import { useDeclinedGroupInvitesStore } from '../../store/declinedGroupInvitesStore'
 import { useHiddenMessagesStore } from '../../store/hiddenMessagesStore'
+
+/**
+ * Eliminato in locale su questa identità? Si controllano ENTRAMBI gli id.
+ *
+ * Serve davvero: i PROPRI messaggi di gruppo si salvano all'invio con id = rumorId
+ * (il mittente non conosce ancora l'id dei gift wrap, diverso per ogni
+ * destinatario), mentre l'eco che torna dai relay arriva con l'id dell'evento.
+ * Controllando solo msg.id il proprio messaggio riappariva al reload, mentre
+ * quello altrui — che ha un id solo — restava nascosto.
+ */
+function isNascosto(owner: string, id: string, rumorId?: string): boolean {
+  const { isHidden } = useHiddenMessagesStore.getState()
+  return isHidden(owner, id) || (!!rumorId && isHidden(owner, rumorId))
+}
 import { useReplaceableSyncStore, groupReplaceableKey } from '../../store/replaceableSyncStore'
 import { RelayMonitor } from '../../lib/nostr/relayMonitor'
 import {
@@ -477,7 +491,7 @@ export function ChatLayout() {
           // Eliminato in locale su questo dispositivo: il gift wrap resta sui relay e
           // senza questa guardia tornerebbe alla prima ri-consegna. Vedi
           // hiddenMessagesStore — e' una scelta locale, non un kind:5.
-          if (publicKey && useHiddenMessagesStore.getState().isHidden(publicKey, msg.id)) return
+          if (publicKey && isNascosto(publicKey, msg.id, msg.rumorId)) return
           await saveMessage(msg)
           addGroupMessage(msg)
           upsertGroupConversation(msg)
@@ -754,7 +768,7 @@ export function ChatLayout() {
         // Eliminato in locale su questo dispositivo: il gift wrap resta sui relay e
         // senza questa guardia tornerebbe alla prima ri-consegna. Vedi
         // hiddenMessagesStore — e' una scelta locale, non un kind:5.
-        if (publicKey && useHiddenMessagesStore.getState().isHidden(publicKey, msg.id)) return
+        if (publicKey && isNascosto(publicKey, msg.id, msg.rumorId)) return
         await saveMessage(msg)
         addGroupMessage(msg)
         upsertGroupConversation(msg)
@@ -1058,7 +1072,7 @@ export function ChatLayout() {
       // Eliminato in locale su questo dispositivo: il gift wrap resta sui relay e
       // senza questa guardia tornerebbe alla prima ri-consegna. Vedi
       // hiddenMessagesStore — e' una scelta locale, non un kind:5.
-      if (publicKey && useHiddenMessagesStore.getState().isHidden(publicKey, msg.id)) return
+      if (publicKey && isNascosto(publicKey, msg.id, msg.rumorId)) return
       await saveMessage(msg)
       addMessage(msg)
       upsertConversation(msg)
