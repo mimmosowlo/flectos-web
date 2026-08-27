@@ -9,7 +9,8 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "e2e": "node e2e/gruppi.mjs"
+    "e2e": "node e2e/gruppi.mjs",
+    "e2e:dati": "node e2e/dati.mjs"
   },
   "dependencies": {
     "@noble/curves": "1.9.7",

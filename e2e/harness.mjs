@@ -60,23 +60,30 @@ export async function openSession(browser, identity) {
   return { ctx, page, errors, identity }
 }
 
-/** Ricarica e rifà il login: l'app non persiste MAI la chiave privata. */
+/**
+ * Ricarica e rifà il login: l'app non persiste MAI la chiave privata.
+ *
+ * Si passa esplicitamente da /#/login invece di ricaricare in-place: su rotte
+ * diverse dalla chat (Drive, Impostazioni) la schermata di rientro cambia, e un
+ * reload cieco lasciava il test appeso su un campo che non esisteva.
+ * localStorage e IndexedDB sopravvivono comunque — è quello che i test sulla
+ * persistenza devono verificare.
+ */
 export async function reloadSession(s) {
+  // Si torna alla rotta CHAT, non a /#/login: la sessione ricorda la pubkey ma non
+  // la chiave, e il campo per reinserirla esiste solo li'. Su /#/drive l'app dice
+  // "serve un login con nsec" senza offrire dove metterla.
+  await s.page.goto(`${BASE}/#/`, { waitUntil: 'networkidle', timeout: 60000 })
+  // Il goto verso un'ancora diversa NON ricarica la pagina: senza questo reload
+  // esplicito la sessione restava viva in memoria e il campo non compariva mai.
   await s.page.reload({ waitUntil: 'networkidle', timeout: 60000 })
-  await s.page.waitForTimeout(1500)
-  const keyTab = s.page.getByRole('button', { name: 'Chiave' })
-  if (await keyTab.isVisible().catch(() => false)) {
-    await keyTab.click()
-    await s.page.locator('input[placeholder="nsec1..."]').fill(s.identity.nsec)
-    await s.page.getByRole('button', { name: 'Accedi' }).click()
-  } else {
-    // Schermata "reinserisci la chiave" dentro l'app.
-    const field = s.page.locator('input[placeholder="nsec1..."]').first()
-    if (await field.isVisible().catch(() => false)) {
-      await field.fill(s.identity.nsec)
-      await s.page.getByRole('button', { name: /Sblocca|Accedi/ }).click()
-    }
-  }
+  await s.page.waitForTimeout(2500)
+  const tab = s.page.getByRole('button', { name: 'Chiave' })
+  if (await tab.isVisible().catch(() => false)) await tab.click()
+  const campo = s.page.locator('input[placeholder="nsec1..."]').first()
+  await campo.waitFor({ state: 'visible', timeout: 20000 })
+  await campo.fill(s.identity.nsec)
+  await s.page.getByRole('button', { name: /Accedi|Sblocca/ }).first().click()
   await s.page.waitForTimeout(4000)
 }
 
