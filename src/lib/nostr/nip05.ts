@@ -151,8 +151,17 @@ export async function resolvePubkeyInput(input: string): Promise<ResolvePubkeyRe
 /**
  * @returns true se il server conferma la mappatura name → pubkey;
  *          false se il server ha RISPOSTO e la mappatura non regge (esito
- *          definitivo); null se non è stato possibile verificare ORA (rete,
- *          DNS, timeout, CORS) — che non è un fallimento della verifica.
+ *          definitivo: 4xx, JSON malformato, name assente, pubkey diversa);
+ *          null se non è stato possibile verificare ORA (rete, DNS, timeout,
+ *          CORS, 5xx, 429) — che non è un fallimento della verifica.
+ *
+ * Perché 5xx e 429 sono `null` e non `false`: un server momentaneamente
+ * sovraccarico o rate-limited non sta dicendo che il name NON è di quel
+ * pubkey. Il vecchio comportamento (return false) marciava un contatto
+ * legittimo come "non verificato" per 24h (TTL della cache profilo) dopo un
+ * singolo picco di carico — finestra esattamente della durata sbagliata per
+ * recuperare. Con `null` lo stato `nip05Verified` resta `undefined`, e il
+ * backfill di `verifyPendingNip05` lo riprova alla prossima occasione.
  */
 export async function verifyNip05(nip05: string, pubkey: string): Promise<boolean | null> {
   const parsed = parseNip05(nip05)
@@ -172,7 +181,15 @@ export async function verifyNip05(nip05: string, pubkey: string): Promise<boolea
       headers: { Accept: 'application/json' },
       redirect: 'error' // NIP-05 vieta esplicitamente i redirect
     })
-    if (!res.ok) return false
+    // Distinguiamo "il server ha parlato e ha detto no" (false) da
+    // "il server è temporaneamente incapace di parlare" (null). Solo i 5xx e
+    // 429 sono il secondo caso: il resto dei 4xx (404, 403, 400, 410) è un
+    // verdetto — il name non c'è, o la richiesta è malformata, e riprovare
+    // non cambierà la risposta.
+    if (!res.ok) {
+      if (res.status === 429 || res.status >= 500) return null
+      return false
+    }
 
     // Leggiamo come testo per applicare il cap di taglia prima di JSON.parse.
     const text = await res.text()
