@@ -424,18 +424,33 @@ export class NostrClient {
     }
   }
 
-  // Fetch del kind:0 su tutti i relay (utente + discovery): relay.nostr.band
-  // e gli altri big-relay hanno la copertura profili più ampia, mentre l'utente
-  // potrebbe avere solo relay DM-friendly. pool.get ritorna il primo evento ricevuto.
   // Relay dedicati al fetch kind:0: aggregano profili da tutta la rete e rispondono
   // in < 1s, evitando la race con le connectionPromise pendenti di subscribeToMessages.
-  // purplepag.es: aggregatore specializzato in kind:0 — copre profili che
-  // big-relay generici non hanno. relay.nostr.band rimosso: falliva ripetutamente
-  // dal browser utente (WS error nativo nei log), purplepag.es lo rimpiazza per i kind:0.
+  // Il set è RIDONDANTE di proposito: se un aggregatore va giù (purplepag.es
+  // irraggiungibile il 2026-08-27, TLS handshake che HANG) i profili "only-on-quel-
+  // relay" cadrebbero su npub per tutta la durata dell'outage. Con più relay
+  // eterogenei un singolo outage degrada, non azzera.
+  // - purplepag.es: aggregatore specializzato in kind:0 (copre profili che i
+  //   big-relay generici non hanno). Tenuto anche se instabile: quando risponde
+  //   è quello con la copertura più ampia.
+  // - relay.primal.net, relay.damus.io: big-relay con buona copertura generica.
+  // - nos.lol, nostr.mom: aggiunti il 2026-08-28 quando purplepag.es era giù.
+  //   Entrambi verificati NON solo su NIP-11 ma sull'upgrade WebSocket + una REQ
+  //   reale kind:0 (servivano i profili di prova). nostr.mom ha operatore
+  //   indipendente da damus/primal: un outage per-operatore non abbatte più slot.
+  // relay.nostr.band rimosso in passato: falliva dal browser utente (WS error).
+  // CRITERI per aggiungerne/toglierne: NIP-11 < 2s E l'upgrade WebSocket regge E
+  // serve davvero kind:0 (relay a pagamento/restricted-writes NON aggregano i
+  // profili di chi non è abbonato — es. nostr.wine, scartato: HTTP 200 ma 403
+  // sull'upgrade). Una sola delle tre non basta: snort.social fu tolto per 503
+  // sull'upgrade nonostante NIP-11 ok. Da riverificare periodicamente dal browser
+  // reale (i relay cambiano policy/uptime senza preavviso).
   private static readonly PROFILE_RELAYS = [
     'wss://purplepag.es',
     'wss://relay.primal.net',
     'wss://relay.damus.io',
+    'wss://nos.lol',
+    'wss://nostr.mom',
   ]
 
   // Limite alla fusione PROFILE_RELAYS + NIP-65 user relays: oltre questo
