@@ -862,6 +862,19 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
         <div
           onScroll={handleScroll}
           className="absolute inset-0 overflow-y-auto overflow-x-hidden overscroll-x-none px-4 py-4 bg-gray-50 dark:bg-amoled-bg"
+          // PERF: scope del reflow. Senza `contain: layout`, l'autosize del
+          // textarea legge `scrollHeight` e forza un layout sincrono che parte
+          // dalla textarea e risale fino alla root ricalcolando anche il resto
+          // del documento (sidebar, header, modali). Su iOS, con chat lunghe,
+          // ogni keystroke = reflow O(DOM) = tastiera percepita come lenta.
+          // Con `contain: layout` sul container scrollabile, il reflow viene
+          // isolato: la textarea cambia → il flex parent ricalcola solo questo
+          // box; tutto ciò che è dentro lo scroll container rilayouta, ma le
+          // altre parti del documento NON vengono toccate. Il risparmio è
+          // marginale per il container esterno (sidebar già piccola) ma conta
+          // molto per il subtree del container stesso se combinato con
+          // `content-visibility: auto` sulle bolle (vedi MessageBubble).
+          style={{ contain: 'layout' }}
         >
           {loading ? (
             <div className="flex flex-col items-center justify-center h-full gap-3 text-gray-400 dark:text-gray-600">
