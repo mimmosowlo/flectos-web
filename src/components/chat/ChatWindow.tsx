@@ -121,6 +121,18 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
   // L'utente ha mosso la scrollbar: da li' in poi la posizione e' una sua scelta
   // e il ri-ancoraggio automatico si ferma.
   const utenteHaScorsoRef = useRef(false)
+  // Una vera scroll-into-view, da noi lanciata, NON deve segnare "utente ha
+  // scrollato". Su iOS Safari il browser emette eventi `scroll` su frame
+  // successivi anche per scroll istantanei (momentum residuo): senza questo
+  // flag, il PRIMO programmatic scroll finirebbe per disattivare ogni futuro
+  // re-anchor. Set/reset dentro `performProgrammaticScroll` su due RAF per
+  // coprire sia eventi sincroni (Chrome) sia async (Safari).
+  const programmaticScrollInProgressRef = useRef(false)
+  // Abbiamo gia' fatto il landing iniziale di questa sessione di chat? Tenerne
+  // traccia per atterrare UNA volta sola: la prima con i dati disponibili, poi
+  // basta. Altrimenti, ogni nuovo messaggio che cambia la boundary farebbe
+  // scroll-to-unread a ripetizione (jump continui mentre l'utente legge).
+  const landedRef = useRef(false)
   const bottomRef = useRef<HTMLDivElement>(null)
   const firstUnreadRef = useRef<HTMLDivElement>(null)
   const messageElRefs = useRef<Map<string, HTMLDivElement>>(new Map())
@@ -144,6 +156,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
     primaAperturaRef.current = !openedConversations.has(contactPubkey)
     openedConversations.add(contactPubkey)
     utenteHaScorsoRef.current = false
+    landedRef.current = false
   }, [contactPubkey]) // eslint-disable-line
 
   useEffect(() => {
@@ -170,41 +183,86 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
     setHighlightedMessageId(null)
   }, [contactPubkey])
 
+  // Wrapper per `scrollIntoView` che non inquina `utenteHaScorsoRef`. Set del flag
+  // PRIMA della chiamata e reset dopo due RAF: su Safari un programmatic scroll
+  // emette `scroll` events su frame successivi (momentum residuo), e un singolo
+  // RAF non basta a coprirli.
+  const performProgrammaticScroll = (el: HTMLElement, options?: ScrollIntoViewOptions) => {
+    programmaticScrollInProgressRef.current = true
+    el.scrollIntoView(options)
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        programmaticScrollInProgressRef.current = false
+      })
+    })
+  }
+
   // Scroll istantaneo al caricamento iniziale:
-  // - al messaggio target dalla ricerca (priorità massima)
+  // - al messaggio target dalla ricerca (priorità massima, target esplicito → blocca)
   // - al primo messaggio non letto se ce ne sono
   // - altrimenti all'ultimo messaggio
   // useLayoutEffect evita il flash visivo: lo scroll avviene prima del primo paint.
+  //
+  // Landing AUTO-CORRETTIVO: in sessione nuova la history arriva dai relay a
+  // blocchi, quindi il confine "primo non letto" (= primo dopo l'ultimo INVIATO)
+  // si stabilizza solo col tempo. Ri-ancoriamo a ogni cambio di `convMessages`
+  // FINCHE' lo stream non si calma; il blocco (`landedRef`) lo mette l'effetto
+  // "settle" qui sotto dopo 300ms di quiete — allineato al comportamento Android
+  // (ChatScreen: delay(300) prima di fissare initialScrollDone). Senza settle il
+  // vecchio "atterra una volta al primo loading=false" fissava la vista su una
+  // history parziale e poi restava bloccato "dove capita".
   useLayoutEffect(() => {
     if (loading) return
     // L'utente ha gia' scelto dove stare: non gli si sposta la vista sotto le mani.
     if (utenteHaScorsoRef.current) return
+    // Gia' bloccato (settle raggiunto o target di ricerca): non ri-ancorare.
+    if (landedRef.current) return
     if (scrollToMessageId) {
       const el = messageElRefs.current.get(scrollToMessageId)
       if (el) {
-        el.scrollIntoView({ behavior: 'instant', block: 'center' })
+        performProgrammaticScroll(el, { behavior: 'instant', block: 'center' })
         setHighlightedMessageId(scrollToMessageId)
         onScrollHandled?.()
+        landedRef.current = true // target esplicito dalla ricerca: fissa subito
         const timer = setTimeout(() => setHighlightedMessageId(null), 1800)
         return () => clearTimeout(timer)
       }
     } else if (primaAperturaRef.current && firstUnreadRef.current) {
-      firstUnreadRef.current.scrollIntoView({ behavior: 'instant', block: 'start' })
-    } else {
-      bottomRef.current?.scrollIntoView({ behavior: 'instant' })
+      // NIENTE landedRef qui: continua a correggere mentre la history si riempie.
+      performProgrammaticScroll(firstUnreadRef.current, { behavior: 'instant', block: 'start' })
+    } else if (bottomRef.current) {
+      performProgrammaticScroll(bottomRef.current, { behavior: 'instant' })
     }
   }, [loading, contactPubkey, scrollToMessageId, convMessages.length]) // eslint-disable-line
 
-  // Scroll smooth ai nuovi messaggi e alla bolla ottimistica, solo se già in fondo
+  // Settle: blocca il landing auto-correttivo dopo 300ms senza nuovi messaggi.
+  // Il timer si ri-arma a ogni arrivo (dipendenza su convMessages.length): finché
+  // lo stream dai relay porta roba, non fissiamo nulla; quando si calma, la vista
+  // è sui non-letti corretti e da lì l'utente legge senza che gli salti sotto.
+  useEffect(() => {
+    if (loading || utenteHaScorsoRef.current || landedRef.current || scrollToMessageId) return
+    const timer = setTimeout(() => { landedRef.current = true }, 300)
+    return () => clearTimeout(timer)
+  }, [loading, contactPubkey, convMessages.length, scrollToMessageId]) // eslint-disable-line
+
+  // Scroll smooth ai nuovi messaggi e alla bolla ottimistica, solo se già in fondo.
+  // Anche questo è programmatic: usa lo stesso wrapper.
   useEffect(() => {
     if (loading) return
     if (optimisticText || isAtBottom) {
-      bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
+      if (bottomRef.current) performProgrammaticScroll(bottomRef.current, { behavior: 'smooth' })
     }
   }, [convMessages.length, optimisticText]) // eslint-disable-line
 
   const handleScroll = (e: React.UIEvent<HTMLDivElement>) => {
-    utenteHaScorsoRef.current = true
+    // Solo gli scroll EFFETTIVAMENTE dell'utente devono segnare "congelato".
+    // Se `programmaticScrollInProgressRef.current === true`, l'evento deriva da
+    // un nostro `scrollIntoView` (o dal momentum residuo di iOS): non e' input
+    // utente. Senza questo check, il PRIMO programmatic scroll disattiverebbe
+    // ogni futuro re-anchor.
+    if (!programmaticScrollInProgressRef.current) {
+      utenteHaScorsoRef.current = true
+    }
     const el = e.currentTarget
     const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80
     setIsAtBottom(atBottom)
