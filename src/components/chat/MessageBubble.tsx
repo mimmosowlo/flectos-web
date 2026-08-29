@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { copyText } from '../../lib/clipboard'
 import { format } from 'date-fns'
 import { it } from 'date-fns/locale'
@@ -524,8 +525,13 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
         )}
       </div>
 
-      {/* Context menu */}
-      {menuPos && (
+      {/* Context menu. Portal su document.body: il container dei messaggi ha
+          `contain: layout` (perf digitazione), che lo rende containing block per
+          i discendenti position:fixed — senza portal, menu/modali/lightbox vengono
+          posizionati rispetto al contenuto scrollato, quindi FUORI schermo (la
+          chat è sempre scrollata in fondo). Stessa ragione per DeliveryDetails e
+          lightbox qui sotto. Non rimuovere il portal. */}
+      {menuPos && createPortal(
         <div
           ref={menuRef}
           className="fixed z-50 bg-white dark:bg-amoled-elevated border border-gray-200 dark:border-amoled-border rounded-xl shadow-xl py-1 min-w-[180px]"
@@ -624,18 +630,20 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
               <span>Elimina per tutti</span>
             </button>
           )}
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* Lightbox in-page: ingrandisce l'immagine SENZA navigare al blob: (che
           eseguirebbe script se fosse un documento attivo). Il blob è già
           sanitizzato a raster in decryptMediaToBlob (#2); qui resta un <img>,
           mai un documento top-level. Click ovunque per chiudere. */}
-      {showDelivery && (
-        <DeliveryDetails messageId={id} isOwn={isOwn} onClose={() => setShowDelivery(false)} />
+      {showDelivery && createPortal(
+        <DeliveryDetails messageId={id} isOwn={isOwn} onClose={() => setShowDelivery(false)} />,
+        document.body
       )}
 
-      {lightbox && safeMediaUrl && (
+      {lightbox && safeMediaUrl && createPortal(
         <div
           onClick={() => setLightbox(false)}
           role="dialog"
@@ -648,7 +656,8 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
             referrerPolicy="no-referrer"
             className="max-w-full max-h-full object-contain rounded-lg"
           />
-        </div>
+        </div>,
+        document.body
       )}
     </>
   )
