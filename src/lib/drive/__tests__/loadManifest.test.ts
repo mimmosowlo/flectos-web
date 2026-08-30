@@ -40,6 +40,14 @@ vi.mock('../../nostr/blossom', () => ({
   }),
   deleteBlobBlossom: vi.fn(async () => {}),
 }))
+// La chiave canonica del Drive (escrow-first) è isolata: questo test verifica il
+// rollback L2, non la convergenza. resolveDriveDbKey ritorna la chiave del test e
+// la convergenza (L3) non trova candidate utili → restituisce null.
+vi.mock('../driveDbKey', () => ({
+  resolveDriveDbKey: vi.fn(async () => key),
+  driveKeyAvailable: () => true,
+  convergeOnCurrentPointer: vi.fn(async () => null),
+}))
 
 vi.stubGlobal('fetch', vi.fn(async (url: string) => {
   const sha = url.split('/').pop()!

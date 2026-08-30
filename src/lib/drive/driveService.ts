@@ -9,7 +9,6 @@
 
 import { sha256 } from '@noble/hashes/sha256'
 import { bytesToHex } from '@noble/hashes/utils'
-import { getDbKey } from '../crypto/keys'
 import { useAuthStore } from '../../store/authStore'
 import { useSettingsStore } from '../../store/settingsStore'
 import { uploadBlobBlossom, deleteBlobBlossom } from '../nostr/blossom'
@@ -19,6 +18,7 @@ import {
   encryptManifest, decryptManifest, validateManifest, type DriveManifest, type DriveEntry, type DriveChunk,
 } from './manifest'
 import { publishDrivePointer, fetchDrivePointerEx, type ManifestRef } from './pointer'
+import { resolveDriveDbKey, driveKeyAvailable, convergeOnCurrentPointer } from './driveDbKey'
 
 // Cap per file INTERO. Il file viene spezzato in chunk (< cap per-blob del server),
 // così si supera il limite body di Cloudflare e la memoria resta limitata a un chunk.
@@ -34,9 +34,10 @@ export function driveServer(): string {
   return useSettingsStore.getState().blossomServer
 }
 
-/** Drive utilizzabile? Serve una DB-key (per cifrare manifest e leggere i file). */
+/** Drive utilizzabile? La DB-key canonica è risolta dall'escrow (driveDbKey):
+ *  disponibili i login locali con privkey e i login remoti (signer + escrow). */
 export function driveAvailable(): boolean {
-  return getDbKey() !== null
+  return driveKeyAvailable()
 }
 
 // --- manifest ---------------------------------------------------------------
@@ -70,7 +71,9 @@ async function tryLoadBlob(ref: ManifestRef, key: CryptoKey): Promise<
 
 export async function loadManifest(): Promise<ManifestLoad> {
   const { publicKey, loginMethod } = useAuthStore.getState()
-  const key = getDbKey()
+  // DB-key CANONICA (escrow-first, tutti i login): non la getDbKey() at-rest, che
+  // diverge tra metodi di login (vedi driveDbKey.ts).
+  const key = await resolveDriveDbKey()
   if (!publicKey || !key) return { ok: false, reason: 'no-key' }
   const pf = await fetchDrivePointerEx(publicKey, loginMethod)
   if (pf.status === 'absent') { console.warn('[drive] manifest: nessun puntatore (drive nuovo)'); return { ok: false, reason: 'no-pointer' } }
@@ -90,6 +93,18 @@ export async function loadManifest(): Promise<ManifestLoad> {
       return { ok: true, manifest: prev.manifest, sha: ptr.prev.sha256, rolledBack: true }
     }
   }
+
+  // L3 (convergenza, regola 4): il puntatore corrente è autorevole. Prova le
+  // chiavi candidate (HKDF se login locale, blob at-rest, escrow) sul blob
+  // corrente e adotta la vincente, ripubblicandola come escrow. È così che un
+  // Drive scritto con un metodo di login diverso torna leggibile e converge su
+  // UNA chiave, senza perdere il manifest corrente.
+  const conv = await convergeOnCurrentPointer(publicKey, loginMethod)
+  if (conv && conv.manifest) {
+    console.warn('[drive] manifest decifrato con chiave candidata: convergenza escrow completata')
+    return { ok: true, manifest: conv.manifest, sha: ptr.sha256 }
+  }
+
   console.warn(`[drive] manifest non caricabile (${cur.reason})`)
   return { ok: false, reason: cur.reason }
 }
@@ -117,7 +132,9 @@ async function verifyManifestReadable(server: string, sha: string, key: CryptoKe
  */
 export async function putManifest(m: DriveManifest, prev?: ManifestRef): Promise<string> {
   const { publicKey, loginMethod } = useAuthStore.getState()
-  const key = getDbKey()
+  // Scrive SEMPRE con la chiave canonica (escrow): è l'unica che ogni metodo di
+  // login può risolvere, quindi il manifest resta leggibile cross-device/cross-login.
+  const key = await resolveDriveDbKey()
   if (!publicKey || !key) throw new Error('Drive non disponibile: chiave assente.')
   const server = driveServer()
   const bytes = await encryptManifest(m, key)

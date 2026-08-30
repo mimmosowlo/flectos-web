@@ -12,6 +12,8 @@
 import { SimplePool } from 'nostr-tools'
 import { useRelayStore } from '../../store/relayStore'
 import type { NostrSigner } from './remoteSigner'
+import { signEventAny } from './nip51Mute'
+import type { LoginMethod } from '../../store/authStore'
 
 const KIND = 30078
 const D_TAG = 'flectos/dbkey'
@@ -81,6 +83,24 @@ export async function publishDbKeyEscrow(signer: NostrSigner, ciphertext: string
     created_at: Math.floor(Date.now() / 1000),
     tags: [['d', D_TAG]],
   })
+  const pool = new SimplePool()
+  try {
+    await Promise.allSettled(pool.publish(relays, signed))
+  } finally {
+    pool.close(relays)
+  }
+}
+
+/** Come publishDbKeyEscrow, ma instradata per metodo di login (worker locale oltre
+ *  a NIP-07/46). Serve alla convergenza del Drive: anche i login locali (nsec/passkey)
+ *  devono poter pubblicare l'escrow (seed della DB-key canonica). Best-effort. */
+export async function publishDbKeyEscrowAny(loginMethod: LoginMethod, ciphertext: string): Promise<void> {
+  const relays = useRelayStore.getState().relays
+  if (relays.length === 0) return
+  const signed = await signEventAny(
+    { kind: KIND, content: ciphertext, created_at: Math.floor(Date.now() / 1000), tags: [['d', D_TAG]] },
+    loginMethod,
+  )
   const pool = new SimplePool()
   try {
     await Promise.allSettled(pool.publish(relays, signed))

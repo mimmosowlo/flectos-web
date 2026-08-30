@@ -32,16 +32,28 @@ async function keyFromCiphertext(ct: string, pubkey: string): Promise<CryptoKey 
 
 /**
  * DB-key candidate per il recupero, auto-decifrate con la privkey della sessione
- * LOCALE corrente: (1) blob at-rest in localStorage; (2) l'escrow sui relay
- * (Stadio 1) — così una sessione locale (passkey) recupera un Drive cifrato in
- * una sessione remota (estensione).
+ * LOCALE corrente: (1) HKDF della sessione locale — un Drive scritto prima della
+ * convergenza da un login locale è cifrato così; (2) blob at-rest in localStorage;
+ * (3) l'escrow sui relay (Stadio 1) — così una sessione locale (passkey) recupera
+ * un Drive cifrato in una sessione remota (estensione).
  */
-async function candidateDbKeys(pubkey: string): Promise<CryptoKey[]> {
+async function candidateDbKeys(pubkey: string, loginMethod: LoginMethod): Promise<CryptoKey[]> {
   const out: CryptoKey[] = []
+  // 1) HKDF (solo login locali: la privkey è nel worker).
+  if (loginMethod === 'generated' || loginMethod === 'nsec') {
+    try {
+      const hex = await getCryptoWorker().getDbKeyHex()
+      if (/^[0-9a-f]{64}$/i.test(hex)) {
+        out.push(await crypto.subtle.importKey('raw', hexToBytes(hex) as BufferSource, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']))
+      }
+    } catch { /* privkey non nel worker: skip */ }
+  }
+  // 2) blob at-rest.
   for (const bk of Object.keys(localStorage).filter((k) => k.startsWith(BLOB_PREFIX))) {
     const blob = localStorage.getItem(bk)
     if (blob) { const k = await keyFromCiphertext(blob, pubkey); if (k) out.push(k) }
   }
+  // 3) escrow.
   const escrowCt = await fetchDbKeyEscrow(pubkey).catch(() => null)
   if (escrowCt) { const k = await keyFromCiphertext(escrowCt, pubkey); if (k) out.push(k) }
   return out
@@ -58,7 +70,7 @@ export async function recoverManifest(pubkey: string, loginMethod: LoginMethod):
   const res = await fetch(`${ptr.server.replace(/\/+$/, '')}/${ptr.sha256}`)
   if (!res.ok) return null
   const bytes = new Uint8Array(await res.arrayBuffer())
-  for (const key of await candidateDbKeys(pubkey)) {
+  for (const key of await candidateDbKeys(pubkey, loginMethod)) {
     try {
       const m = validateManifest(await decryptManifest(bytes, key))
       if (m) return m

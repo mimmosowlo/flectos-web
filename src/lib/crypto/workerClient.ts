@@ -1,4 +1,5 @@
 import type { Event, EventTemplate } from 'nostr-tools'
+import { bytesToHex } from '@noble/hashes/utils'
 
 type Pending = { resolve: (v: unknown) => void; reject: (e: Error) => void }
 
@@ -71,6 +72,15 @@ class CryptoWorkerClient {
     return crypto.subtle.importKey(
       'raw', raw, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']
     )
+  }
+
+  // Gli stessi 32 byte HKDF di deriveDbKey, come hex. Serve alla convergenza del
+  // Drive (seed dell'escrow NIP-78 col valore HKDF per i login locali): ogni login
+  // deve poter pubblicare la DB-key cifrata-verso-sé, e per farlo serve il valore.
+  // Solo login locali (privkey nel worker); per i remoti lancia.
+  async getDbKeyHex(): Promise<string> {
+    const raw = await this.send<ArrayBuffer>('DERIVE_DB_KEY')
+    return bytesToHex(new Uint8Array(raw))
   }
 
   zeroize(): Promise<void> {

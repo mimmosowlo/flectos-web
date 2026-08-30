@@ -14,6 +14,7 @@ import { getSigner, getFreshNip46Signer } from './remoteSigner'
 import { fetchDbKeyEscrowStatus, ensureDbKeyEscrow } from './dbKeyEscrow'
 import { setDbKeyFromRawHex, clearDbKey, getDbKey } from '../crypto/keys'
 import { rewriteAllPlaintext } from '../db/database'
+import { fetchDrivePointerEx } from '../drive/pointer'
 import { useSettingsStore } from '../../store/settingsStore'
 import { bytesToHex } from '@noble/hashes/utils'
 import type { LoginMethod } from '../../store/authStore'
@@ -81,6 +82,19 @@ async function doSetup(pubkey: string, loginMethod: 'nip07' | 'nip46'): Promise<
     } else if (plan === 'generate') {
       // Assenza POSITIVA (relay raggiunti + EOSE, nessun evento) E nessun blob
       // locale: solo qui è sicuro dire "utente nuovo" → chiave casuale.
+      // CONVERGENZA DRIVE (parità Android seedEscrow): se un Drive esiste già
+      // (puntatore presente) è stato scritto con una chiave che questo login
+      // remoto NON può conoscere (es. HKDF di un login locale). Generare e
+      // pubblicare un escrow random la OMBREGGEREBBE (kind:30078 replaceable,
+      // il created_at maggiore vince) → Drive illeggibile. Abort: niente chiave
+      // at-rest finché un login locale non seeda l'escrow col valore giusto.
+      const dp = await fetchDrivePointerEx(pubkey, loginMethod)
+      if (dp.status !== 'absent') {
+        throw new Error(
+          'Drive esistente con chiave non conoscibile da questo login remoto: ' +
+          'nessun escrow generato (anti-ombreggiamento)'
+        )
+      }
       keyHex = bytesToHex(crypto.getRandomValues(new Uint8Array(32)))
       const ct = await signer.nip44.encrypt(pubkey, keyHex)
       localStorage.setItem(blobKey(pubkey), ct)
