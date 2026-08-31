@@ -1,21 +1,37 @@
-// Orchestrazione del backup/restore (Fase 2). Cuce insieme: dump Dexie → snapshot
-// cifrato → upload Blossom → puntatore NIP-78 → cleanup del blob vecchio; e il
-// restore inverso. Tutto client-side, consumer del server Blossom.
-// Spec: design interno Fase 2 (backup & sync) §4.
+// Orchestrazione del backup/restore (Fase 2 + interop web↔Android). Cuce insieme:
+// dump Dexie+store → snapshot CANONICO v2 → cifratura AES-GCM con la chiave
+// canonica del Drive → upload Blossom → puntatore NIP-78 → cleanup del blob
+// vecchio; e il restore inverso. Tutto client-side, consumer del server Blossom.
 //
-// LIMITE v1 (documentato in UI): il backup è cifrato con getDbKey(). Il restore
-// cross-device funziona solo se la chiave è la stessa — vero per login seed-derived
-// (nsec/generated: stessa nsec = stessa chiave), NON per signer remoti (chiave
-// random per-device). Con signer esterno il backup resta same-device.
+// CHIAVE: si usa la DB-key CANONICA del Drive (resolveDriveDbKey, escrow-first:
+// identica per tutti i metodi di login e, soprattutto, IDENTICA su web e Android
+// per la stessa identità). Un backup creato sul web è così decifrabile dall'app
+// e viceversa. Fallback alla chiave di sessione se la canonica non è ottenibile
+// ora (offline): quei backup restano ripristinabili via multi-key al restore.
+//
+// FORMATO: canonico v2 (lib/backup/canonical.ts), platform-neutral. Il restore
+// riconosce anche il v1 legacy del web (stessa piattaforma) e RIFIUTA in modo
+// pulito il v1 dell'altra piattaforma — mai un errore criptico, mai un wipe.
 
 import { sha256 } from '@noble/hashes/sha256'
 import { bytesToHex } from '@noble/hashes/utils'
-import { buildSnapshot, encryptSnapshot, decryptSnapshot, validateSnapshot } from './snapshot'
-import { publishBackupPointer, fetchBackupPointer } from './pointer'
-import { dumpAllTables, restoreTables, DB_SCHEMA_VERSION } from '../db/database'
+import {
+  CANONICAL_FORMAT_VERSION,
+  buildCanonicalSnapshot,
+  validateCanonicalSnapshot,
+  detectBackupShape,
+  encryptCanonicalJson,
+  decryptCanonicalJson,
+  type CanonicalSnapshot,
+} from './canonical'
+import { validateSnapshot } from './snapshot'
+import { publishBackupPointer, fetchBackupPointer, type BackupPointer } from './pointer'
+import { restoreTables, dumpCanonicalTables, restoreCanonicalTables, DB_SCHEMA_VERSION } from '../db/database'
+import { dumpCanonicalStores, mergeCanonicalStores } from './storesBackup'
 import { uploadBlobBlossom, deleteBlobBlossom } from '../nostr/blossom'
 import { getDbKey } from '../crypto/keys'
-import { useAuthStore } from '../../store/authStore'
+import { resolveDriveDbKey } from '../drive/driveDbKey'
+import { useAuthStore, type LoginMethod } from '../../store/authStore'
 import { useSettingsStore } from '../../store/settingsStore'
 
 // Content-Type marker: aiuta a riconoscere i blob di backup nella UI "gestisci
@@ -39,16 +55,24 @@ export interface BackupResult {
   size: number
 }
 
-/** Esegue un backup completo. Lancia se non autenticato o chiave assente. */
+/** Esegue un backup completo in formato canonico v2. Lancia se non autenticato
+ *  o chiave assente. */
 export async function doBackup(server: string = defaultBackupServer()): Promise<BackupResult> {
   const { publicKey, loginMethod } = useAuthStore.getState()
   if (!publicKey) throw new Error('Non autenticato.')
-  const key = getDbKey()
+  // Chiave canonica (escrow-first) → stessa chiave sul web e sull'app Android.
+  const key = (await resolveDriveDbKey()) ?? getDbKey()
   if (!key) throw new Error('Backup non disponibile: chiave di cifratura non presente.')
 
-  const tables = await dumpAllTables()
-  const snapshot = buildSnapshot({ pubkey: publicKey, dbVersion: DB_SCHEMA_VERSION, ...tables })
-  const bytes = await encryptSnapshot(snapshot, key)
+  const dbTables = await dumpCanonicalTables()
+  const storeTables = dumpCanonicalStores(publicKey)
+  const snapshot = buildCanonicalSnapshot({
+    pubkey: publicKey,
+    dbVersion: DB_SCHEMA_VERSION,
+    platform: 'web',
+    tables: { ...dbTables, ...storeTables },
+  })
+  const bytes = await encryptCanonicalJson(snapshot, key)
   const hash = bytesToHex(sha256(bytes))
   const size = bytes.length
 
@@ -60,7 +84,7 @@ export async function doBackup(server: string = defaultBackupServer()): Promise<
 
   await publishBackupPointer(
     publicKey,
-    { sha256: hash, server, size, createdAt: snapshot.createdAt, dbVersion: snapshot.dbVersion },
+    { sha256: hash, server, size, createdAt: snapshot.createdAt, dbVersion: snapshot.dbVersion, formatVersion: CANONICAL_FORMAT_VERSION },
     loginMethod,
   )
 
@@ -75,22 +99,63 @@ export async function doBackup(server: string = defaultBackupServer()): Promise<
 export interface RestoreResult {
   restored: boolean
   reason?: string
-  counts?: { messages: number; groups: number; groupMembers: number; groupKeys: number }
+  counts?: { messages: number; groups: number; groupMembers: number; groupKeys: number; metadata: number }
 }
 
 /**
- * Ripristina dal backup più recente. Non distruttivo (bulkPut = merge). Ritorna
- * `restored:false` con `reason` sui casi gestiti (nessun backup, download/decrypt
- * falliti, owner errato) invece di lanciare, così la UI mostra un messaggio chiaro.
+ * Re-key di convergenza: il restore ha decifrato con una chiave LEGACY ma la
+ * chiave canonica è disponibile → ripubblica lo STESSO snapshot cifrato con la
+ * canonica, così i restore futuri (web o Android) convergono. Best-effort: il
+ * restore è già avvenuto, un errore qui non deve propagarsi. Mai overwrite
+ * distruttivi: il blob vecchio si cancella SOLO dopo il nuovo puntatore.
+ */
+async function rekeyCanonical(
+  snapshot: CanonicalSnapshot,
+  canonicalKey: CryptoKey,
+  oldPointer: BackupPointer,
+  loginMethod: LoginMethod,
+): Promise<void> {
+  const { publicKey } = useAuthStore.getState()
+  if (!publicKey) return
+  const bytes = await encryptCanonicalJson(snapshot, canonicalKey)
+  const hash = bytesToHex(sha256(bytes))
+  if (hash.toLowerCase() === oldPointer.sha256.toLowerCase()) return
+  const server = oldPointer.server
+  const file = new File([bytes as BlobPart], 'flectos-backup', { type: BACKUP_BLOB_TYPE })
+  await uploadBlobBlossom(file, server, loginMethod)
+  await publishBackupPointer(
+    publicKey,
+    { sha256: hash, server, size: bytes.length, createdAt: snapshot.createdAt, dbVersion: snapshot.dbVersion, formatVersion: CANONICAL_FORMAT_VERSION },
+    loginMethod,
+  )
+  if (shouldCleanupOldBlob(oldPointer.sha256, hash)) {
+    deleteBlobBlossom(oldPointer.sha256, oldPointer.server, loginMethod).catch(() => {})
+  }
+}
+
+/**
+ * Ripristina dal backup più recente. Non distruttivo (merge add-only sulle
+ * tabelle conversazionali + upsert sui metadati, parità Android). Ritorna
+ * `restored:false` con `reason` sui casi gestiti invece di lanciare, così la UI
+ * mostra un messaggio chiaro. Ragioni previste:
+ *  - no_backup: nessun puntatore;
+ *  - unsupported_version: formato PIÙ NUOVO di questo client (aggiornare l'app);
+ *  - foreign_legacy: backup v1 creato dall'ALTRA piattaforma (creare un nuovo
+ *    backup aggiornato dalla piattaforma di origine);
+ *  - decrypt_failed: nessuna chiave candidata decifra il blob;
+ *  - pubkey_mismatch / bad_tables / not_object / unknown_format / hash_mismatch /
+ *    download_<status>: validazione/integrità.
  */
 export async function doRestore(): Promise<RestoreResult> {
   const { publicKey, loginMethod } = useAuthStore.getState()
   if (!publicKey) throw new Error('Non autenticato.')
-  const key = getDbKey()
-  if (!key) throw new Error('Restore non disponibile: chiave di cifratura non presente.')
 
   const pointer = await fetchBackupPointer(publicKey, loginMethod)
   if (!pointer) return { restored: false, reason: 'no_backup' }
+  // Rifiuto pulito in anticipo: il puntatore dichiara un formato più nuovo.
+  if (pointer.formatVersion > CANONICAL_FORMAT_VERSION) {
+    return { restored: false, reason: 'unsupported_version' }
+  }
 
   const res = await fetch(`${pointer.server.replace(/\/+$/, '')}/${pointer.sha256}`)
   if (!res.ok) return { restored: false, reason: `download_${res.status}` }
@@ -99,25 +164,82 @@ export async function doRestore(): Promise<RestoreResult> {
   // Integrità: l'hash deve combaciare col puntatore (il server lo garantisce già).
   if (bytesToHex(sha256(bytes)) !== pointer.sha256) return { restored: false, reason: 'hash_mismatch' }
 
-  let snapshot
-  try {
-    snapshot = await decryptSnapshot(bytes, key)
-  } catch {
-    // Chiave diversa (device con signer remoto) o blob corrotto.
-    return { restored: false, reason: 'decrypt_failed' }
+  // Candidate key: PRIMA la canonica (Drive, escrow-first — quella dei backup
+  // interop), POI la chiave di sessione (backup v1/pre-convergenza). Ordine e
+  // fallback sono il meccanismo di recovery dei backup cifrati con chiavi legacy.
+  const canonicalKey = await resolveDriveDbKey()
+  const sessionKey = getDbKey()
+  const candidates: { key: CryptoKey; canonical: boolean }[] = []
+  if (canonicalKey) candidates.push({ key: canonicalKey, canonical: true })
+  if (sessionKey && sessionKey !== canonicalKey) candidates.push({ key: sessionKey, canonical: false })
+  if (candidates.length === 0) throw new Error('Restore non disponibile: chiave di cifratura non presente.')
+
+  for (const c of candidates) {
+    let obj: unknown
+    try {
+      obj = await decryptCanonicalJson(bytes, c.key)
+    } catch {
+      continue // chiave errata o blob corrotto: prova la prossima candidata
+    }
+
+    const shape = detectBackupShape(obj)
+
+    if (shape === 'canonical-v2') {
+      const v = validateCanonicalSnapshot(obj, publicKey)
+      if (!v.ok) return { restored: false, reason: v.reason }
+      const snap = v.snapshot
+      await restoreCanonicalTables({
+        messages: snap.tables.messages,
+        groups: snap.tables.groups,
+        group_members: snap.tables.group_members,
+        group_keys: snap.tables.group_keys,
+      })
+      mergeCanonicalStores(publicKey, snap.tables)
+      if (!c.canonical && canonicalKey) {
+        await rekeyCanonical(snap, canonicalKey, pointer, loginMethod).catch(() => { /* best-effort */ })
+      }
+      const metadata =
+        (snap.tables.contacts?.length ?? 0) + (snap.tables.profiles?.length ?? 0) +
+        (snap.tables.blocked_users?.length ?? 0) + (snap.tables.deleted_messages?.length ?? 0) +
+        (snap.tables.ephemeral_timers?.length ?? 0) + (snap.tables.saved_contacts?.length ?? 0) +
+        (snap.tables.hidden_messages?.length ?? 0)
+      return {
+        restored: true,
+        counts: {
+          messages: snap.tables.messages.length,
+          groups: snap.tables.groups.length,
+          groupMembers: snap.tables.group_members.length,
+          groupKeys: snap.tables.group_keys.length,
+          metadata,
+        },
+      }
+    }
+
+    if (shape === 'legacy-web-v1') {
+      // v1 del web (stessa piattaforma): righe AS-IS come salvate (campi at-rest
+      // "enc:" inclusi) — il percorso storico, invariato.
+      const v = validateSnapshot(obj, publicKey)
+      if (!v.ok) return { restored: false, reason: v.reason }
+      await restoreTables(v.snapshot.tables)
+      return {
+        restored: true,
+        counts: {
+          messages: v.snapshot.tables.messages.length,
+          groups: v.snapshot.tables.groups.length,
+          groupMembers: v.snapshot.tables.groupMembers.length,
+          groupKeys: v.snapshot.tables.groupKeys.length,
+          metadata: 0,
+        },
+      }
+    }
+
+    if (shape === 'legacy-android-v1') {
+      // Il v1 dell'altra piattaforma ha righe/nomi incompatibili: rifiuto pulito.
+      return { restored: false, reason: 'foreign_legacy' }
+    }
+
+    return { restored: false, reason: 'unknown_format' }
   }
 
-  const v = validateSnapshot(snapshot, publicKey)
-  if (!v.ok) return { restored: false, reason: v.reason }
-
-  await restoreTables(v.snapshot.tables)
-  return {
-    restored: true,
-    counts: {
-      messages: v.snapshot.tables.messages.length,
-      groups: v.snapshot.tables.groups.length,
-      groupMembers: v.snapshot.tables.groupMembers.length,
-      groupKeys: v.snapshot.tables.groupKeys.length,
-    },
-  }
+  return { restored: false, reason: 'decrypt_failed' }
 }

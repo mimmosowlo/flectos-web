@@ -2,14 +2,15 @@ import { useState } from 'react'
 import { Icon } from '../ui/Icon'
 import { useAuthStore } from '../../store/authStore'
 import { useBackupStore } from '../../store/backupStore'
-import { isRemoteLogin } from '../../lib/nostr/remoteSigner'
-import { getDbKey } from '../../lib/crypto/keys'
+import { driveKeyAvailable } from '../../lib/drive/driveDbKey'
 import { doBackup, doRestore } from '../../lib/backup/backupService'
 import { useUpgradeStore } from '../../store/upgradeStore'
 
-// Sezione "Backup & Sync" delle Impostazioni (Fase 2). Backup cifrato client-side
-// su Blossom + puntatore NIP-78. Gate ai login seed-derived: con signer esterno la
-// DB-key è per-device, quindi il backup non sarebbe ripristinabile altrove.
+// Sezione "Backup & Sync" delle Impostazioni (Fase 2 + interop web↔Android).
+// Backup cifrato client-side su Blossom + puntatore NIP-78, in formato CANONICO
+// v2 e con la chiave canonica del Drive (escrow-first): la stessa chiave per
+// tutti i metodi di login e su entrambe le piattaforme. Disponibile anche con
+// signer esterno, perché la chiave è nell'escrow, non più per-device.
 
 function timeAgo(sec: number): string {
   const d = Math.max(0, Math.floor(Date.now() / 1000) - sec)
@@ -28,7 +29,7 @@ function fmtBytes(n: number): string {
 type Note = { tone: 'ok' | 'warn' | 'err'; text: string }
 
 export function BackupSection() {
-  const { publicKey, loginMethod } = useAuthStore()
+  const { publicKey } = useAuthStore()
   const autoEnabled = useBackupStore((s) => s.autoEnabled)
   const setAutoEnabled = useBackupStore((s) => s.setAutoEnabled)
   const lastBackupAt = useBackupStore((s) => s.byPubkey[publicKey]?.lastBackupAt ?? 0)
@@ -37,7 +38,9 @@ export function BackupSection() {
   const [note, setNote] = useState<Note | null>(null)
   const [quotaFull, setQuotaFull] = useState(false)
 
-  const available = !isRemoteLogin(loginMethod) && getDbKey() !== null
+  // Con la chiave canonica del Drive (escrow) il backup funziona anche con
+  // signer esterno: la chiave non è più per-device ma condivisa nell'escrow.
+  const available = driveKeyAvailable()
 
   async function onBackup() {
     setBusy('backup')
@@ -70,8 +73,14 @@ export function BackupSection() {
         setNote({ tone: 'ok', text: `Ripristinati ${c.messages} messaggi e ${c.groups} gruppi.` })
       } else if (r.reason === 'no_backup') {
         setNote({ tone: 'warn', text: 'Nessun backup trovato per questa identità.' })
+      } else if (r.reason === 'unsupported_version') {
+        setNote({ tone: 'warn', text: 'Backup creato con una versione più recente: aggiorna l’app per ripristinarlo.' })
+      } else if (r.reason === 'foreign_legacy') {
+        setNote({ tone: 'warn', text: 'Backup v1 creato dall’altra piattaforma: aggiorna quell’app e crea un nuovo backup, poi riprova.' })
+      } else if (r.reason === 'pubkey_mismatch') {
+        setNote({ tone: 'err', text: 'Questo backup appartiene a un’altra identità: non può essere ripristinato qui.' })
       } else if (r.reason === 'decrypt_failed') {
-        setNote({ tone: 'err', text: 'Backup non decifrabile: serve la stessa chiave (stesso nsec) con cui è stato creato.' })
+        setNote({ tone: 'err', text: 'Backup non decifrabile: nessuna chiave disponibile corrisponde a quella con cui è stato creato.' })
       } else {
         setNote({ tone: 'err', text: 'Ripristino non riuscito. Riprova tra poco.' })
       }
@@ -100,9 +109,9 @@ export function BackupSection() {
 
       {!available ? (
         <div className="bg-gray-50 dark:bg-amoled-elevated rounded-xl p-3">
-          <p className="text-sm text-gray-600 dark:text-gray-400">Non disponibile con signer esterno</p>
+          <p className="text-sm text-gray-600 dark:text-gray-400">Backup non disponibile ora</p>
           <p className="text-xs text-gray-400 dark:text-gray-600 mt-1 leading-relaxed">
-            Con login NIP-07/NIP-46 la chiave di cifratura è locale al dispositivo, quindi il backup non sarebbe ripristinabile altrove. Usa un login con nsec per abilitarlo.
+            La chiave di cifratura non è ancora risolta (login in corso o signer non raggiungibile). Riprova tra poco: appena la chiave canonica del Drive è disponibile, il backup si abilita.
           </p>
         </div>
       ) : (
@@ -159,7 +168,7 @@ export function BackupSection() {
           </label>
 
           <p className="text-[11px] text-gray-400 dark:text-gray-600 leading-relaxed">
-            Il backup è cifrato sul tuo dispositivo: il server vede solo dati illeggibili. Per ripristinarlo su un altro device usa la <b>stessa chiave</b> (stesso nsec).
+            Il backup è cifrato sul tuo dispositivo: il server vede solo dati illeggibili. Per ripristinarlo su un altro device o sull’app Android accedi con la <b>stessa identità</b>: la chiave è quella canonica del Drive, condivisa tra piattaforme.
           </p>
         </div>
       )}

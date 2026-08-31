@@ -21,6 +21,9 @@ export interface BackupPointer {
   size: number // byte del blob cifrato
   createdAt: number // epoch sec dello snapshot
   dbVersion: number // versione schema Dexie
+  // Versione del FORMATO dello snapshot (canonico v2). Assente nei puntatori v1
+  // → default 1. Serve al restore per rifiutare in anticipo un formato più nuovo.
+  formatVersion: number
 }
 
 /** Serializza il puntatore per il content (PURO). */
@@ -31,6 +34,7 @@ export function serializePointer(p: BackupPointer): string {
     size: p.size,
     createdAt: p.createdAt,
     dbVersion: p.dbVersion,
+    formatVersion: p.formatVersion,
   })
 }
 
@@ -49,7 +53,9 @@ export function parsePointer(json: string): BackupPointer | null {
   if (typeof p.size !== 'number' || !Number.isFinite(p.size)) return null
   if (typeof p.createdAt !== 'number' || !Number.isFinite(p.createdAt)) return null
   if (typeof p.dbVersion !== 'number' || !Number.isFinite(p.dbVersion)) return null
-  return { sha256: p.sha256.toLowerCase(), server: p.server, size: p.size, createdAt: p.createdAt, dbVersion: p.dbVersion }
+  // Opzionale: i puntatori v1 (web e Android pre-canonicali) non lo avevano.
+  const formatVersion = typeof p.formatVersion === 'number' && Number.isFinite(p.formatVersion) ? p.formatVersion : 1
+  return { sha256: p.sha256.toLowerCase(), server: p.server, size: p.size, createdAt: p.createdAt, dbVersion: p.dbVersion, formatVersion }
 }
 
 /** Template dell'evento puntatore (content già cifrato). PURO. */

@@ -5,7 +5,7 @@ import { describe, it, expect } from 'vitest'
 import { serializePointer, parsePointer, buildPointerTemplate, BACKUP_POINTER_KIND, BACKUP_POINTER_D } from '../pointer'
 
 const H = 'a'.repeat(64)
-const sample = { sha256: H, server: 'https://flectos.com/blossom', size: 12345, createdAt: 1700000000, dbVersion: 3 }
+const sample = { sha256: H, server: 'https://flectos.com/blossom', size: 12345, createdAt: 1700000000, dbVersion: 3, formatVersion: 2 }
 
 describe('serialize/parse roundtrip', () => {
   it('parse(serialize(x)) == x', () => {
@@ -14,6 +14,11 @@ describe('serialize/parse roundtrip', () => {
   it('sha256 normalizzato a lowercase', () => {
     const p = parsePointer(serializePointer({ ...sample, sha256: H.toUpperCase() }))
     expect(p?.sha256).toBe(H)
+  })
+  it('puntatore v1 senza formatVersion -> default 1 (retrocompat)', () => {
+    const { formatVersion, ...legacy } = sample
+    void formatVersion
+    expect(parsePointer(JSON.stringify(legacy))?.formatVersion).toBe(1)
   })
 })
 

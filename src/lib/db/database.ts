@@ -3,6 +3,7 @@ import type { DecryptedMessage, Group, GroupKey, GroupRole, PendingGroupInvite }
 import { getDbKey } from '../crypto/keys'
 import { unreadCountFromLastSent } from '../chat/unread'
 import { planMemberListReplace } from '../nostr/groupMembershipTrust'
+import type { CanonicalMessage, CanonicalGroup, CanonicalGroupMember, CanonicalGroupKey } from '../backup/canonical'
 
 // Prefisso che distingue i campi cifrati AES-GCM da quelli legacy in chiaro.
 // Formato: "enc:" + base64(IV[12] || ciphertext)
@@ -418,6 +419,189 @@ export async function restoreTables(t: DbTablesDump): Promise<void> {
     if (t.groups.length) await db.groups.bulkPut(t.groups as never[])
     if (t.groupMembers.length) await db.groupMembers.bulkPut(t.groupMembers as never[])
     if (t.groupKeys.length) await db.groupKeys.bulkPut(t.groupKeys as never[])
+  })
+}
+
+// --- Formato canonico del backup (v2, interop web↔Android) ---
+// Il formato canonico (lib/backup/canonical.ts) vuole righe PLAINTEXT con nomi
+// campo camelCase condivisi. Il DB web invece conserva i campi sensibili cifrati
+// at-rest ("enc:..."): il dump quindi DECIFRA prima di esportare e il restore
+// RI-CIFRA con la chiave at-rest corrente prima di scrivere. Chiavi di gruppo e
+// nome/immagine gruppo inclusi (stessi helper delle letture normali).
+
+/** Le 4 tabelle conversazionali nel formato canonico (dump). */
+export interface CanonicalDbDump {
+  messages: CanonicalMessage[]
+  groups: CanonicalGroup[]
+  group_members: CanonicalGroupMember[]
+  group_keys: CanonicalGroupKey[]
+}
+
+function _msgToCanonical(m: DecryptedMessage): CanonicalMessage {
+  const out: CanonicalMessage = {
+    id: m.id,
+    conversationId: m.conversationId,
+    senderPubkey: m.senderPubkey,
+    content: m.content,
+    createdAt: m.createdAt,
+    isOwn: m.isOwn,
+  }
+  if (m.mediaUrl != null) out.mediaUrl = m.mediaUrl
+  if (m.mediaType != null) out.mediaType = m.mediaType
+  if (m.mediaKey != null) out.mediaKey = m.mediaKey
+  if (m.mediaNonce != null) out.mediaNonce = m.mediaNonce
+  if (m.mediaHash != null) out.mediaHash = m.mediaHash
+  if (m.mediaMime != null) out.mediaMime = m.mediaMime
+  if (m.rumorId != null) out.rumorId = m.rumorId
+  if (m.replyToId != null) out.replyToId = m.replyToId
+  if (m.replyToContent != null) out.replyToContent = m.replyToContent
+  if (m.replyToIsOwn != null) out.replyToIsOwn = m.replyToIsOwn
+  if (m.groupId != null) out.groupId = m.groupId
+  if (m.expiresAt != null) out.expiresAt = m.expiresAt
+  // sendState volutamente escluso: stato di outbox locale, non canonico.
+  return out
+}
+
+function _groupToCanonical(g: GroupRecord): CanonicalGroup {
+  const out: CanonicalGroup = {
+    groupId: g.groupId,
+    name: g.name,
+    groupType: g.groupType,
+    access: g.access,
+    myRole: g.myRole,
+    createdAt: g.createdAt,
+    lastMessageAt: g.lastMessageAt,
+    unreadCount: g.unreadCount,
+  }
+  if (g.picture != null) out.picture = g.picture
+  if (g.keyVersion != null) out.keyVersion = g.keyVersion
+  if (g.removed != null) out.removed = g.removed
+  if (g.membersProvisional != null) out.membersProvisional = g.membersProvisional
+  return out
+}
+
+/**
+ * Dump delle 4 tabelle conversazionali in righe CANONICHE plaintext: i campi
+ * at-rest ("enc:...") vengono decifrati con la DB-key corrente. Le righe non
+ * decifrabili (identità diversa nel DB legacy migrato) vengono scartate, come
+ * nelle letture normali.
+ */
+export async function dumpCanonicalTables(): Promise<CanonicalDbDump> {
+  const [msgRows, grpRows, memRows, keyRows] = await db.transaction(
+    'r', db.messages, db.groups, db.groupMembers, db.groupKeys,
+    async () => Promise.all([
+      db.messages.toArray(),
+      db.groups.toArray(),
+      db.groupMembers.toArray(),
+      db.groupKeys.toArray(),
+    ]),
+  )
+  const messages = (await _maybeDecryptAll(msgRows)).map(_msgToCanonical)
+  const groups: CanonicalGroup[] = []
+  for (const r of grpRows) {
+    const dec = await _maybeDecryptGroup(r)
+    if (dec) groups.push(_groupToCanonical(dec))
+  }
+  const group_keys: CanonicalGroupKey[] = []
+  for (const r of keyRows) {
+    const dec = await _maybeDecryptGroupKey(r)
+    if (dec) group_keys.push({ groupId: dec.groupId, keyVersion: dec.keyVersion, keyHex: dec.keyHex })
+  }
+  return {
+    messages,
+    groups,
+    group_members: memRows.map(m => ({ groupId: m.groupId, pubkey: m.pubkey, role: m.role, addedAt: m.addedAt })),
+    group_keys,
+  }
+}
+
+function _validCanonicalMessage(r: unknown): r is CanonicalMessage {
+  const m = r as CanonicalMessage
+  return !!m && typeof m.id === 'string' && typeof m.conversationId === 'string' &&
+    typeof m.senderPubkey === 'string' && typeof m.content === 'string' &&
+    typeof m.createdAt === 'number' && typeof m.isOwn === 'boolean'
+}
+
+function _validCanonicalGroup(r: unknown): r is CanonicalGroup {
+  const g = r as CanonicalGroup
+  return !!g && typeof g.groupId === 'string' && typeof g.name === 'string' &&
+    typeof g.groupType === 'string' && typeof g.access === 'string' &&
+    typeof g.myRole === 'string' && typeof g.createdAt === 'number' &&
+    typeof g.lastMessageAt === 'number' && typeof g.unreadCount === 'number'
+}
+
+function _validCanonicalMember(r: unknown): r is CanonicalGroupMember {
+  const m = r as CanonicalGroupMember
+  return !!m && typeof m.groupId === 'string' && typeof m.pubkey === 'string' &&
+    typeof m.role === 'string' && typeof m.addedAt === 'number'
+}
+
+function _validCanonicalKey(r: unknown): r is CanonicalGroupKey {
+  const k = r as CanonicalGroupKey
+  return !!k && typeof k.groupId === 'string' && typeof k.keyVersion === 'number' && typeof k.keyHex === 'string'
+}
+
+/**
+ * Ripristina righe CANONICHE (plaintext) nelle 4 tabelle Dexie. Semantica
+ * MERGE identica ad Android (INSERT OR IGNORE su messaggi/gruppi/membri/chiavi):
+ * una riga con PK già presente localmente NON viene sovrascritta — il locale
+ * vince, mai un downgrade (es. una chiave di gruppo vecchia non sostituisce la
+ * nuova). I campi sensibili vengono RI-CIFRATI at-rest con la chiave corrente
+ * prima della scrittura. Righe malformate: scartate, il restore prosegue.
+ */
+export async function restoreCanonicalTables(t: CanonicalDbDump): Promise<void> {
+  await db.transaction('rw', db.messages, db.groups, db.groupMembers, db.groupKeys, async () => {
+    const msgs = t.messages.filter(_validCanonicalMessage)
+    if (msgs.length) {
+      const existing = new Set<string>(await db.messages.toCollection().primaryKeys())
+      const fresh = msgs.filter(m => !existing.has(m.id))
+      if (fresh.length) {
+        const enc = await Promise.all(fresh.map(m => _maybeEncrypt(m as DecryptedMessage)))
+        await db.messages.bulkPut(enc)
+      }
+    }
+
+    const grps = t.groups.filter(_validCanonicalGroup)
+    if (grps.length) {
+      const existing = new Set<string>(await db.groups.toCollection().primaryKeys())
+      const fresh = grps.filter(g => !existing.has(g.groupId))
+      if (fresh.length) {
+        const enc = await Promise.all(fresh.map(g => _maybeEncryptGroup(g as GroupRecord)))
+        await db.groups.bulkPut(enc)
+      }
+    }
+
+    const mems = t.group_members.filter(_validCanonicalMember)
+    if (mems.length) {
+      const existing = new Set((await db.groupMembers.toCollection().primaryKeys()).map(([g, p]) => `${g}\u0000${p}`))
+      const fresh = mems.filter(m => !existing.has(`${m.groupId}\u0000${m.pubkey}`))
+      if (fresh.length) await db.groupMembers.bulkPut(fresh as GroupMemberRecord[])
+    }
+
+    const keys = t.group_keys.filter(_validCanonicalKey)
+    if (keys.length) {
+      const existing = new Set((await db.groupKeys.toCollection().primaryKeys()).map(([g, v]) => `${g}\u0000${v}`))
+      const fresh = keys.filter(k => !existing.has(`${k.groupId}\u0000${k.keyVersion}`))
+      if (fresh.length) {
+        const enc = await Promise.all(fresh.map(k => _maybeEncryptGroupKey(k as GroupKeyRecord)))
+        await db.groupKeys.bulkPut(enc)
+      }
+    }
+
+    // Il web rappresenta la versione corrente della chiave di gruppo anche sul
+    // record del gruppo (keyVersion); Android no (deriva da group_keys). Un
+    // backup senza keyVersion non deve regredire la rotazione: la ricalcoliamo
+    // dalla tabella group_keys (già unita sopra) per i gruppi che non l'hanno.
+    const allKeys = await db.groupKeys.toArray()
+    const maxVersion = new Map<string, number>()
+    for (const k of allKeys) {
+      const cur = maxVersion.get(k.groupId) ?? 0
+      if (k.keyVersion > cur) maxVersion.set(k.groupId, k.keyVersion)
+    }
+    await db.groups.filter(g => g.keyVersion == null).modify(g => {
+      const v = maxVersion.get(g.groupId)
+      if (v != null) g.keyVersion = v
+    })
   })
 }
 

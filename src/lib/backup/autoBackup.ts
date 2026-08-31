@@ -5,7 +5,7 @@
 
 import { useBackupStore } from '../../store/backupStore'
 import { useAuthStore } from '../../store/authStore'
-import { getDbKey } from '../crypto/keys'
+import { driveKeyAvailable } from '../drive/driveDbKey'
 import { doBackup } from './backupService'
 
 export const AUTO_INTERVAL_SEC = 6 * 60 * 60 // non più di ~1 auto-backup ogni 6h
@@ -57,7 +57,7 @@ export async function maybeAutoBackup(): Promise<void> {
   const p = progressFor(publicKey)
   const decision = shouldAutoBackup({
     enabled: autoEnabled,
-    hasKey: getDbKey() !== null,
+    hasKey: driveKeyAvailable(),
     now: Math.floor(Date.now() / 1000),
     lastBackupAt: p.lastBackupAt,
     changesSinceBackup: p.changesSinceBackup,

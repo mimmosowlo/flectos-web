@@ -23,7 +23,10 @@ import { persist, createJSONStorage } from 'zustand/middleware'
 // Oltre questo numero di id per identità si scartano i più vecchi. Un tombstone
 // perso significa "un messaggio molto vecchio potrebbe riapparire", non una perdita
 // di dati: preferibile a far crescere localStorage senza limite.
-const MAX_PER_OWNER = 2000
+// Export per il merge del backup canonico (storesBackup), che deve rispettare
+// lo STESSO cap per non far crescere localStorage oltre il limite previsto.
+export const HIDDEN_MAX_PER_OWNER = 2000
+const MAX_PER_OWNER = HIDDEN_MAX_PER_OWNER
 
 interface HiddenMessagesStore {
   hidden: Record<string, string[]> // owner pubkey → message id[]
