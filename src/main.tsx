@@ -183,6 +183,20 @@ window.addEventListener('unhandledrejection', (e) => {
     return
   }
 
+  // Errori di AUTH NIP-42 di un relay (kind:22242): il relay chiede l'AUTH e la
+  // firma fallisce/scade, oppure una vecchia nostr-tools la propaga come rejection
+  // non gestita (es. "relay needs serviceUrl to be configured before AUTH can work").
+  // NON sono fatali: quel singolo relay non serve, ma l'app continua con gli altri
+  // relay e con il reader dedicato dell'inbox. Non sequestriamo l'app: logghiamo.
+  const stack = String((reason as { stack?: string })?.stack ?? '')
+  const isRelayAuthNoise =
+    /serviceUrl|before AUTH can work|no challenge was received|can't perform auth|auth timed out|auth-required|firma AUTH/i.test(message) ||
+    /_onmessage|abstract-relay|vendor-nostr/i.test(stack)
+  if (isRelayAuthNoise) {
+    console.warn('[unhandledrejection] ignorato errore AUTH relay (non fatale):', message)
+    return
+  }
+
   // Chunk troncato/avvelenato anche via dynamic import() → recupero invece di morire.
   if ((reason instanceof SyntaxError || /unexpected eof|unexpected end of (script|input|file)/i.test(message)) &&
       tryRecoverFromChunkError()) {
