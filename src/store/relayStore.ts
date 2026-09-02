@@ -15,7 +15,7 @@ function isValidRelayUrl(url: string): boolean {
 // Relay default per NIP-17 (kind:1059) — selezionati per non richiedere AUTH
 // e per copertura ampia. `nostr.wine` rimosso: AUTH challenge instabili e
 // re-fetch post-AUTH 0 eventi nei log → causa rumore senza valore aggiunto.
-const DEFAULT_RELAYS = [
+export const DEFAULT_RELAYS = [
   'wss://nos.lol',
   'wss://relay.primal.net',
   'wss://relay.damus.io',

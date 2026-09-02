@@ -6,7 +6,8 @@
 // Rif: NIP-78 https://nips.nostr.com/78
 
 import { SimplePool, type EventTemplate } from 'nostr-tools'
-import { useRelayStore } from '../../store/relayStore'
+import { useRelayStore, DEFAULT_RELAYS } from '../../store/relayStore'
+import { inboxRelayUrl } from '../nostr/inbox'
 import { signEventAny, encryptSelf, decryptSelf } from '../nostr/nip51Mute'
 import type { LoginMethod } from '../../store/authStore'
 
@@ -68,9 +69,23 @@ export function buildPointerTemplate(encryptedContent: string, createdAt: number
   }
 }
 
+// Relay per il puntatore di backup: relay dell'utente + un ANCORA canonica
+// (DEFAULT_RELAYS) + inbox personale. L'ancora canonica e' identica su web e
+// Android e viene inclusa SEMPRE, anche se l'utente ha personalizzato/ridotto la
+// propria lista: cosi' due client con relay non identici condividono comunque un
+// set su cui il puntatore (kind:30078 addressable, content NIP-44) viene
+// pubblicato e riletto → interop garantita a prescindere dalla configurazione.
+// Il puntatore e' cifrato: sui relay trapela solo "questo pubkey ha un backup",
+// gia' vero sui relay dell'utente.
+function getBackupRelays(pubkey: string): string[] {
+  const user = useRelayStore.getState().relays
+  const inbox = inboxRelayUrl(pubkey)
+  return [...new Set([...DEFAULT_RELAYS, ...user, ...(inbox ? [inbox] : [])])]
+}
+
 /** Pubblica il puntatore (content self-encrypted) sui relay dell'utente. */
 export async function publishBackupPointer(pubkey: string, pointer: BackupPointer, loginMethod: LoginMethod): Promise<void> {
-  const relays = useRelayStore.getState().relays
+  const relays = getBackupRelays(pubkey)
   if (relays.length === 0) throw new Error('Nessun relay configurato.')
 
   const content = await encryptSelf(serializePointer(pointer), pubkey, loginMethod)
@@ -93,7 +108,7 @@ export async function publishBackupPointer(pubkey: string, pointer: BackupPointe
  * il chiamante NON deve procedere a un restore senza puntatore valido.
  */
 export async function fetchBackupPointer(pubkey: string, loginMethod: LoginMethod): Promise<BackupPointer | null> {
-  const relays = useRelayStore.getState().relays
+  const relays = getBackupRelays(pubkey)
   if (relays.length === 0) return null
 
   const pool = new SimplePool()
