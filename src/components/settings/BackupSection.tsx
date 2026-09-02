@@ -1,9 +1,10 @@
-import { useState } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { Icon } from '../ui/Icon'
 import { useAuthStore } from '../../store/authStore'
 import { useBackupStore } from '../../store/backupStore'
 import { driveKeyAvailable } from '../../lib/drive/driveDbKey'
 import { doBackup, doRestore } from '../../lib/backup/backupService'
+import { fetchBackupPointer } from '../../lib/backup/pointer'
 import { useUpgradeStore } from '../../store/upgradeStore'
 
 // Sezione "Backup & Sync" delle Impostazioni (Fase 2 + interop web↔Android).
@@ -29,7 +30,7 @@ function fmtBytes(n: number): string {
 type Note = { tone: 'ok' | 'warn' | 'err'; text: string }
 
 export function BackupSection() {
-  const { publicKey } = useAuthStore()
+  const { publicKey, loginMethod } = useAuthStore()
   const autoEnabled = useBackupStore((s) => s.autoEnabled)
   const setAutoEnabled = useBackupStore((s) => s.setAutoEnabled)
   const lastBackupAt = useBackupStore((s) => s.byPubkey[publicKey]?.lastBackupAt ?? 0)
@@ -37,10 +38,28 @@ export function BackupSection() {
   const [busy, setBusy] = useState<null | 'backup' | 'restore'>(null)
   const [note, setNote] = useState<Note | null>(null)
   const [quotaFull, setQuotaFull] = useState(false)
+  // createdAt del puntatore di backup in CLOUD (kind:30078). A differenza di
+  // lastBackupAt (store locale, solo i backup fatti su QUESTO device), riflette
+  // l'ultimo backup fatto da qualunque device — incluso Android. null = non
+  // ancora risolto/assente. Così "Ultimo backup" mostra lo stato reale cross-device.
+  const [cloudBackupAt, setCloudBackupAt] = useState<number | null>(null)
 
   // Con la chiave canonica del Drive (escrow) il backup funziona anche con
   // signer esterno: la chiave non è più per-device ma condivisa nell'escrow.
   const available = driveKeyAvailable()
+
+  const refreshCloud = useCallback(() => {
+    if (!publicKey) return
+    fetchBackupPointer(publicKey, loginMethod)
+      .then((p) => setCloudBackupAt(p?.createdAt ?? null))
+      .catch(() => { /* offline/relay giù: teniamo l'ultimo valore noto */ })
+  }, [publicKey, loginMethod])
+
+  useEffect(() => { refreshCloud() }, [refreshCloud])
+
+  // Il più recente tra il backup locale e quello in cloud: è ciò che l'utente
+  // può davvero ripristinare qui, a prescindere da dove è stato creato.
+  const effectiveLastBackupAt = Math.max(lastBackupAt, cloudBackupAt ?? 0)
 
   async function onBackup() {
     setBusy('backup')
@@ -49,6 +68,7 @@ export function BackupSection() {
     try {
       const { size } = await doBackup()
       useBackupStore.getState().markBackupDone(publicKey, Math.floor(Date.now() / 1000))
+      refreshCloud()
       setNote({ tone: 'ok', text: `Backup completato · ${fmtBytes(size)}` })
     } catch (e) {
       const m = e instanceof Error ? e.message : String(e)
@@ -119,7 +139,7 @@ export function BackupSection() {
           <div className="bg-gray-50 dark:bg-amoled-elevated rounded-xl p-3 flex items-center justify-between">
             <span className="text-sm text-gray-700 dark:text-gray-300">Ultimo backup</span>
             <span className="text-sm text-gray-800 dark:text-gray-200 font-medium">
-              {lastBackupAt ? timeAgo(lastBackupAt) : 'mai'}
+              {effectiveLastBackupAt ? timeAgo(effectiveLastBackupAt) : 'mai'}
             </span>
           </div>
 
@@ -129,7 +149,7 @@ export function BackupSection() {
               disabled={busy !== null}
               className="flex-1 py-2 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium hover:brightness-110 transition disabled:opacity-60"
             >
-              {busy === 'backup' ? 'Backup in corso…' : lastBackupAt ? 'Fai backup ora' : 'Crea il primo backup'}
+              {busy === 'backup' ? 'Backup in corso…' : effectiveLastBackupAt ? 'Fai backup ora' : 'Crea il primo backup'}
             </button>
             <button
               onClick={onRestore}
