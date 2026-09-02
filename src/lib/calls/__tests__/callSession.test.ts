@@ -360,6 +360,77 @@ describe('modalità "sempre relay"', () => {
   })
 })
 
+describe('il relay lo mette chi chiama', () => {
+  const turnUrls = (pc: FakePeerConnection) =>
+    (pc.config.iceServers ?? []).flatMap((s) => (Array.isArray(s.urls) ? s.urls : [s.urls])).filter((u) => /^turns?:/.test(u))
+
+  it('chi chiama parte CON il TURN in configurazione', async () => {
+    const h = harness({ hasRelay: true })
+    await CallSession.startOutgoing(h.deps, h.events, ALTA, 'voice')
+    expect(turnUrls(h.pcs[0])).toHaveLength(1)
+  })
+
+  it('chi risponde parte SENZA TURN: un solo relay nella coppia, e si sa di chi è', async () => {
+    const h = harness({ hasRelay: true })
+    const s = CallSession.fromIncomingOffer(h.deps, h.events, incomingOffer())
+    await s.accept()
+    expect(turnUrls(h.pcs[0])).toHaveLength(0)
+    // Lo STUN resta: serve comunque a scoprire il proprio indirizzo pubblico.
+    expect(h.pcs[0].config.iceServers?.length).toBeGreaterThan(0)
+  })
+
+  it('chi risponde con "sempre relay" il TURN ce l\'ha: la sua privacy viene prima', async () => {
+    const h = harness({ hasRelay: true, forceRelay: true })
+    const s = CallSession.fromIncomingOffer(h.deps, h.events, incomingOffer())
+    await s.accept()
+    expect(turnUrls(h.pcs[0]).length).toBeGreaterThan(0)
+    expect(h.pcs[0].config.iceTransportPolicy).toBe('relay')
+  })
+
+  it('se ICE fallisce, chi risponde AGGIUNGE il relay e rinegozia', async () => {
+    const h = harness({ hasRelay: true })
+    const s = CallSession.fromIncomingOffer(h.deps, h.events, incomingOffer())
+    await s.accept()
+    h.sent.length = 0
+    expect(turnUrls(h.pcs[0])).toHaveLength(0)
+
+    h.pcs[0].setIceState('failed')
+
+    await vi.waitFor(() => expect(h.pcs[0].reconfigured).toBe(1))
+    expect(turnUrls(h.pcs[0])).toHaveLength(1)
+    await vi.waitFor(() => expect(h.sent.some((e) => e.kind === KIND_CALL_RENEGOTIATE)).toBe(true))
+    expect(h.ended).toHaveLength(0)
+  })
+
+  it('senza alcun TURN disponibile tenta comunque un ICE restart, poi si arrende', async () => {
+    const h = harness({ hasRelay: false })
+    const s = CallSession.fromIncomingOffer(h.deps, h.events, incomingOffer())
+    await s.accept()
+    h.sent.length = 0
+
+    // Niente relay da aggiungere, ma la rete può essere cambiata: il restart si
+    // fa lo stesso invece di chiudere subito.
+    h.pcs[0].setIceState('failed')
+    await vi.waitFor(() => expect(h.sent.some((e) => e.kind === KIND_CALL_RENEGOTIATE)).toBe(true))
+    expect(h.pcs[0].reconfigured).toBe(0)
+    expect(h.ended).toHaveLength(0)
+
+    h.pcs[0].setIceState('failed')
+    expect(h.ended[0].reason).toBe('failed')
+  })
+
+  it('chi chiama, che il relay ce l\'ha già, ritenta con un semplice ICE restart', async () => {
+    const h = harness({ hasRelay: true })
+    const s = await CallSession.startOutgoing(h.deps, h.events, ALTA, 'voice')
+    await s.handleSignal(forSession(s, { kind: KIND_CALL_ANSWER, sdp: SDP_ANSWER }))
+    h.sent.length = 0
+
+    h.pcs[0].setIceState('failed')
+    await vi.waitFor(() => expect(h.sent.some((e) => e.kind === KIND_CALL_RENEGOTIATE)).toBe(true))
+    expect(h.pcs[0].reconfigured).toBe(0)
+  })
+})
+
 describe('timeout dello squillo', () => {
   it('in uscita: manda un hangup e chiude con "timeout"', async () => {
     vi.useFakeTimers()

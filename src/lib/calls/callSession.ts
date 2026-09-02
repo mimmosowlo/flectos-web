@@ -22,7 +22,7 @@
 import type { Event, EventTemplate } from 'nostr-tools'
 import type { LoginMethod } from '../../store/authStore'
 import { createEphemeralWrap } from './ephemeralWrap'
-import type { IceConfig } from './iceServers'
+import { withoutRelay, type IceConfig } from './iceServers'
 import {
   buildOffer,
   buildAnswer,
@@ -199,6 +199,8 @@ export class CallSession {
   private disconnectTimer: ReturnType<typeof setTimeout> | null = null
   private connectedAt = 0
   private relayForced = false
+  /** La configurazione ICE corrente contiene almeno un server TURN. */
+  private relayInConfig = false
   private relayDetected = false
   private iceRestartTried = false
   private ended = false
@@ -416,12 +418,30 @@ export class CallSession {
   // ── WebRTC ─────────────────────────────────────────────────────────────────
 
   private async openMedia(): Promise<void> {
-    const ice = await this.deps.resolveIce()
+    const risolta = await this.deps.resolveIce()
     // "Sempre relay" si può applicare solo se un TURN esiste davvero: con
     // iceTransportPolicy 'relay' e nessun server TURN, ICE non genera alcun
     // candidate e la chiamata non parte. Meglio una chiamata diretta di una
     // chiamata che non squilla — la UI segnala che la modalità non è attiva.
-    this.relayForced = this.deps.forceRelay() && ice.hasRelay
+    this.relayForced = this.deps.forceRelay() && risolta.hasRelay
+
+    // Il relay lo mette CHI CHIAMA. Chi risponde parte senza TURN, a meno che non
+    // abbia scelto "sempre relay" — in quel caso il relay gli serve per nascondere
+    // il proprio indirizzo e glielo si dà comunque.
+    //
+    // Non è un risparmio contabile fine a sé stesso: quando entrambi i peer
+    // offrono un candidate relay è ICE a decidere quale finisce nel percorso, e
+    // il consumo diventa imprevedibile. Con un solo relay in gioco, il traffico è
+    // attribuibile a chi ha iniziato la chiamata.
+    //
+    // La connettività non ci rimette: un solo TURN nella coppia basta anche col
+    // NAT simmetrico dall'altra parte (le permission TURN sono per indirizzo IP,
+    // la porta è ignorata — RFC 5766), e se comunque ICE fallisce interviene
+    // addRelayAndRestart.
+    const serveRelay = this.direction === 'out' || this.relayForced
+    const ice = serveRelay ? risolta : withoutRelay(risolta)
+    this.relayInConfig = ice.hasRelay
+
     const pc = (this.deps.createPeerConnection ?? ((c) => new RTCPeerConnection(c)))({
       iceServers: ice.iceServers,
       iceTransportPolicy: this.relayForced ? 'relay' : 'all',
@@ -482,10 +502,35 @@ export class CallSession {
       this.clearDisconnectTimer()
       if (!this.iceRestartTried) {
         this.iceRestartTried = true
-        void this.renegotiate({ iceRestart: true })
+        // Se siamo partiti senza TURN (il caso normale di chi risponde), il
+        // recupero non è un semplice ICE restart: prima si aggiunge il relay,
+        // altrimenti si ritenta esattamente la strada che ha già fallito.
+        void (this.relayInConfig ? this.renegotiate({ iceRestart: true }) : this.addRelayAndRestart())
         return
       }
       this.fail('Connessione non stabilita')
+    }
+  }
+
+  /**
+   * Recupero per chi era partito senza TURN: rimette i server relay nella
+   * configurazione e rinegozia con ICE restart. È la rete di sicurezza che
+   * permette di NON allocare un relay per default senza perdere chiamate.
+   */
+  private async addRelayAndRestart(): Promise<void> {
+    if (!this.pc) return
+    try {
+      const ice = await this.deps.resolveIce()
+      if (ice.hasRelay) {
+        this.pc.setConfiguration({ iceServers: ice.iceServers, iceTransportPolicy: 'all' })
+        this.relayInConfig = true
+      }
+      // Anche senza TURN il restart si fa comunque: la rete può essere cambiata
+      // sotto i piedi (Wi-Fi→dati) e i candidate nuovi possono bastare. Meglio un
+      // tentativo in più di una chiamata chiusa perché il relay non c'era.
+      await this.renegotiate({ iceRestart: true })
+    } catch (e) {
+      this.fail(`Recupero della connessione fallito: ${String(e)}`)
     }
   }
 

@@ -24,8 +24,19 @@ export class FakePeerConnection {
   addedTracks: unknown[] = []
   rollbacks = 0
   closed = false
+  /** Ultima configurazione applicata: parte da quella del costruttore. */
+  config: RTCConfiguration
+  /** Quante volte è stata riconfigurata (recupero con relay). */
+  reconfigured = 0
 
-  constructor(readonly config: RTCConfiguration) {}
+  constructor(config: RTCConfiguration) {
+    this.config = config
+  }
+
+  setConfiguration(config: RTCConfiguration): void {
+    this.config = config
+    this.reconfigured++
+  }
 
   addTrack(track: unknown): void {
     this.addedTracks.push(track)

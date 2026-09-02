@@ -56,6 +56,32 @@ export interface IceConfig {
 
 let cache: IceConfig | null = null
 
+/**
+ * La stessa configurazione senza i server TURN.
+ *
+ * Serve a chi RISPONDE: se non ha bisogno di nascondere il proprio indirizzo
+ * (niente "sempre relay"), non deve allocare un relay. Un candidate relay che
+ * non serve costa un'allocazione sul TURN, e soprattutto rende impossibile
+ * prevedere di chi sia il relay che finirà nel percorso — quando entrambi i peer
+ * ne offrono uno, sceglie ICE. Lasciando il relay al solo chiamante, il consumo
+ * è attribuibile a chi ha iniziato la chiamata.
+ *
+ * Non è una rinuncia alla connettività: se poi ICE fallisce, callSession
+ * rimette il TURN in configurazione e fa un restart (vedi addRelayAndRestart).
+ */
+export function withoutRelay(config: IceConfig): IceConfig {
+  const iceServers = config.iceServers
+    .map((s) => ({ ...s, urls: urlsOf(s).filter((u) => !isRelayUrl(u)) }))
+    .filter((s) => s.urls.length > 0)
+    .map(({ urls, ...rest }) => {
+      // Senza URL turn: le credenziali non servono più e non vanno lasciate in
+      // giro dentro una config che non le userà.
+      void rest
+      return { urls } as RTCIceServer
+    })
+  return { ...config, iceServers, hasRelay: false }
+}
+
 /** Da chiamare al logout, al cambio identità e quando cambia il TURN in Impostazioni. */
 export function clearIceCache(): void {
   cache = null
