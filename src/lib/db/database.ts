@@ -4,6 +4,9 @@ import { getDbKey } from '../crypto/keys'
 import { unreadCountFromLastSent } from '../chat/unread'
 import { planMemberListReplace } from '../nostr/groupMembershipTrust'
 import type { CanonicalMessage, CanonicalGroup, CanonicalGroupMember, CanonicalGroupKey } from '../backup/canonical'
+// Solo il tipo: `import type` viene cancellato in compilazione, quindi non crea
+// un ciclo a runtime con callHistory.ts, che importa `db` da qui.
+import type { CallRecord } from '../calls/callHistory'
 
 // Prefisso che distingue i campi cifrati AES-GCM da quelli legacy in chiaro.
 // Formato: "enc:" + base64(IV[12] || ciphertext)
@@ -26,6 +29,7 @@ export class NostrDB extends Dexie {
   groupMembers!: Table<GroupMemberRecord, [string, string]>
   groupKeys!: Table<GroupKeyRecord, [string, number]>
   pendingGroupInvites!: Table<PendingGroupInviteRecord, [string, string]>
+  calls!: Table<CallRecord, string>
 
   constructor(name: string) {
     super(name)
@@ -46,6 +50,15 @@ export class NostrDB extends Dexie {
     // v4: inviti di gruppo in attesa di consenso esplicito (fix group-key injection)
     this.version(4).stores({
       pendingGroupInvites: '[groupId+senderPubkey], groupId'
+    })
+    // v5: storico chiamate (NIP-AC). Chiave primaria callId, indice su
+    // conversationId per la lista in chat e su startedAt per l'ordinamento.
+    // Tabella LOCALE: fuori dal backup di proposito (il formato canonico v2 è
+    // condiviso con Android, che le chiamate non ce l'ha ancora — vedi
+    // lib/calls/callHistory.ts). Le tabelle nel dump sono elencate a mano, quindi
+    // non ci finisce da sola.
+    this.version(5).stores({
+      calls: 'callId, conversationId, startedAt'
     })
   }
 }
@@ -389,7 +402,10 @@ export async function rewriteAllPlaintext(): Promise<void> {
 
 // Versione dello schema Dexie corrente (l'ultima this.version() sopra). Salvata
 // nello snapshot di backup per la compat al restore su un altro device.
-export const DB_SCHEMA_VERSION = 4
+// Il bump a 5 fa dichiarare `dbVersion: 5` ai backup nuovi. Innocuo: il restore
+// discrimina su formatVersion (2), non su dbVersion, e la tabella `calls` resta
+// fuori dal dump canonico.
+export const DB_SCHEMA_VERSION = 5
 
 export interface DbTablesDump {
   messages: unknown[]
@@ -605,18 +621,22 @@ export async function restoreCanonicalTables(t: CanonicalDbDump): Promise<void> 
   })
 }
 
-// Cancella TUTTI i dati locali dell'identità (messaggi + gruppi + membri + chiavi)
-// in un'unica transazione. Usato al logout: l'IndexedDB è condiviso tra le identità
-// del device, e finora si svuotavano solo i messaggi — le tabelle di gruppo
-// restavano e comparivano nella sidebar della nuova identità. I dati si
-// ricostruiscono dai relay al re-login (gift wrap kind:1059), come già per i messaggi.
+// Cancella TUTTI i dati locali dell'identità (messaggi + gruppi + membri + chiavi
+// + storico chiamate) in un'unica transazione. Usato al logout: l'IndexedDB è
+// condiviso tra le identità del device, e finora si svuotavano solo i messaggi —
+// le tabelle di gruppo restavano e comparivano nella sidebar della nuova identità.
+// I dati si ricostruiscono dai relay al re-login (gift wrap kind:1059), come già
+// per i messaggi. `calls` fa eccezione: è solo locale e non si ricostruisce da
+// nessuna parte, ma proprio per questo NON deve sopravvivere al logout — sarebbe
+// l'elenco di con chi ha parlato l'identità precedente, visibile alla successiva.
 export async function deleteAllData(): Promise<void> {
-  await db.transaction('rw', [db.messages, db.groups, db.groupMembers, db.groupKeys, db.pendingGroupInvites], async () => {
+  await db.transaction('rw', [db.messages, db.groups, db.groupMembers, db.groupKeys, db.pendingGroupInvites, db.calls], async () => {
     await db.messages.clear()
     await db.groups.clear()
     await db.groupMembers.clear()
     await db.groupKeys.clear()
     await db.pendingGroupInvites.clear()
+    await db.calls.clear()
   })
 }
 
@@ -861,4 +881,28 @@ export async function deletePendingGroupInvite(groupId: string, senderPubkey: st
 // deve più comparire, a prescindere da chi l'aveva mandato.
 export async function deletePendingGroupInvitesForGroup(groupId: string): Promise<void> {
   await db.pendingGroupInvites.where('groupId').equals(groupId).delete()
+}
+
+// --- Storico chiamate (NIP-AC) ---
+// Nessuna cifratura per-campo: la riga non contiene contenuto, solo metadati (con
+// chi, quando, quanto), gli stessi che `messages` tiene già in chiaro nei propri
+// indici. L'IndexedDB resta comunque cifrato at-rest dalla DB-key.
+
+/** Idempotente per callId: una sessione può chiudersi per più vie (hangup incrociati). */
+export async function saveCallRecord(record: CallRecord): Promise<void> {
+  await db.calls.put(record)
+}
+
+/** Chiamate di una conversazione, dalla più vecchia: si fondono coi messaggi nel render. */
+export async function getCallsByConversation(conversationId: string): Promise<CallRecord[]> {
+  return db.calls.where('conversationId').equals(conversationId).sortBy('startedAt')
+}
+
+/**
+ * Elimina lo storico chiamate di una conversazione. Va chiamata insieme a
+ * deleteMessagesByConversation: se si cancella una chat ma restano le chiamate,
+ * la conversazione riappare in elenco con le sole righe di chiamata.
+ */
+export async function deleteCallsByConversation(conversationId: string): Promise<void> {
+  await db.calls.where('conversationId').equals(conversationId).delete()
 }

@@ -59,6 +59,28 @@ interface SettingsState {
   relayDiscovery: boolean
   // Giorni di conservazione degli allegati chat in /allegati. 0 = mai (persistito).
   attachmentRetentionDays: number
+  // ── Chiamate voce/video (NIP-AC) ───────────────────────────────────────────
+  // Ricezione delle chiamate. OFF = non si squilla e non si risponde: gli offer
+  // entranti vengono ignorati senza mandare nemmeno un reject (un reject
+  // confermerebbe al chiamante che sei online).
+  callsEnabled: boolean
+  // Instrada SEMPRE il media attraverso il TURN (iceTransportPolicy: 'relay')
+  // invece di tentare la connessione diretta. Non è un'opzione di comodo: è
+  // l'unica difesa contro il leak dell'indirizzo IP verso il peer, perché un ICE
+  // candidate contiene IP e porta e NIP-AC non prevede alcuna offuscazione.
+  // Costo: latenza più alta e tutto il traffico passa dal TURN. Richiede un TURN
+  // disponibile — senza, il toggle non ha effetto e la UI lo mostra disabilitato.
+  callsForceRelay: boolean
+  // TURN dell'utente (self-host o servizio terzo), che ha la precedenza su quello
+  // di default. Vuoto = si usa il TURN di Flectos via /api/turn/credentials.
+  // NOTA: queste credenziali stanno in localStorage come il resto dello store, in
+  // chiaro. È lo stesso livello di protezione degli altri endpoint configurabili
+  // (upload/blossom/inbox) e non dà accesso a dati dell'utente — solo a banda TURN.
+  // Chi ha un requisito più stretto usi credenziali a scadenza breve sul proprio
+  // coturn (`use-auth-secret`).
+  turnUrl: string
+  turnUsername: string
+  turnCredential: string
   setShowExternalAvatars: (v: boolean) => void
   setShowConversationPreview: (v: boolean) => void
   setPushAllAccounts: (v: boolean) => void
@@ -75,6 +97,10 @@ interface SettingsState {
   setEncryptAtRestRemote: (v: boolean) => void
   setRelayDiscovery: (v: boolean) => void
   setAttachmentRetentionDays: (days: number) => void
+  setCallsEnabled: (v: boolean) => void
+  setCallsForceRelay: (v: boolean) => void
+  setTurnOverride: (url: string, username: string, credential: string) => void
+  clearTurnOverride: () => void
 }
 
 export const useSettingsStore = create<SettingsState>()(
@@ -93,6 +119,11 @@ export const useSettingsStore = create<SettingsState>()(
       encryptAtRestRemote: true,
       relayDiscovery: false,
       attachmentRetentionDays: DEFAULT_ATTACHMENT_RETENTION_DAYS,
+      callsEnabled: true,
+      callsForceRelay: false,
+      turnUrl: '',
+      turnUsername: '',
+      turnCredential: '',
       setShowExternalAvatars: (showExternalAvatars) => set({ showExternalAvatars }),
       setShowConversationPreview: (showConversationPreview) => set({ showConversationPreview }),
       setPushAllAccounts: (pushAllAccounts) => set({ pushAllAccounts }),
@@ -114,6 +145,15 @@ export const useSettingsStore = create<SettingsState>()(
       // Clamp: interi >= 0. 0 = mai; NaN/negativi ricadono sul default.
       setAttachmentRetentionDays: (days) =>
         set({ attachmentRetentionDays: Number.isFinite(days) && days >= 0 ? Math.floor(days) : DEFAULT_ATTACHMENT_RETENTION_DAYS }),
+      setCallsEnabled: (callsEnabled) => set({ callsEnabled }),
+      setCallsForceRelay: (callsForceRelay) => set({ callsForceRelay }),
+      // Stessa difesa degli altri endpoint configurabili: accetta solo lo scheme
+      // atteso. Un `turn:` scritto male (o un http://) sarebbe comunque ignorato
+      // dal browser, ma qui lo si scarta prima, così l'utente vede che il valore
+      // non è stato preso invece di scoprirlo a chiamata fallita.
+      setTurnOverride: (url, username, credential) =>
+        set(/^turns?:/i.test(url.trim()) ? { turnUrl: url.trim(), turnUsername: username, turnCredential: credential } : {}),
+      clearTurnOverride: () => set({ turnUrl: '', turnUsername: '', turnCredential: '' }),
     }),
     { name: 'nostr-settings' }
   )

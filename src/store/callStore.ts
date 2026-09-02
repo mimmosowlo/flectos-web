@@ -1,0 +1,300 @@
+// Stato UI della chiamata in corso e instradamento dei segnali NIP-AC.
+//
+// Divisione dei ruoli:
+//   ChatLayout  → passa qui i kind:21059 grezzi, senza sapere cosa contengono
+//   callStore   → decifra, filtra, decide se aprire una sessione, la instrada
+//   CallSession → macchina a stati e WebRTC (lib/calls/callSession.ts)
+//
+// Non persistito: una chiamata non sopravvive a un reload della pagina, e
+// salvare in localStorage con chi si sta parlando sarebbe un metadato in chiaro
+// per nulla.
+
+import { create } from 'zustand'
+import type { Event } from 'nostr-tools'
+import type { LoginMethod } from './authStore'
+import { useSettingsStore } from './settingsStore'
+import { useBlockStore } from './blockStore'
+import { unwrapEphemeral } from '../lib/calls/ephemeralWrap'
+import { parseSignal, buildReject, KIND_CALL_OFFER, KIND_CALL_CANDIDATE, type CallSignal, type CallType } from '../lib/calls/nipAC'
+import { createEphemeralWrap } from '../lib/calls/ephemeralWrap'
+import { resolveIceServers } from '../lib/calls/iceServers'
+import {
+  CallSession,
+  bufferCandidateGlobally,
+  losesGlare,
+  type CallState,
+  type CallDirection,
+  type CallEndInfo,
+} from '../lib/calls/callSession'
+import { buildCallRecord } from '../lib/calls/callHistory'
+import { saveCallRecord } from '../lib/db/database'
+
+/** Quanto resta visibile l'esito ("Chiamata terminata", "Rifiutata") prima di sparire. */
+export const ENDED_NOTICE_MS = 4000
+
+export interface CallEndedNotice {
+  peerPubkey: string
+  reason: CallEndInfo['reason']
+  durationSec: number
+}
+
+interface CallConfig {
+  selfPubkey: string
+  loginMethod: LoginMethod
+  publishSignal: (wrap: Event, peerPubkey: string) => Promise<void>
+}
+
+interface CallStore {
+  /** null quando non c'è nessuna chiamata: è la condizione di riposo. */
+  session: CallSession | null
+  status: CallState
+  peerPubkey: string | null
+  direction: CallDirection | null
+  callType: CallType | null
+  localStream: MediaStream | null
+  remoteStream: MediaStream | null
+  micMuted: boolean
+  cameraOff: boolean
+  /** Il media sta passando (o è forzato a passare) dal TURN. */
+  relayActive: boolean
+  error: string | null
+  endedNotice: CallEndedNotice | null
+
+  configure: (config: CallConfig) => void
+  startCall: (peerPubkey: string, callType: CallType) => Promise<void>
+  accept: () => Promise<void>
+  reject: () => Promise<void>
+  hangup: () => Promise<void>
+  toggleMic: () => void
+  toggleCamera: () => void
+  dismissError: () => void
+  /** Entry point dei kind:21059 in arrivo dai relay. Non lancia mai. */
+  handleWrap: (wrap: Event) => Promise<void>
+  /** Chiude tutto: logout, cambio identità, unmount del layout. */
+  teardown: () => void
+}
+
+let config: CallConfig | null = null
+/** Timer del banner di esito, fuori dallo store: non è stato di rendering. */
+let endedNoticeTimer: ReturnType<typeof setTimeout> | null = null
+/** Inizio dello squillo, per lo storico: la sessione conosce solo la durata connessa. */
+let startedAt = 0
+
+const IDLE = {
+  session: null,
+  status: 'idle' as CallState,
+  peerPubkey: null,
+  direction: null,
+  callType: null,
+  localStream: null,
+  remoteStream: null,
+  micMuted: false,
+  cameraOff: false,
+  relayActive: false,
+}
+
+export const useCallStore = create<CallStore>((set, get) => {
+  /** Manda un 25054 "secco" a chi ci chiama mentre siamo già occupati. */
+  async function rejectWithoutSession(peerPubkey: string, callId: string): Promise<void> {
+    if (!config) return
+    try {
+      const wrap = await createEphemeralWrap(
+        buildReject({ callId, recipientPubkey: peerPubkey }),
+        peerPubkey,
+        config.loginMethod,
+      )
+      await config.publishSignal(wrap, peerPubkey)
+    } catch {
+      // Il chiamante andrà comunque in timeout: non vale un errore in UI.
+    }
+  }
+
+  function sessionDeps() {
+    if (!config) throw new Error('callStore non configurato')
+    const cfg = config
+    return {
+      selfPubkey: cfg.selfPubkey,
+      loginMethod: cfg.loginMethod,
+      publishSignal: cfg.publishSignal,
+      resolveIce: () => resolveIceServers(cfg.loginMethod),
+      forceRelay: () => useSettingsStore.getState().callsForceRelay,
+    }
+  }
+
+  function sessionEvents(peerPubkey: string, direction: CallDirection, callType: CallType) {
+    return {
+      onStateChange: (status: CallState) => set({ status }),
+      onLocalStream: (localStream: MediaStream) => set({ localStream }),
+      onRemoteStream: (remoteStream: MediaStream) => set({ remoteStream }),
+      onError: (error: string) => set({ error }),
+      onEnded: (info: CallEndInfo) => {
+        set({ ...IDLE, relayActive: false, endedNotice: { peerPubkey, reason: info.reason, durationSec: info.durationSec } })
+
+        if (endedNoticeTimer) clearTimeout(endedNoticeTimer)
+        endedNoticeTimer = setTimeout(() => set({ endedNotice: null }), ENDED_NOTICE_MS)
+
+        // Il callId arriva dentro info, non dallo stato: una sessione può
+        // concludersi PRIMA di finire nello store (il primo publish fallisce
+        // durante startOutgoing), e quella chiamata deve lasciare traccia comunque.
+        void saveCallRecord(
+          buildCallRecord({
+            callId: info.callId,
+            peerPubkey,
+            direction,
+            media: callType,
+            startedAt: startedAt || Math.floor(Date.now() / 1000),
+            end: info,
+          }),
+        // Lo storico è un di più: se IndexedDB rifiuta la scrittura non deve
+        // sporcare la UI di una chiamata appena conclusa correttamente.
+        ).catch(() => undefined)
+      },
+    }
+  }
+
+  return {
+    ...IDLE,
+    error: null,
+    endedNotice: null,
+
+    configure: (next) => {
+      config = next
+    },
+
+    startCall: async (peerPubkey, callType) => {
+      if (!config || get().session) return
+      startedAt = Math.floor(Date.now() / 1000)
+      try {
+        const session = await CallSession.startOutgoing(
+          sessionDeps(),
+          sessionEvents(peerPubkey, 'out', callType),
+          peerPubkey,
+          callType,
+        )
+        set({ session, peerPubkey, direction: 'out', callType, status: session.getState() })
+      } catch (e) {
+        // Il caso di gran lunga più frequente è il permesso microfono/fotocamera
+        // negato: va detto, non ingoiato.
+        set({ ...IDLE, error: `Impossibile avviare la chiamata: ${String(e)}` })
+      }
+    },
+
+    accept: async () => {
+      const { session } = get()
+      if (!session) return
+      set({ relayActive: useSettingsStore.getState().callsForceRelay })
+      await session.accept()
+    },
+
+    reject: async () => {
+      await get().session?.reject()
+    },
+
+    hangup: async () => {
+      await get().session?.hangup()
+    },
+
+    toggleMic: () => {
+      const { session, micMuted } = get()
+      if (!session) return
+      session.setMicMuted(!micMuted)
+      set({ micMuted: !micMuted })
+    },
+
+    toggleCamera: () => {
+      const { session, cameraOff } = get()
+      if (!session) return
+      session.setCameraEnabled(cameraOff)
+      set({ cameraOff: !cameraOff })
+    },
+
+    dismissError: () => set({ error: null }),
+
+    handleWrap: async (wrap) => {
+      if (!config) return
+
+      // Chiamate spente: si ignora e basta. NON si manda un reject — un 25054
+      // confermerebbe al mittente che siamo online, che è proprio l'informazione
+      // che spegnere le chiamate deve negare.
+      if (!useSettingsStore.getState().callsEnabled) return
+
+      let signal: CallSignal
+      try {
+        const inner = await unwrapEphemeral(wrap, config.loginMethod)
+        signal = parseSignal(inner, config.selfPubkey)
+      } catch {
+        // Wrap non nostro, malformato, scaduto o firmato male: chiunque può
+        // spedircene, quindi è normale amministrazione e non un errore da mostrare.
+        return
+      }
+
+      if (useBlockStore.getState().isBlocked(config.selfPubkey, signal.senderPubkey)) return
+
+      const current = get().session
+
+      // Segnale della chiamata in corso: instradamento diretto.
+      if (current && signal.callId === current.callId && signal.senderPubkey === current.peerPubkey) {
+        await current.handleSignal(signal)
+        return
+      }
+
+      if (signal.kind === KIND_CALL_OFFER) {
+        await handleForeignOffer(signal, current)
+        return
+      }
+
+      // Candidate di una chiamata che non ha ancora una PeerConnection: è il caso
+      // NORMALE mentre squilla, non un'anomalia. Si accumulano nel buffer globale
+      // e verranno applicati all'accept.
+      if (signal.kind === KIND_CALL_CANDIDATE) bufferCandidateGlobally(signal)
+      // Ogni altro kind fuori contesto (hangup di una chiamata già chiusa, answer
+      // duplicato) non ha destinatario: si scarta.
+    },
+
+    teardown: () => {
+      get().session?.end('hangup-local')
+      if (endedNoticeTimer) clearTimeout(endedNoticeTimer)
+      endedNoticeTimer = null
+      config = null
+      set({ ...IDLE, error: null, endedNotice: null })
+    },
+  }
+
+  /** Offer che non appartiene alla sessione corrente: nuova chiamata, occupato, o glare. */
+  async function handleForeignOffer(signal: CallSignal, current: CallSession | null): Promise<void> {
+    if (!current) {
+      startedAt = Math.floor(Date.now() / 1000)
+      const callType = signal.callType ?? 'voice'
+      const session = CallSession.fromIncomingOffer(
+        sessionDeps(),
+        sessionEvents(signal.senderPubkey, 'in', callType),
+        signal,
+      )
+      set({
+        session,
+        peerPubkey: signal.senderPubkey,
+        direction: 'in',
+        callType,
+        status: session.getState(),
+      })
+      return
+    }
+
+    // Offer incrociate con lo STESSO peer mentre stavamo chiamando lui: è il
+    // glare. Vince la pubkey più alta. Perdendo, la nostra chiamata si chiude e
+    // si accetta la sua come entrante; vincendo, la sua si rifiuta e la nostra
+    // prosegue — sarà lui a fare lo stesso ragionamento al contrario.
+    const stessoPeer = signal.senderPubkey === current.peerPubkey
+    const stavamoChiamando = current.getState() === 'offering'
+    if (stessoPeer && stavamoChiamando && losesGlare(config!.selfPubkey, signal.senderPubkey)) {
+      current.end('glare-lost')
+      await handleForeignOffer(signal, null)
+      return
+    }
+
+    // Occupato con un'altra chiamata: rifiuto esplicito. Qui il 25054 è corretto —
+    // l'utente ha già una chiamata in corso, quindi il fatto di essere online non
+    // è un'informazione che stiamo proteggendo.
+    await rejectWithoutSession(signal.senderPubkey, signal.callId)
+  }
+})

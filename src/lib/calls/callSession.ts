@@ -1,0 +1,671 @@
+// Macchina a stati di una chiamata NIP-AC 1:1 e ponte verso WebRTC.
+//
+// Gli stati seguono quelli della spec, così i test vector S* sono mappabili uno a
+// uno: Idle, Offering, IncomingCall, Connecting, Connected, Ended.
+//
+// Tre invarianti che il resto del codice non deve poter violare:
+//
+// 1. NESSUNA PeerConnection e NESSUN getUserMedia prima che l'utente accetti.
+//    Un ICE candidate contiene IP e porta, e NIP-AC non prevede offuscazione: se
+//    il client del chiamato iniziasse a raccogliere candidate al primo squillo,
+//    chiunque conosca un npub potrebbe geolocalizzarlo chiamando e riagganciando
+//    subito. Il chiamante il proprio IP lo espone per forza (deve pur mandare
+//    l'offer) e la UI glielo deve dire; il chiamato no, e infatti non lo fa.
+// 2. I candidate ricevuti si accumulano in due buffer distinti, come impone la
+//    spec: uno GLOBALE per gli eventi arrivati quando la PeerConnection non
+//    esiste ancora (è il caso normale mentre si squilla), e uno PER SESSIONE per
+//    quelli arrivati dopo la creazione ma prima di setRemoteDescription.
+// 3. Le offer simultanee (glare) si risolvono col confronto di pubkey: vince la
+//    più ALTA. Chi perde fa setLocalDescription({type:'rollback'}) e accetta
+//    l'offer dell'altro. Sotto, "polite" = quello con la pubkey più bassa.
+
+import type { Event, EventTemplate } from 'nostr-tools'
+import type { LoginMethod } from '../../store/authStore'
+import { createEphemeralWrap } from './ephemeralWrap'
+import type { IceConfig } from './iceServers'
+import {
+  buildOffer,
+  buildAnswer,
+  buildCandidate,
+  buildHangup,
+  buildReject,
+  buildRenegotiate,
+  newCallId,
+  KIND_CALL_OFFER,
+  KIND_CALL_ANSWER,
+  KIND_CALL_CANDIDATE,
+  KIND_CALL_HANGUP,
+  KIND_CALL_REJECT,
+  KIND_CALL_RENEGOTIATE,
+  type CallSignal,
+  type CallType,
+} from './nipAC'
+
+// La spec suggerisce 60s, sia per chi chiama sia per chi squilla.
+export const RING_TIMEOUT_MS = 60_000
+// Una disconnessione ICE spesso rientra da sola (cambio rete, Wi-Fi→dati): si
+// aspetta prima di dichiarare fallita la chiamata.
+export const ICE_DISCONNECT_GRACE_MS = 10_000
+
+export type CallState = 'idle' | 'offering' | 'incoming' | 'connecting' | 'connected' | 'ended'
+export type CallDirection = 'in' | 'out'
+
+export type CallEndReason =
+  | 'hangup-local'
+  | 'hangup-remote'
+  | 'rejected-local'
+  | 'rejected-remote'
+  | 'timeout'
+  | 'failed'
+  | 'glare-lost'
+
+export interface CallEndInfo {
+  /** Portato qui dentro perché una sessione può concludersi PRIMA di essere
+   *  registrata dal chiamante (es. il primo publish fallisce durante
+   *  startOutgoing): chi salva lo storico non può contare di averne il riferimento. */
+  callId: string
+  reason: CallEndReason
+  /** 0 se non ha mai raggiunto lo stato connected. */
+  durationSec: number
+  /** Il media è passato dal TURN (o è stato forzato a passarci). */
+  relayUsed: boolean
+  answered: boolean
+}
+
+export interface CallSessionEvents {
+  onStateChange?: (state: CallState) => void
+  onLocalStream?: (stream: MediaStream) => void
+  onRemoteStream?: (stream: MediaStream) => void
+  onEnded?: (info: CallEndInfo) => void
+  /** Guasti locali (permessi negati, TURN irraggiungibile, SDP rifiutato). */
+  onError?: (message: string) => void
+}
+
+export interface CallSessionDeps {
+  selfPubkey: string
+  loginMethod: LoginMethod
+  publishSignal: (wrap: Event, peerPubkey: string) => Promise<void>
+  resolveIce: () => Promise<IceConfig>
+  /** Stato del toggle "sempre relay" al momento della chiamata. */
+  forceRelay: () => boolean
+  // Iniettabili per i test: in produzione restano i default del browser.
+  createPeerConnection?: (config: RTCConfiguration) => RTCPeerConnection
+  getUserMedia?: (constraints: MediaStreamConstraints) => Promise<MediaStream>
+  wrapSignal?: (
+    template: EventTemplate,
+    recipientPubkey: string,
+    loginMethod: LoginMethod,
+  ) => Promise<Event>
+  now?: () => number
+}
+
+// ── Buffer globale dei candidate ─────────────────────────────────────────────
+//
+// Riceve i 25052 che arrivano quando per quel mittente non esiste ancora una
+// PeerConnection — cioè per tutta la durata dello squillo, che è la norma e non
+// un caso limite. Cap e TTL non sono cosmetici: chiunque conosca la nostra pubkey
+// può spedirci candidate senza che ci sia alcuna chiamata, e un buffer illimitato
+// sarebbe un modo gratuito di farci crescere la memoria.
+
+const GLOBAL_BUFFER_MAX_PER_CALL = 64
+const GLOBAL_BUFFER_TTL_MS = 90_000
+
+interface BufferedCandidates {
+  candidates: RTCIceCandidateInit[]
+  updatedAt: number
+}
+
+const globalCandidateBuffer = new Map<string, BufferedCandidates>()
+
+const bufferKey = (senderPubkey: string, callId: string) => `${senderPubkey}:${callId}`
+
+function pruneGlobalBuffer(now: number): void {
+  for (const [key, entry] of globalCandidateBuffer) {
+    if (now - entry.updatedAt > GLOBAL_BUFFER_TTL_MS) globalCandidateBuffer.delete(key)
+  }
+}
+
+/** Accumula un candidate per una chiamata che non ha ancora una PeerConnection. */
+export function bufferCandidateGlobally(
+  signal: CallSignal,
+  now: number = Date.now(),
+): void {
+  if (!signal.candidate) return
+  pruneGlobalBuffer(now)
+  const key = bufferKey(signal.senderPubkey, signal.callId)
+  const entry = globalCandidateBuffer.get(key) ?? { candidates: [], updatedAt: now }
+  if (entry.candidates.length < GLOBAL_BUFFER_MAX_PER_CALL) entry.candidates.push(signal.candidate)
+  entry.updatedAt = now
+  globalCandidateBuffer.set(key, entry)
+}
+
+/** Svuota e restituisce i candidate accumulati per quella chiamata. */
+export function takeGlobalCandidates(
+  senderPubkey: string,
+  callId: string,
+): RTCIceCandidateInit[] {
+  const key = bufferKey(senderPubkey, callId)
+  const entry = globalCandidateBuffer.get(key)
+  globalCandidateBuffer.delete(key)
+  return entry?.candidates ?? []
+}
+
+/** Solo per i test: azzera lo stato di modulo. */
+export function resetGlobalCandidateBuffer(): void {
+  globalCandidateBuffer.clear()
+}
+
+// ── Glare ────────────────────────────────────────────────────────────────────
+
+/**
+ * Vero se, a offer incrociate, tocca a NOI cedere. Spec: vince la pubkey più
+ * alta, chi ha la più bassa fa rollback e accetta l'offer dell'altro.
+ *
+ * Puro ed esportato: la decisione serve anche al livello sopra (due chiamate
+ * distinte con call-id diversi verso lo stesso peer), dove non esiste ancora una
+ * PeerConnection su cui fare rollback.
+ */
+export function losesGlare(selfPubkey: string, peerPubkey: string): boolean {
+  return selfPubkey < peerPubkey
+}
+
+// ── Sessione ─────────────────────────────────────────────────────────────────
+
+export class CallSession {
+  readonly callId: string
+  readonly peerPubkey: string
+  readonly direction: CallDirection
+  callType: CallType
+
+  private state: CallState = 'idle'
+  private pc: RTCPeerConnection | null = null
+  private localStream: MediaStream | null = null
+  private remoteStream: MediaStream | null = null
+
+  /** SDP dell'offer entrante, tenuto in attesa dell'accept. */
+  private pendingOffer: string | null = null
+
+  /** Candidate arrivati dopo la creazione della PeerConnection ma prima di setRemoteDescription. */
+  private sessionCandidates: RTCIceCandidateInit[] = []
+  /** Candidate locali prodotti prima che l'offer/answer sia stata pubblicata. */
+  private outgoingCandidateQueue: RTCIceCandidateInit[] = []
+  private localDescriptionSent = false
+
+  // Perfect negotiation
+  private readonly polite: boolean
+  private makingOffer = false
+
+  private ringTimer: ReturnType<typeof setTimeout> | null = null
+  private disconnectTimer: ReturnType<typeof setTimeout> | null = null
+  private connectedAt = 0
+  private relayForced = false
+  private relayDetected = false
+  private iceRestartTried = false
+  private ended = false
+
+  private constructor(
+    private readonly deps: CallSessionDeps,
+    private readonly events: CallSessionEvents,
+    params: { callId: string; peerPubkey: string; direction: CallDirection; callType: CallType },
+  ) {
+    this.callId = params.callId
+    this.peerPubkey = params.peerPubkey
+    this.direction = params.direction
+    this.callType = params.callType
+    this.polite = losesGlare(deps.selfPubkey, params.peerPubkey)
+  }
+
+  // ── Fabbriche ──────────────────────────────────────────────────────────────
+
+  /** Avvia una chiamata in uscita: crea la PeerConnection, pubblica il 25050 e squilla. */
+  static async startOutgoing(
+    deps: CallSessionDeps,
+    events: CallSessionEvents,
+    peerPubkey: string,
+    callType: CallType,
+  ): Promise<CallSession> {
+    const session = new CallSession(deps, events, {
+      callId: newCallId(),
+      peerPubkey,
+      direction: 'out',
+      callType,
+    })
+    await session.openMedia()
+    const offer = await session.pc!.createOffer()
+    await session.pc!.setLocalDescription(offer)
+    session.setState('offering')
+    await session.sendSignal(
+      buildOffer({
+        callId: session.callId,
+        recipientPubkey: peerPubkey,
+        sdp: session.pc!.localDescription?.sdp ?? offer.sdp ?? '',
+        callType,
+      }),
+    )
+    session.flushOutgoingCandidates()
+    session.armRingTimeout()
+    return session
+  }
+
+  /**
+   * Registra un offer entrante e mette la sessione in stato "incoming". Non tocca
+   * media né rete: finché l'utente non accetta, al chiamante non trapela nulla —
+   * né che siamo online né dove siamo.
+   */
+  static fromIncomingOffer(
+    deps: CallSessionDeps,
+    events: CallSessionEvents,
+    signal: CallSignal,
+  ): CallSession {
+    if (signal.kind !== KIND_CALL_OFFER || !signal.sdp) {
+      throw new Error('fromIncomingOffer richiede un 25050 con SDP')
+    }
+    const session = new CallSession(deps, events, {
+      callId: signal.callId,
+      peerPubkey: signal.senderPubkey,
+      direction: 'in',
+      callType: signal.callType ?? 'voice',
+    })
+    session.pendingOffer = signal.sdp
+    session.setState('incoming')
+    session.armRingTimeout()
+    return session
+  }
+
+  // ── Comandi utente ─────────────────────────────────────────────────────────
+
+  /** Accetta la chiamata entrante: da qui in poi il nostro IP diventa visibile al peer. */
+  async accept(): Promise<void> {
+    if (this.state !== 'incoming' || !this.pendingOffer) return
+    this.clearRingTimeout()
+    try {
+      await this.openMedia()
+      await this.pc!.setRemoteDescription({ type: 'offer', sdp: this.pendingOffer })
+      this.pendingOffer = null
+      await this.drainRemoteCandidates()
+      const answer = await this.pc!.createAnswer()
+      await this.pc!.setLocalDescription(answer)
+      this.setState('connecting')
+      await this.sendSignal(
+        buildAnswer({
+          callId: this.callId,
+          recipientPubkey: this.peerPubkey,
+          sdp: this.pc!.localDescription?.sdp ?? answer.sdp ?? '',
+        }),
+      )
+      this.flushOutgoingCandidates()
+    } catch (e) {
+      this.fail(`Impossibile accettare la chiamata: ${String(e)}`)
+    }
+  }
+
+  /**
+   * Rifiuta esplicitamente. Il 25054 dice al chiamante che siamo online: è una
+   * conseguenza voluta di un'azione dell'utente. Chi non vuole rivelarlo lascia
+   * scadere lo squillo, oppure spegne del tutto le chiamate in Impostazioni — in
+   * quel caso l'offer non arriva nemmeno a creare una sessione.
+   */
+  async reject(): Promise<void> {
+    if (this.state !== 'incoming') return
+    await this.sendSignal(buildReject({ callId: this.callId, recipientPubkey: this.peerPubkey }))
+    this.end('rejected-local')
+  }
+
+  async hangup(): Promise<void> {
+    if (this.ended) return
+    await this.sendSignal(buildHangup({ callId: this.callId, recipientPubkey: this.peerPubkey }))
+    this.end('hangup-local')
+  }
+
+  setMicMuted(muted: boolean): void {
+    for (const t of this.localStream?.getAudioTracks() ?? []) t.enabled = !muted
+  }
+
+  setCameraEnabled(enabled: boolean): void {
+    for (const t of this.localStream?.getVideoTracks() ?? []) t.enabled = enabled
+  }
+
+  // ── Segnali entranti ───────────────────────────────────────────────────────
+
+  /** Instrada un segnale già validato. Ignora in silenzio quelli di altre chiamate. */
+  async handleSignal(signal: CallSignal): Promise<void> {
+    if (this.ended) return
+    if (signal.callId !== this.callId || signal.senderPubkey !== this.peerPubkey) return
+
+    switch (signal.kind) {
+      case KIND_CALL_ANSWER:
+        await this.onRemoteAnswer(signal)
+        break
+      case KIND_CALL_CANDIDATE:
+        await this.onRemoteCandidate(signal)
+        break
+      case KIND_CALL_RENEGOTIATE:
+        await this.onRemoteRenegotiate(signal)
+        break
+      case KIND_CALL_HANGUP:
+        this.end('hangup-remote')
+        break
+      case KIND_CALL_REJECT:
+        this.end('rejected-remote')
+        break
+      case KIND_CALL_OFFER:
+        // Un secondo 25050 sullo stesso call-id non è previsto: la rinegoziazione
+        // ha un kind suo. Ignorato.
+        break
+    }
+  }
+
+  private async onRemoteAnswer(signal: CallSignal): Promise<void> {
+    if (!this.pc || !signal.sdp) return
+    // Un answer che arriva quando non stiamo aspettando nulla (doppio invio, o
+    // arrivato da due relay dopo il dedup) romperebbe lo stato della PeerConnection.
+    if (this.pc.signalingState !== 'have-local-offer') return
+    try {
+      await this.pc.setRemoteDescription({ type: 'answer', sdp: signal.sdp })
+      await this.drainRemoteCandidates()
+      if (this.state === 'offering') this.setState('connecting')
+      this.clearRingTimeout()
+    } catch (e) {
+      this.fail(`SDP di risposta non accettata: ${String(e)}`)
+    }
+  }
+
+  private async onRemoteCandidate(signal: CallSignal): Promise<void> {
+    if (!signal.candidate) return
+    // Prima di setRemoteDescription addIceCandidate lancia: si accumula.
+    if (!this.pc || !this.pc.remoteDescription) {
+      this.sessionCandidates.push(signal.candidate)
+      return
+    }
+    try {
+      await this.pc.addIceCandidate(signal.candidate)
+    } catch {
+      // Un candidate malformato o già scaduto non è motivo per abbattere la
+      // chiamata: ICE prosegue con gli altri.
+    }
+  }
+
+  private async onRemoteRenegotiate(signal: CallSignal): Promise<void> {
+    if (!this.pc || !signal.sdp) return
+    const collision = this.makingOffer || this.pc.signalingState !== 'stable'
+
+    if (collision && !this.polite) {
+      // Pubkey più alta: la nostra offer ha la precedenza, la loro si ignora.
+      return
+    }
+    try {
+      if (collision) await this.pc.setLocalDescription({ type: 'rollback' })
+      await this.pc.setRemoteDescription({ type: 'offer', sdp: signal.sdp })
+      await this.drainRemoteCandidates()
+      const answer = await this.pc.createAnswer()
+      await this.pc.setLocalDescription(answer)
+      // La spec è esplicita: alla rinegoziazione si risponde con un 25051, con lo
+      // stesso call-id. Non con un altro 25055.
+      await this.sendSignal(
+        buildAnswer({
+          callId: this.callId,
+          recipientPubkey: this.peerPubkey,
+          sdp: this.pc.localDescription?.sdp ?? answer.sdp ?? '',
+        }),
+      )
+    } catch (e) {
+      this.fail(`Rinegoziazione fallita: ${String(e)}`)
+    }
+  }
+
+  // ── WebRTC ─────────────────────────────────────────────────────────────────
+
+  private async openMedia(): Promise<void> {
+    const ice = await this.deps.resolveIce()
+    // "Sempre relay" si può applicare solo se un TURN esiste davvero: con
+    // iceTransportPolicy 'relay' e nessun server TURN, ICE non genera alcun
+    // candidate e la chiamata non parte. Meglio una chiamata diretta di una
+    // chiamata che non squilla — la UI segnala che la modalità non è attiva.
+    this.relayForced = this.deps.forceRelay() && ice.hasRelay
+    const pc = (this.deps.createPeerConnection ?? ((c) => new RTCPeerConnection(c)))({
+      iceServers: ice.iceServers,
+      iceTransportPolicy: this.relayForced ? 'relay' : 'all',
+    })
+    this.pc = pc
+
+    const media = this.deps.getUserMedia ?? ((c) => navigator.mediaDevices.getUserMedia(c))
+    const stream = await media({ audio: true, video: this.callType === 'video' })
+    this.localStream = stream
+    for (const track of stream.getTracks()) pc.addTrack(track, stream)
+    this.events.onLocalStream?.(stream)
+
+    pc.onicecandidate = (ev) => {
+      if (!ev.candidate) return
+      const init = ev.candidate.toJSON ? ev.candidate.toJSON() : (ev.candidate as RTCIceCandidateInit)
+      if (!this.localDescriptionSent) {
+        this.outgoingCandidateQueue.push(init)
+        return
+      }
+      void this.sendSignal(
+        buildCandidate({ callId: this.callId, recipientPubkey: this.peerPubkey, candidate: init }),
+      )
+    }
+
+    pc.ontrack = (ev) => {
+      const remote = ev.streams[0] ?? new MediaStream([ev.track])
+      if (this.remoteStream === remote) return
+      this.remoteStream = remote
+      this.events.onRemoteStream?.(remote)
+    }
+
+    pc.oniceconnectionstatechange = () => this.onIceStateChange()
+
+    pc.onnegotiationneeded = () => {
+      void this.renegotiate()
+    }
+  }
+
+  private onIceStateChange(): void {
+    const st = this.pc?.iceConnectionState
+    if (st === 'connected' || st === 'completed') {
+      this.clearDisconnectTimer()
+      if (this.state !== 'connected') {
+        this.connectedAt = this.nowMs()
+        this.setState('connected')
+        void this.detectRelayUsed()
+      }
+      return
+    }
+    if (st === 'disconnected') {
+      // Spesso rientra da sola: si concede una finestra prima di dichiarare guasto.
+      if (!this.disconnectTimer) {
+        this.disconnectTimer = setTimeout(() => this.fail('Connessione persa'), ICE_DISCONNECT_GRACE_MS)
+      }
+      return
+    }
+    if (st === 'failed') {
+      this.clearDisconnectTimer()
+      if (!this.iceRestartTried) {
+        this.iceRestartTried = true
+        void this.renegotiate({ iceRestart: true })
+        return
+      }
+      this.fail('Connessione non stabilita')
+    }
+  }
+
+  private async renegotiate(options: { iceRestart?: boolean } = {}): Promise<void> {
+    if (!this.pc || this.ended || this.makingOffer) return
+    try {
+      this.makingOffer = true
+      const offer = await this.pc.createOffer(options.iceRestart ? { iceRestart: true } : undefined)
+      // Fra createOffer e setLocalDescription lo stato può essere cambiato (un
+      // rollback concorrente): senza questo controllo si lancerebbe InvalidState.
+      if (this.pc.signalingState !== 'stable') return
+      await this.pc.setLocalDescription(offer)
+      await this.sendSignal(
+        buildRenegotiate({
+          callId: this.callId,
+          recipientPubkey: this.peerPubkey,
+          sdp: this.pc.localDescription?.sdp ?? offer.sdp ?? '',
+        }),
+      )
+    } catch (e) {
+      this.events.onError?.(`Rinegoziazione non riuscita: ${String(e)}`)
+    } finally {
+      this.makingOffer = false
+    }
+  }
+
+  /**
+   * Il media sta passando dal TURN? Serve solo per lo storico e per l'indicatore
+   * in UI. Best-effort: getStats ha forme diverse fra browser, e sbagliare qui non
+   * deve poter far cadere una chiamata in corso.
+   */
+  private async detectRelayUsed(): Promise<void> {
+    if (this.relayForced) {
+      this.relayDetected = true
+      return
+    }
+    try {
+      const stats = await this.pc?.getStats()
+      stats?.forEach((report) => {
+        const r = report as { type?: string; state?: string; nominated?: boolean; localCandidateId?: string }
+        if (r.type === 'candidate-pair' && (r.nominated || r.state === 'succeeded')) {
+          const local = stats.get(r.localCandidateId ?? '') as { candidateType?: string } | undefined
+          if (local?.candidateType === 'relay') this.relayDetected = true
+        }
+      })
+    } catch {
+      // Statistiche non disponibili: si resta sul valore già noto.
+    }
+  }
+
+  // ── Invio ──────────────────────────────────────────────────────────────────
+
+  private async sendSignal(template: EventTemplate): Promise<void> {
+    try {
+      const wrap = await (this.deps.wrapSignal ?? createEphemeralWrap)(
+        template,
+        this.peerPubkey,
+        this.deps.loginMethod,
+      )
+      await this.deps.publishSignal(wrap, this.peerPubkey)
+      if (
+        template.kind === KIND_CALL_OFFER ||
+        template.kind === KIND_CALL_ANSWER ||
+        template.kind === KIND_CALL_RENEGOTIATE
+      ) {
+        this.localDescriptionSent = true
+      }
+    } catch (e) {
+      // Un candidate perso è tollerabile (ICE ne manda molti); una offer o una
+      // answer persa no: senza, la chiamata resterebbe a squillare a vuoto.
+      if (template.kind === KIND_CALL_CANDIDATE) return
+      this.fail(`Segnale non recapitato: ${String(e)}`)
+    }
+  }
+
+  private flushOutgoingCandidates(): void {
+    const queued = this.outgoingCandidateQueue
+    this.outgoingCandidateQueue = []
+    for (const candidate of queued) {
+      void this.sendSignal(
+        buildCandidate({ callId: this.callId, recipientPubkey: this.peerPubkey, candidate }),
+      )
+    }
+  }
+
+  /** Applica i candidate accumulati nei due buffer, ora che remoteDescription c'è. */
+  private async drainRemoteCandidates(): Promise<void> {
+    if (!this.pc?.remoteDescription) return
+    const pending = [
+      ...takeGlobalCandidates(this.peerPubkey, this.callId),
+      ...this.sessionCandidates,
+    ]
+    this.sessionCandidates = []
+    for (const candidate of pending) {
+      try {
+        await this.pc.addIceCandidate(candidate)
+      } catch {
+        // Vedi onRemoteCandidate: un candidate scartato non compromette ICE.
+      }
+    }
+  }
+
+  // ── Stato e chiusura ───────────────────────────────────────────────────────
+
+  getState(): CallState {
+    return this.state
+  }
+
+  isPolite(): boolean {
+    return this.polite
+  }
+
+  private setState(state: CallState): void {
+    if (this.state === state) return
+    this.state = state
+    this.events.onStateChange?.(state)
+  }
+
+  private nowMs(): number {
+    return this.deps.now?.() ?? Date.now()
+  }
+
+  private armRingTimeout(): void {
+    this.clearRingTimeout()
+    this.ringTimer = setTimeout(() => {
+      // Scaduto lo squillo lato CHIAMATO non si manda nulla: un hangup direbbe al
+      // chiamante che eravamo raggiungibili ma non abbiamo risposto. Il chiamante
+      // ha il proprio timeout dello stesso valore e conclude da solo.
+      if (this.direction === 'out') {
+        void this.sendSignal(buildHangup({ callId: this.callId, recipientPubkey: this.peerPubkey }))
+      }
+      this.end('timeout')
+    }, RING_TIMEOUT_MS)
+  }
+
+  private clearRingTimeout(): void {
+    if (this.ringTimer) clearTimeout(this.ringTimer)
+    this.ringTimer = null
+  }
+
+  private clearDisconnectTimer(): void {
+    if (this.disconnectTimer) clearTimeout(this.disconnectTimer)
+    this.disconnectTimer = null
+  }
+
+  private fail(message: string): void {
+    this.events.onError?.(message)
+    this.end('failed')
+  }
+
+  /** Chiude la sessione. Idempotente: hangup locale e remoto possono incrociarsi. */
+  end(reason: CallEndReason): void {
+    if (this.ended) return
+    this.ended = true
+    this.clearRingTimeout()
+    this.clearDisconnectTimer()
+
+    const answered = this.connectedAt > 0
+    const durationSec = answered ? Math.max(0, Math.round((this.nowMs() - this.connectedAt) / 1000)) : 0
+
+    for (const track of this.localStream?.getTracks() ?? []) track.stop()
+    this.localStream = null
+    this.remoteStream = null
+    // I candidate ancora in coda per questa chiamata non servono più a nessuno.
+    takeGlobalCandidates(this.peerPubkey, this.callId)
+    this.sessionCandidates = []
+    try {
+      this.pc?.close()
+    } catch {
+      // Già chiusa.
+    }
+    this.pc = null
+
+    this.setState('ended')
+    this.events.onEnded?.({
+      callId: this.callId,
+      reason,
+      durationSec,
+      relayUsed: this.relayForced || this.relayDetected,
+      answered,
+    })
+  }
+}

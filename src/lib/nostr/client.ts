@@ -6,6 +6,7 @@ import { useSettingsStore } from '../../store/settingsStore'
 import { useDeliveryTraceStore } from '../../store/deliveryTraceStore'
 import { getCryptoWorker } from '../crypto/workerClient'
 import type { NostrSigner } from './remoteSigner'
+import { EPHEMERAL_WRAP_KIND, WRAP_BACKDATE_TOLERANCE_SEC } from '../calls/ephemeralWrap'
 
 // Sessione 19: set fisso di "big relay" della rete Nostr.
 // Usato SIA per pubblicare kind:10050 SIA per sottoscrivere kind:1059,
@@ -759,6 +760,94 @@ export class NostrClient {
   // ricevesse mai.
   async publishGroupEvent(event: Event): Promise<void> {
     return this.publish(event, this._allRelays())
+  }
+
+  // ── Chiamate (NIP-AC) ───────────────────────────────────────────────────────
+
+  /**
+   * Subscription al signaling delle chiamate: gift wrap EPHEMERAL kind:21059
+   * indirizzati a noi. Deliberatamente separata da subscribeToMessages, che ha
+   * semantiche opposte su tre punti.
+   *
+   * 1) `since` all'INDIETRO di 48h, non "adesso". Sembra il contrario di quel che
+   *    serve per degli eventi live, ma è l'unico valore che funziona in interop:
+   *    NIP-59 permette di randomizzare il created_at del wrap fino a 2 giorni nel
+   *    passato, e i relay applicano i filtri anche agli eventi live. Con
+   *    `since: adesso`, i wrap di un client che segue NIP-59 alla lettera
+   *    verrebbero scartati dal relay e la chiamata non squillerebbe mai. Nessun
+   *    rischio di burst storico: i kind 2xxxx non li conserva nessun relay. La
+   *    freschezza vera si verifica sull'evento INTERNO (±60s, vedi ephemeralWrap).
+   *
+   * 2) Nessun `_registerAuth`. Quella funzione, oltre ad autenticare, ri-scarica
+   *    gli storici 1059/1060 dopo l'AUTH: per gli ephemeral non c'è storico da
+   *    recuperare, sarebbe solo traffico. L'AUTH resta coperto da `onauth`, che è
+   *    il percorso deterministico (il relay chiude la REQ con "auth-required",
+   *    nostr-tools autentica e ri-sottoscrive da solo).
+   *
+   * 3) Consegna DIRETTA a onEvent, senza `_enqueueEvent`. La coda è condivisa con
+   *    il backfill dei kind:1059: all'avvio con `since: 0` ci finiscono dentro
+   *    migliaia di eventi, e un offer accodato dietro a quelli arriverebbe quando
+   *    il chiamante ha già riagganciato. Il volume qui è basso (una manciata di
+   *    eventi per chiamata), quindi la protezione anti-burst della coda non serve.
+   *
+   * Il dedup cross-relay resta: lo stesso wrap arriva da più relay.
+   */
+  async subscribeToCallSignaling(pubkey: string, onEvent: (event: Event) => void) {
+    const filter: Filter = {
+      kinds: [EPHEMERAL_WRAP_KIND],
+      '#p': [pubkey],
+      since: Math.floor(Date.now() / 1000) - WRAP_BACKDATE_TOLERANCE_SEC,
+    }
+
+    return this.pool.subscribeMany(this._allRelays(), filter, {
+      onauth: this._canAuth() ? this._onauthSigner : undefined,
+      onevent: (event) => {
+        if (this._isDuplicateLive(event.id)) return
+        onEvent(event)
+      },
+    })
+  }
+
+  /**
+   * Pubblica un wrap di signaling verso il peer. Sorella di publishDmPair, con tre
+   * differenze che derivano tutte dal fatto che una chiamata è viva e un DM no.
+   *
+   * - Nessuna self-copy: un offer verso noi stessi non ha senso e raddoppierebbe
+   *   gli eventi proprio quando conta la latenza.
+   * - Nessun `fetchDmRelays` di follow-up. In publishDmPair la ri-pubblicazione
+   *   tardiva sui relay scoperti dopo è preziosa, perché un DM può arrivare anche
+   *   dieci secondi dopo. Qui no: la subscription del peer o è viva adesso, o
+   *   l'evento è perso comunque. Si usa solo la cache, che non blocca.
+   * - Si pubblica su `_allRelays()` (utente + discovery) e non solo su
+   *   `this.relays`. Perché la chiamata parta serve UN relay in comune fra i due
+   *   peer, e i discovery relay sono esattamente quelli su cui tutti sono
+   *   sottoscritti: includerli alza di molto la probabilità di aggancio, al prezzo
+   *   di qualche publish in più su eventi piccoli.
+   *
+   * Non passa da `publish()` per un motivo solo: quella registra ogni invio nel
+   * deliveryTraceStore, e una singola chiamata produce decine di kind:25052 —
+   * il pannello di consegna diventerebbe illeggibile e la traccia dei messaggi
+   * veri ci si perderebbe dentro. La semantica di attesa resta la stessa: risolve
+   * appena UN relay accetta, rigetta solo se falliscono tutti.
+   */
+  async publishCallSignal(wrap: Event, peerPubkey: string): Promise<void> {
+    const cached = this.cachedDmRelays(peerPubkey) ?? []
+    const targets = [...new Set([...this._allRelays(), ...cached])]
+    const results = this.pool.publish(targets, wrap)
+
+    // Consuma anche i rifiuti tardivi: senza, ogni relay lento produrrebbe una
+    // unhandled rejection dopo che Promise.any ha già risolto.
+    Promise.allSettled(results).then((outcomes) => {
+      const ok = outcomes.filter((o) => o.status === 'fulfilled').length
+      if (ok === 0) console.debug('[NostrClient] signaling chiamata: nessun relay ha accettato')
+    })
+
+    try {
+      await Promise.any(results)
+    } catch (e) {
+      const errors = e instanceof AggregateError ? e.errors.map(String).join(' | ') : String(e)
+      throw new Error(`Signaling chiamata non pubblicato su nessun relay: ${errors}`)
+    }
   }
 
   updateRelays(relays: string[]) {

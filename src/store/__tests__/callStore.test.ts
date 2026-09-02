@@ -1,0 +1,294 @@
+// Instradamento dei segnali NIP-AC e filtri d'ingresso. È il livello dove vivono
+// le decisioni di privacy: cosa si risponde a chi non conosciamo, e soprattutto
+// cosa NON si risponde. Vedi store/callStore.ts.
+//
+// La sessione qui è quella vera (lib/calls/callSession.ts): si stubbano solo i
+// globali del browser. Così il test copre il collegamento fra store e sessione,
+// non una sua imitazione.
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { finalizeEvent, generateSecretKey, getPublicKey } from 'nostr-tools'
+import type { Event, EventTemplate } from 'nostr-tools'
+
+import { FakePeerConnection, fakeStream, SDP_OFFER } from '../../lib/calls/__tests__/fakeWebrtc'
+
+// Il parametro serve a tipizzare mock.calls: senza, TypeScript vede una tupla
+// vuota e `mock.calls[0][0]` non compila.
+const saveCallRecord = vi.hoisted(() => vi.fn(async (_record: Record<string, unknown>) => undefined))
+
+vi.mock('../../lib/db/database', () => ({ saveCallRecord }))
+
+vi.mock('../../lib/calls/iceServers', () => ({
+  resolveIceServers: async () => ({
+    iceServers: [{ urls: ['stun:esempio:3478'] }],
+    hasRelay: false,
+    source: 'stun-only',
+    expiresAt: Date.now() + 60_000,
+  }),
+}))
+
+// I wrap non si cifrano davvero: il round trip crittografico è coperto da
+// ephemeralWrap.test.ts. Qui il wrap è una busta che trasporta l'evento interno.
+interface FakeWrap {
+  id: string
+  kind: number
+  __inner?: Event
+}
+
+vi.mock('../../lib/calls/ephemeralWrap', () => ({
+  EPHEMERAL_WRAP_KIND: 21059,
+  WRAP_BACKDATE_TOLERANCE_SEC: 172800,
+  unwrapEphemeral: async (wrap: FakeWrap) => {
+    if (!wrap.__inner) throw new Error('wrap non decifrabile')
+    return wrap.__inner
+  },
+  createEphemeralWrap: async (template: EventTemplate) =>
+    ({ id: 'wrap', kind: 21059, __template: template }) as unknown as Event,
+}))
+
+import { useCallStore } from '../callStore'
+import { useSettingsStore } from '../settingsStore'
+import { useBlockStore } from '../blockStore'
+import {
+  buildOffer,
+  buildCandidate,
+  buildHangup,
+  KIND_CALL_REJECT,
+  KIND_CALL_OFFER,
+} from '../../lib/calls/nipAC'
+import { takeGlobalCandidates, resetGlobalCandidateBuffer } from '../../lib/calls/callSession'
+
+// BASSA < ALTA: chi ha la pubkey più bassa cede il glare.
+const PEER_SK = generateSecretKey()
+const PEER = getPublicKey(PEER_SK)
+const SELF_BASSA = '0'.repeat(64)
+const SELF_ALTA = 'f'.repeat(64)
+
+const CALL_ID = '550e8400-e29b-41d4-a716-446655440000'
+const ALTRO_CALL_ID = '660e8400-e29b-41d4-a716-446655440000'
+
+let published: { wrap: FakeWrap & { __template?: EventTemplate }; to: string }[] = []
+
+function wrapWith(template: EventTemplate): FakeWrap {
+  return { id: Math.random().toString(36), kind: 21059, __inner: finalizeEvent(template, PEER_SK) }
+}
+
+const offerFrom = (self: string, callId = CALL_ID) =>
+  wrapWith(buildOffer({ callId, recipientPubkey: self, sdp: SDP_OFFER, callType: 'voice' }))
+
+function configure(self: string) {
+  useCallStore.getState().configure({
+    selfPubkey: self,
+    loginMethod: 'generated',
+    publishSignal: async (wrap, to) => {
+      published.push({ wrap: wrap as unknown as FakeWrap & { __template?: EventTemplate }, to })
+    },
+  })
+}
+
+const kindsPublished = () => published.map((p) => p.wrap.__template?.kind)
+
+/** settingsStore e blockStore sono persistiti: senza questo, ogni setState del
+ *  test finisce in una unhandled rejection dentro il middleware zustand. */
+function stubLocalStorage(): void {
+  const memoria = new Map<string, string>()
+  vi.stubGlobal('localStorage', {
+    getItem: (k: string) => memoria.get(k) ?? null,
+    setItem: (k: string, v: string) => void memoria.set(k, v),
+    removeItem: (k: string) => void memoria.delete(k),
+    clear: () => memoria.clear(),
+    key: () => null,
+    length: 0,
+  })
+}
+
+beforeEach(() => {
+  stubLocalStorage()
+  vi.stubGlobal(
+    'RTCPeerConnection',
+    class extends FakePeerConnection {} as unknown as typeof RTCPeerConnection,
+  )
+  vi.stubGlobal('navigator', { mediaDevices: { getUserMedia: async () => fakeStream(false) } })
+  published = []
+  saveCallRecord.mockClear()
+  resetGlobalCandidateBuffer()
+  useCallStore.getState().teardown()
+  useSettingsStore.setState({ callsEnabled: true, callsForceRelay: false })
+  useBlockStore.setState({ blocked: {} })
+})
+
+afterEach(() => {
+  useCallStore.getState().teardown()
+  vi.unstubAllGlobals()
+})
+
+describe('filtri in ingresso', () => {
+  it('con le chiamate spente ignora l\'offer e NON manda un reject', async () => {
+    configure(SELF_BASSA)
+    useSettingsStore.setState({ callsEnabled: false })
+    await useCallStore.getState().handleWrap(offerFrom(SELF_BASSA) as unknown as Event)
+
+    expect(useCallStore.getState().session).toBeNull()
+    // Un 25054 direbbe al chiamante che siamo online: è proprio quello che
+    // spegnere le chiamate deve negare.
+    expect(published).toHaveLength(0)
+  })
+
+  it('da un contatto bloccato: nessuna sessione e nessuna risposta', async () => {
+    configure(SELF_BASSA)
+    useBlockStore.setState({ blocked: { [SELF_BASSA]: [PEER] } })
+    await useCallStore.getState().handleWrap(offerFrom(SELF_BASSA) as unknown as Event)
+
+    expect(useCallStore.getState().session).toBeNull()
+    expect(published).toHaveLength(0)
+  })
+
+  it('un wrap che non riusciamo ad aprire non solleva errori in UI', async () => {
+    configure(SELF_BASSA)
+    await useCallStore.getState().handleWrap({ id: 'x', kind: 21059 } as unknown as Event)
+    expect(useCallStore.getState().error).toBeNull()
+    expect(useCallStore.getState().session).toBeNull()
+  })
+
+  it('un evento indirizzato a un\'altra pubkey viene scartato', async () => {
+    configure(SELF_BASSA)
+    // L'offer è costruita per SELF_ALTA: parseSignal deve rifiutarla.
+    await useCallStore.getState().handleWrap(offerFrom(SELF_ALTA) as unknown as Event)
+    expect(useCallStore.getState().session).toBeNull()
+  })
+})
+
+describe('chiamata entrante', () => {
+  it('apre una sessione in stato "incoming" senza toccare media né rete', async () => {
+    configure(SELF_BASSA)
+    await useCallStore.getState().handleWrap(offerFrom(SELF_BASSA) as unknown as Event)
+
+    const s = useCallStore.getState()
+    expect(s.status).toBe('incoming')
+    expect(s.direction).toBe('in')
+    expect(s.peerPubkey).toBe(PEER)
+    expect(s.callType).toBe('voice')
+    expect(published).toHaveLength(0)
+  })
+
+  it('rifiutare pubblica un 25054 e registra l\'esito "declined"', async () => {
+    configure(SELF_BASSA)
+    await useCallStore.getState().handleWrap(offerFrom(SELF_BASSA) as unknown as Event)
+    await useCallStore.getState().reject()
+
+    expect(kindsPublished()).toEqual([KIND_CALL_REJECT])
+    expect(saveCallRecord).toHaveBeenCalledTimes(1)
+    expect(saveCallRecord.mock.calls[0][0]).toMatchObject({
+      outcome: 'declined',
+      direction: 'in',
+      conversationId: PEER,
+      callId: CALL_ID,
+    })
+    expect(useCallStore.getState().session).toBeNull()
+  })
+
+  it('un hangup del chiamante durante lo squillo registra una persa', async () => {
+    configure(SELF_BASSA)
+    await useCallStore.getState().handleWrap(offerFrom(SELF_BASSA) as unknown as Event)
+    await useCallStore
+      .getState()
+      .handleWrap(wrapWith(buildHangup({ callId: CALL_ID, recipientPubkey: SELF_BASSA })) as unknown as Event)
+
+    expect(saveCallRecord.mock.calls[0][0]).toMatchObject({ outcome: 'missed', direction: 'in' })
+    expect(useCallStore.getState().endedNotice?.peerPubkey).toBe(PEER)
+  })
+})
+
+describe('candidate senza sessione', () => {
+  it('finiscono nel buffer globale invece di essere buttati', async () => {
+    configure(SELF_BASSA)
+    const candidate = { candidate: 'candidate:1 1 udp 1 203.0.113.1 4432 typ srflx' }
+    await useCallStore
+      .getState()
+      .handleWrap(
+        wrapWith(buildCandidate({ callId: CALL_ID, recipientPubkey: SELF_BASSA, candidate })) as unknown as Event,
+      )
+
+    expect(takeGlobalCandidates(PEER, CALL_ID)).toHaveLength(1)
+    expect(useCallStore.getState().session).toBeNull()
+  })
+})
+
+describe('occupato e glare', () => {
+  it('già in chiamata con un altro: rifiuta la nuova con un 25054', async () => {
+    configure(SELF_BASSA)
+    await useCallStore.getState().handleWrap(offerFrom(SELF_BASSA) as unknown as Event)
+    const primaSessione = useCallStore.getState().session
+
+    // Secondo offer, stesso peer ma chiamata diversa, mentre siamo già occupati.
+    await useCallStore.getState().handleWrap(offerFrom(SELF_BASSA, ALTRO_CALL_ID) as unknown as Event)
+
+    expect(useCallStore.getState().session).toBe(primaSessione)
+    expect(kindsPublished()).toEqual([KIND_CALL_REJECT])
+    expect(published[0].wrap.__template?.tags.find((t) => t[0] === 'call-id')?.[1]).toBe(ALTRO_CALL_ID)
+  })
+
+  it('glare perso (pubkey più bassa): chiude la nostra e accetta la loro come entrante', async () => {
+    configure(SELF_BASSA)
+    await useCallStore.getState().startCall(PEER, 'voice')
+    expect(useCallStore.getState().direction).toBe('out')
+    published = []
+
+    await useCallStore.getState().handleWrap(offerFrom(SELF_BASSA, ALTRO_CALL_ID) as unknown as Event)
+
+    const s = useCallStore.getState()
+    expect(s.direction).toBe('in')
+    expect(s.status).toBe('incoming')
+    expect(s.session?.callId).toBe(ALTRO_CALL_ID)
+    // Nessun reject: la loro chiamata l'abbiamo accettata, non respinta.
+    expect(kindsPublished()).not.toContain(KIND_CALL_REJECT)
+    // La nostra chiamata annullata resta comunque nello storico.
+    expect(saveCallRecord.mock.calls[0][0]).toMatchObject({ direction: 'out', outcome: 'missed' })
+  })
+
+  it('glare vinto (pubkey più alta): tiene la propria e rifiuta la loro', async () => {
+    configure(SELF_ALTA)
+    await useCallStore.getState().startCall(PEER, 'voice')
+    const nostra = useCallStore.getState().session
+    published = []
+
+    await useCallStore.getState().handleWrap(offerFrom(SELF_ALTA, ALTRO_CALL_ID) as unknown as Event)
+
+    expect(useCallStore.getState().session).toBe(nostra)
+    expect(useCallStore.getState().direction).toBe('out')
+    expect(kindsPublished()).toEqual([KIND_CALL_REJECT])
+  })
+})
+
+describe('chiamata in uscita', () => {
+  it('pubblica un 25050 e passa in "offering"', async () => {
+    configure(SELF_BASSA)
+    await useCallStore.getState().startCall(PEER, 'voice')
+
+    expect(kindsPublished()).toContain(KIND_CALL_OFFER)
+    expect(useCallStore.getState().status).toBe('offering')
+    expect(useCallStore.getState().peerPubkey).toBe(PEER)
+  })
+
+  it('permesso microfono negato: errore in chiaro e nessuna sessione appesa', async () => {
+    configure(SELF_BASSA)
+    vi.stubGlobal('navigator', {
+      mediaDevices: {
+        getUserMedia: async () => {
+          throw new Error('NotAllowedError')
+        },
+      },
+    })
+    await useCallStore.getState().startCall(PEER, 'voice')
+
+    expect(useCallStore.getState().session).toBeNull()
+    expect(useCallStore.getState().error).toContain('NotAllowedError')
+  })
+
+  it('non avvia una seconda chiamata mentre una è in corso', async () => {
+    configure(SELF_BASSA)
+    await useCallStore.getState().startCall(PEER, 'voice')
+    const prima = useCallStore.getState().session
+    await useCallStore.getState().startCall('a'.repeat(64), 'voice')
+    expect(useCallStore.getState().session).toBe(prima)
+  })
+})
