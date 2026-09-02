@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { finalizeEvent, generateSecretKey } from 'nostr-tools'
 import { getPublicKey } from 'nostr-tools'
-import { getEventId, verifyEvent, matchFilter, matchFilters, isReplaceable, isAddressable, authedPubkey, canonicalRelayUrl, isAcceptable, type NostrEvent } from '../nostr'
+import { getEventId, verifyEvent, matchFilter, matchFilters, isReplaceable, isAddressable, authedPubkey, canonicalRelayUrl, isAcceptable, CALL_SIGNAL_KIND, type NostrEvent } from '../nostr'
 
 const P = 'a'.repeat(64)
 const sk = generateSecretKey()
@@ -97,6 +97,22 @@ describe('isAcceptable (policy inbox)', () => {
   it('rifiuta eventi altrui e gift wrap per altri', () => {
     expect(isAcceptable(signed as NostrEvent, P)).toBe(false) // non è il titolare P
     expect(isAcceptable(gwFor('b'.repeat(64)), owner)).toBe(false) // #p diverso
+  })
+
+  // Signaling chiamate (NIP-AC). L'inbox lo accetta con la stessa regola dei
+  // gift wrap, ma lo conserva pochi secondi: è l'unico percorso per cui una
+  // chiamata può squillare dopo un risveglio da push.
+  const callFor = (p: string) =>
+    finalizeEvent({ kind: CALL_SIGNAL_KIND, created_at: 1000, tags: [['p', p]], content: 'x' }, generateSecretKey()) as NostrEvent
+  it('accetta il signaling chiamate indirizzato al titolare', () => {
+    expect(isAcceptable(callFor(owner), owner)).toBe(true)
+  })
+  it('rifiuta il signaling chiamate destinato ad altri', () => {
+    expect(isAcceptable(callFor('b'.repeat(64)), owner)).toBe(false)
+  })
+  it('non apre la porta agli altri kind ephemeral', () => {
+    const altro = finalizeEvent({ kind: 20001, created_at: 1000, tags: [['p', owner]], content: 'x' }, generateSecretKey()) as NostrEvent
+    expect(isAcceptable(altro, owner)).toBe(false)
   })
 })
 

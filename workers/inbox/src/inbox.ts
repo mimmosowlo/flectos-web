@@ -4,7 +4,7 @@
 // (owner-authored / kind:1059 #p==owner) e gating sull'entitlement `inbox` (D1).
 // TODO Pezzo 3: retention/alarm + semantica replaceable.
 
-import { verifyEvent, matchFilters, authedPubkey, isAcceptable, isReplaceable, isAddressable, type NostrEvent, type Filter } from './nostr'
+import { verifyEvent, matchFilters, authedPubkey, isAcceptable, isReplaceable, isAddressable, CALL_SIGNAL_KIND, type NostrEvent, type Filter } from './nostr'
 // Fonte di verità della retention: il registry dei tier (services.ts). Evita il
 // drift di valori cablati — la retention dichiarata dal tier è quella applicata.
 import { getTierDef } from '../../../functions/lib/pay/services'
@@ -43,12 +43,33 @@ const SEEN_IDS_CAP = 5000
 // Backpressure #12: se il buffer di invio di una connessione supera questa
 // soglia (client lento), smettiamo di accodargli altro invece di crescere in RAM.
 const MAX_WS_BUFFER_BYTES = 4 * 1024 * 1024
+// Signaling chiamate (kind 21059). Due deroghe alla policy dei gift wrap, e
+// nessuna delle due e' un dettaglio:
+//
+// 1. RETENTION BREVISSIMA, non zero. Gli eventi 2xxxx sono ephemeral e in teoria
+//    non andrebbero conservati affatto. Ma se l'inbox non li tiene, il push non
+//    serve a niente: quando il device si sveglia e riapre la subscription,
+//    l'offer e' gia' passata e non squilla mai nulla. Tenerla ~1 minuto e' cio'
+//    che rende possibile lo squillo dopo un risveglio. Il client scarta comunque
+//    gli eventi interni piu' vecchi di 60s, quindi una offer stantia non puo'
+//    far squillare a vuoto.
+// 2. RATE-LIMIT DEDICATO, piu' largo. Una singola chiamata produce decine di
+//    25052 in pochi secondi: col RATE_MAX dei messaggi verrebbero tagliati a
+//    meta' handshake e la chiamata non si aggancerebbe.
+const CALL_SIGNAL_RETENTION_SEC = 75
+const CALL_RATE_WINDOW_SEC = 10
+const CALL_RATE_MAX = 90
+// Un solo push per chiamata: il call-id sta DENTRO il ciphertext, quindi qui non
+// e' leggibile e non si puo' deduplicare per chiamata. Si strozza sul tempo —
+// una finestra piu' lunga della raffica di candidate di un singolo handshake.
+const CALL_PUSH_THROTTLE_SEC = 25
 
 interface Conn {
   subs: Map<string, Filter[]>
   challenge: string
   authed: boolean
   evTimes: number[] // timestamp (s) degli ultimi EVENT, per il rate-limit
+  callTimes: number[] // idem per il signaling chiamate: finestra separata e piu' larga
 }
 
 export class Inbox {
@@ -57,6 +78,8 @@ export class Inbox {
   private env: Env
   private conns = new Map<WebSocket, Conn>()
   private owner = ''
+  /** Ultimo push di chiamata inviato (epoch s), per lo throttle. */
+  private lastCallPushAt = 0
   private selfUrl = '' // URL pubblico di questo relay inbox (per la verifica NIP-42)
   private seenIds = new Set<string>() // id già accettati (dedup #12, bounded)
   private entitlementCache?: { active: boolean; retentionSec: number; until: number }
@@ -93,7 +116,7 @@ export class Inbox {
     const client = pair[0]
     const server = pair[1]
     server.accept()
-    const conn: Conn = { subs: new Map(), challenge: crypto.randomUUID(), authed: false, evTimes: [] }
+    const conn: Conn = { subs: new Map(), challenge: crypto.randomUUID(), authed: false, evTimes: [], callTimes: [] }
     this.conns.set(server, conn)
     server.addEventListener('message', (ev) => this.onMessage(server, ev.data))
     server.addEventListener('close', () => this.conns.delete(server))
@@ -153,15 +176,24 @@ export class Inbox {
       return
     }
     const now = Math.floor(Date.now() / 1000)
-    // Anti-abuso: rate-limit per connessione.
+    const isCall = event.kind === CALL_SIGNAL_KIND
+    // Anti-abuso: rate-limit per connessione, con finestra separata per il
+    // signaling chiamate (vedi CALL_RATE_MAX: una raffica di candidate ICE
+    // supererebbe il limite dei messaggi a meta' handshake).
     const conn = this.conns.get(ws)
     if (conn) {
-      conn.evTimes = conn.evTimes.filter((t) => now - t < RATE_WINDOW_SEC)
-      if (conn.evTimes.length >= RATE_MAX) {
+      const window = isCall ? CALL_RATE_WINDOW_SEC : RATE_WINDOW_SEC
+      const max = isCall ? CALL_RATE_MAX : RATE_MAX
+      const times = isCall ? conn.callTimes.filter((t) => now - t < window) : conn.evTimes.filter((t) => now - t < window)
+      if (times.length >= max) {
         this.send(ws, ['OK', event.id, false, 'rate-limited: troppi eventi, rallenta'])
+        if (isCall) conn.callTimes = times
+        else conn.evTimes = times
         return
       }
-      conn.evTimes.push(now)
+      times.push(now)
+      if (isCall) conn.callTimes = times
+      else conn.evTimes = times
     }
     // Anti-abuso: cap dimensione evento.
     const raw = JSON.stringify(event)
@@ -176,11 +208,14 @@ export class Inbox {
     }
     // Anti-abuso: quota per-inbox. Solo per i gift wrap di TERZI (non il titolare):
     // oltre la soglia RIFIUTA i nuovi, senza mai eliminare i messaggi già presenti.
-    if (event.pubkey !== this.owner && this.sql.databaseSize + raw.length > INBOX_QUOTA_BYTES) {
+    // Il signaling chiamate è escluso: scade in poco più di un minuto, quindi non
+    // può riempire nulla, e rifiutarlo perché la casella dei MESSAGGI è piena
+    // renderebbe impossibile chiamare chi ha l'inbox quasi esaurita.
+    if (!isCall && event.pubkey !== this.owner && this.sql.databaseSize + raw.length > INBOX_QUOTA_BYTES) {
       this.send(ws, ['OK', event.id, false, 'full: inbox piena (quota superata)'])
       return
     }
-    const expires = this.store(event, ent.retentionSec, now)
+    const expires = this.store(event, isCall ? CALL_SIGNAL_RETENTION_SEC : ent.retentionSec, now)
     if (expires != null) void this.ensureAlarm()
     this.rememberId(event.id)
     this.send(ws, ['OK', event.id, true, ''])
@@ -189,6 +224,7 @@ export class Inbox {
     // gateway push. La dedup a inizio onEvent (seenIds) garantisce che ci si
     // arrivi solo per eventi non già visti.
     if (event.kind === 1059) this.triggerPush(event.id)
+    else if (isCall) this.triggerCallPush(event.id, now)
   }
 
   // Notifica best-effort al gateway push (Pages /api/push/notify) che è arrivato
@@ -203,6 +239,28 @@ export class Inbox {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${secret}` },
       body: JSON.stringify({ pubkey: this.owner, ids: [eventId] }),
+    }).catch(() => { /* best-effort */ })
+  }
+
+  /**
+   * Push per una chiamata in arrivo: stesso gateway, ma TTL corto e Topic
+   * separato (`call: true`). Una notifica di chiamata vecchia di dieci minuti è
+   * spazzatura, mentre quella di un messaggio resta valida.
+   *
+   * Strozzato nel tempo perché il call-id vive dentro il ciphertext e qui non è
+   * leggibile: senza questo, la raffica di candidate ICE di una sola chiamata
+   * genererebbe decine di push.
+   */
+  private triggerCallPush(eventId: string, now: number): void {
+    const url = this.env.PUSH_NOTIFY_URL
+    const secret = this.env.PUSH_NOTIFY_SECRET
+    if (!url || !secret) return
+    if (now - this.lastCallPushAt < CALL_PUSH_THROTTLE_SEC) return
+    this.lastCallPushAt = now
+    void fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${secret}` },
+      body: JSON.stringify({ pubkey: this.owner, ids: [eventId], call: true }),
     }).catch(() => { /* best-effort */ })
   }
 

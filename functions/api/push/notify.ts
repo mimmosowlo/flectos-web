@@ -26,7 +26,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   const vapid = getVapidConfig(env)
   if (!vapid) return json({ error: 'push_not_configured' }, 503)
 
-  let body: { pubkey?: unknown; ids?: unknown }
+  let body: { pubkey?: unknown; ids?: unknown; call?: unknown }
   try {
     body = await request.json()
   } catch {
@@ -41,6 +41,18 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
 
   const devices = await loadDevicesForPubkey(env.DB, pubkey)
   if (devices.length === 0) return json({ ok: true, sent: 0, pruned: 0 }, 200)
-  const r = await pushToDevices(env.DB, vapid, devices, ids, nowSec())
+  // Chiamata in arrivo: TTL corto e Topic separato. Una notifica di chiamata
+  // consegnata dieci minuti dopo è spazzatura — peggio, fa richiamare qualcuno
+  // che nel frattempo ha riagganciato. Quella di un messaggio invece resta
+  // valida, e col Topic condiviso le due si sostituirebbero a vicenda.
+  const isCall = body.call === true
+  const r = await pushToDevices(
+    env.DB,
+    vapid,
+    devices,
+    ids,
+    nowSec(),
+    isCall ? { ttlSec: 45, topic: 'flectos-call' } : {},
+  )
   return json({ ok: true, sent: r.sent, pruned: r.pruned }, 200)
 }

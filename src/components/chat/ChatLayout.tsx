@@ -312,7 +312,9 @@ export function ChatLayout() {
   useEffect(() => {
     if (!publicKey || !loginMethod) return
     if (!useSettingsStore.getState().dmRelayExtras.includes(inboxRelayUrl(publicKey))) return
-    const stop = subscribeInbox(publicKey, loginMethod, onEventStable)
+    const stop = subscribeInbox(publicKey, loginMethod, onEventStable, (event) => {
+      void useCallStore.getState().handleWrap(event)
+    })
     return () => stop()
   }, [publicKey, loginMethod, onEventStable, dmExtrasKey])
 

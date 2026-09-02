@@ -75,6 +75,7 @@ export async function pushToDevices(
   devices: SubRow[],
   ids: string[],
   now: number,
+  opts: { ttlSec?: number; topic?: string } = {},
 ): Promise<{ sent: number; pruned: number }> {
   let sent = 0
   let pruned = 0
@@ -83,7 +84,7 @@ export async function pushToDevices(
     if (!plan.shouldPush) continue
     let result
     try {
-      result = await sendEmptyWebPush(dev.endpoint, vapid, now)
+      result = await sendEmptyWebPush(dev.endpoint, vapid, now, opts.ttlSec, opts.topic)
     } catch {
       continue // endpoint transitorio: si riprova al giro dopo
     }

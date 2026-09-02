@@ -166,11 +166,23 @@ export async function reconcileInboxMembership(pubkey: string, loginMethod: Logi
  * Legge i gift wrap conservati sull'inbox relay. Apre la WS, fa NIP-42 AUTH col
  * proprio signer, poi REQ dei kind:1059 a sé indirizzati e li passa a onEvent
  * (stessa pipeline dei messaggi). Riconnessione automatica. Ritorna lo stop.
+ *
+ * `onCallSignal` riceve i wrap ephemeral kind:21059 (signaling NIP-AC), su una
+ * REQ separata. Serve perché è l'UNICO percorso per cui una chiamata può
+ * squillare dopo un risveglio da push: l'inbox li conserva poco più di un
+ * minuto, il tempo che il device si svegli e riapra la connessione. Sui relay
+ * pubblici, che non conservano nulla di ephemeral, quell'offer sarebbe già persa.
  */
-export function subscribeInbox(pubkey: string, loginMethod: LoginMethod, onEvent: (e: Event) => void): () => void {
+export function subscribeInbox(
+  pubkey: string,
+  loginMethod: LoginMethod,
+  onEvent: (e: Event) => void,
+  onCallSignal?: (e: Event) => void,
+): () => void {
   const url = inboxRelayUrl(pubkey)
   if (!url) return () => {}
   const SUB = 'inbox'
+  const SUB_CALLS = 'inbox-calls'
   let ws: WebSocket | null = null
   let closed = false
   let authed = false
@@ -210,9 +222,15 @@ export function subscribeInbox(pubkey: string, loginMethod: LoginMethod, onEvent
         setStatus(url, 'connected')
         console.debug('[inbox] AUTH ok → REQ gift wrap')
         ws?.send(JSON.stringify(['REQ', SUB, { kinds: [1059], '#p': [pubkey] }]))
+        // REQ separata: i due flussi hanno destinazioni diverse e mescolarli
+        // manderebbe il signaling nella pipeline dei messaggi, che proverebbe a
+        // scartarlo come gift wrap malformato.
+        if (onCallSignal) ws?.send(JSON.stringify(['REQ', SUB_CALLS, { kinds: [21059], '#p': [pubkey] }]))
       } else if (msg[0] === 'EVENT' && msg[1] === SUB && msg[2]) {
         console.debug('[inbox] EVENT ricevuto', (msg[2] as Event).id?.slice(0, 8))
         onEvent(msg[2] as Event)
+      } else if (msg[0] === 'EVENT' && msg[1] === SUB_CALLS && msg[2]) {
+        onCallSignal?.(msg[2] as Event)
       } else if (msg[0] === 'CLOSED') {
         console.warn('[inbox] CLOSED', msg[2])
       }

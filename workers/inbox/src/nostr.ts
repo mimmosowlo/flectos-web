@@ -114,9 +114,16 @@ export function authedPubkey(event: unknown, challenge: string, now: number, exp
  * Policy di accettazione dell'inbox: conserva SOLO eventi firmati dal titolare
  * (relay personale) o gift wrap kind:1059 indirizzati a lui (#p==owner). PURA.
  */
+/** Wrap ephemeral del signaling chiamate (NIP-AC). */
+export const CALL_SIGNAL_KIND = 21059
+
 export function isAcceptable(e: NostrEvent, owner: string): boolean {
   if (e.pubkey === owner) return true
-  if (e.kind === 1059 && e.tags.some((t) => t[0] === 'p' && t[1] === owner)) return true
+  const perIlTitolare = e.tags.some((t) => t[0] === 'p' && t[1] === owner)
+  if (e.kind === 1059 && perIlTitolare) return true
+  // Signaling delle chiamate: stessa regola dei gift wrap (indirizzato al
+  // titolare), ma conservato pochi secondi — vedi la retention in inbox.ts.
+  if (e.kind === CALL_SIGNAL_KIND && perIlTitolare) return true
   return false
 }
 

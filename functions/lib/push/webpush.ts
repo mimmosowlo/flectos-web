@@ -72,6 +72,7 @@ export async function sendEmptyWebPush(
   vapid: VapidConfig,
   now: number,
   ttlSec = 24 * 60 * 60,
+  topic = 'flectos-wake',
 ): Promise<WebPushResult> {
   const jwt = await signVapidJwt(endpoint, vapid, now)
   const res = await fetch(endpoint, {
@@ -94,7 +95,10 @@ export async function sendEmptyWebPush(
       // riceverebbe N al risveglio, tutti per mostrare la stessa notifica.
       // Da RIMUOVERE se un giorno il push porterà un payload: a quel punto i
       // singoli push tornerebbero distinguibili e il collapse perderebbe dati.
-      Topic: 'flectos-wake',
+      // Le chiamate usano un Topic diverso ('flectos-call'): con lo stesso, un
+      // push di chiamata e uno di messaggio non consegnati si sostituirebbero a
+      // vicenda, e lo squillo verrebbe mangiato dal messaggio arrivato dopo.
+      Topic: topic,
       'Content-Length': '0',
     },
   })
