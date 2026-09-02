@@ -1,9 +1,14 @@
+# Permissions-Policy / camera=(self): necessario per le videochiamate (NIP-AC).
+# Con camera=() il browser rifiuta getUserMedia({video}) PRIMA di chiedere il
+# permesso all'utente, e nessun codice applicativo può aggirarlo. `(self)` non
+# allarga la superficie verso terzi: solo il nostro origin accede a fotocamera
+# e microfono, gli iframe restano esclusi (e frame-src/frame-ancestors reggono).
 /*
   X-Frame-Options: DENY
   X-Content-Type-Options: nosniff
   Referrer-Policy: no-referrer
   Strict-Transport-Security: max-age=31536000; includeSubDomains; preload
-  Permissions-Policy: camera=(), microphone=(self), geolocation=(self), payment=()
+  Permissions-Policy: camera=(self), microphone=(self), geolocation=(self), payment=()
   Cross-Origin-Opener-Policy: same-origin
   Content-Security-Policy: default-src 'self'; connect-src 'self' wss: https:; img-src 'self' data: blob: https:; media-src 'self' https: blob:; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; worker-src 'self' blob:; manifest-src 'self'; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; require-trusted-types-for 'script'
 
