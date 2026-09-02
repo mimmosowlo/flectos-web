@@ -36,7 +36,7 @@ export function IncomingCallModal() {
         <div className="text-center">
           <p className="text-base font-semibold text-gray-900 dark:text-gray-100 break-all">{nome}</p>
           <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 inline-flex items-center gap-1.5">
-            <Icon name={callType === 'video' ? 'video' : 'mic'} className="w-3.5 h-3.5" />
+            <Icon name={callType === 'video' ? 'video' : 'phone'} className="w-3.5 h-3.5" />
             {callType === 'video' ? 'Videochiamata in arrivo' : 'Chiamata in arrivo'}
           </p>
         </div>

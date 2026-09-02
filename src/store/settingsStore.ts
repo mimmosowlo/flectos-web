@@ -60,10 +60,15 @@ interface SettingsState {
   // Giorni di conservazione degli allegati chat in /allegati. 0 = mai (persistito).
   attachmentRetentionDays: number
   // ── Chiamate voce/video (NIP-AC) ───────────────────────────────────────────
-  // Ricezione delle chiamate. OFF = non si squilla e non si risponde: gli offer
-  // entranti vengono ignorati senza mandare nemmeno un reject (un reject
-  // confermerebbe al chiamante che sei online).
+  // Chiamate voce. DEFAULT OFF, ed è una scelta di privacy, non di prudenza:
+  // finché è spento nessuno può far squillare il tuo device, e quindi nessuno
+  // può usare una chiamata come sonda di presenza. Gli offer entranti vengono
+  // ignorati senza nemmeno un reject — un reject confermerebbe che sei online.
   callsEnabled: boolean
+  // Videochiamate. DEFAULT OFF e subordinato a callsEnabled. Spento: il pulsante
+  // video non compare e una chiamata video in arrivo viene gestita come vocale
+  // (la fotocamera non viene mai richiesta).
+  videoCallsEnabled: boolean
   // Instrada SEMPRE il media attraverso il TURN (iceTransportPolicy: 'relay')
   // invece di tentare la connessione diretta. Non è un'opzione di comodo: è
   // l'unica difesa contro il leak dell'indirizzo IP verso il peer, perché un ICE
@@ -98,6 +103,7 @@ interface SettingsState {
   setRelayDiscovery: (v: boolean) => void
   setAttachmentRetentionDays: (days: number) => void
   setCallsEnabled: (v: boolean) => void
+  setVideoCallsEnabled: (v: boolean) => void
   setCallsForceRelay: (v: boolean) => void
   setTurnOverride: (url: string, username: string, credential: string) => void
   clearTurnOverride: () => void
@@ -119,7 +125,8 @@ export const useSettingsStore = create<SettingsState>()(
       encryptAtRestRemote: true,
       relayDiscovery: false,
       attachmentRetentionDays: DEFAULT_ATTACHMENT_RETENTION_DAYS,
-      callsEnabled: true,
+      callsEnabled: false,
+      videoCallsEnabled: false,
       callsForceRelay: false,
       turnUrl: '',
       turnUsername: '',
@@ -145,7 +152,11 @@ export const useSettingsStore = create<SettingsState>()(
       // Clamp: interi >= 0. 0 = mai; NaN/negativi ricadono sul default.
       setAttachmentRetentionDays: (days) =>
         set({ attachmentRetentionDays: Number.isFinite(days) && days >= 0 ? Math.floor(days) : DEFAULT_ATTACHMENT_RETENTION_DAYS }),
-      setCallsEnabled: (callsEnabled) => set({ callsEnabled }),
+      // Spegnere le chiamate spegne anche il video: lasciare `videoCallsEnabled`
+      // acceso sotto un interruttore generale spento è uno stato che mente.
+      setCallsEnabled: (callsEnabled) =>
+        set(callsEnabled ? { callsEnabled } : { callsEnabled, videoCallsEnabled: false }),
+      setVideoCallsEnabled: (videoCallsEnabled) => set({ videoCallsEnabled }),
       setCallsForceRelay: (callsForceRelay) => set({ callsForceRelay }),
       // Stessa difesa degli altri endpoint configurabili: accetta solo lo scheme
       // atteso. Un `turn:` scritto male (o un http://) sarebbe comunque ignorato

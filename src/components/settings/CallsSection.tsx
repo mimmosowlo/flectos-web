@@ -10,11 +10,13 @@ export function CallsSection() {
   const { loginMethod } = useAuthStore()
   const {
     callsEnabled,
+    videoCallsEnabled,
     callsForceRelay,
     turnUrl,
     turnUsername,
     turnCredential,
     setCallsEnabled,
+    setVideoCallsEnabled,
     setCallsForceRelay,
     setTurnOverride,
     clearTurnOverride,
@@ -52,7 +54,7 @@ export function CallsSection() {
     <div className="border-t border-gray-100 dark:border-amoled-border pt-5">
       <h3 className="flex items-center gap-2.5 mb-3">
         <span className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 bg-[#f3eeff] dark:bg-purple-500/10 text-primary dark:text-purple-300">
-          <Icon name="mic" className="w-4 h-4" />
+          <Icon name="phone" className="w-4 h-4" />
         </span>
         <span className="text-xs font-semibold text-gray-400 dark:text-gray-600 uppercase tracking-wider">Chiamate</span>
       </h3>
@@ -60,16 +62,34 @@ export function CallsSection() {
       <div className="space-y-4">
         <label className="flex items-start justify-between gap-3 cursor-pointer">
           <span className="min-w-0">
-            <span className="block text-sm text-gray-700 dark:text-gray-300">Ricevi chiamate</span>
+            <span className="block text-sm text-gray-700 dark:text-gray-300">Chiamate vocali</span>
             <span className="block text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-              Spegnendole, le chiamate in arrivo vengono ignorate senza alcuna risposta: chi ti
-              chiama non può dedurre che sei online.
+              Disattivate finché non le accendi. Da spente, le chiamate in arrivo vengono ignorate
+              senza alcuna risposta: nessuno può far squillare il tuo dispositivo, e quindi nessuno
+              può usare una chiamata per scoprire se sei online.
             </span>
           </span>
           <input
             type="checkbox"
             checked={callsEnabled}
             onChange={(e) => setCallsEnabled(e.target.checked)}
+            className="mt-0.5 shrink-0 w-4 h-4 accent-primary"
+          />
+        </label>
+
+        <label className={`flex items-start justify-between gap-3 pl-4 ${callsEnabled ? 'cursor-pointer' : 'opacity-50'}`}>
+          <span className="min-w-0">
+            <span className="block text-sm text-gray-700 dark:text-gray-300">Videochiamate</span>
+            <span className="block text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+              Da spente la fotocamera non viene mai richiesta. Chi ti chiama in video ti raggiunge
+              lo stesso, ma come chiamata vocale.
+            </span>
+          </span>
+          <input
+            type="checkbox"
+            checked={videoCallsEnabled}
+            disabled={!callsEnabled}
+            onChange={(e) => setVideoCallsEnabled(e.target.checked)}
             className="mt-0.5 shrink-0 w-4 h-4 accent-primary"
           />
         </label>

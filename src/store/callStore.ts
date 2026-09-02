@@ -161,8 +161,13 @@ export const useCallStore = create<CallStore>((set, get) => {
       config = next
     },
 
-    startCall: async (peerPubkey, callType) => {
+    startCall: async (peerPubkey, requestedType) => {
       if (!config || get().session) return
+      // Il pulsante video non compare se le videochiamate sono spente, ma il
+      // gate sta anche qui: e' lo stato delle impostazioni a decidere se la
+      // fotocamera puo' essere richiesta, non la UI.
+      const callType: CallType =
+        requestedType === 'video' && useSettingsStore.getState().videoCallsEnabled ? 'video' : 'voice'
       startedAt = Math.floor(Date.now() / 1000)
       try {
         const session = await CallSession.startOutgoing(
@@ -264,7 +269,12 @@ export const useCallStore = create<CallStore>((set, get) => {
   async function handleForeignOffer(signal: CallSignal, current: CallSession | null): Promise<void> {
     if (!current) {
       startedAt = Math.floor(Date.now() / 1000)
-      const callType = signal.callType ?? 'voice'
+      // Videochiamata in arrivo con il video spento in Impostazioni: si risponde
+      // come chiamata vocale invece di rifiutare. Rifiutare punirebbe chi chiama
+      // per una preferenza nostra; cosi' la chiamata si fa, la fotocamera non
+      // viene mai richiesta e il video remoto non viene mostrato.
+      const callType: CallType =
+        signal.callType === 'video' && useSettingsStore.getState().videoCallsEnabled ? 'video' : 'voice'
       const session = CallSession.fromIncomingOffer(
         sessionDeps(),
         sessionEvents(signal.senderPubkey, 'in', callType),

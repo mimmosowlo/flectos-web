@@ -42,7 +42,7 @@ export function CallHistoryBubble({ call }: { call: CallRecord }) {
             : 'bg-gray-100 dark:bg-amoled-elevated text-gray-500 dark:text-gray-400'
         }`}
       >
-        <Icon name={call.media === 'video' ? 'video' : 'mic'} className="w-3.5 h-3.5 shrink-0" />
+        <Icon name={call.media === 'video' ? 'video' : 'phone'} className="w-3.5 h-3.5 shrink-0" />
         <span>{label(call)}</span>
         {call.relayUsed && (
           <span title="Instradata via TURN: il tuo indirizzo IP non è stato rivelato al contatto">

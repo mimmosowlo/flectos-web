@@ -13,6 +13,7 @@ type IconName =
   | 'trash' | 'ban' | 'reply' | 'forward' | 'edit' | 'star' | 'timer' | 'chevronDown'
   | 'close' | 'plug' | 'bell' | 'image'
   | 'user' | 'download' | 'unlock' | 'refresh' | 'camera' | 'music' | 'video'
+  | 'phone' | 'phoneOff'
 
 // Solo il contenuto interno del path: il wrapper <svg> è condiviso sotto.
 const PATHS: Record<IconName, React.ReactNode> = {
@@ -202,6 +203,20 @@ const PATHS: Record<IconName, React.ReactNode> = {
       <path d="M9 18V5l12-2v13" />
       <circle cx="6" cy="18" r="3" />
       <circle cx="18" cy="16" r="3" />
+    </>
+  ),
+  // Cornetta classica: il microfono qui non c'è mai stato bene — quella è
+  // l'icona del "registra nota vocale", che nella stessa schermata c'è davvero.
+  phone: (
+    <>
+      <path d="M6.5 3.5h-2A1.5 1.5 0 0 0 3 5c0 8.8 7.2 16 16 16a1.5 1.5 0 0 0 1.5-1.5v-2a1.5 1.5 0 0 0-1.2-1.47l-3-.6a1.5 1.5 0 0 0-1.5.6l-.9 1.2a12.5 12.5 0 0 1-5.63-5.63l1.2-.9a1.5 1.5 0 0 0 .6-1.5l-.6-3A1.5 1.5 0 0 0 8 3.5z" />
+    </>
+  ),
+  // Cornetta abbassata: chiusura/rifiuto di una chiamata.
+  phoneOff: (
+    <>
+      <path d="M6.5 3.5h-2A1.5 1.5 0 0 0 3 5c0 8.8 7.2 16 16 16a1.5 1.5 0 0 0 1.5-1.5v-2a1.5 1.5 0 0 0-1.2-1.47l-3-.6a1.5 1.5 0 0 0-1.5.6l-.9 1.2a12.5 12.5 0 0 1-5.63-5.63l1.2-.9a1.5 1.5 0 0 0 .6-1.5l-.6-3A1.5 1.5 0 0 0 8 3.5z" />
+      <path d="M3 3l18 18" />
     </>
   ),
   video: (

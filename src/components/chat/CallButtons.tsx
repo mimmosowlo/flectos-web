@@ -9,6 +9,7 @@ import { useSettingsStore } from '../../store/settingsStore'
 
 export function CallButtons({ peerPubkey, blocked = false }: { peerPubkey: string; blocked?: boolean }) {
   const callsEnabled = useSettingsStore((s) => s.callsEnabled)
+  const videoEnabled = useSettingsStore((s) => s.videoCallsEnabled)
   const inCall = useCallStore((s) => s.session !== null)
   const startCall = useCallStore((s) => s.startCall)
 
@@ -36,8 +37,9 @@ export function CallButtons({ peerPubkey, blocked = false }: { peerPubkey: strin
         aria-label="Chiamata vocale"
         className={cls}
       >
-        <Icon name="mic" className="w-[18px] h-[18px]" />
+        <Icon name="phone" className="w-[18px] h-[18px]" />
       </button>
+      {videoEnabled && (
       <button
         onClick={() => void startCall(peerPubkey, 'video')}
         disabled={disabled}
@@ -47,6 +49,7 @@ export function CallButtons({ peerPubkey, blocked = false }: { peerPubkey: strin
       >
         <Icon name="video" className="w-[18px] h-[18px]" />
       </button>
+      )}
     </>
   )
 }

@@ -150,7 +150,7 @@ export function CallOverlay() {
           aria-label="Termina chiamata"
           className="w-14 h-14 rounded-full bg-red-500 text-white flex items-center justify-center hover:bg-red-600 transition-colors"
         >
-          <Icon name="close" className="w-6 h-6" />
+          <Icon name="phoneOff" className="w-6 h-6" />
         </button>
       </div>
     </div>,
