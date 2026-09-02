@@ -17,6 +17,9 @@ import { useRelayStatusStore } from '../../store/relayStatusStore'
 import { useNotificationStore } from '../../store/notificationStore'
 import { NostrClient } from '../../lib/nostr/client'
 import { unwrapGiftWrapAny, createGiftWrapsAny } from '../../lib/nostr/nip17'
+import { useCallStore } from '../../store/callStore'
+import { IncomingCallModal } from './IncomingCallModal'
+import { CallOverlay } from './CallOverlay'
 import { subscribeInbox, reconcileInboxMembership, inboxRelayUrl } from '../../lib/nostr/inbox'
 import { getSigner, isRemoteLogin } from '../../lib/nostr/remoteSigner'
 import { decryptGroupMessage, parseGroupContent, parseGroupControl } from '../../lib/nostr/nip17Group'
@@ -109,6 +112,7 @@ export function ChatLayout() {
   const clientRef = useRef<NostrClient | null>(null)
   const subRef = useRef<{ close: () => void } | null>(null)
   const groupSubRef = useRef<{ close: () => void } | null>(null)
+  const callSubRef = useRef<{ close: () => void } | null>(null)
   const monitorRef = useRef<RelayMonitor | null>(null)
   // Traccia l'identità attiva per resettare gli store in-memory quando cambia
   // (switch multi-account / logout) — vedi effetto subscription.
@@ -1139,6 +1143,29 @@ export function ChatLayout() {
     monitor.watch(relays)
     monitorRef.current = monitor
 
+    // Chiamate (NIP-AC). Sta dentro QUESTO effetto e non in uno suo perché il
+    // client vive qui: un effetto separato con le stesse dipendenze correrebbe
+    // contro la sua creazione e la sua distruzione.
+    // ChatLayout non sa cosa contengano i 21059 — decifra e decide callStore.
+    useCallStore.getState().configure({
+      selfPubkey: publicKey,
+      loginMethod: loginMethod ?? 'generated',
+      publishSignal: (wrap, peer) => client.publishCallSignal(wrap, peer),
+    })
+    client
+      .subscribeToCallSignaling(publicKey, (event) => {
+        void useCallStore.getState().handleWrap(event)
+      })
+      .then((sub) => {
+        if (cancelled) { sub.close(); return }
+        callSubRef.current = sub
+      })
+      .catch((err) => {
+        // Le chiamate degradano da sole: senza subscription non si squilla, ma
+        // messaggi e gruppi continuano a funzionare.
+        console.warn('[ChatLayout] subscription chiamate non aperta:', err)
+      })
+
     console.debug('[ChatLayout] apertura subscription per', publicKey.slice(0, 8))
 
     // Profilo PROPRIO (kind:0): ConversationList scarica solo i profili dei
@@ -1260,12 +1287,18 @@ export function ChatLayout() {
       cancelled = true
       subRef.current?.close()
       groupSubRef.current?.close()
+      callSubRef.current?.close()
+      // Chiude anche una chiamata in corso: il client sta per essere distrutto,
+      // lasciarla aperta significherebbe una sessione WebRTC viva senza più
+      // alcun canale di signaling per chiuderla.
+      useCallStore.getState().teardown()
       client.close()
       monitor.stopAll()
       clearAll()
       clientRef.current = null
       subRef.current = null
       groupSubRef.current = null
+      callSubRef.current = null
       monitorRef.current = null
     }
   }, [relays, publicKey, hasKey, loginMethod]) // eslint-disable-line
@@ -1667,6 +1700,12 @@ export function ChatLayout() {
       {showSettings && (
         <SettingsPanel onClose={() => setShowSettings(false)} />
       )}
+      {/* Chiamate: montate a livello di layout, non dentro ChatWindow. Una
+          chiamata deve poter squillare mentre si è in un'altra conversazione,
+          nelle impostazioni, o senza alcuna chat aperta. Entrambi i componenti
+          si auto-nascondono quando non c'è nulla da mostrare. */}
+      <IncomingCallModal />
+      <CallOverlay />
     </div>
   )
 }

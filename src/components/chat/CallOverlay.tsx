@@ -1,0 +1,159 @@
+import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { Icon } from '../ui/Icon'
+import { Avatar } from '../ui/Avatar'
+import { useCallStore } from '../../store/callStore'
+import { useProfileStore } from '../../store/profileStore'
+import { usePeerName } from './usePeerName'
+
+// Schermata della chiamata in corso: video, stato, controlli.
+//
+// Compare per le chiamate in uscita fin dallo squillo e per quelle in entrata
+// dal momento in cui si accetta. Lo squillo entrante è invece IncomingCallModal.
+
+/** Il timer parte da quando la chiamata è connessa, non da quando è iniziata. */
+function useElapsed(active: boolean): number {
+  const [sec, setSec] = useState(0)
+  useEffect(() => {
+    if (!active) {
+      setSec(0)
+      return
+    }
+    const start = Date.now()
+    const iv = setInterval(() => setSec(Math.floor((Date.now() - start) / 1000)), 1000)
+    return () => clearInterval(iv)
+  }, [active])
+  return sec
+}
+
+function formatElapsed(sec: number): string {
+  const m = Math.floor(sec / 60)
+  const s = sec % 60
+  return `${m}:${String(s).padStart(2, '0')}`
+}
+
+/** `srcObject` non è un attributo HTML: va assegnato via ref, non in JSX. */
+function Video({ stream, muted, className }: { stream: MediaStream | null; muted?: boolean; className?: string }) {
+  const ref = useRef<HTMLVideoElement>(null)
+  useEffect(() => {
+    if (ref.current) ref.current.srcObject = stream
+  }, [stream])
+  return <video ref={ref} autoPlay playsInline muted={muted} className={className} />
+}
+
+/**
+ * Riproduzione dell'audio remoto nelle chiamate VOCALI, dove non esiste alcun
+ * <video> a farlo. Senza questo elemento la chiamata si connette e non si sente
+ * nulla — guasto silenzioso e difficile da attribuire.
+ */
+function RemoteAudio({ stream }: { stream: MediaStream | null }) {
+  const ref = useRef<HTMLAudioElement>(null)
+  useEffect(() => {
+    if (ref.current) ref.current.srcObject = stream
+  }, [stream])
+  return <audio ref={ref} autoPlay />
+}
+
+export function CallOverlay() {
+  const status = useCallStore((s) => s.status)
+  const direction = useCallStore((s) => s.direction)
+  const peerPubkey = useCallStore((s) => s.peerPubkey)
+  const callType = useCallStore((s) => s.callType)
+  const localStream = useCallStore((s) => s.localStream)
+  const remoteStream = useCallStore((s) => s.remoteStream)
+  const micMuted = useCallStore((s) => s.micMuted)
+  const cameraOff = useCallStore((s) => s.cameraOff)
+  const relayActive = useCallStore((s) => s.relayActive)
+  const hangup = useCallStore((s) => s.hangup)
+  const toggleMic = useCallStore((s) => s.toggleMic)
+  const toggleCamera = useCallStore((s) => s.toggleCamera)
+  const profile = useProfileStore((s) => (peerPubkey ? s.profiles[peerPubkey] : undefined))
+  const nome = usePeerName(peerPubkey)
+
+  const connected = status === 'connected'
+  const elapsed = useElapsed(connected)
+
+  const visibile =
+    peerPubkey != null &&
+    (status === 'connecting' || status === 'connected' || (status === 'offering' && direction === 'out'))
+  if (!visibile) return null
+
+  const video = callType === 'video'
+  const stato =
+    status === 'offering' ? 'Sta squillando…' : status === 'connecting' ? 'Connessione…' : formatElapsed(elapsed)
+
+  return createPortal(
+    <div className="fixed inset-0 z-[60] bg-gray-900 dark:bg-amoled-bg flex flex-col">
+      {/* Area video / avatar */}
+      <div className="relative flex-1 min-h-0 flex items-center justify-center">
+        {video && remoteStream ? (
+          <Video stream={remoteStream} className="w-full h-full object-cover" />
+        ) : (
+          <div className="flex flex-col items-center gap-4">
+            <Avatar pubkey={peerPubkey} picture={profile?.picture} name={nome} size="lg" />
+            <p className="text-lg font-semibold text-white break-all px-6 text-center">{nome}</p>
+          </div>
+        )}
+
+        {!video && <RemoteAudio stream={remoteStream} />}
+
+        {video && localStream && (
+          <div className="absolute bottom-4 right-4 w-28 aspect-[3/4] rounded-xl overflow-hidden border border-white/20 shadow-lg bg-black">
+            {/* muted sul proprio video: senza, si sente l'eco della propria voce. */}
+            <Video stream={localStream} muted className="w-full h-full object-cover" />
+          </div>
+        )}
+
+        <div className="absolute top-4 left-0 right-0 flex flex-col items-center gap-1.5 pointer-events-none">
+          {video && remoteStream && (
+            <p className="text-sm font-medium text-white/90 break-all px-6 text-center">{nome}</p>
+          )}
+          <p className="text-xs text-white/70 tabular-nums">{stato}</p>
+          {relayActive && (
+            <p className="text-[11px] text-white/60 inline-flex items-center gap-1">
+              <Icon name="shield" className="w-3 h-3" />
+              Instradata via relay — indirizzo IP non rivelato
+            </p>
+          )}
+        </div>
+      </div>
+
+      {/* Controlli */}
+      <div className="shrink-0 flex items-center justify-center gap-4 py-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))]">
+        <button
+          onClick={toggleMic}
+          title={micMuted ? 'Riattiva microfono' : 'Silenzia microfono'}
+          aria-label={micMuted ? 'Riattiva microfono' : 'Silenzia microfono'}
+          className={`w-12 h-12 rounded-full flex items-center justify-center transition-colors ${
+            micMuted ? 'bg-white text-gray-900' : 'bg-white/10 text-white hover:bg-white/20'
+          }`}
+        >
+          <Icon name="mic" className="w-5 h-5" />
+        </button>
+
+        {video && (
+          <button
+            onClick={toggleCamera}
+            title={cameraOff ? 'Riattiva fotocamera' : 'Spegni fotocamera'}
+            aria-label={cameraOff ? 'Riattiva fotocamera' : 'Spegni fotocamera'}
+            className={`w-12 h-12 rounded-full flex items-center justify-center transition-colors ${
+              cameraOff ? 'bg-white text-gray-900' : 'bg-white/10 text-white hover:bg-white/20'
+            }`}
+          >
+            <Icon name="camera" className="w-5 h-5" />
+          </button>
+        )}
+
+        <button
+          onClick={() => void hangup()}
+          title="Termina chiamata"
+          aria-label="Termina chiamata"
+          className="w-14 h-14 rounded-full bg-red-500 text-white flex items-center justify-center hover:bg-red-600 transition-colors"
+        >
+          <Icon name="close" className="w-6 h-6" />
+        </button>
+      </div>
+    </div>,
+    document.body,
+  )
+}

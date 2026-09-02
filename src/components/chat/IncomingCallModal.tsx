@@ -1,0 +1,66 @@
+import { createPortal } from 'react-dom'
+import { Icon } from '../ui/Icon'
+import { Avatar } from '../ui/Avatar'
+import { useCallStore } from '../../store/callStore'
+import { useProfileStore } from '../../store/profileStore'
+import { usePeerName } from './usePeerName'
+
+// Squillo di una chiamata in arrivo.
+//
+// NON usa Modal: quella shell si chiude col tap sul backdrop e con Esc, e qui
+// non esiste una "chiusura neutra" — o si accetta o si rifiuta, e il rifiuto
+// manda un evento al chiamante. Un tap distratto sul fondo non deve poter
+// rivelare che siamo online.
+//
+// Finché questo modale è aperto NON esiste alcuna PeerConnection e non è stato
+// chiesto alcun permesso: al chiamante non è trapelato nulla, né che siamo
+// online né dove siamo. Comincia tutto con "Rispondi".
+
+export function IncomingCallModal() {
+  const status = useCallStore((s) => s.status)
+  const direction = useCallStore((s) => s.direction)
+  const peerPubkey = useCallStore((s) => s.peerPubkey)
+  const callType = useCallStore((s) => s.callType)
+  const accept = useCallStore((s) => s.accept)
+  const reject = useCallStore((s) => s.reject)
+  const profile = useProfileStore((s) => (peerPubkey ? s.profiles[peerPubkey] : undefined))
+  const nome = usePeerName(peerPubkey)
+
+  if (status !== 'incoming' || direction !== 'in' || !peerPubkey) return null
+
+  return createPortal(
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 dark:bg-black/80 p-4">
+      <div className="w-full max-w-xs rounded-3xl bg-white dark:bg-amoled-surface border border-gray-200 dark:border-amoled-border shadow-2xl p-6 flex flex-col items-center gap-4">
+        <Avatar pubkey={peerPubkey} picture={profile?.picture} name={nome} size="lg" />
+
+        <div className="text-center">
+          <p className="text-base font-semibold text-gray-900 dark:text-gray-100 break-all">{nome}</p>
+          <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 inline-flex items-center gap-1.5">
+            <Icon name={callType === 'video' ? 'video' : 'mic'} className="w-3.5 h-3.5" />
+            {callType === 'video' ? 'Videochiamata in arrivo' : 'Chiamata in arrivo'}
+          </p>
+        </div>
+
+        <p className="text-[11px] text-center text-gray-400 dark:text-gray-600 leading-relaxed">
+          Rispondendo, il tuo indirizzo di rete diventa visibile al contatto.
+        </p>
+
+        <div className="flex gap-3 w-full">
+          <button
+            onClick={() => void reject()}
+            className="flex-1 py-2.5 rounded-2xl bg-red-500/10 text-red-600 dark:text-red-400 font-medium text-sm hover:bg-red-500/20 transition-colors"
+          >
+            Rifiuta
+          </button>
+          <button
+            onClick={() => void accept()}
+            className="flex-1 py-2.5 rounded-2xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg font-medium text-sm hover:brightness-110 transition"
+          >
+            Rispondi
+          </button>
+        </div>
+      </div>
+    </div>,
+    document.body,
+  )
+}

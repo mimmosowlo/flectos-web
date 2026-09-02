@@ -6,6 +6,7 @@ import { RelayManager } from './RelayManager'
 import { StorageSection } from './StorageSection'
 import { InboxSection } from './InboxSection'
 import { BackupSection } from './BackupSection'
+import { CallsSection } from './CallsSection'
 import { PushToggle } from './PushToggle'
 import { useNotificationStore } from '../../store/notificationStore'
 import { useSettingsStore, DEFAULT_UPLOAD_SERVER, DEFAULT_BLOSSOM_SERVER } from '../../store/settingsStore'
@@ -406,6 +407,11 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
           )}
 
           {/* Sezione Utenti bloccati */}
+          {/* Sezione Chiamate (NIP-AC): interruttore, sempre-relay, TURN proprio.
+              Sta in Privacy e non in Rete perché le sue opzioni sono scelte di
+              esposizione (indirizzo IP, raggiungibilità), non di connettività. */}
+          {settingsTab === 'privacy' && <CallsSection />}
+
           {settingsTab === 'privacy' && <BlockedUsersSection />}
 
           {/* Sezione Media */}

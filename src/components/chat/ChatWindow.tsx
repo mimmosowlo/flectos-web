@@ -14,6 +14,11 @@ import { useDeletedMessagesStore } from '../../store/deletedMessagesStore'
 import { useHiddenMessagesStore } from '../../store/hiddenMessagesStore'
 import { nip19 } from 'nostr-tools'
 import { MessageBubble } from './MessageBubble'
+import { CallButtons } from './CallButtons'
+import { CallHistoryBubble } from './CallHistoryBubble'
+import { useCallStore } from '../../store/callStore'
+import { getCallsByConversation } from '../../lib/db/database'
+import type { CallRecord } from '../../lib/calls/callHistory'
 import { MessageInput } from './MessageInput'
 import type { FileMeta } from '../../lib/nostr/nip17'
 import { getMessagesByConversation, saveMessage, deleteMessageById, getCurrentGroupKey, getMembersForGroup } from '../../lib/db/database'
@@ -702,6 +707,19 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
     return () => clearInterval(iv)
   }, [convMessages]) // eslint-disable-line
 
+  // Storico chiamate della conversazione. Si ricarica quando una chiamata si
+  // chiude: `endedNotice` cambia esattamente in quel momento ed è l'unico
+  // segnale che serve — le righe non arrivano dai relay, le scriviamo noi.
+  const [calls, setCalls] = useState<CallRecord[]>([])
+  const callEndedNotice = useCallStore((s) => s.endedNotice)
+  useEffect(() => {
+    let annullato = false
+    getCallsByConversation(contactPubkey)
+      .then((rows) => { if (!annullato) setCalls(rows) })
+      .catch(() => { if (!annullato) setCalls([]) })
+    return () => { annullato = true }
+  }, [contactPubkey, callEndedNotice])
+
   useEffect(() => {
     if (!showTimerMenu) return
     const handler = (e: MouseEvent) => {
@@ -715,6 +733,21 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
   let lastDateKey: string | null = null
   let prevMsg: (typeof convMessages)[number] | null = null // per il raggruppamento visivo
   const nowSec = Math.floor(Date.now() / 1000)
+
+  // Chiamate in linea: `calls` è già ordinato per startedAt, quindi basta un
+  // cursore che avanza insieme ai messaggi invece di ricostruire e riordinare
+  // un'unica lista mista a ogni render.
+  let callCursor = 0
+  function pushCallsUpTo(ts: number): boolean {
+    let pushed = false
+    while (callCursor < calls.length && calls[callCursor].startedAt <= ts) {
+      messageNodes.push(<CallHistoryBubble key={`call-${calls[callCursor].callId}`} call={calls[callCursor]} />)
+      callCursor++
+      pushed = true
+    }
+    return pushed
+  }
+
   for (let i = 0; i < convMessages.length; i++) {
     const msg = convMessages[i]
     let brokeGroup = false
@@ -743,6 +776,10 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
         </div>
       )
     }
+    // Una riga di chiamata inserita fra due messaggi spezza il raggruppamento
+    // visivo: senza, la bolla successiva resterebbe attaccata alla precedente
+    // con una chiamata in mezzo.
+    if (pushCallsUpTo(msg.createdAt)) brokeGroup = true
     // Raggruppa messaggi consecutivi dello stesso mittente entro 5' (spaziatura
     // ridotta + angolo top squadrato nella bolla). L'orario resta su OGNI messaggio.
     const grouped = !brokeGroup && prevMsg != null && prevMsg.isOwn === msg.isOwn && (msg.createdAt - prevMsg.createdAt) < 300
@@ -780,6 +817,9 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
     )
     prevMsg = msg
   }
+  // Chiamate più recenti dell'ultimo messaggio (o conversazione fatta di sole
+  // chiamate): senza questa riga sparirebbero dalla cronologia.
+  pushCallsUpTo(Infinity)
 
   return (
     <div className="flex flex-col h-full min-h-0">
@@ -865,6 +905,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
             <p className="text-xs text-gray-400 dark:text-gray-600 truncate font-mono">{npub.slice(0, 20)}…</p>
           )}
         </div>
+        <CallButtons peerPubkey={contactPubkey} />
         <button
           onClick={() => {
             if (!publicKey) return
@@ -939,7 +980,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
               <div className="w-8 h-8 border-2 border-purple-300 dark:border-purple-800 border-t-purple-600 dark:border-t-purple-400 rounded-full animate-spin" />
               <p className="text-sm">Caricamento messaggi…</p>
             </div>
-          ) : convMessages.length === 0 ? (
+          ) : convMessages.length === 0 && calls.length === 0 ? (
             <div className="flex flex-col items-center justify-center h-full gap-3 text-gray-500 dark:text-gray-400 px-8">
               <div className="w-14 h-14 rounded-2xl bg-[#f3eeff] dark:bg-purple-500/10 text-primary dark:text-purple-300 flex items-center justify-center">
                 <Icon name="chat" className="w-7 h-7" />
