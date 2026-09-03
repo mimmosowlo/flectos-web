@@ -22,7 +22,9 @@ export function CallButtons({ peerPubkey, blocked = false }: { peerPubkey: strin
     ? 'Una chiamata è già in corso'
     : undefined
 
-  const cls = `shrink-0 w-8 h-8 rounded-lg flex items-center justify-center transition-colors ${
+  // 44px: il minimo per un bersaglio di tocco su iOS e Android. Gli 8x8 di
+  // Tailwind (32px) erano sotto, e questi due pulsanti stanno accanto ad altri.
+  const cls = `shrink-0 w-11 h-11 rounded-lg flex items-center justify-center transition-colors ${
     disabled
       ? 'text-gray-300 dark:text-gray-700 cursor-not-allowed'
       : 'text-gray-400 dark:text-gray-500 hover:bg-gray-100 dark:hover:bg-amoled-elevated hover:text-primary dark:hover:text-purple-300'

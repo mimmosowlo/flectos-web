@@ -857,17 +857,11 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
               className="text-base font-semibold bg-transparent border-b border-purple-400 outline-none text-gray-900 dark:text-gray-100 w-full"
             />
           ) : (
-            <div className="flex items-center gap-1.5 group">
-              <p className="text-sm font-semibold text-gray-900 dark:text-gray-100 truncate">{effectiveName}</p>
-              <button
-                onClick={startEditNickname}
-                title="Imposta nickname"
-                aria-label="Imposta nickname"
-                className="shrink-0 opacity-0 group-hover:opacity-50 hover:!opacity-100 text-gray-400 transition-opacity leading-none"
-              >
-                <Icon name="edit" className="w-3.5 h-3.5" />
-              </button>
-            </div>
+            /* La matita accanto al nome era `opacity-0 group-hover`: su un
+               telefono l'hover non esiste, quindi era un comando invisibile e
+               di fatto irraggiungibile. Ora "Imposta soprannome" sta nel menu,
+               dove si tocca. */
+            <p className="text-sm font-semibold text-gray-900 dark:text-gray-100 truncate">{effectiveName}</p>
           )}
           {profile?.nip05 ? (
             <p className="text-xs truncate flex items-center gap-1">
@@ -905,49 +899,71 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
             <p className="text-xs text-gray-400 dark:text-gray-600 truncate font-mono">{npub.slice(0, 20)}…</p>
           )}
         </div>
+        {/* Nell'header restano le azioni FREQUENTI: chiamare e videochiamare.
+            Rubrica, soprannome e messaggi effimeri sono occasionali e stanno nel
+            menu. Prima erano sei bersagli in fila accanto ad avatar e nome — su
+            un telefono, troppi per centrarne uno al primo tentativo. */}
         <CallButtons peerPubkey={contactPubkey} />
-        <button
-          onClick={() => {
-            if (!publicKey) return
-            if (isContact) removeContact(publicKey, contactPubkey)
-            else addContact(publicKey, contactPubkey)
-            pushContactList(publicKey, loginMethod ?? 'generated')
-          }}
-          title={isContact ? 'Rimuovi dalla rubrica' : 'Salva in rubrica'}
-          aria-label={isContact ? 'Rimuovi dalla rubrica' : 'Salva in rubrica'}
-          className={`shrink-0 w-8 h-8 rounded-lg flex items-center justify-center hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors ${
-            isContact ? 'text-amber-400' : 'text-gray-400 dark:text-gray-500'
-          }`}
-        >
-          <Icon name="star" className={`w-5 h-5 ${isContact ? 'fill-current' : ''}`} />
-        </button>
         <div ref={timerMenuRef} className="relative shrink-0">
           <button
             onClick={() => setShowTimerMenu(v => !v)}
-            title="Messaggi effimeri"
-            aria-label="Imposta messaggi effimeri"
-            className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors ${
+            title="Altre azioni"
+            aria-label="Altre azioni"
+            aria-expanded={showTimerMenu}
+            aria-haspopup="menu"
+            className={`w-11 h-11 rounded-lg flex items-center justify-center transition-colors ${
               ephemeralSeconds > 0
                 ? 'text-primary bg-primary/10'
                 : 'text-gray-400 dark:text-gray-500 hover:bg-gray-100 dark:hover:bg-amoled-elevated'
             }`}
           >
-            <Icon name="timer" className="w-[18px] h-[18px]" />
+            <Icon name="dots" className="w-5 h-5" />
           </button>
           {showTimerMenu && (
             <div
-              className="absolute right-0 mt-1 z-50 bg-white dark:bg-amoled-elevated border border-gray-200 dark:border-amoled-border rounded-xl shadow-xl py-1 min-w-[180px]"
+              role="menu"
+              className="absolute right-0 mt-1 z-50 bg-white dark:bg-amoled-elevated border border-gray-200 dark:border-amoled-border rounded-xl shadow-xl py-1 min-w-[220px]"
             >
-              <p className="px-3 py-1.5 text-xs text-gray-400 dark:text-gray-600">Messaggi effimeri</p>
+              <button
+                role="menuitem"
+                onClick={() => {
+                  setShowTimerMenu(false)
+                  if (!publicKey) return
+                  if (isContact) removeContact(publicKey, contactPubkey)
+                  else addContact(publicKey, contactPubkey)
+                  pushContactList(publicKey, loginMethod ?? 'generated')
+                }}
+                className="w-full flex items-center gap-2.5 text-left px-3 min-h-[44px] text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-amoled-muted transition-colors"
+              >
+                <Icon name="star" className={`w-4 h-4 shrink-0 ${isContact ? 'text-amber-400 fill-current' : 'text-gray-400'}`} />
+                {isContact ? 'Rimuovi dalla rubrica' : 'Salva in rubrica'}
+              </button>
+
+              <button
+                role="menuitem"
+                onClick={() => { setShowTimerMenu(false); startEditNickname() }}
+                className="w-full flex items-center gap-2.5 text-left px-3 min-h-[44px] text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-amoled-muted transition-colors"
+              >
+                <Icon name="edit" className="w-4 h-4 shrink-0 text-gray-400" />
+                Imposta soprannome
+              </button>
+
+              <p className="px-3 pt-2 pb-1 text-xs text-gray-400 dark:text-gray-600 border-t border-gray-100 dark:border-amoled-border mt-1">
+                Messaggi effimeri
+              </p>
               {EPHEMERAL_OPTIONS.map(opt => (
                 <button
                   key={opt.seconds}
+                  role="menuitem"
                   onClick={() => { handleSetEphemeralTimer(opt.seconds); setShowTimerMenu(false) }}
-                  className={`w-full flex items-center gap-1.5 text-left px-3 py-2 text-sm transition-colors hover:bg-gray-50 dark:hover:bg-amoled-muted ${
+                  className={`w-full flex items-center gap-2.5 text-left px-3 min-h-[44px] text-sm transition-colors hover:bg-gray-50 dark:hover:bg-amoled-muted ${
                     ephemeralSeconds === opt.seconds ? 'text-primary font-medium' : 'text-gray-700 dark:text-gray-200'
                   }`}
                 >
-                  {ephemeralSeconds === opt.seconds && <Icon name="check" className="w-3.5 h-3.5 shrink-0" />}
+                  <Icon
+                    name="check"
+                    className={`w-4 h-4 shrink-0 ${ephemeralSeconds === opt.seconds ? '' : 'opacity-0'}`}
+                  />
                   {opt.label}
                 </button>
               ))}
