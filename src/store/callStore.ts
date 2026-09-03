@@ -26,8 +26,37 @@ import {
   type CallDirection,
   type CallEndInfo,
 } from '../lib/calls/callSession'
-import { buildCallRecord } from '../lib/calls/callHistory'
+import { buildCallRecord, outcomeFor } from '../lib/calls/callHistory'
 import { saveCallRecord } from '../lib/db/database'
+import { startRing, stopRing } from '../lib/calls/ringtone'
+import {
+  showIncomingCallNotification,
+  closeCallNotification,
+  showMissedCallNotification,
+} from '../lib/notifications/notificationManager'
+import { useNicknameStore } from './nicknameStore'
+import { useProfileStore } from './profileStore'
+import { resolveDisplayName } from '../lib/displayName'
+
+/**
+ * Nome del peer per suoneria e notifiche. Solo cache in memoria, nessun fetch:
+ * andare a chiedere il profilo a un relay mentre squilla ritarderebbe lo squillo
+ * e aprirebbe una connessione verso relay scelti da chi chiama. Senza cache
+ * resta l'npub abbreviata, che è corretta e non spoofabile.
+ */
+function peerName(pubkey: string): string {
+  return resolveDisplayName(
+    useNicknameStore.getState().nicknames[pubkey],
+    useProfileStore.getState().profiles[pubkey],
+    pubkey,
+  )
+}
+
+/** Suoneria e notifica finiscono sempre insieme: un solo posto da chiamare. */
+function silenzia(): void {
+  stopRing()
+  closeCallNotification()
+}
 
 /** Quanto resta visibile l'esito ("Chiamata terminata", "Rifiutata") prima di sparire. */
 export const ENDED_NOTICE_MS = 4000
@@ -123,11 +152,24 @@ export const useCallStore = create<CallStore>((set, get) => {
 
   function sessionEvents(peerPubkey: string, direction: CallDirection, callType: CallType) {
     return {
-      onStateChange: (status: CallState) => set({ status }),
+      onStateChange: (status: CallState) => {
+        // Squilla solo mentre si squilla. 'connecting' arriva appena l'utente
+        // accetta (o appena l'altro risponde): da lì in poi il silenzio è la
+        // conferma che qualcosa è successo.
+        if (status !== 'incoming' && status !== 'offering') silenzia()
+        set({ status })
+      },
       onLocalStream: (localStream: MediaStream) => set({ localStream }),
       onRemoteStream: (remoteStream: MediaStream) => set({ remoteStream }),
       onError: (error: string) => set({ error }),
       onEnded: (info: CallEndInfo) => {
+        silenzia()
+        // Chiamata persa: è l'unico esito su cui l'utente potrebbe voler agire,
+        // e senza notifica non ne saprebbe mai nulla (nessuna traccia visibile
+        // se la tab era in secondo piano).
+        if (direction === 'in' && outcomeFor(direction, info.reason, info.answered) === 'missed') {
+          showMissedCallNotification(peerName(peerPubkey), peerPubkey)
+        }
         set({ ...IDLE, relayActive: false, endedNotice: { peerPubkey, reason: info.reason, durationSec: info.durationSec } })
 
         if (endedNoticeTimer) clearTimeout(endedNoticeTimer)
@@ -177,9 +219,11 @@ export const useCallStore = create<CallStore>((set, get) => {
           callType,
         )
         set({ session, peerPubkey, direction: 'out', callType, status: session.getState() })
+        startRing('outgoing')
       } catch (e) {
         // Il caso di gran lunga più frequente è il permesso microfono/fotocamera
         // negato: va detto, non ingoiato.
+        silenzia()
         set({ ...IDLE, error: `Impossibile avviare la chiamata: ${String(e)}` })
       }
     },
@@ -257,6 +301,7 @@ export const useCallStore = create<CallStore>((set, get) => {
     },
 
     teardown: () => {
+      silenzia()
       get().session?.end('hangup-local')
       if (endedNoticeTimer) clearTimeout(endedNoticeTimer)
       endedNoticeTimer = null
@@ -287,6 +332,8 @@ export const useCallStore = create<CallStore>((set, get) => {
         callType,
         status: session.getState(),
       })
+      startRing('incoming')
+      showIncomingCallNotification(peerName(signal.senderPubkey), callType === 'video')
       return
     }
 

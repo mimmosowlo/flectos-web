@@ -18,6 +18,7 @@ import { useNotificationStore } from '../../store/notificationStore'
 import { NostrClient } from '../../lib/nostr/client'
 import { unwrapGiftWrapAny, createGiftWrapsAny } from '../../lib/nostr/nip17'
 import { useCallStore } from '../../store/callStore'
+import { primeRingtone } from '../../lib/calls/ringtone'
 import { IncomingCallModal } from './IncomingCallModal'
 import { CallOverlay } from './CallOverlay'
 import { subscribeInbox, reconcileInboxMembership, inboxRelayUrl } from '../../lib/nostr/inbox'
@@ -1154,6 +1155,13 @@ export function ChatLayout() {
       loginMethod: loginMethod ?? 'generated',
       publishSignal: (wrap, peer) => client.publishCallSignal(wrap, peer),
     })
+    // Sblocca l'audio al primo gesto dell'utente, qualunque esso sia. Le policy
+    // autoplay tengono l'AudioContext sospeso finché non c'è stata
+    // un'interazione: una chiamata che arriva DOPO non ha un gesto a cui
+    // appoggiarsi, e senza questo squillerebbe muta.
+    const sbloccaAudio = () => primeRingtone()
+    window.addEventListener('pointerdown', sbloccaAudio, { once: true })
+    window.addEventListener('keydown', sbloccaAudio, { once: true })
     client
       .subscribeToCallSignaling(publicKey, (event) => {
         void useCallStore.getState().handleWrap(event)
@@ -1290,6 +1298,8 @@ export function ChatLayout() {
       subRef.current?.close()
       groupSubRef.current?.close()
       callSubRef.current?.close()
+      window.removeEventListener('pointerdown', sbloccaAudio)
+      window.removeEventListener('keydown', sbloccaAudio)
       // Chiude anche una chiamata in corso: il client sta per essere distrutto,
       // lasciarla aperta significherebbe una sessione WebRTC viva senza più
       // alcun canale di signaling per chiuderla.

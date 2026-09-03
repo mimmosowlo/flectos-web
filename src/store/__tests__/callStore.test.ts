@@ -15,6 +15,26 @@ import { FakePeerConnection, fakeStream, SDP_OFFER } from '../../lib/calls/__tes
 // vuota e `mock.calls[0][0]` non compila.
 const saveCallRecord = vi.hoisted(() => vi.fn(async (_record: Record<string, unknown>) => undefined))
 
+// Suoneria e notifiche: interessa QUANDO vengono chiamate, non il suono.
+const suoneria = vi.hoisted(() => ({ start: vi.fn((_k: string) => {}), stop: vi.fn() }))
+const notifiche = vi.hoisted(() => ({
+  incoming: vi.fn((_n: string, _v: boolean) => {}),
+  close: vi.fn(),
+  missed: vi.fn((_n: string, _c: string) => {}),
+}))
+
+vi.mock('../../lib/calls/ringtone', () => ({
+  startRing: suoneria.start,
+  stopRing: suoneria.stop,
+  primeRingtone: vi.fn(),
+}))
+
+vi.mock('../../lib/notifications/notificationManager', () => ({
+  showIncomingCallNotification: notifiche.incoming,
+  closeCallNotification: notifiche.close,
+  showMissedCallNotification: notifiche.missed,
+}))
+
 vi.mock('../../lib/db/database', () => ({ saveCallRecord }))
 
 vi.mock('../../lib/calls/iceServers', () => ({
@@ -110,6 +130,11 @@ beforeEach(() => {
   vi.stubGlobal('navigator', { mediaDevices: { getUserMedia: async () => fakeStream(false) } })
   published = []
   saveCallRecord.mockClear()
+  suoneria.start.mockClear()
+  suoneria.stop.mockClear()
+  notifiche.incoming.mockClear()
+  notifiche.close.mockClear()
+  notifiche.missed.mockClear()
   resetGlobalCandidateBuffer()
   useCallStore.getState().teardown()
   useSettingsStore.setState({ callsEnabled: true, callsForceRelay: false })
@@ -195,6 +220,67 @@ describe('chiamata entrante', () => {
 
     expect(saveCallRecord.mock.calls[0][0]).toMatchObject({ outcome: 'missed', direction: 'in' })
     expect(useCallStore.getState().endedNotice?.peerPubkey).toBe(PEER)
+  })
+})
+
+describe('suoneria e notifiche', () => {
+  it('una chiamata in arrivo squilla e mostra la notifica di sistema', async () => {
+    configure(SELF_BASSA)
+    await useCallStore.getState().handleWrap(offerFrom(SELF_BASSA) as unknown as Event)
+
+    expect(suoneria.start).toHaveBeenCalledWith('incoming')
+    // La notifica non è un di più: con la tab in secondo piano il modale si apre
+    // in una scheda che l'utente non sta guardando.
+    expect(notifiche.incoming).toHaveBeenCalledTimes(1)
+    expect(notifiche.incoming.mock.calls[0][1]).toBe(false) // chiamata vocale
+  })
+
+  it('una chiamata in uscita ha la sua suoneria di ritorno', async () => {
+    configure(SELF_BASSA)
+    await useCallStore.getState().startCall(PEER, 'voice')
+    expect(suoneria.start).toHaveBeenCalledWith('outgoing')
+    // Nessuna notifica di sistema per chi chiama: sta guardando lo schermo.
+    expect(notifiche.incoming).not.toHaveBeenCalled()
+  })
+
+  it('rispondere ferma la suoneria e chiude la notifica', async () => {
+    configure(SELF_BASSA)
+    await useCallStore.getState().handleWrap(offerFrom(SELF_BASSA) as unknown as Event)
+    await useCallStore.getState().accept()
+
+    expect(suoneria.stop).toHaveBeenCalled()
+    expect(notifiche.close).toHaveBeenCalled()
+  })
+
+  it('rifiutare ferma la suoneria', async () => {
+    configure(SELF_BASSA)
+    await useCallStore.getState().handleWrap(offerFrom(SELF_BASSA) as unknown as Event)
+    suoneria.stop.mockClear()
+    await useCallStore.getState().reject()
+    expect(suoneria.stop).toHaveBeenCalled()
+  })
+
+  it('una persa notifica; una rifiutata da noi no', async () => {
+    configure(SELF_BASSA)
+    // Il chiamante riaggancia mentre squilla → persa.
+    await useCallStore.getState().handleWrap(offerFrom(SELF_BASSA) as unknown as Event)
+    await useCallStore
+      .getState()
+      .handleWrap(wrapWith(buildHangup({ callId: CALL_ID, recipientPubkey: SELF_BASSA })) as unknown as Event)
+    expect(notifiche.missed).toHaveBeenCalledTimes(1)
+
+    notifiche.missed.mockClear()
+    // Rifiutata da noi: l'abbiamo vista, non serve avvisarci.
+    await useCallStore.getState().handleWrap(offerFrom(SELF_BASSA, ALTRO_CALL_ID) as unknown as Event)
+    await useCallStore.getState().reject()
+    expect(notifiche.missed).not.toHaveBeenCalled()
+  })
+
+  it('teardown zittisce tutto: nessuna notifica appesa dopo il logout', () => {
+    configure(SELF_BASSA)
+    useCallStore.getState().teardown()
+    expect(suoneria.stop).toHaveBeenCalled()
+    expect(notifiche.close).toHaveBeenCalled()
   })
 })
 
