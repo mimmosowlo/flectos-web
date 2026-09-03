@@ -37,13 +37,21 @@ vi.mock('../../lib/notifications/notificationManager', () => ({
 
 vi.mock('../../lib/db/database', () => ({ saveCallRecord }))
 
+// `conRelay` decide se il mock offre un TURN: serve a distinguere "l'utente ha
+// chiesto il relay" da "il relay esiste davvero", che è la distinzione su cui
+// l'indicatore di privacy in chiamata non deve sbagliare.
+const ice = vi.hoisted(() => ({ conRelay: false }))
+
 vi.mock('../../lib/calls/iceServers', () => ({
   resolveIceServers: async () => ({
-    iceServers: [{ urls: ['stun:esempio:3478'] }],
-    hasRelay: false,
-    source: 'stun-only',
+    iceServers: ice.conRelay
+      ? [{ urls: ['stun:esempio:3478'] }, { urls: ['turn:esempio:3478'], username: 'u', credential: 'c' }]
+      : [{ urls: ['stun:esempio:3478'] }],
+    hasRelay: ice.conRelay,
+    source: ice.conRelay ? 'flectos' : 'stun-only',
     expiresAt: Date.now() + 60_000,
   }),
+  withoutRelay: (c: { iceServers: unknown[] }) => ({ ...c, iceServers: c.iceServers.slice(0, 1), hasRelay: false }),
 }))
 
 // I wrap non si cifrano davvero: il round trip crittografico è coperto da
@@ -149,6 +157,7 @@ beforeEach(() => {
   })
   useBlockStore.setState({ blocked: {} })
   useContactsStore.setState({ contacts: {} })
+  ice.conRelay = false
 })
 
 afterEach(() => {
@@ -266,6 +275,7 @@ describe('chi può chiamarti', () => {
 describe('relay automatico verso chi non è in rubrica', () => {
   it('chiamando uno sconosciuto il relay si attiva da solo', async () => {
     configure(SELF_BASSA)
+    ice.conRelay = true
     useSettingsStore.setState({ callsRelayStrangers: true, callsForceRelay: false })
     await useCallStore.getState().startCall(PEER, 'voice')
     expect(useCallStore.getState().relayActive).toBe(true)
@@ -281,6 +291,7 @@ describe('relay automatico verso chi non è in rubrica', () => {
 
   it('"sempre relay" vince comunque, anche coi contatti salvati', async () => {
     configure(SELF_BASSA)
+    ice.conRelay = true
     useSettingsStore.setState({ callsRelayStrangers: false, callsForceRelay: true })
     useContactsStore.setState({ contacts: { [SELF_BASSA]: [PEER] } })
     await useCallStore.getState().startCall(PEER, 'voice')
@@ -291,6 +302,29 @@ describe('relay automatico verso chi non è in rubrica', () => {
     configure(SELF_BASSA)
     useSettingsStore.setState({ callsRelayStrangers: false, callsForceRelay: false })
     await useCallStore.getState().startCall(PEER, 'voice')
+    expect(useCallStore.getState().relayActive).toBe(false)
+  })
+
+  it('SENZA relay disponibile la chiamata a uno sconosciuto parte lo stesso, in diretta', async () => {
+    // Il caso di chi non ha il piano TURN: l'opzione "nascondi il mio indirizzo"
+    // non deve mai poter IMPEDIRE una chiamata, solo instradarla meglio quando
+    // può. Qui il mock di resolveIceServers non ha relay.
+    configure(SELF_BASSA)
+    useSettingsStore.setState({ callsRelayStrangers: true, callsForceRelay: false })
+    await useCallStore.getState().startCall(PEER, 'voice')
+
+    expect(useCallStore.getState().session).not.toBeNull()
+    expect(useCallStore.getState().status).toBe('offering')
+    expect(kindsPublished()).toContain(KIND_CALL_OFFER)
+    // E soprattutto NON dichiara una protezione che non c'è.
+    expect(useCallStore.getState().relayActive).toBe(false)
+  })
+
+  it('"sempre relay" senza TURN non promette il relay: l\'indicatore resta spento', async () => {
+    configure(SELF_BASSA)
+    useSettingsStore.setState({ callsForceRelay: true })
+    await useCallStore.getState().startCall(PEER, 'voice')
+    expect(useCallStore.getState().session).not.toBeNull()
     expect(useCallStore.getState().relayActive).toBe(false)
   })
 })

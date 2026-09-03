@@ -79,6 +79,14 @@ interface SettingsState {
   // "sempre relay". Difende dall'errore che non si può correggere: l'indirizzo
   // IP, una volta uscito, è uscito, e ricordarsi di accendere il toggle PRIMA di
   // chiamare uno sconosciuto non è un'aspettativa ragionevole.
+  //
+  // Spegnibile: chi preferisce la connessione diretta anche con gli sconosciuti
+  // deve poterla scegliere. E se un relay non è disponibile (nessun piano, o
+  // nessun TURN proprio) la chiamata parte comunque in diretta — questa opzione
+  // non ha mai il potere di impedire una chiamata, solo di instradarla meglio.
+  //
+  // Implicata da callsForceRelay: "sempre" comprende gli sconosciuti, e lasciare
+  // i due interruttori in stati incoerenti sarebbe solo un modo per confondere.
   callsRelayStrangers: boolean
   // Instrada SEMPRE il media attraverso il TURN (iceTransportPolicy: 'relay')
   // invece di tentare la connessione diretta. Non è un'opzione di comodo: è
@@ -174,7 +182,11 @@ export const useSettingsStore = create<SettingsState>()(
       setVideoCallsEnabled: (videoCallsEnabled) => set({ videoCallsEnabled }),
       setCallsAllowFrom: (callsAllowFrom) => set({ callsAllowFrom }),
       setCallsRelayStrangers: (callsRelayStrangers) => set({ callsRelayStrangers }),
-      setCallsForceRelay: (callsForceRelay) => set({ callsForceRelay }),
+      // "Sempre relay" comprende per definizione gli sconosciuti: accendendolo si
+      // accende anche l'altro, così i due interruttori non possono raccontare
+      // cose diverse. Spegnendolo, la scelta sugli sconosciuti resta com'era.
+      setCallsForceRelay: (callsForceRelay) =>
+        set(callsForceRelay ? { callsForceRelay, callsRelayStrangers: true } : { callsForceRelay }),
       // Stessa difesa degli altri endpoint configurabili: accetta solo lo scheme
       // atteso. Un `turn:` scritto male (o un http://) sarebbe comunque ignorato
       // dal browser, ma qui lo si scarta prima, così l'utente vede che il valore

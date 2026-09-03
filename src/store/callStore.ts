@@ -174,6 +174,10 @@ export const useCallStore = create<CallStore>((set, get) => {
         set({ status })
       },
       onLocalStream: (localStream: MediaStream) => set({ localStream }),
+      // La decisione vera arriva dalla sessione, che sa anche se un TURN esiste.
+      // Dedurla dalle impostazioni direbbe "indirizzo non rivelato" a un utente
+      // senza relay disponibile — una promessa di privacy falsa.
+      onRelayDecided: (relayActive: boolean) => set({ relayActive }),
       onRemoteStream: (remoteStream: MediaStream) => set({ remoteStream }),
       onError: (error: string) => set({ error }),
       onEnded: (info: CallEndInfo) => {
@@ -226,9 +230,8 @@ export const useCallStore = create<CallStore>((set, get) => {
         requestedType === 'video' && useSettingsStore.getState().videoCallsEnabled ? 'video' : 'voice'
       startedAt = Math.floor(Date.now() / 1000)
       try {
-        const deps = sessionDeps(peerPubkey)
         const session = await CallSession.startOutgoing(
-          deps,
+          sessionDeps(peerPubkey),
           sessionEvents(peerPubkey, 'out', callType),
           peerPubkey,
           callType,
@@ -239,7 +242,6 @@ export const useCallStore = create<CallStore>((set, get) => {
           direction: 'out',
           callType,
           status: session.getState(),
-          relayActive: deps.forceRelay(),
         })
         startRing('outgoing')
       } catch (e) {
@@ -251,13 +253,9 @@ export const useCallStore = create<CallStore>((set, get) => {
     },
 
     accept: async () => {
-      const { session, peerPubkey } = get()
-      if (!session || !peerPubkey || !config) return
-      // Rispecchia la decisione vera (toggle globale OPPURE sconosciuto), non il
-      // solo toggle: altrimenti l'indicatore in chiamata mentirebbe proprio nel
-      // caso in cui il relay è stato attivato in automatico.
-      set({ relayActive: sessionDeps(peerPubkey).forceRelay() })
-      await session.accept()
+      // relayActive lo imposta la sessione via onRelayDecided, appena sa se un
+      // TURN esiste davvero: qui non c'è niente da indovinare.
+      await get().session?.accept()
     },
 
     reject: async () => {

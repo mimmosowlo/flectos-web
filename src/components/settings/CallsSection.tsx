@@ -131,7 +131,7 @@ export function CallsSection() {
           </p>
         </div>
 
-        <label className={`flex items-start justify-between gap-3 ${callsEnabled ? 'cursor-pointer' : 'opacity-50'}`}>
+        <label className={`flex items-start justify-between gap-3 ${callsEnabled && !callsForceRelay ? 'cursor-pointer' : 'opacity-50'}`}>
           <span className="min-w-0">
             <span className="block text-sm text-gray-700 dark:text-gray-300">
               Nascondi il mio indirizzo a chi non è in rubrica
@@ -139,13 +139,24 @@ export function CallsSection() {
             <span className="block text-xs text-gray-500 dark:text-gray-400 mt-0.5">
               Le chiamate verso chi non hai salvato passano dal relay, senza che tu debba
               ricordartene ogni volta. Con i contatti salvati resta la connessione diretta, più
-              veloce.
+              veloce. Spegnendolo, tutte le chiamate sono dirette.
             </span>
+            {callsForceRelay && (
+              <span className="block text-xs text-gray-400 dark:text-gray-600 mt-1">
+                Incluso in "instrada sempre via relay", che è attivo.
+              </span>
+            )}
+            {!callsForceRelay && callsRelayStrangers && hasRelay === false && (
+              <span className="block text-xs text-amber-600 dark:text-amber-400 mt-1">
+                Senza un relay disponibile questa opzione non ha effetto: le chiamate agli
+                sconosciuti partono comunque, ma in diretta.
+              </span>
+            )}
           </span>
           <input
             type="checkbox"
-            checked={callsRelayStrangers}
-            disabled={!callsEnabled}
+            checked={callsRelayStrangers || callsForceRelay}
+            disabled={!callsEnabled || callsForceRelay}
             onChange={(e) => setCallsRelayStrangers(e.target.checked)}
             className="mt-0.5 shrink-0 w-4 h-4 accent-primary"
           />

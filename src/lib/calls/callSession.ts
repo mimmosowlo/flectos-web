@@ -77,6 +77,14 @@ export interface CallSessionEvents {
   onLocalStream?: (stream: MediaStream) => void
   onRemoteStream?: (stream: MediaStream) => void
   onEnded?: (info: CallEndInfo) => void
+  /**
+   * Comunica se il media passerà DAVVERO dal relay. Non coincide con la
+   * preferenza dell'utente: "instrada via relay" senza un TURN disponibile non
+   * ha effetto, e la chiamata parte diretta. Chi mostra l'indicatore in UI deve
+   * usare questo valore, non l'impostazione — altrimenti prometterebbe una
+   * protezione che non c'è.
+   */
+  onRelayDecided?: (relayed: boolean) => void
   /** Guasti locali (permessi negati, TURN irraggiungibile, SDP rifiutato). */
   onError?: (message: string) => void
 }
@@ -438,6 +446,8 @@ export class CallSession {
     // NAT simmetrico dall'altra parte (le permission TURN sono per indirizzo IP,
     // la porta è ignorata — RFC 5766), e se comunque ICE fallisce interviene
     // addRelayAndRestart.
+    this.events.onRelayDecided?.(this.relayForced)
+
     const serveRelay = this.direction === 'out' || this.relayForced
     const ice = serveRelay ? risolta : withoutRelay(risolta)
     this.relayInConfig = ice.hasRelay
