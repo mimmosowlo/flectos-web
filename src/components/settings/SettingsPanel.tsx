@@ -7,6 +7,9 @@ import { StorageSection } from './StorageSection'
 import { InboxSection } from './InboxSection'
 import { BackupSection } from './BackupSection'
 import { CallsSection } from './CallsSection'
+import { PostureBanner } from './PostureBanner'
+import { isThirdPartyUpload } from '../../lib/settings/privacyPosture'
+import { SettingRow, SettingSwitch, SettingGroup } from './SettingControls'
 import { PushToggle } from './PushToggle'
 import { useNotificationStore } from '../../store/notificationStore'
 import { useSettingsStore, DEFAULT_UPLOAD_SERVER, DEFAULT_BLOSSOM_SERVER } from '../../store/settingsStore'
@@ -31,35 +34,11 @@ interface SettingsPanelProps {
   onClose: () => void
 }
 
-interface ToggleRowProps {
-  label: string
-  description?: string
-  checked: boolean
-  onChange: (v: boolean) => void
-}
-
-function ToggleRow({ label, description, checked, onChange }: ToggleRowProps) {
-  return (
-    <label className="flex items-center justify-between cursor-pointer select-none gap-4">
-      <div className="min-w-0">
-        <span className="text-sm text-gray-700 dark:text-gray-300">{label}</span>
-        {description && (
-          <p className="text-xs text-gray-400 dark:text-gray-600 mt-0.5">{description}</p>
-        )}
-      </div>
-      <div
-        onClick={() => onChange(!checked)}
-        className={`w-10 h-5 rounded-full transition-colors relative cursor-pointer shrink-0 ${
-          checked ? 'bg-gradient-to-br from-primary-light to-purple-500' : 'bg-gray-300 dark:bg-gray-600'
-        }`}
-      >
-        <div className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform ${
-          checked ? 'translate-x-5' : 'translate-x-0.5'
-        }`} />
-      </div>
-    </label>
-  )
-}
+// ToggleRow è stato rimosso: era un <label> attorno a dei <div> con onClick,
+// senza alcun <input>. Non raggiungibile da tastiera, senza role="switch" né
+// aria-checked, e con un <label> che non etichettava nulla — per tutto il
+// pannello. Sostituito da SettingSwitch/SettingRow in SettingControls.tsx, che
+// disegnano la pillola sopra un checkbox nativo.
 
 // Intestazione di sezione con chip-icona coerente col resto dell'app.
 function SectionHead({
@@ -195,9 +174,13 @@ function BlockedUsersSection() {
   )
 }
 
-type SettingsTab = 'privacy' | 'rete' | 'spazio' | 'info'
+type SettingsTab = 'privacy' | 'chiamate' | 'rete' | 'spazio' | 'info'
+// L'ordine è quello in cui la riga di postura elenca le tab (TAB_ORDER in
+// lib/settings/privacyPosture): chi legge "in Privacy e Chiamate" ritrova le
+// linguette nella stessa sequenza.
 const SETTINGS_TABS: { id: SettingsTab; label: string }[] = [
   { id: 'privacy', label: 'Privacy' },
+  { id: 'chiamate', label: 'Chiamate' },
   { id: 'rete', label: 'Rete' },
   { id: 'spazio', label: 'Spazio' },
   { id: 'info', label: 'Info' },
@@ -226,12 +209,21 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
     <Modal onClose={onClose} title="Impostazioni" maxWidth="max-w-md">
       {/* Tab segmentati: raggruppano le sezioni → scroll per pagina più corto */}
       <div className="px-5 pt-3">
-        <div className="flex gap-1 p-1 rounded-xl bg-[#f3eeff] dark:bg-amoled-elevated text-sm font-medium">
+        {/* Cinque tab su uno schermo da 360px non ci stanno comprimendole: le
+            etichette diventerebbero illeggibili. Meglio lasciarle leggibili e
+            farle scorrere. `min-h-[36px]` con il padding porta il bersaglio di
+            tocco sopra i 44px richiesti da iOS e Android — prima era ~30px. */}
+        <div
+          role="tablist"
+          className="flex gap-1 p-1 rounded-xl bg-[#f3eeff] dark:bg-amoled-elevated text-[13px] font-medium overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        >
           {SETTINGS_TABS.map((t) => (
             <button
               key={t.id}
+              role="tab"
+              aria-selected={settingsTab === t.id}
               onClick={() => setSettingsTab(t.id)}
-              className={`flex-1 py-1.5 px-1 rounded-lg transition-all ${
+              className={`flex-1 shrink-0 whitespace-nowrap min-h-[36px] py-2 px-3 rounded-lg transition-all ${
                 settingsTab === t.id
                   ? 'bg-white dark:bg-amoled-surface shadow text-primary dark:text-purple-300'
                   : 'text-gray-500 dark:text-gray-500 hover:text-gray-700 dark:hover:text-gray-300'
@@ -243,6 +235,12 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
         </div>
       </div>
       <div className="p-5 space-y-6">
+
+          {/* Risponde a «sono esposto?» senza far leggere tutti i controlli.
+              Fuori dal blocco per-tab di proposito: conta su TUTTE le tab, e
+              mostrarlo solo in Privacy nasconderebbe le esposizioni che stanno
+              in Rete e in Spazio. */}
+          <PostureBanner onGoToTab={(tab) => setSettingsTab(tab)} />
 
           {/* Sezione Relay */}
           {settingsTab === 'rete' && (
@@ -279,18 +277,32 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
             )}
 
             {canNotify && (
-              <div className="space-y-3">
-                <ToggleRow
-                  label="Abilita notifiche messaggi"
-                  checked={enabled}
-                  onChange={setEnabled}
+              <div className="divide-y divide-gray-100 dark:divide-amoled-border">
+                <SettingRow
+                  title="Notifiche dei messaggi"
+                  control={
+                    <SettingSwitch label="Notifiche dei messaggi" checked={enabled} onChange={setEnabled} />
+                  }
                 />
+                {/* Stessa classe dell'anteprima in elenco, ma qui il testo finisce
+                    sulla schermata di blocco: va marcata con lo stesso linguaggio,
+                    altrimenti la protezione dipende da quale schermata si apre. */}
                 {enabled && (
-                  <ToggleRow
-                    label="Mostra anteprima messaggio"
-                    description="Se disabilitato, mostra solo «Nuovo messaggio»"
-                    checked={showPreview}
-                    onChange={setShowPreview}
+                  <SettingRow
+                    title="Testo del messaggio nella notifica"
+                    description={
+                      showPreview
+                        ? 'Il messaggio compare sulla schermata di blocco.'
+                        : 'La notifica dice solo «Nuovo messaggio».'
+                    }
+                    exposes={showPreview}
+                    control={
+                      <SettingSwitch
+                        label="Testo del messaggio nella notifica"
+                        checked={showPreview}
+                        onChange={setShowPreview}
+                      />
+                    }
                   />
                 )}
               </div>
@@ -310,107 +322,178 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
 
           {/* Sezione Privacy */}
           {settingsTab === 'privacy' && (
-          <div className="border-t border-gray-100 dark:border-amoled-border pt-5">
-            <SectionHead icon="lock" label="Privacy" />
-            <div className="space-y-4">
-              <ToggleRow
-                label="Mostra anteprima nella lista chat"
-                description="Se disabilitato, l'ultimo messaggio appare come •••"
-                checked={showConversationPreview}
-                onChange={setShowConversationPreview}
+          <div className="space-y-5">
+
+            {/* I gruppi separano DECISIONI CON CONSEGUENZE DIVERSE. Prima erano
+                sette interruttori in fila: cosa trapela verso l'esterno, cosa
+                viene pubblicato cifrato sui relay e come sono protetti i dati
+                locali stavano nella stessa lista, come se fossero la stessa
+                categoria di scelta. */}
+
+            <SettingGroup
+              title="Cosa possono sapere gli altri"
+              subtitle="Informazioni che escono da questo dispositivo verso persone o server esterni."
+            >
+              <SettingRow
+                title="Carica avatar da URL esterne"
+                description={
+                  showExternalAvatars
+                    ? 'Il server che ospita l’immagine vede il tuo indirizzo di rete.'
+                    : 'Nessun server esterno viene contattato per le immagini.'
+                }
+                why="Un avatar remoto è un'immagine scaricata dal server di chi l'ha pubblicata: aprendo una chat, quel server registra il tuo indirizzo IP e l'orario. Spento, gli avatar esterni non vengono caricati e al loro posto compare l'iniziale."
+                exposes={showExternalAvatars}
+                control={
+                  <SettingSwitch
+                    label="Carica avatar da URL esterne"
+                    checked={showExternalAvatars}
+                    onChange={setShowExternalAvatars}
+                  />
+                }
               />
-              <div className="border-t border-gray-100 dark:border-amoled-border pt-4">
-                <ToggleRow
-                  label="Carica avatar da URL esterne"
-                  description="Disabilitato per default: gli avatar remoti possono rivelare il tuo IP al server che li ospita"
-                  checked={showExternalAvatars}
-                  onChange={setShowExternalAvatars}
-                />
-              </div>
-              <div className="border-t border-gray-100 dark:border-amoled-border pt-4">
-                <ToggleRow
-                  label="Cerca profili sui relay altrui (discovery)"
-                  description="Disabilitato per default: se attivo, per caricare profili e liste relay Flectos contatta anche i relay ANNUNCIATI dall'altro utente — che potrebbe usarne uno suo per rilevare il tuo IP. Spento, usa solo relay noti. L'invio dei messaggi non è influenzato."
-                  checked={relayDiscovery}
-                  onChange={setRelayDiscovery}
-                />
-              </div>
-              <div className="border-t border-gray-100 dark:border-amoled-border pt-4">
-                <ToggleRow
-                  label="Sincronizza i blocchi tra dispositivi"
-                  description="Disabilitato per default: pubblica una lista CIFRATA (NIP-51) dei tuoi blocchi sui relay, leggibile solo da te. Se spento, i blocchi restano solo su questo dispositivo."
-                  checked={syncBlocks}
-                  onChange={(v) => {
-                    setSyncBlocks(v)
-                    // All'attivazione: UNION locale+remota e ripubblica, così non
-                    // si azzera una lista già presente su un altro dispositivo.
-                    if (v && publicKey) {
-                      mergeAndPublishMuteList(publicKey, loginMethod ?? 'generated')
-                        .catch((e) => console.debug('[nip51] merge on enable fallito:', e))
-                    }
-                  }}
-                />
-              </div>
-              <div className="border-t border-gray-100 dark:border-amoled-border pt-4">
-                <ToggleRow
-                  label="Sincronizza la rubrica tra dispositivi"
-                  description="Disabilitato per default: pubblica una rubrica CIFRATA (NIP-51) sui relay, leggibile solo da te. Non usa una contact list pubblica: il tuo grafo sociale resta privato."
-                  checked={syncContacts}
-                  onChange={(v) => {
-                    setSyncContacts(v)
-                    if (v && publicKey) {
-                      mergeAndPublishContactList(publicKey, loginMethod ?? 'generated')
-                        .catch((e) => console.debug('[nip51] merge rubrica on enable fallito:', e))
-                    }
-                  }}
-                />
-              </div>
-              <div className="border-t border-gray-100 dark:border-amoled-border pt-4">
-                <ToggleRow
-                  label="Sincronizza i soprannomi tra dispositivi"
-                  description="Disabilitato per default: pubblica una mappa CIFRATA dei tuoi soprannomi (NIP-78) sui relay, leggibile solo da te. All'attivazione unisce i soprannomi locali con quelli già sincronizzati."
-                  checked={syncNicknames}
-                  onChange={(v) => {
-                    setSyncNicknames(v)
-                    if (v && publicKey) {
-                      mergeAndPublishNicknames(publicKey, loginMethod ?? 'generated')
-                        .catch((e) => console.debug('[nip51] merge soprannomi on enable fallito:', e))
-                    }
-                  }}
-                />
-              </div>
-              {isRemoteLogin(loginMethod ?? 'generated') && (
-                <div className="border-t border-gray-100 dark:border-amoled-border pt-4">
-                  <ToggleRow
-                    label="Cifra i dati anche con signer esterno"
-                    description="Attivo per default. Cifra messaggi e metadati locali (IndexedDB) usando una chiave custodita cifrata dal tuo signer NIP-07/NIP-46 — richiede un'operazione col signer all'avvio (possibile richiesta di conferma). Se disattivi, i dati vengono riportati in chiaro."
-                    checked={encryptAtRestRemote}
+
+              <SettingRow
+                title="Cerca profili sui relay altrui"
+                description={
+                  relayDiscovery
+                    ? 'Flectos contatta anche i relay annunciati dagli altri utenti.'
+                    : 'Flectos usa solo i relay che conosci già.'
+                }
+                why="Per caricare un profilo, Flectos può interrogare i relay che quella persona dichiara nel proprio NIP-65. Chi volesse rilevare il tuo indirizzo IP può dichiarare un relay che controlla: gli basta che tu apra la sua chat. Spento, si usano solo relay noti. L'invio dei messaggi non cambia in nessuno dei due casi."
+                exposes={relayDiscovery}
+                control={
+                  <SettingSwitch
+                    label="Cerca profili sui relay altrui"
+                    checked={relayDiscovery}
+                    onChange={setRelayDiscovery}
+                  />
+                }
+              />
+            </SettingGroup>
+
+            {/* Il sottotitolo dice UNA volta quello che prima tre paragrafi
+                ripetevano tre volte: cifrato, leggibile solo dal proprietario. */}
+            <SettingGroup
+              title="Cosa finisce sui relay"
+              subtitle="Sempre cifrato e leggibile solo da te. Serve a ritrovare le stesse cose sugli altri tuoi dispositivi."
+            >
+              <SettingRow
+                title="Rubrica"
+                description={syncContacts ? 'Sincronizzata.' : 'Resta solo su questo dispositivo.'}
+                why="Pubblica una rubrica cifrata (NIP-51 kind:30000). Non usa la contact list pubblica di Nostr: il tuo grafo sociale non diventa leggibile da nessuno."
+                control={
+                  <SettingSwitch
+                    label="Sincronizza la rubrica"
+                    checked={syncContacts}
                     onChange={(v) => {
-                      if (!publicKey) return
-                      if (v) {
-                        setEncryptAtRestRemote(true)
-                        ensureRemoteDbKeyReady(publicKey, loginMethod ?? 'generated')
-                          .catch((e) => console.debug('[at-rest] setup on enable fallito:', e))
-                      } else {
-                        // Opt-out: downgrade dei dati in chiaro MENTRE la key è ancora
-                        // disponibile, poi spegni. Se fallisce, resta attivo (coerente).
-                        downgradeRemoteAtRest(publicKey)
-                          .then(() => setEncryptAtRestRemote(false))
-                          .catch((e) => console.warn('[at-rest] downgrade fallito, resto cifrato:', e))
+                      setSyncContacts(v)
+                      if (v && publicKey) {
+                        mergeAndPublishContactList(publicKey, loginMethod ?? 'generated')
+                          .catch((e) => console.debug('[nip51] merge rubrica on enable fallito:', e))
                       }
                     }}
                   />
-                </div>
+                }
+              />
+
+              <SettingRow
+                title="Soprannomi"
+                description={syncNicknames ? 'Sincronizzati.' : 'Restano solo su questo dispositivo.'}
+                why="Pubblica una mappa cifrata dei soprannomi (NIP-78). All'attivazione unisce quelli locali con quelli già sincronizzati, invece di sovrascriverli."
+                control={
+                  <SettingSwitch
+                    label="Sincronizza i soprannomi"
+                    checked={syncNicknames}
+                    onChange={(v) => {
+                      setSyncNicknames(v)
+                      if (v && publicKey) {
+                        mergeAndPublishNicknames(publicKey, loginMethod ?? 'generated')
+                          .catch((e) => console.debug('[nip51] merge soprannomi on enable fallito:', e))
+                      }
+                    }}
+                  />
+                }
+              />
+
+              <SettingRow
+                title="Elenco dei bloccati"
+                description={syncBlocks ? 'Sincronizzato.' : 'Resta solo su questo dispositivo.'}
+                why="Pubblica la lista dei blocchi cifrata (NIP-51 kind:10000). Con una postura di privacy stretta si può preferire che nemmeno una lista cifrata esista sui relay: in quel caso lascia spento."
+                control={
+                  <SettingSwitch
+                    label="Sincronizza l’elenco dei bloccati"
+                    checked={syncBlocks}
+                    onChange={(v) => {
+                      setSyncBlocks(v)
+                      if (v && publicKey) {
+                        mergeAndPublishMuteList(publicKey, loginMethod ?? 'generated')
+                          .catch((e) => console.debug('[nip51] merge on enable fallito:', e))
+                      }
+                    }}
+                  />
+                }
+              />
+            </SettingGroup>
+
+            <SettingGroup title="Solo su questo dispositivo">
+              <SettingRow
+                title="Anteprima dei messaggi in elenco"
+                description={
+                  showConversationPreview
+                    ? 'Chi guarda lo schermo legge l’ultimo messaggio senza aprire la chat.'
+                    : 'L’ultimo messaggio appare come •••'
+                }
+                exposes={showConversationPreview}
+                control={
+                  <SettingSwitch
+                    label="Anteprima dei messaggi in elenco"
+                    checked={showConversationPreview}
+                    onChange={setShowConversationPreview}
+                  />
+                }
+              />
+
+              {isRemoteLogin(loginMethod ?? 'generated') && (
+                <SettingRow
+                  title="Cifra i dati anche con signer esterno"
+                  description={
+                    encryptAtRestRemote
+                      ? 'Attivo. Richiede una conferma del signer all’avvio.'
+                      : 'I dati locali sono in chiaro su questo dispositivo.'
+                  }
+                  why="Cifra messaggi e metadati in IndexedDB con una chiave custodita cifrata dal tuo signer NIP-07 o NIP-46. Disattivandolo, i dati vengono riportati in chiaro: chi accede al dispositivo può leggerli senza il signer."
+                  control={
+                    <SettingSwitch
+                      label="Cifra i dati anche con signer esterno"
+                      checked={encryptAtRestRemote}
+                      onChange={(v) => {
+                        if (!publicKey) return
+                        if (v) {
+                          setEncryptAtRestRemote(true)
+                          ensureRemoteDbKeyReady(publicKey, loginMethod ?? 'generated')
+                            .catch((e) => console.debug('[at-rest] setup on enable fallito:', e))
+                        } else {
+                          // Opt-out: downgrade dei dati in chiaro MENTRE la key è ancora
+                          // disponibile, poi spegni. Se fallisce, resta attivo (coerente).
+                          downgradeRemoteAtRest(publicKey)
+                            .then(() => setEncryptAtRestRemote(false))
+                            .catch((e) => console.warn('[at-rest] downgrade fallito, resto cifrato:', e))
+                        }
+                      }}
+                    />
+                  }
+                />
               )}
-            </div>
+            </SettingGroup>
           </div>
           )}
 
-          {/* Sezione Utenti bloccati */}
-          {/* Sezione Chiamate (NIP-AC): interruttore, sempre-relay, TURN proprio.
-              Sta in Privacy e non in Rete perché le sue opzioni sono scelte di
-              esposizione (indirizzo IP, raggiungibilità), non di connettività. */}
-          {settingsTab === 'privacy' && <CallsSection />}
+          {/* Le chiamate hanno una tab propria: non sono un'impostazione di
+              privacy, sono una funzione CHE HA impostazioni di privacy — come
+              l'inbox sta in Rete. In Privacy erano cinque controlli più un form
+              e un banner d'acquisto, l'unico elemento commerciale in una pagina
+              fatta di protezioni. */}
+          {settingsTab === 'chiamate' && <CallsSection />}
 
           {settingsTab === 'privacy' && <BlockedUsersSection />}
 
@@ -418,12 +501,27 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
           {settingsTab === 'spazio' && (
           <div className="border-t border-gray-100 dark:border-amoled-border pt-5">
             <SectionHead icon="image" label="Media" />
-            <div className="space-y-2">
-              <label className="text-sm text-gray-700 dark:text-gray-300 block">
-                Server upload NIP-96
+            {/* È l'unico posto dell'app dove qualcosa esce NON cifrato, e finora
+                non era segnalato in alcun modo. Marcato solo quando il server è
+                di terzi: chi se lo self-hosta carica comunque in chiaro, ma verso
+                una macchina sua — chiamarla esposizione verso estranei sarebbe
+                falso, e un marcatore che grida sempre smette di essere letto. */}
+            <div className={`space-y-2 ${
+              isThirdPartyUpload(uploadServer, typeof window !== 'undefined' ? window.location.origin : '')
+                ? 'border-l-[3px] border-amber-500 pl-2.5 -ml-3.5 rounded-r-lg bg-gradient-to-r from-amber-50 to-transparent dark:from-amber-500/[0.07] py-2'
+                : ''
+            }`}>
+              <label className="text-sm text-gray-700 dark:text-gray-300 flex items-center gap-2 flex-wrap">
+                Server per i media pubblici
+                {isThirdPartyUpload(uploadServer, typeof window !== 'undefined' ? window.location.origin : '') && (
+                  <span className="text-[10px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-400">
+                    ti espone
+                  </span>
+                )}
               </label>
-              <p className="text-xs text-gray-400 dark:text-gray-600 -mt-1">
-                Media pubblici in chiaro (foto gruppo, avatar).
+              <p className="text-xs text-gray-500 dark:text-gray-500 -mt-1">
+                Foto dei gruppi e avatar salgono <b>in chiaro</b>. Gli allegati delle chat no:
+                quelli sono cifrati e vanno su Blossom.
               </p>
               <input
                 type="url"

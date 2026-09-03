@@ -1,0 +1,126 @@
+// Quali impostazioni, COM'È CONFIGURATA ADESSO l'app, espongono qualcosa.
+//
+// È la fonte unica sia per la riga di postura in cima alle Impostazioni sia per
+// la marcatura delle singole righe. Tenerle separate significherebbe che prima o
+// poi la riga dice "3" mentre le righe marcate sono 2 — e in una schermata che
+// esiste per rispondere a «sono esposto?», un conteggio che non torna è peggio
+// del non averlo.
+//
+// Funzione PURA: prende uno snapshot dei valori, non importa nessuno store.
+// Così è testabile e non c'è modo di dimenticare un caso.
+//
+// REGOLA per aggiungere una voce: deve essere una condizione REVERSIBILE
+// dall'utente. Una cosa che espone e non si può cambiare non va qui — andrebbe
+// solo a tenere il contatore perennemente rosso, e un allarme che non si spegne
+// mai smette di essere letto.
+
+export type PostureTab = 'privacy' | 'chiamate' | 'rete' | 'spazio'
+
+/**
+ * Ordine in cui le tab compaiono nella barra. Il riepilogo le elenca così e non
+ * nell'ordine in cui capita di trovare le esposizioni: dire "in Privacy, Rete e
+ * Chiamate" a chi ha davanti le linguette Privacy · Chiamate · Rete · Spazio lo
+ * costringe a ricostruire la corrispondenza ogni volta.
+ */
+export const TAB_ORDER: readonly PostureTab[] = ['privacy', 'chiamate', 'rete', 'spazio']
+
+export interface ExposureInput {
+  // Privacy
+  showExternalAvatars: boolean
+  relayDiscovery: boolean
+  showConversationPreview: boolean
+  // Rete
+  notificationsEnabled: boolean
+  notificationPreview: boolean
+  pushAllAccounts: boolean
+  // Spazio
+  uploadServer: string
+  /** Origine dell'app: un upload server sullo stesso origin non è un terzo. */
+  ownOrigin: string
+  // Chiamate
+  callsEnabled: boolean
+  callsAllowFrom: 'contacts' | 'everyone'
+  callsForceRelay: boolean
+  callsRelayStrangers: boolean
+}
+
+export interface Exposure {
+  id: string
+  tab: PostureTab
+  /** Testo breve, mostrato nell'elenco della riga di postura. */
+  label: string
+}
+
+/**
+ * Un server di upload è "di terzi" se non è sotto il nostro dominio. Chi se lo
+ * self-hosta carica comunque in chiaro, ma verso una macchina sua: è una scelta
+ * diversa, e marcarla come un'esposizione verso estranei sarebbe falso.
+ */
+export function isThirdPartyUpload(uploadServer: string, ownOrigin: string): boolean {
+  if (!uploadServer) return false
+  try {
+    return new URL(uploadServer).origin !== ownOrigin
+  } catch {
+    // URL non interpretabile: non si può affermare che sia di terzi.
+    return false
+  }
+}
+
+export function listExposures(s: ExposureInput): Exposure[] {
+  const out: Exposure[] = []
+
+  if (s.showExternalAvatars) {
+    out.push({ id: 'avatar-esterni', tab: 'privacy', label: 'Avatar caricati da server esterni' })
+  }
+  if (s.relayDiscovery) {
+    out.push({ id: 'relay-discovery', tab: 'privacy', label: 'Ricerca profili sui relay altrui' })
+  }
+  if (s.showConversationPreview) {
+    out.push({ id: 'anteprima-elenco', tab: 'privacy', label: 'Anteprima dei messaggi in elenco' })
+  }
+
+  // Le due voci delle notifiche hanno senso solo a notifiche accese: da spente
+  // non c'è nessuna notifica su cui comparire.
+  if (s.notificationsEnabled && s.notificationPreview) {
+    out.push({ id: 'notifica-testo', tab: 'rete', label: 'Testo del messaggio nella notifica' })
+  }
+  if (s.notificationsEnabled && s.pushAllAccounts) {
+    out.push({ id: 'push-multi', tab: 'rete', label: 'Notifiche di tutte le identità' })
+  }
+
+  if (isThirdPartyUpload(s.uploadServer, s.ownOrigin)) {
+    out.push({ id: 'media-terzi', tab: 'spazio', label: 'Media pubblici su un server di terzi' })
+  }
+
+  if (s.callsEnabled) {
+    if (s.callsAllowFrom === 'everyone') {
+      out.push({ id: 'chiamate-chiunque', tab: 'chiamate', label: 'Chiunque può farti squillare' })
+    }
+    // L'indirizzo di rete resta scoperto solo se NESSUNA delle due protezioni è
+    // attiva: "sempre relay" comprende gli sconosciuti.
+    if (!s.callsForceRelay && !s.callsRelayStrangers) {
+      out.push({ id: 'chiamate-ip', tab: 'chiamate', label: 'Indirizzo di rete visibile a chi chiami' })
+    }
+  }
+
+  return out
+}
+
+/** Testo della riga di postura. Vuoto = niente da segnalare. */
+export function postureSummary(exposures: Exposure[]): string {
+  if (exposures.length === 0) return ''
+  const presenti = new Set(exposures.map((e) => e.tab))
+  const tabs = TAB_ORDER.filter((t) => presenti.has(t))
+  const nomi: Record<PostureTab, string> = {
+    privacy: 'Privacy',
+    chiamate: 'Chiamate',
+    rete: 'Rete',
+    spazio: 'Spazio',
+  }
+  const dove =
+    tabs.length === 1
+      ? `in ${nomi[tabs[0]]}`
+      : `in ${tabs.slice(0, -1).map((t) => nomi[t]).join(', ')} e ${nomi[tabs[tabs.length - 1]]}`
+  const quante = exposures.length === 1 ? '1 impostazione ti espone' : `${exposures.length} impostazioni ti espongono`
+  return `${quante}, ${dove}.`
+}
