@@ -25,6 +25,37 @@ interface AuthStore extends AuthState {
   logout: () => Promise<void>
 }
 
+// Un accesso attraversa due risorse che possono cedere per conto loro: il Worker
+// crypto (che custodisce la privkey) e IndexedDB. Quando cedono, l'utente deve
+// sapere QUALE — "non riesco ad accedere" lo manda a ricontrollare all'infinito
+// una nsec che è giusta.
+async function step<T>(what: string, run: () => Promise<T>): Promise<T> {
+  try {
+    return await run()
+  } catch (e) {
+    throw new Error(`${what}: ${e instanceof Error ? e.message : String(e)}`)
+  }
+}
+
+// Apertura di IndexedDB con guardia sul tempo. Un upgrade di schema bloccato da
+// un'altra connessione non produce un errore: la open resta appesa e basta, e su
+// WebKit succede più che altrove. Senza guardia il login non fallisce — non
+// finisce, che dall'esterno è indistinguibile dal non aver premuto il pulsante.
+const DB_OPEN_TIMEOUT_MS = 15_000
+
+function openDbGuarded(pubkey: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const t = setTimeout(
+      () => reject(new Error(`nessuna risposta dopo ${DB_OPEN_TIMEOUT_MS / 1000}s (un'altra scheda di Flectos aperta?)`)),
+      DB_OPEN_TIMEOUT_MS,
+    )
+    openDbForIdentity(pubkey).then(
+      () => { clearTimeout(t); resolve() },
+      (e) => { clearTimeout(t); reject(e) },
+    )
+  })
+}
+
 export const useAuthStore = create<AuthStore>()(
   persist(
     (set, get) => ({
@@ -35,10 +66,11 @@ export const useAuthStore = create<AuthStore>()(
       hasKey: false,
 
       setAuth: async (state) => {
-        if (state.privateKey) await storeKeyBytes(state.privateKey)
+        const pk = state.privateKey
+        if (pk) await step('Chiave non impostata', () => storeKeyBytes(pk))
         // Attiva il DB partizionato dell'identità PRIMA di segnalare l'auth, così le
         // query di ChatLayout colpiscono già il DB giusto (e non quello precedente).
-        await openDbForIdentity(state.publicKey)
+        await step('Archivio locale non aperto', () => openDbGuarded(state.publicKey))
         useAccountsStore.getState().upsertAccount({ pubkey: state.publicKey, loginMethod: state.loginMethod })
         set({
           publicKey: state.publicKey,
@@ -58,9 +90,9 @@ export const useAuthStore = create<AuthStore>()(
       },
 
       restorePrivateKey: async (privateKey) => {
-        await storeKeyBytes(privateKey)
+        await step('Chiave non impostata', () => storeKeyBytes(privateKey))
         const pk = get().publicKey
-        if (pk) await openDbForIdentity(pk)
+        if (pk) await step('Archivio locale non aperto', () => openDbGuarded(pk))
         set({ needsPrivateKey: false, hasKey: true })
       },
 

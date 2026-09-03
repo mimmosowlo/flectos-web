@@ -65,7 +65,7 @@ export function RestoreKeyBanner() {
     }
   }
 
-  const handleRestore = () => {
+  const handleRestore = async () => {
     setError(null)
     try {
       let privkeyHex: string
@@ -88,7 +88,10 @@ export function RestoreKeyBanner() {
         throw new Error("Chiave errata: non corrisponde all'identità salvata")
       }
 
-      restorePrivateKey(privkeyHex)
+      // Attesa: `restorePrivateKey` apre il Worker crypto e il DB dell'identità,
+      // e può fallire. Senza `await` il rifiuto spariva e il pannello restava lì
+      // a richiedere la stessa chiave, senza dire niente.
+      await restorePrivateKey(privkeyHex)
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : 'Errore sconosciuto')
     }

@@ -7,6 +7,13 @@ class CryptoWorkerClient {
   private worker: Worker
   private pending = new Map<string, Pending>()
   private counter = 0
+  // Un Worker che non si carica emette `error` una volta sola, e in genere PRIMA
+  // che qualcuno gli parli: senza ricordarlo, ogni messaggio successivo entra in
+  // `pending` e non ne esce più. La promise non fallisce, resta appesa — che per
+  // chi guarda lo schermo è indistinguibile dall'aver premuto un pulsante morto.
+  // È il modo in cui un chunk andato perso (HTML in cache che punta a un hash
+  // morto) diventava un accesso che non finiva mai.
+  private dead: string | null = null
 
   constructor() {
     this.worker = new Worker(
@@ -24,13 +31,15 @@ class CryptoWorkerClient {
       else p.resolve(result)
     }
     this.worker.onerror = (e) => {
-      const msg = e.message ?? 'CryptoWorker crashed'
+      const msg = e.message || 'CryptoWorker non caricato (ricarica la pagina)'
+      this.dead = msg
       for (const p of this.pending.values()) p.reject(new Error(msg))
       this.pending.clear()
     }
   }
 
   private send<T>(type: string, payload: Record<string, unknown> = {}): Promise<T> {
+    if (this.dead) return Promise.reject(new Error(this.dead))
     return new Promise<T>((resolve, reject) => {
       const id = String(++this.counter)
       this.pending.set(id, {

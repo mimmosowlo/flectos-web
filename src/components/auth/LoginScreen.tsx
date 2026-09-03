@@ -249,7 +249,7 @@ export function LoginScreen() {
     setBiometricLoading(true)
     try {
       const { pubkey, privkeyHex, loginMethod } = await unlockWithPasskey()
-      setAuth({ publicKey: pubkey, privateKey: privkeyHex, loginMethod })
+      await setAuth({ publicKey: pubkey, privateKey: privkeyHex, loginMethod })
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : 'Sblocco biometrico fallito')
     } finally {
@@ -262,22 +262,47 @@ export function LoginScreen() {
     setPendingAuth(kp)
   }
 
-  const handleConfirmBackup = () => {
+  // `setAuth` è asincrona e può fallire per davvero (Worker crypto, IndexedDB).
+  // Va attesa: senza `await` un rifiuto diventa una unhandled rejection, l'utente
+  // resta sulla stessa schermata e non vede nessun motivo.
+  const handleConfirmBackup = async () => {
     if (!pendingAuth) return
-    setAuth({ publicKey: pendingAuth.publicKey, privateKey: pendingAuth.privateKey, loginMethod: 'generated' })
+    setError('')
+    setIsLoading(true)
+    try {
+      await setAuth({ publicKey: pendingAuth.publicKey, privateKey: pendingAuth.privateKey, loginMethod: 'generated' })
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : 'Accesso non riuscito')
+    } finally {
+      setIsLoading(false)
+    }
   }
 
   const handleCancelBackup = () => {
     setPendingAuth(null)
   }
 
-  const handleImport = () => {
+  const handleImport = async () => {
+    let privkey: string
+    let pubkey: string
     try {
-      const privkey = importFromNsec(nsecInput.trim())
-      const pubkey = privateKeyToPublicKey(privkey)
-      setAuth({ publicKey: pubkey, privateKey: privkey, loginMethod: 'nsec' })
+      privkey = importFromNsec(nsecInput.trim())
+      pubkey = privateKeyToPublicKey(privkey)
     } catch {
       setError('nsec non valido. Controlla e riprova.')
+      return
+    }
+    // Da qui in poi la nsec è valida: un errore NON è più colpa di quello che
+    // l'utente ha incollato, e dirgli "nsec non valida" lo manderebbe a
+    // ricontrollare all'infinito una chiave giusta.
+    setError('')
+    setIsLoading(true)
+    try {
+      await setAuth({ publicKey: pubkey, privateKey: privkey, loginMethod: 'nsec' })
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : 'Accesso non riuscito')
+    } finally {
+      setIsLoading(false)
     }
   }
 
@@ -285,7 +310,7 @@ export function LoginScreen() {
     setIsLoading(true)
     try {
       const pubkey = await loginWithExtension()
-      setAuth({ publicKey: pubkey, privateKey: null, loginMethod: 'nip07' })
+      await setAuth({ publicKey: pubkey, privateKey: null, loginMethod: 'nip07' })
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : 'Errore estensione')
     } finally {
@@ -299,7 +324,7 @@ export function LoginScreen() {
     setError('')
     try {
       const pubkey = await connectBunker(bunkerInput)
-      setAuth({ publicKey: pubkey, privateKey: null, loginMethod: 'nip46' })
+      await setAuth({ publicKey: pubkey, privateKey: null, loginMethod: 'nip46' })
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : 'Connessione al signer fallita')
     } finally {
@@ -328,7 +353,7 @@ export function LoginScreen() {
         setNip46Qr(await QRCode.toDataURL(uri, { width: 240, margin: 1 }))
       } catch { /* QR opzionale */ }
       const pubkey = await connected
-      setAuth({ publicKey: pubkey, privateKey: null, loginMethod: 'nip46' })
+      await setAuth({ publicKey: pubkey, privateKey: null, loginMethod: 'nip46' })
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : 'Connessione nostrconnect fallita')
       setNip46Uri(null)
@@ -524,8 +549,8 @@ export function LoginScreen() {
                   <Icon name={nsecVisible ? 'eyeOff' : 'eye'} className="w-5 h-5" />
                 </button>
               </div>
-              <button onClick={handleImport} disabled={!nsecInput.trim()} className={BTN_PRIMARY}>
-                Accedi
+              <button onClick={handleImport} disabled={!nsecInput.trim() || isLoading} className={BTN_PRIMARY}>
+                {isLoading ? 'Accesso in corso…' : 'Accedi'}
               </button>
             </div>
           )}
