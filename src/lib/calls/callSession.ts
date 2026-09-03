@@ -53,7 +53,12 @@ export const ICE_DISCONNECT_GRACE_MS = 10_000
 // ha segnalato la fine dei candidate, quindi un segnale perso per strada — o un
 // peer con un client più vecchio — lascerebbe la chiamata appesa a "connessione"
 // senza nessuna scadenza. Era esattamente il sintomo osservato.
-export const CONNECT_RECOVERY_MS = 15_000
+// 8s: una coppia che si aggancia in diretta ci mette 1-3s, quindi a 8 il
+// percorso diretto è quasi certamente morto e aspettare oltre è solo schermo
+// nero. Il prezzo è che un ICE restart butta via i controlli in corso, quindi
+// una rete molto lenta che ce l'avrebbe fatta al decimo secondo viene
+// interrotta — ma quel caso finisce comunque col relay, non con un fallimento.
+export const CONNECT_RECOVERY_MS = 8_000
 // Dopo il tentativo col relay, quanto ancora prima di arrendersi.
 export const CONNECT_GIVEUP_MS = 25_000
 // Fine della raccolta ICE, nella forma prevista dalla spec (candidate vuoto).
@@ -620,6 +625,12 @@ export class CallSession {
     } catch {
       // Statistiche non disponibili: si resta sul valore già noto.
     }
+    // Dopo un recupero il media passa dal relay anche se non l'avevamo scelto
+    // noi: senza questo, l'overlay continuerebbe a dire "connessione diretta —
+    // il tuo indirizzo è visibile" mentre l'indirizzo non è più visibile. È lo
+    // stesso difetto già corretto nel verso opposto: l'indicatore deve leggere
+    // la realtà, non l'intenzione.
+    if (this.relayDetected) this.events.onRelayDecided?.(true)
   }
 
   // ── Invio ──────────────────────────────────────────────────────────────────
