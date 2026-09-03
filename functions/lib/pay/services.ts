@@ -5,15 +5,15 @@
 //
 // NIP-05 NON è qui: vive sulla sua tabella `names` con la propria semantica di
 // scarsità (pool/reclaim). Qui stanno i servizi pubkey-scoped: blossom, inbox,
-// push. Il backup è un consumer dello storage `blossom` (doc §3.2), non un
-// servizio a sé.
+// push, calls. Il backup è un consumer dello storage `blossom` (doc §3.2), non
+// un servizio a sé.
 //
 // PREZZI PROVVISORI: da rivedere con calma (numeri interni, non nel repo).
 
-export type Service = 'blossom' | 'inbox' | 'push'
+export type Service = 'blossom' | 'inbox' | 'push' | 'calls'
 
 /** Tutti i service id, per iterazioni (es. maintenance per-service). */
-export const ALL_SERVICES: readonly Service[] = ['blossom', 'inbox', 'push']
+export const ALL_SERVICES: readonly Service[] = ['blossom', 'inbox', 'push', 'calls']
 
 // Scadenza "a vita": 2100-01-01 UTC. Sentinel alto invece di NULL così il gating
 // resta un semplice confronto `paid_until >= now` (doc §10, D5).
@@ -79,6 +79,24 @@ const SERVICES: Record<Service, ServiceDef> = {
       plus_1y: { priceSat: 25000, durationSec: YEAR,  quota: { retentionSec: YEAR },     reminderDaysBefore: [30, 7, 1] },
     },
   },
+  // Chiamate voce/video (NIP-AC): sblocca il TURN di Flectos — fallback quando la
+  // connessione diretta fallisce, e modalità "sempre relay" che nasconde l'IP al
+  // contatto. Senza, restano i soli STUN: ~80% delle chiamate funziona lo stesso.
+  // Grace 0: scaduto = si torna a solo-STUN, nessun dato coinvolto e niente da
+  // perdere. Prezzi e margini in STUDIO-prezzi-turn.md.
+  calls: {
+    id: 'calls',
+    graceSec: 0,
+    tiers: {
+      // reminderDaysBefore vuoto sul giornaliero: un promemoria "scade fra 7
+      // giorni" su un tier che dura 24 ore non ha senso.
+      '1d': { priceSat: 420,     durationSec: DAY,     reminderDaysBefore: [] },
+      '1w': { priceSat: 2_800,   durationSec: 7 * DAY, reminderDaysBefore: [1] },
+      '1m': { priceSat: 11_500,  durationSec: MONTH,   reminderDaysBefore: [7, 1] },
+      // 10 mesi su 12, come blossom: due mesi gratis sull'impegno annuale.
+      '1y': { priceSat: 115_000, durationSec: YEAR,    reminderDaysBefore: [30, 7, 1] },
+    },
+  },
   // Push gateway. Grace 0. Il tier `standalone` è per chi vuole SOLO il push; il
   // bundle-gratis (0 sats con qualsiasi entitlement pagante) è gestito a parte,
   // non è un tier acquistabile.
@@ -93,7 +111,9 @@ const SERVICES: Record<Service, ServiceDef> = {
 
 /** True se `x` è un service id valido (type guard). */
 export function isService(x: unknown): x is Service {
-  return x === 'blossom' || x === 'inbox' || x === 'push'
+  // Derivato da ALL_SERVICES invece che elencato a mano: la lista cablata qui
+  // era già andata fuori sincrono una volta, e il compilatore non se ne accorge.
+  return typeof x === 'string' && (ALL_SERVICES as readonly string[]).includes(x)
 }
 
 // --- Blossom: storage parametrico, prezzo LINEARE per GB ---------------------

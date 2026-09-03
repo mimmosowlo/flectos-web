@@ -1,0 +1,97 @@
+// POST /api/turn/credentials — credenziali TURN effimere per le chiamate NIP-AC.
+//
+// Proxy autenticato verso Cloudflare Realtime TURN. Non genera nulla da sé: le
+// credenziali le firma Cloudflare, noi verifichiamo chi le chiede e le inoltriamo.
+//
+// È POST e non GET per lo stesso motivo di /api/entitlement/status: verifyNip98
+// lega la firma all'hash del body, quindi un body c'è comunque.
+//
+// Senza entitlement `calls` la risposta è 200 con i soli STUN e `entitled:false`,
+// NON un 401: le chiamate devono continuare a funzionare (~80% dei casi si
+// aggancia in diretta) e la UI deve poter proporre l'acquisto invece di mostrare
+// un errore. Il TURN è ciò che si paga, non la possibilità di chiamare.
+//
+// Il `customIdentifier` di Cloudflare NON viene usato: taggare le credenziali
+// con la pubkey manderebbe l'identità Nostr dell'utente nell'analytics di
+// Cloudflare, che è il metadato che il resto dell'architettura evita.
+// Vedi STUDIO-privacy-chiamate.md §4 e STUDIO-prezzi-turn.md §4.
+
+import { nowSec, type Env as BaseEnv } from '../../lib/db'
+import { verifyNip98 } from '../../lib/nip98'
+import { checkEntitlement } from '../../lib/pay/entitlement'
+
+interface Env extends BaseEnv {
+  /** Id della TURN key creata dal dashboard Cloudflare Realtime. */
+  TURN_KEY_ID?: string
+  /** API token associato alla TURN key. Segreto. */
+  TURN_KEY_API_TOKEN?: string
+}
+
+/** Durata delle credenziali. Il client le rinnova da solo prima della scadenza. */
+const TTL_SEC = 600
+
+// STUN pubblici serviti anche a chi non ha l'entitlement. Cloudflare perché
+// l'app parla già con la sua infrastruttura: nessun osservatore nuovo. Le porte
+// 53/udp e 443/tcp passano dove 3478 è bloccata.
+const PUBLIC_STUN = ['stun:stun.cloudflare.com:3478', 'stun:stun.cloudflare.com:53']
+
+function json(body: unknown, status: number): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+  })
+}
+
+function stunOnly(reason: 'not_entitled' | 'not_configured' | 'upstream_error'): Response {
+  return json({ iceServers: [{ urls: PUBLIC_STUN }], ttl: TTL_SEC, entitled: false, reason }, 200)
+}
+
+export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
+  const rawBody = await request.text()
+  const now = nowSec()
+
+  const auth = await verifyNip98(request.headers.get('Authorization'), request.url, 'POST', rawBody, now)
+  if (!auth.ok) return json({ error: `auth_${auth.code}`, message: auth.message }, 401)
+
+  const check = await checkEntitlement(env.DB, auth.pubkey, 'calls', now)
+  if (!check.active) return stunOnly('not_entitled')
+
+  if (!env.TURN_KEY_ID || !env.TURN_KEY_API_TOKEN) {
+    // Ambiente senza TURN configurato (anteprima, sviluppo): si degrada invece
+    // di fallire, così il resto delle chiamate resta provabile.
+    return stunOnly('not_configured')
+  }
+
+  let upstream: Response
+  try {
+    upstream = await fetch(
+      `https://rtc.live.cloudflare.com/v1/turn/keys/${env.TURN_KEY_ID}/credentials/generate-ice-servers`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${env.TURN_KEY_API_TOKEN}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ ttl: TTL_SEC }),
+      },
+    )
+  } catch {
+    return stunOnly('upstream_error')
+  }
+  if (!upstream.ok) return stunOnly('upstream_error')
+
+  let data: { iceServers?: unknown }
+  try {
+    data = await upstream.json()
+  } catch {
+    return stunOnly('upstream_error')
+  }
+  // La forma della risposta di Cloudflare è già `{ iceServers: [...] }`, cioè
+  // quella che il client si aspetta. Non la si rimaneggia: il client la
+  // sanifica comunque prima di passarla a RTCPeerConnection.
+  if (!Array.isArray(data.iceServers) || data.iceServers.length === 0) {
+    return stunOnly('upstream_error')
+  }
+
+  return json({ iceServers: data.iceServers, ttl: TTL_SEC, entitled: true, tier: check.tier ?? null }, 200)
+}

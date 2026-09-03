@@ -24,6 +24,7 @@ const SERVICE_LABEL: Record<Service, string> = {
   blossom: 'archiviazione cifrata (Blossom)',
   inbox: 'inbox relay',
   push: 'notifiche push',
+  calls: 'chiamate voce e video',
 }
 
 /**

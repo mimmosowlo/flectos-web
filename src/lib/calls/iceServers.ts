@@ -24,17 +24,15 @@ import type { LoginMethod } from '../../store/authStore'
 
 export const TURN_CREDENTIALS_PATH = '/api/turn/credentials'
 
-// STUN di Flectos: stesso host del coturn, che serve entrambi i ruoli sulla 3478.
-export const FLECTOS_STUN = 'stun:turn.flectos.com:3478'
-
-// Fallback indipendente, usato se il nostro STUN non risponde. Cloudflare perché
-// l'app parla già con l'infrastruttura Cloudflare (Pages, Worker inbox): non
-// aggiunge un terzo osservatore che non vedeva già il traffico. Ogni server STUN
+// STUN di Cloudflare: è l'infrastruttura che serve anche il TURN, e l'app le
+// parla già (Pages, Worker inbox) — nessun osservatore nuovo. Ogni server STUN
 // impara il tuo IP, quindi la lista si tiene corta di proposito.
 // Verificato il 2026-09-02: Binding Request → Binding Success (0x0101) sulla 3478.
 export const FALLBACK_STUN = 'stun:stun.cloudflare.com:3478'
+// Porta 53: passa dove la 3478 è filtrata. Stesso host, nessun osservatore in più.
+export const FLECTOS_STUN = 'stun:stun.cloudflare.com:53'
 
-const DEFAULT_STUN: RTCIceServer[] = [{ urls: [FLECTOS_STUN, FALLBACK_STUN] }]
+const DEFAULT_STUN: RTCIceServer[] = [{ urls: [FALLBACK_STUN, FLECTOS_STUN] }]
 
 // Margine di sicurezza sulle credenziali effimere: si rinnovano un minuto prima
 // della scadenza reale, così una chiamata che parte sul filo non nasce con
@@ -45,11 +43,17 @@ const RENEW_MARGIN_MS = 60_000
 const STUN_ONLY_RETRY_MS = 5 * 60_000
 const OVERRIDE_TTL_MS = 60 * 60_000
 
+/** Perché il TURN non è disponibile. Serve alla UI per proporre l'acquisto
+ *  invece di mostrare un guasto. */
+export type IceReason = 'not_entitled' | 'not_configured' | 'upstream_error' | 'offline'
+
 export interface IceConfig {
   iceServers: RTCIceServer[]
   /** Almeno un server TURN utilizzabile → "sempre relay" è possibile. */
   hasRelay: boolean
   source: 'override' | 'flectos' | 'stun-only'
+  /** Presente solo quando hasRelay è false. */
+  reason?: IceReason
   /** Epoch ms oltre il quale questa configurazione va rifatta. */
   expiresAt: number
 }
@@ -123,41 +127,52 @@ function sanitizeServers(raw: unknown): RTCIceServer[] {
   return out
 }
 
-async function buildAuthEvent(url: string, loginMethod: LoginMethod): Promise<object> {
-  // GET senza body: NIP-98 non richiede il tag payload. Il payloadHash resta
-  // calcolabile se un domani l'endpoint passa a POST.
-  if (loginMethod === 'nip46') return createNip98AuthEventNip07(url, 'GET', await getFreshNip46Signer())
-  if (loginMethod === 'nip07') return createNip98AuthEventNip07(url, 'GET', getSigner('nip07'))
-  return createNip98AuthEvent(url, 'GET')
+// POST e non GET, come /api/entitlement/status: verifyNip98 lega la firma
+// all'hash del body, quindi un body c'è comunque e conviene firmarlo.
+async function buildAuthEvent(url: string, hash: string, loginMethod: LoginMethod): Promise<object> {
+  if (loginMethod === 'nip46') return createNip98AuthEventNip07(url, 'POST', await getFreshNip46Signer(), hash)
+  if (loginMethod === 'nip07') return createNip98AuthEventNip07(url, 'POST', getSigner('nip07'), hash)
+  return createNip98AuthEvent(url, 'POST', hash)
 }
 
-/** Esportata perché serve se l'endpoint passerà a POST; tenuta qui per non duplicare l'hash. */
-export function payloadHash(body: string): string {
+function payloadHash(body: string): string {
   return bytesToHex(sha256(new TextEncoder().encode(body)))
 }
 
 async function fetchFlectosTurn(loginMethod: LoginMethod): Promise<IceConfig | null> {
   const url = `${location.origin}${TURN_CREDENTIALS_PATH}`
+  const body = '{}'
   try {
-    const authEvent = await buildAuthEvent(url, loginMethod)
+    const authEvent = await buildAuthEvent(url, payloadHash(body), loginMethod)
     const res = await fetch(url, {
-      headers: { Accept: 'application/json', Authorization: `Nostr ${btoa(JSON.stringify(authEvent))}` },
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+        Authorization: `Nostr ${btoa(JSON.stringify(authEvent))}`,
+      },
+      body,
     })
     if (!res.ok) return null
-    const data = (await res.json()) as { iceServers?: unknown; ttl?: unknown }
+    const data = (await res.json()) as { iceServers?: unknown; ttl?: unknown; reason?: unknown }
     const servers = sanitizeServers(data.iceServers)
     if (servers.length === 0) return null
 
+    const hasRelay = hasRelayServer(servers)
     const ttlSec = typeof data.ttl === 'number' && data.ttl > 0 ? data.ttl : 600
     return {
       iceServers: servers,
-      hasRelay: hasRelayServer(servers),
-      source: 'flectos',
-      expiresAt: Date.now() + Math.max(ttlSec * 1000 - RENEW_MARGIN_MS, 30_000),
+      hasRelay,
+      // Senza relay la risposta è comunque utile: porta gli STUN e soprattutto
+      // il motivo, che è quello che permette alla UI di proporre l'acquisto
+      // invece di dire "non disponibile" e basta.
+      source: hasRelay ? 'flectos' : 'stun-only',
+      reason: hasRelay ? undefined : (typeof data.reason === 'string' ? (data.reason as IceReason) : 'upstream_error'),
+      expiresAt: Date.now() + (hasRelay ? Math.max(ttlSec * 1000 - RENEW_MARGIN_MS, 30_000) : STUN_ONLY_RETRY_MS),
     }
   } catch {
-    // Endpoint assente (non ancora deployato), offline, o entitlement non attivo:
-    // non è un errore da mostrare, si degrada a STUN e si riprova più tardi.
+    // Endpoint assente (non ancora deployato) o offline: si degrada a STUN e si
+    // riprova più tardi. Non è un errore da mostrare.
     return null
   }
 }
@@ -177,11 +192,12 @@ function overrideConfig(): IceConfig | null {
   }
 }
 
-function stunOnly(): IceConfig {
+function stunOnly(reason: IceReason = 'offline'): IceConfig {
   return {
     iceServers: DEFAULT_STUN,
     hasRelay: false,
     source: 'stun-only',
+    reason,
     expiresAt: Date.now() + STUN_ONLY_RETRY_MS,
   }
 }

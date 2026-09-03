@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react'
 import { Icon } from '../ui/Icon'
 import { useAuthStore } from '../../store/authStore'
 import { useSettingsStore } from '../../store/settingsStore'
-import { resolveIceServers, clearIceCache } from '../../lib/calls/iceServers'
+import { resolveIceServers, clearIceCache, type IceReason } from '../../lib/calls/iceServers'
+import { CallsUpgradeModal } from '../calls/CallsUpgradeModal'
 
 // Sezione "Chiamate": interruttore generale, modalità sempre-relay, TURN proprio.
 
@@ -24,6 +25,9 @@ export function CallsSection() {
 
   const [hasRelay, setHasRelay] = useState<boolean | null>(null)
   const [source, setSource] = useState<string>('')
+  const [reason, setReason] = useState<IceReason | undefined>(undefined)
+  const [upgrade, setUpgrade] = useState(false)
+  const [ricarica, setRicarica] = useState(0)
   const [form, setForm] = useState({ url: turnUrl, user: turnUsername, cred: turnCredential })
   const [salvato, setSalvato] = useState(false)
 
@@ -37,10 +41,11 @@ export function CallsSection() {
         if (annullato) return
         setHasRelay(c.hasRelay)
         setSource(c.source)
+        setReason(c.reason)
       })
       .catch(() => { if (!annullato) setHasRelay(false) })
     return () => { annullato = true }
-  }, [loginMethod, turnUrl])
+  }, [loginMethod, turnUrl, ricarica])
 
   function salvaTurn() {
     if (form.url.trim()) setTurnOverride(form.url, form.user, form.cred)
@@ -94,6 +99,24 @@ export function CallsSection() {
           />
         </label>
 
+        {/* Il relay non è attivo perché manca il piano: qui si propone
+            l'acquisto invece di lasciare un toggle grigio senza spiegazione. */}
+        {hasRelay === false && reason === 'not_entitled' && (
+          <div className="rounded-xl border border-primary/30 dark:border-purple-500/30 bg-primary/5 dark:bg-purple-500/10 p-3 space-y-2">
+            <p className="text-xs text-gray-600 dark:text-gray-300">
+              Le chiamate funzionano già. Con il piano <b>Chiamate</b> sblocchi il relay Flectos:
+              si agganciano anche dietro le reti più chiuse, e puoi nascondere il tuo indirizzo IP
+              al contatto.
+            </p>
+            <button
+              onClick={() => setUpgrade(true)}
+              className="w-full py-1.5 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium hover:brightness-110 transition"
+            >
+              Vedi i piani
+            </button>
+          </div>
+        )}
+
         <label className={`flex items-start justify-between gap-3 ${hasRelay === false ? 'opacity-50' : 'cursor-pointer'}`}>
           <span className="min-w-0">
             <span className="block text-sm text-gray-700 dark:text-gray-300">Instrada sempre via relay</span>
@@ -104,8 +127,11 @@ export function CallsSection() {
             </span>
             {hasRelay === false && (
               <span className="block text-xs text-amber-600 dark:text-amber-400 mt-1">
-                Non disponibile: nessun server TURN configurato. Impostane uno qui sotto, oppure
-                attiva un piano che lo includa.
+                {reason === 'not_entitled'
+                  ? 'Richiede il piano Chiamate, oppure un tuo server TURN qui sotto.'
+                  : reason === 'offline' || reason === 'upstream_error'
+                  ? 'Server relay non raggiungibile in questo momento. Riprova più tardi.'
+                  : 'Nessun server relay configurato su questo ambiente.'}
               </span>
             )}
           </span>
@@ -125,7 +151,7 @@ export function CallsSection() {
             quanto, mai il contenuto.
             {source && (
               <span className="block mt-1 text-gray-400 dark:text-gray-600">
-                In uso: {source === 'override' ? 'il tuo server' : source === 'flectos' ? 'server Flectos' : 'solo STUN'}
+                In uso: {source === 'override' ? 'il tuo server' : source === 'flectos' ? 'relay Flectos' : 'solo STUN (nessun relay)'}
               </span>
             )}
           </p>
@@ -162,6 +188,13 @@ export function CallsSection() {
           </p>
         </div>
       </div>
+
+      {upgrade && (
+        <CallsUpgradeModal
+          onClose={() => setUpgrade(false)}
+          onActivated={() => setRicarica((n) => n + 1)}
+        />
+      )}
     </div>
   )
 }

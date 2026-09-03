@@ -46,6 +46,17 @@ bucket_name = "flectos-blossom"
 # Genera la coppia (P-256) con lo script in scripts/, oppure via web-push CLI.
 # Se assenti, il push è disattivato (registrazione e cron-poll no-op).
 # [vars] VAPID_PUBLIC = "..."   VAPID_SUBJECT = "mailto:..."   (PRIVATE via secret)
+#
+# --- TURN per le chiamate (NIP-AC) ---
+# TURN_KEY_ID         -> id della TURN key di Cloudflare Realtime
+# TURN_KEY_API_TOKEN  -> token associato alla key (SECRET: firma le credenziali)
+# Si creano dal dashboard: Cloudflare → Realtime → TURN → Create TURN key.
+# Nessun server da gestire: /api/turn/credentials fa da proxy autenticato e
+# inoltra le credenziali effimere (TTL 600s) generate da Cloudflare.
+# Se assenti, l'endpoint risponde comunque 200 con i soli STUN: le chiamate
+# funzionano nella maggior parte dei casi, ma senza fallback né modalità
+# "instrada sempre via relay". Vedi STUDIO-prezzi-turn.md.
+# [vars] TURN_KEY_ID = "..."     (TURN_KEY_API_TOKEN via secret)
 
 # --- Cron Trigger (punto 5: scadenze/grace/reminder NIP-17) -------------------
 # Abilitare quando implementiamo lo scheduled handler. Lasciato commentato per
