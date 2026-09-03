@@ -47,6 +47,18 @@ export const RING_TIMEOUT_MS = 60_000
 // aspetta prima di dichiarare fallita la chiamata.
 export const ICE_DISCONNECT_GRACE_MS = 10_000
 
+// Da 'connecting', quanto si aspetta prima di concludere che il percorso diretto
+// non arriverà e di passare al relay. NON ci si può affidare al solo stato
+// 'failed' di ICE: per spec un transport resta in 'checking' finché il peer non
+// ha segnalato la fine dei candidate, quindi un segnale perso per strada — o un
+// peer con un client più vecchio — lascerebbe la chiamata appesa a "connessione"
+// senza nessuna scadenza. Era esattamente il sintomo osservato.
+export const CONNECT_RECOVERY_MS = 15_000
+// Dopo il tentativo col relay, quanto ancora prima di arrendersi.
+export const CONNECT_GIVEUP_MS = 25_000
+// Fine della raccolta ICE, nella forma prevista dalla spec (candidate vuoto).
+const END_OF_CANDIDATES: RTCIceCandidateInit = { candidate: '', sdpMid: null, sdpMLineIndex: null }
+
 export type CallState = 'idle' | 'offering' | 'incoming' | 'connecting' | 'connected' | 'ended'
 export type CallDirection = 'in' | 'out'
 
@@ -205,6 +217,7 @@ export class CallSession {
 
   private ringTimer: ReturnType<typeof setTimeout> | null = null
   private disconnectTimer: ReturnType<typeof setTimeout> | null = null
+  private connectTimer: ReturnType<typeof setTimeout> | null = null
   private connectedAt = 0
   private relayForced = false
   /** La configurazione ICE corrente contiene almeno un server TURN. */
@@ -465,8 +478,14 @@ export class CallSession {
     this.events.onLocalStream?.(stream)
 
     pc.onicecandidate = (ev) => {
-      if (!ev.candidate) return
-      const init = ev.candidate.toJSON ? ev.candidate.toJSON() : (ev.candidate as RTCIceCandidateInit)
+      // `null` significa "raccolta finita", e va SPEDITO. Senza, l'ICE agent del
+      // peer non sa che non arriveranno altri candidate e — per spec — non passa
+      // mai a 'failed': resta in 'checking'. Tutto il recupero col relay è
+      // appeso a quello stato, quindi scartare questo evento significava che una
+      // chiamata senza percorso diretto restava "connessione…" per sempre.
+      const init = ev.candidate
+        ? (ev.candidate.toJSON ? ev.candidate.toJSON() : (ev.candidate as RTCIceCandidateInit))
+        : END_OF_CANDIDATES
       if (!this.localDescriptionSent) {
         this.outgoingCandidateQueue.push(init)
         return
@@ -511,15 +530,27 @@ export class CallSession {
     if (st === 'failed') {
       this.clearDisconnectTimer()
       if (!this.iceRestartTried) {
-        this.iceRestartTried = true
-        // Se siamo partiti senza TURN (il caso normale di chi risponde), il
-        // recupero non è un semplice ICE restart: prima si aggiunge il relay,
-        // altrimenti si ritenta esattamente la strada che ha già fallito.
-        void (this.relayInConfig ? this.renegotiate({ iceRestart: true }) : this.addRelayAndRestart())
+        this.attemptRecovery()
         return
       }
       this.fail('Connessione non stabilita')
     }
+  }
+
+  /**
+   * Un solo tentativo di recupero, da qualunque parte arrivi la constatazione
+   * che il percorso non c'è: lo stato 'failed' di ICE, o la scadenza del
+   * watchdog quando quello stato non arriva mai.
+   *
+   * Se siamo partiti senza TURN (il caso normale di chi risponde) non basta un
+   * ICE restart: si ritenterebbe esattamente la strada che ha già fallito.
+   */
+  private attemptRecovery(): void {
+    if (this.iceRestartTried) return
+    this.iceRestartTried = true
+    // Il restart richiede tempo suo: si riapre la finestra prima di arrendersi.
+    if (this.state === 'connecting') this.armConnectTimeout(CONNECT_GIVEUP_MS)
+    void (this.relayInConfig ? this.renegotiate({ iceRestart: true }) : this.addRelayAndRestart())
   }
 
   /**
@@ -656,7 +687,27 @@ export class CallSession {
   private setState(state: CallState): void {
     if (this.state === state) return
     this.state = state
+    // 'connecting' è l'unico stato che nessun evento è garantito di far uscire:
+    // ci si entra e ci si può restare per sempre. Gli si dà una scadenza qui,
+    // così vale per ogni percorso che ci porta (accept, answer, rinegoziazione).
+    if (state === 'connecting') this.armConnectTimeout()
+    else this.clearConnectTimeout()
     this.events.onStateChange?.(state)
+  }
+
+  private armConnectTimeout(ms: number = CONNECT_RECOVERY_MS): void {
+    this.clearConnectTimeout()
+    this.connectTimer = setTimeout(() => {
+      if (this.state !== 'connecting') return
+      // attemptRecovery riapre da sé la finestra: qui non si riarma nulla.
+      if (!this.iceRestartTried) return this.attemptRecovery()
+      this.fail('Connessione non stabilita')
+    }, ms)
+  }
+
+  private clearConnectTimeout(): void {
+    if (this.connectTimer) clearTimeout(this.connectTimer)
+    this.connectTimer = null
   }
 
   private nowMs(): number {
@@ -697,6 +748,7 @@ export class CallSession {
     this.ended = true
     this.clearRingTimeout()
     this.clearDisconnectTimer()
+    this.clearConnectTimeout()
 
     const answered = this.connectedAt > 0
     const durationSec = answered ? Math.max(0, Math.round((this.nowMs() - this.connectedAt) / 1000)) : 0

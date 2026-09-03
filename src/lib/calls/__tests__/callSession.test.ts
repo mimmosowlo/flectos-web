@@ -15,6 +15,8 @@ import {
   takeGlobalCandidates,
   resetGlobalCandidateBuffer,
   RING_TIMEOUT_MS,
+  CONNECT_RECOVERY_MS,
+  CONNECT_GIVEUP_MS,
   type CallSessionDeps,
   type CallSessionEvents,
   type CallEndInfo,
@@ -479,6 +481,54 @@ describe('chiusura', () => {
     await s.handleSignal({ ...forSession(s, { kind: KIND_CALL_HANGUP }), callId: 'altra-chiamata-000' })
     // Stesso call-id, mittente diverso: un terzo non può chiudere la nostra chiamata.
     await s.handleSignal({ ...forSession(s, { kind: KIND_CALL_HANGUP }), senderPubkey: '9'.repeat(64) })
+    expect(h.ended).toHaveLength(0)
+  })
+})
+
+describe('fine della raccolta ICE', () => {
+  it('pubblica il candidate vuoto: senza, il peer resta in "checking" per sempre', async () => {
+    const h = harness()
+    await CallSession.startOutgoing(h.deps, h.events, ALTA, 'voice')
+    h.sent.length = 0
+
+    // `candidate: null` è l'evento che dice "ho finito di raccogliere". Per spec
+    // l'ICE agent remoto non dichiara 'failed' finché non lo riceve, e tutto il
+    // recupero col relay è appeso a quello stato.
+    h.pcs[0].onicecandidate?.({ candidate: null })
+
+    await vi.waitFor(() => expect(h.sent).toHaveLength(1))
+    expect(h.sent[0].kind).toBe(KIND_CALL_CANDIDATE)
+    expect(JSON.parse(h.sent[0].content).candidate).toBe('')
+  })
+})
+
+describe('watchdog della connessione', () => {
+  it('da "connecting" tenta il relay e poi si arrende, anche se ICE non dice mai "failed"', async () => {
+    vi.useFakeTimers()
+    const h = harness({ hasRelay: true })
+    const s = CallSession.fromIncomingOffer(h.deps, h.events, incomingOffer())
+    await s.accept()
+    expect(s.getState()).toBe('connecting')
+
+    // Chi risponde parte senza TURN: il recupero deve rimetterlo in configurazione.
+    expect(h.pcs[0].reconfigured).toBe(0)
+    vi.advanceTimersByTime(CONNECT_RECOVERY_MS + 10)
+    await vi.waitFor(() => expect(h.pcs[0].reconfigured).toBe(1))
+
+    // Nemmeno col relay si aggancia: la chiamata non resta appesa.
+    vi.advanceTimersByTime(CONNECT_GIVEUP_MS + 10)
+    expect(h.ended[0].reason).toBe('failed')
+  })
+
+  it('non scatta se la connessione si stabilisce', async () => {
+    vi.useFakeTimers()
+    const h = harness({ hasRelay: true })
+    const s = CallSession.fromIncomingOffer(h.deps, h.events, incomingOffer())
+    await s.accept()
+    h.pcs[0].setIceState('connected')
+
+    vi.advanceTimersByTime(CONNECT_RECOVERY_MS + CONNECT_GIVEUP_MS + 100)
+    expect(s.getState()).toBe('connected')
     expect(h.ended).toHaveLength(0)
   })
 })
