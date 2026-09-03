@@ -134,9 +134,15 @@ export function SettingRow({
     </>
   )
 
-  const classi = `w-full flex items-start gap-3.5 py-3 min-h-[44px] ${
+  // Il separatore è sulla RIGA e non un `divide-y` sul gruppo: `divide-gray-100`
+  // compila in `border-color` (tutti e quattro i lati) con una specificità più
+  // alta di `border-amber-500` sul figlio, e vinceva sulla barra dell'ambra
+  // ridipingendola di grigio. Qui ogni lato ha il suo colore esplicito e non c'è
+  // niente che possa sovrascriverlo.
+  const classi = `w-full flex items-start gap-3.5 py-3 min-h-[44px]
+    border-t border-t-gray-100 dark:border-t-amoled-border first:border-t-0 ${
     exposes
-      ? 'border-l-[3px] border-amber-500 pl-2.5 -ml-3.5 rounded-r-lg bg-gradient-to-r from-amber-50 to-transparent dark:from-amber-500/[0.07]'
+      ? 'border-l-[3px] border-l-amber-500 pl-2.5 -ml-3.5 rounded-r-lg bg-gradient-to-r from-amber-50 to-transparent dark:from-amber-500/[0.07]'
       : ''
   }`
 
@@ -174,7 +180,7 @@ export function SettingGroup({
       {subtitle && (
         <p className="text-xs text-gray-500 dark:text-gray-500 mt-1 max-w-[46ch]">{subtitle}</p>
       )}
-      <div className="mt-1 divide-y divide-gray-100 dark:divide-amoled-border">{children}</div>
+      <div className="mt-1">{children}</div>
     </section>
   )
 }

@@ -234,11 +234,13 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
           ))}
         </div>
       </div>
-      {/* min-height: le tab hanno contenuti di lunghezza molto diversa (Info è
-          la più corta) e senza un fondo comune il bottom-sheet si accorcia e si
-          allunga a ogni cambio, spostando sotto le dita quello che si stava per
-          toccare. */}
-      <div className="p-5 space-y-6 min-h-[26rem]">
+      {/* min-height in dvh e non in rem: il bottom-sheet è alto in proporzione
+          alla finestra (max 92dvh), quindi un valore fisso resta troppo corto
+          sugli schermi alti. Le tab hanno contenuti di lunghezza molto diversa
+          — Info è la più corta — e senza un fondo comune il pannello si
+          accorcia e si allunga a ogni cambio, spostando sotto le dita quello
+          che si stava per toccare. */}
+      <div className="p-5 space-y-6 min-h-[60dvh]">
 
           {/* Risponde a «sono esposto?» senza far leggere tutti i controlli.
               Fuori dal blocco per-tab di proposito: conta su TUTTE le tab, e
@@ -281,7 +283,7 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
             )}
 
             {canNotify && (
-              <div className="divide-y divide-gray-100 dark:divide-amoled-border">
+              <div>
                 <SettingRow
                   title="Notifiche dei messaggi"
                   control={
