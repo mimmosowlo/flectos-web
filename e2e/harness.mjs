@@ -44,8 +44,41 @@ export function newIdentity(label) {
  * tiene l'identità in localStorage, quindi due pagine dello stesso contesto
  * condividerebbero l'account.
  */
-export async function openSession(browser, identity) {
-  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } })
+export async function openSession(browser, identity, opts = {}) {
+  const ctx = await browser.newContext({
+    viewport: { width: 1280, height: 900 },
+    // Le chiamate hanno bisogno di microfono e fotocamera: senza il permesso
+    // concesso in anticipo, getUserMedia apre un prompt che in headless nessuno
+    // chiude e il test resta appeso.
+    ...(opts.media ? { permissions: ['microphone', 'camera'] } : {}),
+  })
+  // Preferenze seminate PRIMA che l'app parta: guidare la UI delle Impostazioni
+  // a ogni test la renderebbe fragile, e qui l'oggetto del test sono le
+  // chiamate, non gli interruttori. Il formato è quello di zustand/persist, che
+  // fonde con i default: bastano le chiavi che servono.
+  // Conta le RTCPeerConnection create. Serve a verificare in un browser VERO
+  // l'invariante di privacy delle chiamate: chi riceve non deve crearne nessuna
+  // finché non accetta, altrimenti il chiamante impara il suo indirizzo IP
+  // semplicemente facendo squillare.
+  if (opts.instrumentWebrtc) {
+    await ctx.addInitScript(() => {
+      window.__pcCount = 0
+      const Originale = window.RTCPeerConnection
+      if (!Originale) return
+      window.RTCPeerConnection = class extends Originale {
+        constructor(...args) {
+          super(...args)
+          window.__pcCount = (window.__pcCount ?? 0) + 1
+        }
+      }
+    })
+  }
+  if (opts.settings) {
+    const payload = JSON.stringify({ state: opts.settings, version: 0 })
+    await ctx.addInitScript((v) => {
+      try { localStorage.setItem('nostr-settings', v) } catch { /* storage negato */ }
+    }, payload)
+  }
   const page = await ctx.newPage()
   const errors = []
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()) })
@@ -87,8 +120,15 @@ export async function reloadSession(s) {
   await s.page.waitForTimeout(4000)
 }
 
-export async function launch() {
-  return chromium.launch({ headless: !HEADED, args: ['--no-sandbox'] })
+export async function launch(opts = {}) {
+  const args = ['--no-sandbox']
+  if (opts.media) {
+    // Sorgenti sintetiche al posto di webcam e microfono reali: in CI non ci
+    // sono, e su una macchina vera non si vuole accendere la telecamera per
+    // eseguire i test.
+    args.push('--use-fake-device-for-media-capture', '--use-fake-ui-for-media-stream')
+  }
+  return chromium.launch({ headless: !HEADED, args })
 }
 
 /** Attende che una condizione diventi vera, o scade. Ritorna true/false. */
