@@ -188,6 +188,7 @@ const SETTINGS_TABS: { id: SettingsTab; label: string }[] = [
 
 export function SettingsPanel({ onClose }: SettingsPanelProps) {
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('privacy')
+  const [npubCopiato, setNpubCopiato] = useState(false)
   const { enabled, setEnabled, showPreview, setShowPreview } = useNotificationStore()
   const { permissionStatus, requestPermission, canNotify } = useNotifications()
   const { showExternalAvatars, setShowExternalAvatars, showConversationPreview, setShowConversationPreview, uploadServer, setUploadServer, resetUploadServer, blossomServer, setBlossomServer, resetBlossomServer, syncBlocks, setSyncBlocks, syncContacts, setSyncContacts, syncNicknames, setSyncNicknames, encryptAtRestRemote, setEncryptAtRestRemote, relayDiscovery, setRelayDiscovery, attachmentRetentionDays, setAttachmentRetentionDays } = useSettingsStore()
@@ -206,7 +207,7 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
   }
 
   return (
-    <Modal onClose={onClose} title="Impostazioni" maxWidth="max-w-md">
+    <Modal onClose={onClose} title="Impostazioni" maxWidth="max-w-md" minHeight="min-h-[70dvh]">
       {/* Tab segmentati: raggruppano le sezioni → scroll per pagina più corto */}
       <div className="px-5 pt-3">
         {/* Cinque tab su uno schermo da 360px non ci stanno comprimendole: le
@@ -234,13 +235,7 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
           ))}
         </div>
       </div>
-      {/* min-height in dvh e non in rem: il bottom-sheet è alto in proporzione
-          alla finestra (max 92dvh), quindi un valore fisso resta troppo corto
-          sugli schermi alti. Le tab hanno contenuti di lunghezza molto diversa
-          — Info è la più corta — e senza un fondo comune il pannello si
-          accorcia e si allunga a ogni cambio, spostando sotto le dita quello
-          che si stava per toccare. */}
-      <div className="p-5 space-y-6 min-h-[60dvh]">
+      <div className="p-5 space-y-6">
 
           {/* Risponde a «sono esposto?» senza far leggere tutti i controlli.
               Fuori dal blocco per-tab di proposito: conta su TUTTE le tab, e
@@ -653,6 +648,70 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
           )}
 
           {/* Sezione debug NIP-46: visibile solo con login bunker */}
+          {settingsTab === 'info' && (
+          <div className="space-y-5">
+
+            <SettingGroup title="La tua identità">
+              <SettingRow
+                title="Chiave pubblica"
+                description={
+                  <span className="font-mono break-all">
+                    {publicKey ? nip19.npubEncode(publicKey) : '—'}
+                  </span>
+                }
+                control={
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (!publicKey) return
+                      if (await copyText(nip19.npubEncode(publicKey))) {
+                        setNpubCopiato(true)
+                        setTimeout(() => setNpubCopiato(false), 2000)
+                      }
+                    }}
+                    className="shrink-0 w-11 h-11 rounded-lg flex items-center justify-center text-gray-400 dark:text-gray-500 hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors"
+                    aria-label="Copia la chiave pubblica"
+                  >
+                    <Icon name={npubCopiato ? 'check' : 'copy'} className="w-[18px] h-[18px]" />
+                  </button>
+                }
+              />
+              <SettingRow
+                title="Come accedi"
+                description={
+                  loginMethod === 'nip07'
+                    ? 'Estensione del browser (NIP-07). La chiave privata non entra mai in Flectos.'
+                    : loginMethod === 'nip46'
+                    ? 'Signer remoto (NIP-46). La chiave privata resta nel tuo bunker.'
+                    : 'Chiave sul dispositivo. Non viene mai inviata a nessuno.'
+                }
+              />
+            </SettingGroup>
+
+            {/* Il rovescio della riga di postura: quella dice cosa esponi tu,
+                questa dice cosa è protetto comunque, senza che tu debba
+                configurare niente. In un'app che vive di fiducia, l'elenco delle
+                garanzie vale quanto quello dei rischi. */}
+            <SettingGroup
+              title="Cosa è protetto comunque"
+              subtitle="Garanzie che non dipendono da nessuna impostazione."
+            >
+              <SettingRow
+                title="Messaggi e chiamate"
+                description="Cifrati end-to-end. I relay vedono solo un involucro: non il testo, non chi scrive a chi."
+              />
+              <SettingRow
+                title="Allegati"
+                description="Cifrati su questo dispositivo prima di partire. Il server di archiviazione conserva byte che non può leggere."
+              />
+              <SettingRow
+                title="Identità"
+                description="Nessun numero di telefono, nessuna email. La tua identità è una chiave, e la generi tu."
+              />
+            </SettingGroup>
+          </div>
+          )}
+
           {settingsTab === 'info' && loginMethod === 'nip46' && (
             <div className="border-t border-gray-100 dark:border-amoled-border pt-5">
               <SectionHead icon="search" label="Debug NIP-46" />

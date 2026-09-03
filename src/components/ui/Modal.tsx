@@ -15,6 +15,16 @@ interface ModalProps {
   headerExtra?: ReactNode
   /** Se presente, mostra un ← prima del titolo (navigazione interna allo stack). */
   onBack?: () => void
+  /**
+   * Altezza minima del dialog (classe Tailwind, es. `min-h-[70dvh]`).
+   *
+   * Va sul DIALOG e non sul contenuto: il corpo è `flex-1 overflow-y-auto`,
+   * quindi un min-height lì dentro crea solo area scrollabile e non alza il
+   * pannello. Serve ai modali a schede, dove sezioni di lunghezza diversa
+   * farebbero saltare l'altezza a ogni cambio, spostando sotto le dita quello
+   * che si stava per toccare.
+   */
+  minHeight?: string
 }
 
 /**
@@ -28,7 +38,7 @@ interface ModalProps {
  *   card centrata su desktop
  * - safe-area-inset sul fondo per non finire sotto la home bar di iOS
  */
-export function Modal({ onClose, title, children, footer, maxWidth = 'max-w-sm', headerExtra, onBack }: ModalProps) {
+export function Modal({ onClose, title, children, footer, maxWidth = 'max-w-sm', headerExtra, onBack, minHeight = '' }: ModalProps) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose()
@@ -49,7 +59,7 @@ export function Modal({ onClose, title, children, footer, maxWidth = 'max-w-sm',
         role="dialog"
         aria-modal="true"
         className={`
-          flex flex-col w-full ${maxWidth} max-h-[92dvh]
+          flex flex-col w-full ${maxWidth} max-h-[92dvh] ${minHeight}
           bg-white dark:bg-amoled-surface
           dark:border dark:border-amoled-border
           shadow-xl dark:shadow-none
