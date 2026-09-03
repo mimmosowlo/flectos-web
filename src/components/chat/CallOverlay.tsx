@@ -109,12 +109,15 @@ export function CallOverlay() {
             <p className="text-sm font-medium text-white/90 break-all px-6 text-center">{nome}</p>
           )}
           <p className="text-xs text-white/70 tabular-nums">{stato}</p>
-          {relayActive && (
-            <p className="text-[11px] text-white/60 inline-flex items-center gap-1">
-              <Icon name="shield" className="w-3 h-3" />
-              Instradata via relay — indirizzo IP non rivelato
-            </p>
-          )}
+          {/* Detto in entrambi i casi, non solo in quello buono: sapere che la
+              connessione e' diretta e' l'informazione che serve per decidere di
+              riagganciare, e tacerla equivarrebbe a nasconderla. */}
+          <p className="text-[11px] text-white/60 inline-flex items-center gap-1">
+            <Icon name="shield" className="w-3 h-3" />
+            {relayActive
+              ? 'Instradata via relay — indirizzo di rete non rivelato'
+              : 'Connessione diretta — il tuo indirizzo di rete è visibile al contatto'}
+          </p>
         </div>
       </div>
 

@@ -42,7 +42,8 @@ export function IncomingCallModal() {
         </div>
 
         <p className="text-[11px] text-center text-gray-400 dark:text-gray-600 leading-relaxed">
-          Rispondendo, il tuo indirizzo di rete diventa visibile al contatto.
+          Rispondendo, il tuo indirizzo di rete diventa visibile al contatto —
+          compreso quello della tua rete locale. Lasciando squillare, no.
         </p>
 
         <div className="flex gap-3 w-full">

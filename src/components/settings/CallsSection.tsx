@@ -12,12 +12,16 @@ export function CallsSection() {
   const {
     callsEnabled,
     videoCallsEnabled,
+    callsAllowFrom,
+    callsRelayStrangers,
     callsForceRelay,
     turnUrl,
     turnUsername,
     turnCredential,
     setCallsEnabled,
     setVideoCallsEnabled,
+    setCallsAllowFrom,
+    setCallsRelayStrangers,
     setCallsForceRelay,
     setTurnOverride,
     clearTurnOverride,
@@ -95,6 +99,54 @@ export function CallsSection() {
             checked={videoCallsEnabled}
             disabled={!callsEnabled}
             onChange={(e) => setVideoCallsEnabled(e.target.checked)}
+            className="mt-0.5 shrink-0 w-4 h-4 accent-primary"
+          />
+        </label>
+
+        <div className={`space-y-1.5 ${callsEnabled ? '' : 'opacity-50'}`}>
+          <p className="text-sm text-gray-700 dark:text-gray-300">Chi può chiamarti</p>
+          <div className="flex gap-2">
+            {([
+              ['contacts', 'Solo rubrica'],
+              ['everyone', 'Chiunque'],
+            ] as const).map(([valore, etichetta]) => (
+              <button
+                key={valore}
+                disabled={!callsEnabled}
+                onClick={() => setCallsAllowFrom(valore)}
+                className={`flex-1 py-1.5 rounded-xl text-sm transition-colors ${
+                  callsAllowFrom === valore
+                    ? 'bg-primary/10 text-primary dark:text-purple-300 border border-primary/40'
+                    : 'border border-gray-200 dark:border-amoled-border text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-amoled-elevated'
+                }`}
+              >
+                {etichetta}
+              </button>
+            ))}
+          </div>
+          <p className="text-xs text-gray-500 dark:text-gray-400">
+            Con "Chiunque", chi conosce la tua chiave pubblica può far squillare il tuo
+            dispositivo — e capire dalla risposta se sei online. Le chiamate da chi non è in
+            rubrica vengono ignorate in silenzio, senza avvisare chi chiama.
+          </p>
+        </div>
+
+        <label className={`flex items-start justify-between gap-3 ${callsEnabled ? 'cursor-pointer' : 'opacity-50'}`}>
+          <span className="min-w-0">
+            <span className="block text-sm text-gray-700 dark:text-gray-300">
+              Nascondi il mio indirizzo a chi non è in rubrica
+            </span>
+            <span className="block text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+              Le chiamate verso chi non hai salvato passano dal relay, senza che tu debba
+              ricordartene ogni volta. Con i contatti salvati resta la connessione diretta, più
+              veloce.
+            </span>
+          </span>
+          <input
+            type="checkbox"
+            checked={callsRelayStrangers}
+            disabled={!callsEnabled}
+            onChange={(e) => setCallsRelayStrangers(e.target.checked)}
             className="mt-0.5 shrink-0 w-4 h-4 accent-primary"
           />
         </label>

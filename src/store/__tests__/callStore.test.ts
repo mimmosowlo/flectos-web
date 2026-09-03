@@ -68,6 +68,7 @@ vi.mock('../../lib/calls/ephemeralWrap', () => ({
 import { useCallStore } from '../callStore'
 import { useSettingsStore } from '../settingsStore'
 import { useBlockStore } from '../blockStore'
+import { useContactsStore } from '../contactsStore'
 import {
   buildOffer,
   buildCandidate,
@@ -137,8 +138,17 @@ beforeEach(() => {
   notifiche.missed.mockClear()
   resetGlobalCandidateBuffer()
   useCallStore.getState().teardown()
-  useSettingsStore.setState({ callsEnabled: true, callsForceRelay: false })
+  // I test esistenti usano un peer che non e' in rubrica: senza 'everyone'
+  // verrebbero filtrati dal nuovo default, e fallirebbero per il motivo
+  // sbagliato. Il filtro ha i suoi test dedicati piu' sotto.
+  useSettingsStore.setState({
+    callsEnabled: true,
+    callsForceRelay: false,
+    callsAllowFrom: 'everyone',
+    callsRelayStrangers: false,
+  })
   useBlockStore.setState({ blocked: {} })
+  useContactsStore.setState({ contacts: {} })
 })
 
 afterEach(() => {
@@ -220,6 +230,68 @@ describe('chiamata entrante', () => {
 
     expect(saveCallRecord.mock.calls[0][0]).toMatchObject({ outcome: 'missed', direction: 'in' })
     expect(useCallStore.getState().endedNotice?.peerPubkey).toBe(PEER)
+  })
+})
+
+describe('chi può chiamarti', () => {
+  it('di default (solo rubrica) uno sconosciuto viene ignorato in silenzio', async () => {
+    configure(SELF_BASSA)
+    useSettingsStore.setState({ callsAllowFrom: 'contacts' })
+    await useCallStore.getState().handleWrap(offerFrom(SELF_BASSA) as unknown as Event)
+
+    expect(useCallStore.getState().session).toBeNull()
+    // Nessun reject: direbbe a uno sconosciuto che siamo online, che è
+    // esattamente ciò che il filtro esiste per negare.
+    expect(published).toHaveLength(0)
+    expect(suoneria.start).not.toHaveBeenCalled()
+  })
+
+  it('un contatto in rubrica passa il filtro', async () => {
+    configure(SELF_BASSA)
+    useSettingsStore.setState({ callsAllowFrom: 'contacts' })
+    useContactsStore.setState({ contacts: { [SELF_BASSA]: [PEER] } })
+    await useCallStore.getState().handleWrap(offerFrom(SELF_BASSA) as unknown as Event)
+
+    expect(useCallStore.getState().status).toBe('incoming')
+  })
+
+  it('con "chiunque" passa anche chi non è in rubrica', async () => {
+    configure(SELF_BASSA)
+    useSettingsStore.setState({ callsAllowFrom: 'everyone' })
+    await useCallStore.getState().handleWrap(offerFrom(SELF_BASSA) as unknown as Event)
+    expect(useCallStore.getState().status).toBe('incoming')
+  })
+})
+
+describe('relay automatico verso chi non è in rubrica', () => {
+  it('chiamando uno sconosciuto il relay si attiva da solo', async () => {
+    configure(SELF_BASSA)
+    useSettingsStore.setState({ callsRelayStrangers: true, callsForceRelay: false })
+    await useCallStore.getState().startCall(PEER, 'voice')
+    expect(useCallStore.getState().relayActive).toBe(true)
+  })
+
+  it('con un contatto salvato resta la connessione diretta', async () => {
+    configure(SELF_BASSA)
+    useSettingsStore.setState({ callsRelayStrangers: true, callsForceRelay: false })
+    useContactsStore.setState({ contacts: { [SELF_BASSA]: [PEER] } })
+    await useCallStore.getState().startCall(PEER, 'voice')
+    expect(useCallStore.getState().relayActive).toBe(false)
+  })
+
+  it('"sempre relay" vince comunque, anche coi contatti salvati', async () => {
+    configure(SELF_BASSA)
+    useSettingsStore.setState({ callsRelayStrangers: false, callsForceRelay: true })
+    useContactsStore.setState({ contacts: { [SELF_BASSA]: [PEER] } })
+    await useCallStore.getState().startCall(PEER, 'voice')
+    expect(useCallStore.getState().relayActive).toBe(true)
+  })
+
+  it('spegnendo l\'opzione, verso uno sconosciuto resta diretta', async () => {
+    configure(SELF_BASSA)
+    useSettingsStore.setState({ callsRelayStrangers: false, callsForceRelay: false })
+    await useCallStore.getState().startCall(PEER, 'voice')
+    expect(useCallStore.getState().relayActive).toBe(false)
   })
 })
 

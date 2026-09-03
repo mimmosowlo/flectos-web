@@ -69,6 +69,17 @@ interface SettingsState {
   // video non compare e una chiamata video in arrivo viene gestita come vocale
   // (la fotocamera non viene mai richiesta).
   videoCallsEnabled: boolean
+  // Da chi si accettano le chiamate. 'contacts' di default: con le chiamate
+  // accese, chiunque conosca la tua pubkey potrebbe altrimenti far squillare il
+  // tuo dispositivo e capire dalla risposta se sei online — una sonda di
+  // presenza gratuita. Non esiste un'opzione "nessuno": quella è già spegnere
+  // callsEnabled, e due interruttori per lo stesso stato mentono all'utente.
+  callsAllowFrom: 'contacts' | 'everyone'
+  // Instrada via relay le chiamate verso chi NON è in rubrica, anche senza
+  // "sempre relay". Difende dall'errore che non si può correggere: l'indirizzo
+  // IP, una volta uscito, è uscito, e ricordarsi di accendere il toggle PRIMA di
+  // chiamare uno sconosciuto non è un'aspettativa ragionevole.
+  callsRelayStrangers: boolean
   // Instrada SEMPRE il media attraverso il TURN (iceTransportPolicy: 'relay')
   // invece di tentare la connessione diretta. Non è un'opzione di comodo: è
   // l'unica difesa contro il leak dell'indirizzo IP verso il peer, perché un ICE
@@ -104,6 +115,8 @@ interface SettingsState {
   setAttachmentRetentionDays: (days: number) => void
   setCallsEnabled: (v: boolean) => void
   setVideoCallsEnabled: (v: boolean) => void
+  setCallsAllowFrom: (v: 'contacts' | 'everyone') => void
+  setCallsRelayStrangers: (v: boolean) => void
   setCallsForceRelay: (v: boolean) => void
   setTurnOverride: (url: string, username: string, credential: string) => void
   clearTurnOverride: () => void
@@ -127,6 +140,8 @@ export const useSettingsStore = create<SettingsState>()(
       attachmentRetentionDays: DEFAULT_ATTACHMENT_RETENTION_DAYS,
       callsEnabled: false,
       videoCallsEnabled: false,
+      callsAllowFrom: 'contacts',
+      callsRelayStrangers: true,
       callsForceRelay: false,
       turnUrl: '',
       turnUsername: '',
@@ -157,6 +172,8 @@ export const useSettingsStore = create<SettingsState>()(
       setCallsEnabled: (callsEnabled) =>
         set(callsEnabled ? { callsEnabled } : { callsEnabled, videoCallsEnabled: false }),
       setVideoCallsEnabled: (videoCallsEnabled) => set({ videoCallsEnabled }),
+      setCallsAllowFrom: (callsAllowFrom) => set({ callsAllowFrom }),
+      setCallsRelayStrangers: (callsRelayStrangers) => set({ callsRelayStrangers }),
       setCallsForceRelay: (callsForceRelay) => set({ callsForceRelay }),
       // Stessa difesa degli altri endpoint configurabili: accetta solo lo scheme
       // atteso. Un `turn:` scritto male (o un http://) sarebbe comunque ignorato

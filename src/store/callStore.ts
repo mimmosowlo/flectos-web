@@ -14,6 +14,7 @@ import type { Event } from 'nostr-tools'
 import type { LoginMethod } from './authStore'
 import { useSettingsStore } from './settingsStore'
 import { useBlockStore } from './blockStore'
+import { useContactsStore } from './contactsStore'
 import { unwrapEphemeral } from '../lib/calls/ephemeralWrap'
 import { parseSignal, buildReject, KIND_CALL_OFFER, KIND_CALL_CANDIDATE, type CallSignal, type CallType } from '../lib/calls/nipAC'
 import { createEphemeralWrap } from '../lib/calls/ephemeralWrap'
@@ -50,6 +51,12 @@ function peerName(pubkey: string): string {
     useProfileStore.getState().profiles[pubkey],
     pubkey,
   )
+}
+
+/** Il peer è in rubrica? Decide sia chi può farci squillare sia se instradare
+ *  via relay in automatico. */
+function inRubrica(selfPubkey: string, peerPubkey: string): boolean {
+  return (useContactsStore.getState().contacts[selfPubkey] ?? []).includes(peerPubkey)
 }
 
 /** Suoneria e notifica finiscono sempre insieme: un solo posto da chiamare. */
@@ -138,7 +145,7 @@ export const useCallStore = create<CallStore>((set, get) => {
     }
   }
 
-  function sessionDeps() {
+  function sessionDeps(peerPubkey: string) {
     if (!config) throw new Error('callStore non configurato')
     const cfg = config
     return {
@@ -146,7 +153,14 @@ export const useCallStore = create<CallStore>((set, get) => {
       loginMethod: cfg.loginMethod,
       publishSignal: cfg.publishSignal,
       resolveIce: () => resolveIceServers(cfg.loginMethod),
-      forceRelay: () => useSettingsStore.getState().callsForceRelay,
+      forceRelay: () => {
+        const s = useSettingsStore.getState()
+        if (s.callsForceRelay) return true
+        // Verso chi non è in rubrica il relay si attiva da solo: e' l'unico
+        // modo di proteggere un utente che non sa che chiamare qualcuno gli
+        // rivela l'indirizzo di rete, e che non potrebbe rimediare dopo.
+        return s.callsRelayStrangers && !inRubrica(cfg.selfPubkey, peerPubkey)
+      },
     }
   }
 
@@ -212,13 +226,21 @@ export const useCallStore = create<CallStore>((set, get) => {
         requestedType === 'video' && useSettingsStore.getState().videoCallsEnabled ? 'video' : 'voice'
       startedAt = Math.floor(Date.now() / 1000)
       try {
+        const deps = sessionDeps(peerPubkey)
         const session = await CallSession.startOutgoing(
-          sessionDeps(),
+          deps,
           sessionEvents(peerPubkey, 'out', callType),
           peerPubkey,
           callType,
         )
-        set({ session, peerPubkey, direction: 'out', callType, status: session.getState() })
+        set({
+          session,
+          peerPubkey,
+          direction: 'out',
+          callType,
+          status: session.getState(),
+          relayActive: deps.forceRelay(),
+        })
         startRing('outgoing')
       } catch (e) {
         // Il caso di gran lunga più frequente è il permesso microfono/fotocamera
@@ -229,9 +251,12 @@ export const useCallStore = create<CallStore>((set, get) => {
     },
 
     accept: async () => {
-      const { session } = get()
-      if (!session) return
-      set({ relayActive: useSettingsStore.getState().callsForceRelay })
+      const { session, peerPubkey } = get()
+      if (!session || !peerPubkey || !config) return
+      // Rispecchia la decisione vera (toggle globale OPPURE sconosciuto), non il
+      // solo toggle: altrimenti l'indicatore in chiamata mentirebbe proprio nel
+      // caso in cui il relay è stato attivato in automatico.
+      set({ relayActive: sessionDeps(peerPubkey).forceRelay() })
       await session.accept()
     },
 
@@ -279,6 +304,16 @@ export const useCallStore = create<CallStore>((set, get) => {
 
       if (useBlockStore.getState().isBlocked(config.selfPubkey, signal.senderPubkey)) return
 
+      // Solo dalla rubrica: si ignora in silenzio, come per le chiamate spente.
+      // Un reject direbbe a uno sconosciuto che siamo online, che è esattamente
+      // l'informazione che questo filtro esiste per negare.
+      if (
+        useSettingsStore.getState().callsAllowFrom === 'contacts' &&
+        !inRubrica(config.selfPubkey, signal.senderPubkey)
+      ) {
+        return
+      }
+
       const current = get().session
 
       // Segnale della chiamata in corso: instradamento diretto.
@@ -321,7 +356,7 @@ export const useCallStore = create<CallStore>((set, get) => {
       const callType: CallType =
         signal.callType === 'video' && useSettingsStore.getState().videoCallsEnabled ? 'video' : 'voice'
       const session = CallSession.fromIncomingOffer(
-        sessionDeps(),
+        sessionDeps(signal.senderPubkey),
         sessionEvents(signal.senderPubkey, 'in', callType),
         signal,
       )
