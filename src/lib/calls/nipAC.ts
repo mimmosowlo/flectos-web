@@ -47,7 +47,6 @@ export type CallType = 'voice' | 'video'
 // comunque i payload assurdi prima che tocchino WebRTC.
 export const MAX_SDP_BYTES = 32 * 1024
 export const MAX_CANDIDATE_BYTES = 2 * 1024
-export const MAX_CALL_ID_LEN = 64
 
 const CALL_ID_RE = /^[A-Za-z0-9._-]{8,64}$/
 const HEX64_RE = /^[0-9a-f]{64}$/

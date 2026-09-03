@@ -74,15 +74,11 @@ let cache: IceConfig | null = null
  * rimette il TURN in configurazione e fa un restart (vedi addRelayAndRestart).
  */
 export function withoutRelay(config: IceConfig): IceConfig {
-  const iceServers = config.iceServers
-    .map((s) => ({ ...s, urls: urlsOf(s).filter((u) => !isRelayUrl(u)) }))
+  // Si tiene SOLO `urls`: senza URL turn le credenziali non servono più, e non
+  // vanno lasciate in giro dentro una configurazione che non le userà.
+  const iceServers: RTCIceServer[] = config.iceServers
+    .map((s) => ({ urls: urlsOf(s).filter((u) => !isRelayUrl(u)) }))
     .filter((s) => s.urls.length > 0)
-    .map(({ urls, ...rest }) => {
-      // Senza URL turn: le credenziali non servono più e non vanno lasciate in
-      // giro dentro una config che non le userà.
-      void rest
-      return { urls } as RTCIceServer
-    })
   return { ...config, iceServers, hasRelay: false }
 }
 
