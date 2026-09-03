@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { useSettingsStore } from '../../store/settingsStore'
 import { useAuthStore } from '../../store/authStore'
 import { isRemoteLogin } from '../../lib/nostr/remoteSigner'
@@ -53,6 +54,16 @@ export function useExposures(): Exposure[] {
  */
 export function PostureBanner({ onGoToTab }: { onGoToTab: (tab: PostureTab) => void }) {
   const esposizioni = useExposures()
+  // Nascosto per questa sola apertura: stato locale, non persistito. Il pannello
+  // viene smontato alla chiusura, quindi riaprendolo l'avviso torna.
+  //
+  // Deliberato: un "non mostrare più" trasformerebbe un promemoria in qualcosa
+  // che si spegne una volta e non si rivede, proprio mentre la configurazione
+  // continua a cambiare. Nascondere costa un tocco, e nulla va perso — le righe
+  // interessate restano marcate nelle rispettive schede.
+  const [nascosto, setNascosto] = useState(false)
+
+  if (nascosto) return null
 
   if (esposizioni.length === 0) {
     return (
@@ -74,9 +85,18 @@ export function PostureBanner({ onGoToTab }: { onGoToTab: (tab: PostureTab) => v
         <span className="text-amber-600 dark:text-amber-400 shrink-0 mt-0.5">
           <Icon name="alert" className="w-4 h-4" />
         </span>
-        <p className="text-xs text-gray-700 dark:text-gray-300">
+        <p className="flex-1 text-xs text-gray-700 dark:text-gray-300">
           <b className="font-semibold">{postureSummary(esposizioni)}</b>
         </p>
+        <button
+          type="button"
+          onClick={() => setNascosto(true)}
+          aria-label="Nascondi l’avviso per questa volta"
+          title="Nascondi per questa volta"
+          className="shrink-0 -m-2 w-9 h-9 flex items-center justify-center rounded-lg text-amber-700/60 dark:text-amber-400/60 hover:text-amber-700 dark:hover:text-amber-400 hover:bg-amber-500/10 transition-colors"
+        >
+          <Icon name="close" className="w-4 h-4" />
+        </button>
       </div>
       <ul className="mt-2 pl-[26px] space-y-1">
         {esposizioni.map((e) => (
