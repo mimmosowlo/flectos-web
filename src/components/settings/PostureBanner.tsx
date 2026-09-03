@@ -1,4 +1,6 @@
 import { useSettingsStore } from '../../store/settingsStore'
+import { useAuthStore } from '../../store/authStore'
+import { isRemoteLogin } from '../../lib/nostr/remoteSigner'
 import { useNotificationStore } from '../../store/notificationStore'
 import { Icon } from '../ui/Icon'
 import {
@@ -17,6 +19,7 @@ import {
 export function useExposures(): Exposure[] {
   const s = useSettingsStore()
   const notifiche = useNotificationStore()
+  const loginMethod = useAuthStore((a) => a.loginMethod)
   return listExposures({
     showExternalAvatars: s.showExternalAvatars,
     relayDiscovery: s.relayDiscovery,
@@ -24,6 +27,8 @@ export function useExposures(): Exposure[] {
     notificationsEnabled: notifiche.enabled,
     notificationPreview: notifiche.showPreview,
     pushAllAccounts: s.pushAllAccounts,
+    remoteLogin: isRemoteLogin(loginMethod ?? 'generated'),
+    encryptAtRestRemote: s.encryptAtRestRemote,
     uploadServer: s.uploadServer,
     ownOrigin: typeof window !== 'undefined' ? window.location.origin : '',
     callsEnabled: s.callsEnabled,

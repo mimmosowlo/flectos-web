@@ -37,6 +37,13 @@ export interface ExposureInput {
   uploadServer: string
   /** Origine dell'app: un upload server sullo stesso origin non è un terzo. */
   ownOrigin: string
+  /**
+   * Login con signer esterno (NIP-07/NIP-46). Solo lì la cifratura at-rest è
+   * un'opzione: con la chiave locale è sempre attiva e non c'è niente da
+   * segnalare.
+   */
+  remoteLogin: boolean
+  encryptAtRestRemote: boolean
   // Chiamate
   callsEnabled: boolean
   callsAllowFrom: 'contacts' | 'everyone'
@@ -86,6 +93,13 @@ export function listExposures(s: ExposureInput): Exposure[] {
   }
   if (s.notificationsEnabled && s.pushAllAccounts) {
     out.push({ id: 'push-multi', tab: 'rete', label: 'Notifiche di tutte le identità' })
+  }
+
+  // Cifratura at-rest spenta: i messaggi restano in chiaro in IndexedDB, quindi
+  // leggibili da chiunque abbia accesso al dispositivo. È l'unica esposizione
+  // dell'elenco rivolta a chi ti sta accanto invece che alla rete, e mancava.
+  if (s.remoteLogin && !s.encryptAtRestRemote) {
+    out.push({ id: 'at-rest-spento', tab: 'privacy', label: 'Dati locali non cifrati su questo dispositivo' })
   }
 
   if (isThirdPartyUpload(s.uploadServer, s.ownOrigin)) {

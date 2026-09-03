@@ -17,6 +17,7 @@ import { MessageBubble } from './MessageBubble'
 import { CallButtons } from './CallButtons'
 import { CallHistoryBubble } from './CallHistoryBubble'
 import { useCallStore } from '../../store/callStore'
+import { useSettingsStore } from '../../store/settingsStore'
 import { getCallsByConversation } from '../../lib/db/database'
 import type { CallRecord } from '../../lib/calls/callHistory'
 import { MessageInput } from './MessageInput'
@@ -109,6 +110,12 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
   // path vince la gara.
   const [optimisticRumorId, setOptimisticRumorId] = useState<string | null>(null)
   const [showTimerMenu, setShowTimerMenu] = useState(false)
+  // La videochiamata sta nel menu, non nell'header: su un telefono tre pulsanti
+  // da 44px accanto ad avatar e nome lasciano al nome uno spazio irrisorio.
+  const callsEnabled = useSettingsStore((s) => s.callsEnabled)
+  const videoCallsEnabled = useSettingsStore((s) => s.videoCallsEnabled)
+  const callInCorso = useCallStore((s) => s.session !== null)
+  const startCall = useCallStore((s) => s.startCall)
   const [profilePubkey, setProfilePubkey] = useState<string | null>(null)
   const timerMenuRef = useRef<HTMLDivElement>(null)
   const [editingNickname, setEditingNickname] = useState(false)
@@ -938,6 +945,18 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
                 <Icon name="star" className={`w-4 h-4 shrink-0 ${isContact ? 'text-amber-400 fill-current' : 'text-gray-400'}`} />
                 {isContact ? 'Rimuovi dalla rubrica' : 'Salva in rubrica'}
               </button>
+
+              {videoCallsEnabled && callsEnabled && (
+                <button
+                  role="menuitem"
+                  disabled={callInCorso}
+                  onClick={() => { setShowTimerMenu(false); void startCall(contactPubkey, 'video') }}
+                  className="w-full flex items-center gap-2.5 text-left px-3 min-h-[44px] text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-amoled-muted transition-colors disabled:opacity-50"
+                >
+                  <Icon name="video" className="w-4 h-4 shrink-0 text-gray-400" />
+                  Videochiamata
+                </button>
+              )}
 
               <button
                 role="menuitem"

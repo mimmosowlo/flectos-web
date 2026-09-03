@@ -234,7 +234,11 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
           ))}
         </div>
       </div>
-      <div className="p-5 space-y-6">
+      {/* min-height: le tab hanno contenuti di lunghezza molto diversa (Info è
+          la più corta) e senza un fondo comune il bottom-sheet si accorcia e si
+          allunga a ogni cambio, spostando sotto le dita quello che si stava per
+          toccare. */}
+      <div className="p-5 space-y-6 min-h-[26rem]">
 
           {/* Risponde a «sono esposto?» senza far leggere tutti i controlli.
               Fuori dal blocco per-tab di proposito: conta su TUTTE le tab, e
@@ -462,6 +466,7 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
                       : 'I dati locali sono in chiaro su questo dispositivo.'
                   }
                   why="Cifra messaggi e metadati in IndexedDB con una chiave custodita cifrata dal tuo signer NIP-07 o NIP-46. Disattivandolo, i dati vengono riportati in chiaro: chi accede al dispositivo può leggerli senza il signer."
+                  exposes={!encryptAtRestRemote}
                   control={
                     <SettingSwitch
                       label="Cifra i dati anche con signer esterno"

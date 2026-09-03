@@ -14,6 +14,8 @@ const chiuso: ExposureInput = {
   notificationsEnabled: true,
   notificationPreview: false,
   pushAllAccounts: false,
+  remoteLogin: false,
+  encryptAtRestRemote: true,
   uploadServer: `${ORIGIN}/blossom`,
   ownOrigin: ORIGIN,
   callsEnabled: true,
@@ -50,6 +52,19 @@ describe('rete', () => {
     expect(ids(acceso)).toEqual(['notifica-testo', 'push-multi'])
     // Da spente non esiste nessuna notifica su cui comparire.
     expect(ids({ ...acceso, notificationsEnabled: false })).toEqual([])
+  })
+})
+
+describe('cifratura at-rest', () => {
+  it('spenta con signer esterno espone i dati locali', () => {
+    expect(ids({ ...chiuso, remoteLogin: true, encryptAtRestRemote: false })).toEqual(['at-rest-spento'])
+  })
+
+  it('con chiave locale non è un\'opzione: nulla da segnalare', () => {
+    // Con nsec/generated la cifratura at-rest è sempre attiva e l'interruttore
+    // non esiste nemmeno: contarla sarebbe un allarme che l'utente non può
+    // spegnere.
+    expect(ids({ ...chiuso, remoteLogin: false, encryptAtRestRemote: false })).toEqual([])
   })
 })
 
