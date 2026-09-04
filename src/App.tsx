@@ -35,6 +35,24 @@ const RouteSpinner = (
   </div>
 )
 
+// ── Prima di scrivere una navigazione DINAMICA, leggi questo ────────────────
+//
+// React Router 6.x ha due open redirect noti (GHSA-wrjc-x8rr-h8h6 e il
+// CVE-2025-68470 che quello aggira): una destinazione controllata da un
+// attaccante, passata a `<Link to>` o a `navigate()`, può portare fuori
+// dall'origine. La correzione esiste solo nella 7.18+, cioè un salto di major.
+//
+// Non abbiamo aggiornato, e la ragione è verificabile: al 2026-09-05 TUTTE le
+// destinazioni del progetto sono stringhe letterali scritte a mano — nessuna
+// arriva da un URL, da un evento Nostr o da un input. Senza sorgente
+// controllabile dall'esterno, il difetto non è raggiungibile.
+//
+// Quel presupposto si può rompere in silenzio. Se stai per scrivere
+// `navigate(qualcosa)` o `<Link to={qualcosa}>` dove `qualcosa` non è una
+// costante, allora la vulnerabilità torna reale e va affrontata: o si valida la
+// destinazione contro un elenco chiuso di percorsi, o si aggiorna a React
+// Router 7.18+ (major: cambia la gestione degli errori e le API dei data
+// router, va riverificato anche il deep link dalle notifiche).
 export default function App() {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated)
 
