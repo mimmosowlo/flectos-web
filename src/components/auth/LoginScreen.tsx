@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { copyText } from '../../lib/clipboard'
+import { qrDataUrl } from '../../lib/qr'
 import { useAuthStore } from '../../store/authStore'
 import {
   generateKeyPair,
@@ -349,8 +350,7 @@ export function LoginScreen() {
       setNip46Uri(uri)
       try {
         // qrcode caricato on-demand: tenuto fuori dal bundle iniziale del login (#12)
-        const { default: QRCode } = await import('qrcode')
-        setNip46Qr(await QRCode.toDataURL(uri, { width: 240, margin: 1 }))
+        setNip46Qr(await qrDataUrl(uri))
       } catch { /* QR opzionale */ }
       const pubkey = await connected
       await setAuth({ publicKey: pubkey, privateKey: null, loginMethod: 'nip46' })

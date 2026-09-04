@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
 import { copyText } from '../../lib/clipboard'
+import { qrToCanvas } from '../../lib/qr'
 import { useNavigate } from 'react-router-dom'
 import { Modal } from '../ui/Modal'
 import { Icon } from '../ui/Icon'
@@ -113,20 +114,18 @@ export function IdentityPanel({ onClose, onOpenNip05 }: Props) {
   useEffect(() => {
     if (!npub || !canvasRef.current) return
     const isDark = theme === 'dark'
-    let cancelled = false
-    // qrcode caricato on-demand: fuori dal chunk eager, generato solo all'apertura del pannello (#12)
-    import('qrcode').then(({ default: QRCode }) => {
-      if (cancelled || !canvasRef.current) return
-      QRCode.toCanvas(canvasRef.current, `nostr:${npub}`, {
-        width: 200,
-        margin: 2,
-        color: {
-          dark: isDark ? '#e2e8f0' : '#000000',
-          light: isDark ? '#18181b' : '#ffffff',
-        },
-      })
+    // qrcode caricato on-demand: fuori dal chunk eager, generato solo
+    // all'apertura del pannello (#12). Nessuna guardia di annullamento: il
+    // canvas è catturato qui, e se il pannello si chiude nel frattempo si
+    // disegna su un elemento staccato dal documento — invisibile e innocuo.
+    void qrToCanvas(canvasRef.current, `nostr:${npub}`, {
+      width: 200,
+      margin: 2,
+      color: {
+        dark: isDark ? '#e2e8f0' : '#000000',
+        light: isDark ? '#18181b' : '#ffffff',
+      },
     })
-    return () => { cancelled = true }
   }, [npub, theme])
 
   const handleShowNsec = async () => {

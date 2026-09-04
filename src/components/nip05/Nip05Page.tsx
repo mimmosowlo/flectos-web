@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { copyText } from '../../lib/clipboard'
 import { useNavigate } from 'react-router-dom'
-import QRCode from 'qrcode'
+import { qrDataUrl } from '../../lib/qr'
 import { useAuthStore } from '../../store/authStore'
 import { useProfileStore } from '../../store/profileStore'
 import { isRemoteLogin } from '../../lib/nostr/remoteSigner'
@@ -382,7 +382,7 @@ export function Nip05Page({ variant = 'page', onClose }: { variant?: Nip05Varian
   // estesa fino a wouldExpireAt (o expires_at null se rinnovo a vita).
   useEffect(() => {
     if (!flow || !bolt11 || activated) return
-    QRCode.toDataURL(bolt11.toUpperCase(), { margin: 1, width: 240 })
+    qrDataUrl(bolt11.toUpperCase())
       .then(setQr)
       .catch(() => setQr(null))
     let stop = false

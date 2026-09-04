@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { copyText } from '../../lib/clipboard'
+import { qrToCanvas } from '../../lib/qr'
 import { Modal } from '../ui/Modal'
 import { Icon } from '../ui/Icon'
 import { useThemeStore } from '../../store/themeStore'
@@ -31,21 +32,17 @@ function QrCanvas({ data, ariaLabel }: { data: string; ariaLabel: string }) {
   useEffect(() => {
     if (!ref.current) return
     const isDark = theme === 'dark'
-    let cancelled = false
-    import('qrcode').then(({ default: QRCode }) => {
-      if (cancelled || !ref.current) return
-      QRCode.toCanvas(ref.current, data, {
-        width: 200,
-        margin: 2,
-        color: {
-          dark: isDark ? '#e2e8f0' : '#000000',
-          light: isDark ? '#18181b' : '#ffffff',
-        },
-      })
+    // Nessuna guardia di annullamento: il canvas è catturato qui, e se la
+    // finestra si chiude durante il caricamento del modulo si disegna su un
+    // elemento staccato dal documento — invisibile e innocuo.
+    void qrToCanvas(ref.current, data, {
+      width: 200,
+      margin: 2,
+      color: {
+        dark: isDark ? '#e2e8f0' : '#000000',
+        light: isDark ? '#18181b' : '#ffffff',
+      },
     })
-    return () => {
-      cancelled = true
-    }
   }, [data, theme])
   return <canvas ref={ref} width={200} height={200} className="rounded-xl" aria-label={ariaLabel} />
 }

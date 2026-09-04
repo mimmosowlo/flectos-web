@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { copyText } from '../../lib/clipboard'
-import QRCode from 'qrcode'
+import { qrDataUrl } from '../../lib/qr'
 import { Modal } from '../ui/Modal'
 import { Icon } from '../ui/Icon'
 import { useAuthStore } from '../../store/authStore'
@@ -55,7 +55,7 @@ export function InboxUpgradeModal({ onClose, onActivated }: { onClose: () => voi
 
   useEffect(() => {
     if (!flow || !bolt11 || activated) return
-    QRCode.toDataURL(bolt11.toUpperCase(), { margin: 1, width: 240 }).then(setQr).catch(() => setQr(null))
+    qrDataUrl(bolt11.toUpperCase()).then(setQr).catch(() => setQr(null))
     let stop = false
     const poll = async () => {
       try {
