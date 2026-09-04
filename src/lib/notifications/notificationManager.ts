@@ -27,6 +27,75 @@ export function canNotify(): boolean {
   return typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted'
 }
 
+// ── Come si mostra davvero una notifica ──────────────────────────────────────
+//
+// Chrome su Android non ha MAI supportato `new Notification()` dentro una
+// pagina: lancia `TypeError: Illegal constructor` e rimanda a
+// ServiceWorkerRegistration.showNotification(). Non è un permesso mancante —
+// canNotify() risponde "granted" e la costruzione fallisce lo stesso, quindi il
+// controllo del permesso non protegge da questo.
+//
+// Costava caro: la chiamata partiva da dentro onEnded PRIMA del reset dello
+// stato, quindi su Android una chiamata persa lasciava lo store bloccato sulla
+// chiamata finita e senza riga nello storico. Un errore di notifica non deve
+// mai poter fermare il codice che l'ha chiesta: da qui in poi queste funzioni
+// non lanciano, qualunque cosa succeda.
+
+async function registrazioneAttiva(): Promise<ServiceWorkerRegistration | null> {
+  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return null
+  // getRegistration() e NON ready: `ready` non si risolve mai finché un service
+  // worker non viene registrato, e in sviluppo non c'è — l'attesa resterebbe
+  // appesa per sempre invece di ripiegare sul costruttore.
+  const reg = await navigator.serviceWorker.getRegistration().catch(() => null)
+  return reg?.active ? reg : null
+}
+
+/** Mostra una notifica dal canale che funziona su questa piattaforma. Non lancia. */
+function mostra(title: string, options: NotificationOptions): void {
+  void (async () => {
+    try {
+      const reg = await registrazioneAttiva()
+      if (reg) {
+        await reg.showNotification(title, options)
+        return
+      }
+      // Nessun service worker (sviluppo, o browser che non lo registra): il
+      // costruttore è l'unica strada e su desktop funziona.
+      new Notification(title, options)
+    } catch {
+      // Notifica non mostrata. È un canale accessorio: la chiamata squilla, il
+      // messaggio arriva, l'app continua.
+    }
+  })()
+}
+
+/** Chiude le notifiche con un certo tag, comprese quelle mostrate dal SW. */
+function chiudiPerTag(tag: string): void {
+  void (async () => {
+    try {
+      const reg = await registrazioneAttiva()
+      const aperte = await reg?.getNotifications({ tag })
+      aperte?.forEach((n) => n.close())
+    } catch {
+      /* niente da chiudere */
+    }
+  })()
+}
+
+// Le notifiche mostrate dal service worker non hanno un `onclick`: il click lo
+// riceve il SW, che ci rimanda qui la conversazione da aprire. Senza questo
+// ponte, su Android toccare una notifica porterebbe in primo piano l'ultima
+// schermata guardata invece della chat giusta.
+if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+  navigator.serviceWorker.addEventListener('message', (event: MessageEvent) => {
+    const data = event.data as { type?: string; conversationId?: string } | undefined
+    if (data?.type !== 'open-conversation' || !data.conversationId) return
+    window.dispatchEvent(
+      new CustomEvent('nostr:open-conversation', { detail: { conversationId: data.conversationId } }),
+    )
+  })
+}
+
 /**
  * Mostra una notifica nativa per un nuovo messaggio NIP-17.
  * Va chiamata SOLO quando il documento non è in focus.
@@ -55,27 +124,17 @@ export function showMessageNotification(payload: NotificationPayload): void {
     tag: `nostr-dm-${conversationId}`,
     renotify: true,
     silent: false,
+    // `data` viaggia con la notifica anche quando la mostra il service worker:
+    // è così che il click sa quale conversazione aprire, senza un `onclick`
+    // che sul SW non esiste.
     data: { conversationId, senderPubkey },
   }
-  const notification = new Notification(displayName, options)
-
-  // Click: porta in focus la finestra e naviga alla conversazione
-  notification.onclick = () => {
-    window.focus()
-    notification.close()
-    // Emette un evento custom che ChatLayout ascolta
-    window.dispatchEvent(
-      new CustomEvent('nostr:open-conversation', {
-        detail: { conversationId },
-      })
-    )
-  }
+  mostra(displayName, options)
 }
 
 /** Tag unico: una sola notifica di chiamata alla volta, e richiudibile. */
 const CALL_TAG = 'flectos-call'
 
-let callNotification: Notification | null = null
 
 /**
  * Notifica di chiamata in arrivo.
@@ -104,12 +163,7 @@ export function showIncomingCallNotification(displayName: string, video: boolean
     requireInteraction: true,
     silent: false,
   }
-  const n = new Notification(displayName, options)
-  n.onclick = () => {
-    window.focus()
-    n.close()
-  }
-  callNotification = n
+  mostra(displayName, options)
 }
 
 /**
@@ -118,29 +172,19 @@ export function showIncomingCallNotification(displayName: string, video: boolean
  * requireInteraction resta sullo schermo per sempre se nessuno la toglie.
  */
 export function closeCallNotification(): void {
-  try {
-    callNotification?.close()
-  } catch {
-    /* già chiusa */
-  }
-  callNotification = null
+  chiudiPerTag(CALL_TAG)
 }
 
 /** Notifica di chiamata persa. Tag diverso: non deve sostituire lo squillo. */
 export function showMissedCallNotification(displayName: string, conversationId: string): void {
   if (!canNotify()) return
-  const n = new Notification(displayName, {
+  mostra(displayName, {
     body: 'Chiamata persa',
     icon: '/icons/icon-192.png',
     badge: '/icons/icon-192.png',
     tag: `flectos-missed-${conversationId}`,
     data: { conversationId },
   })
-  n.onclick = () => {
-    window.focus()
-    n.close()
-    window.dispatchEvent(new CustomEvent('nostr:open-conversation', { detail: { conversationId } }))
-  }
 }
 
 /**

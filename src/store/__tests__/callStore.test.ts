@@ -85,7 +85,7 @@ import {
   KIND_CALL_HANGUP,
   KIND_CALL_OFFER,
 } from '../../lib/calls/nipAC'
-import { takeGlobalCandidates, resetGlobalCandidateBuffer } from '../../lib/calls/callSession'
+import { takeGlobalCandidates, resetGlobalCandidateBuffer, RING_TIMEOUT_MS } from '../../lib/calls/callSession'
 
 // BASSA < ALTA: chi ha la pubkey più bassa cede il glare.
 const PEER_SK = generateSecretKey()
@@ -504,6 +504,41 @@ describe('chiamata in uscita', () => {
 // Più dispositivi sulla stessa identità squillano tutti: è il protocollo, non un
 // difetto. Quello che non deve succedere è che continuino a squillare dopo che
 // uno ha risposto, e che registrino una "persa" mentre si sta parlando.
+// Su Chrome Android `new Notification()` lancia "Illegal constructor": la
+// notifica va mostrata dal service worker. La causa è corretta in
+// notificationManager, ma la chiusura di una chiamata non deve dipendere dal
+// fatto che quel canale funzioni.
+describe('una notifica che fallisce non ferma la chiamata', () => {
+  it('la persa viene comunque chiusa e registrata nello storico', async () => {
+    vi.useFakeTimers()
+    configure(SELF_BASSA)
+    notifiche.missed.mockImplementationOnce(() => {
+      throw new TypeError('Illegal constructor')
+    })
+
+    await useCallStore.getState().handleWrap(offerFrom(SELF_BASSA) as unknown as Event)
+    vi.advanceTimersByTime(RING_TIMEOUT_MS + 10)
+
+    const s = useCallStore.getState()
+    expect(s.session).toBeNull()
+    expect(s.status).toBe('idle')
+    await vi.waitFor(() => expect(saveCallRecord).toHaveBeenCalled())
+    expect(saveCallRecord.mock.calls[0][0].outcome).toBe('missed')
+  })
+
+  it('lo squillo entrante parte anche se la notifica non si mostra', async () => {
+    configure(SELF_BASSA)
+    notifiche.incoming.mockImplementationOnce(() => {
+      throw new TypeError('Illegal constructor')
+    })
+
+    await useCallStore.getState().handleWrap(offerFrom(SELF_BASSA) as unknown as Event)
+
+    expect(useCallStore.getState().status).toBe('incoming')
+    expect(suoneria.start).toHaveBeenCalledWith('incoming')
+  })
+})
+
 describe('più dispositivi sulla stessa identità', () => {
   const selfHangup = (self: string, callId = CALL_ID) =>
     wrapFrom(self, buildHangup({ callId, recipientPubkey: self }))

@@ -136,12 +136,25 @@ self.addEventListener('push', (event: PushEvent) => {
 
 self.addEventListener('notificationclick', (event: NotificationEvent) => {
   event.notification.close()
+  // Le notifiche mostrate DAL service worker non hanno un `onclick` nella
+  // pagina: chi le crea ci mette dentro `data.conversationId`, e il ritorno
+  // alla chat giusta passa da qui. Senza, il click porterebbe in primo piano
+  // l'ultima schermata guardata.
+  const dati = event.notification.data as { conversationId?: string } | undefined
+  const conversationId = dati?.conversationId
   event.waitUntil(
     (async () => {
       const all = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
       const existing = all.find((c) => 'focus' in c)
-      if (existing) return existing.focus()
-      return self.clients.openWindow('/')
+      if (existing) {
+        await existing.focus()
+        if (conversationId) existing.postMessage({ type: 'open-conversation', conversationId })
+        return
+      }
+      // App chiusa: si apre e basta. Aprirla su una conversazione richiederebbe
+      // di leggere un parametro all'avvio, e il percorso dei deep link da
+      // notifica ha già la sua strada.
+      await self.clients.openWindow('/')
     })()
   )
 })

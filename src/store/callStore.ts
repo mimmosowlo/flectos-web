@@ -237,12 +237,8 @@ export const useCallStore = create<CallStore>((set, get) => {
           set({ ...IDLE, relayActive: false })
           return
         }
-        // Chiamata persa: è l'unico esito su cui l'utente potrebbe voler agire,
-        // e senza notifica non ne saprebbe mai nulla (nessuna traccia visibile
-        // se la tab era in secondo piano).
-        if (direction === 'in' && outcomeFor(direction, info.reason, info.answered) === 'missed') {
-          showMissedCallNotification(peerName(peerPubkey), peerPubkey)
-        }
+        const persa = direction === 'in' && outcomeFor(direction, info.reason, info.answered) === 'missed'
+
         set({ ...IDLE, relayActive: false, endedNotice: { peerPubkey, reason: info.reason, durationSec: info.durationSec } })
 
         if (endedNoticeTimer) clearTimeout(endedNoticeTimer)
@@ -263,6 +259,24 @@ export const useCallStore = create<CallStore>((set, get) => {
         // Lo storico è un di più: se IndexedDB rifiuta la scrittura non deve
         // sporcare la UI di una chiamata appena conclusa correttamente.
         ).catch(() => undefined)
+
+        // Chiamata persa: è l'unico esito su cui l'utente potrebbe voler agire,
+        // e senza notifica non ne saprebbe mai nulla (nessuna traccia visibile
+        // se la tab era in secondo piano).
+        //
+        // ULTIMA, e dentro un try. Stava sopra al reset dello stato, e su Chrome
+        // Android `new Notification()` lancia "Illegal constructor": la chiamata
+        // persa lasciava lo store fermo sulla chiamata finita e senza riga nello
+        // storico. La causa è corretta in notificationManager, ma l'ordine qui
+        // dev'essere tale che un canale accessorio non possa più fermare la
+        // chiusura di una chiamata, qualunque cosa faccia.
+        if (persa) {
+          try {
+            showMissedCallNotification(peerName(peerPubkey), peerPubkey)
+          } catch {
+            /* notifica non mostrata: la chiamata è comunque chiusa e registrata */
+          }
+        }
       },
     }
   }
@@ -460,7 +474,14 @@ export const useCallStore = create<CallStore>((set, get) => {
         status: session.getState(),
       })
       startRing('incoming')
-      showIncomingCallNotification(peerName(signal.senderPubkey), callType === 'video')
+      // Dentro un try per lo stesso motivo della notifica di persa: la sessione
+      // è già in piedi e sta squillando, e un canale accessorio che fallisce non
+      // deve propagare l'errore su per handleWrap.
+      try {
+        showIncomingCallNotification(peerName(signal.senderPubkey), callType === 'video')
+      } catch {
+        /* notifica non mostrata: la suoneria e il modale ci sono comunque */
+      }
       return
     }
 
