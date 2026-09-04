@@ -50,29 +50,60 @@ async function registrazioneAttiva(): Promise<ServiceWorkerRegistration | null> 
   return reg?.active ? reg : null
 }
 
+/**
+ * Notifiche create col COSTRUTTORE, per tag.
+ *
+ * `getNotifications()` elenca solo quelle mostrate dal service worker: una
+ * creata dal costruttore è invisibile a quella chiamata, e senza tenerne il
+ * riferimento non ci sarebbe più modo di chiuderla. Per lo squillo, che ha
+ * `requireInteraction`, significherebbe una notifica "Chiamata in arrivo"
+ * ferma sullo schermo per sempre.
+ */
+const dirette = new Map<string, Notification>()
+
+/**
+ * L'ultima operazione di apertura ancora in corso.
+ *
+ * Serve a chiudere davvero: mostrare e chiudere sono entrambe asincrone, e una
+ * chiusura che parte prima che l'apertura sia completata non trova nulla da
+ * chiudere. Succede sul serio — chi risponde al primo squillo fa scattare
+ * `closeCallNotification()` a pochi millisecondi dalla `showNotification()`.
+ */
+let aperturaInCorso: Promise<void> = Promise.resolve()
+
 /** Mostra una notifica dal canale che funziona su questa piattaforma. Non lancia. */
 function mostra(title: string, options: NotificationOptions): void {
-  void (async () => {
+  aperturaInCorso = (async () => {
     try {
       const reg = await registrazioneAttiva()
       if (reg) {
         await reg.showNotification(title, options)
         return
       }
-      // Nessun service worker (sviluppo, o browser che non lo registra): il
-      // costruttore è l'unica strada e su desktop funziona.
-      new Notification(title, options)
+      // Nessun service worker (sviluppo, o registrazione non ancora attiva): il
+      // costruttore è l'unica strada, e su desktop funziona.
+      const n = new Notification(title, options)
+      if (options.tag) dirette.set(options.tag, n)
     } catch {
       // Notifica non mostrata. È un canale accessorio: la chiamata squilla, il
       // messaggio arriva, l'app continua.
     }
   })()
+  void aperturaInCorso
 }
 
-/** Chiude le notifiche con un certo tag, comprese quelle mostrate dal SW. */
+/** Chiude le notifiche con un certo tag, da qualunque canale siano state mostrate. */
 function chiudiPerTag(tag: string): void {
   void (async () => {
+    // Si aspetta l'apertura eventualmente in volo, o non ci sarebbe niente da
+    // trovare e la notifica resterebbe sullo schermo.
+    await aperturaInCorso
     try {
+      const diretta = dirette.get(tag)
+      if (diretta) {
+        diretta.close()
+        dirette.delete(tag)
+      }
       const reg = await registrazioneAttiva()
       const aperte = await reg?.getNotifications({ tag })
       aperte?.forEach((n) => n.close())
