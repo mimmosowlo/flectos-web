@@ -67,13 +67,15 @@ function RemoteAudio({ stream, sinkId }: { stream: MediaStream | null; sinkId?: 
 /**
  * Scelta dell'uscita audio (cuffie, casse, monitor…).
  *
- * NON è un vivavoce: sul telefono la scelta fra capsula e altoparlante la fa il
- * sistema e il browser non la espone. Qui si sceglie fra i dispositivi che il
- * browser elenca, cosa che ha senso al computer e che infatti sul telefono non
- * è nemmeno supportata — per questo il controllo SPARISCE invece di mostrarsi
- * disabilitato: un pulsante inerte prometterebbe qualcosa che non manteniamo.
+ * Si sceglie fra le uscite che il BROWSER elenca, non fra capsula e
+ * altoparlante: quelle compaiono solo se il sistema decide di esporle. Su
+ * Chrome Android l'API non esiste affatto, quindi lì il controllo non c'è; su
+ * Safari 18.4+ (iOS compreso) esiste, e cosa contenga l'elenco lo decide iOS.
+ * Vedi la tabella in lib/calls/useAudioOutput.ts.
  *
- * Compare solo con più di un'uscita: con una sola non c'è niente da scegliere.
+ * SPARISCE dove non è supportato, invece di mostrarsi disabilitato: un pulsante
+ * inerte prometterebbe qualcosa che non manteniamo. E compare solo con più di
+ * un'uscita — con una sola non c'è niente da scegliere.
  */
 function AudioOutputPicker({ uscita }: { uscita: ReturnType<typeof useAudioOutput> }) {
   const [aperto, setAperto] = useState(false)

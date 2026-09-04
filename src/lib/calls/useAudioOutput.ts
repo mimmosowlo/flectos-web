@@ -4,16 +4,24 @@ import { useCallback, useEffect, useState } from 'react'
  * Scelta del dispositivo di USCITA audio durante una chiamata (cuffie, casse,
  * monitor…).
  *
- * NON è un vivavoce: il web non espone alcun modo di scegliere fra capsula
- * auricolare e altoparlante di un telefono — quella decisione la prende il
- * sistema operativo. Questo seleziona fra i dispositivi che il browser elenca,
- * il che ha senso su un computer con più uscite e nessun senso su un telefono,
- * dove infatti `setSinkId` non esiste. Per questo il controllo va nascosto,
- * non disabilitato: un pulsante presente e inerte prometterebbe qualcosa che
- * non possiamo mantenere.
+ * Non si chiama "vivavoce" perché non lo è: si sceglie fra le uscite che il
+ * browser ELENCA, e capsula auricolare / altoparlante compaiono in quell'elenco
+ * solo se il sistema decide di esporli. Su un computer sono casse e cuffie; su
+ * un telefono dipende dal browser, e non è una cosa che possiamo garantire.
+ *
+ * Stato del supporto, verificato il 2026-09-05 (caniuse + MDN):
+ *   · Chrome, Edge, Firefox, Opera desktop  → sì
+ *   · Safari desktop e iOS                  → sì dalla 18.4
+ *   · Chrome Android, Samsung Internet,
+ *     Firefox Android                       → NO, nessuna API
+ *
+ * Per questo il controllo si NASCONDE dove non è supportato invece di
+ * disabilitarsi: un pulsante presente e inerte prometterebbe qualcosa che non
+ * possiamo mantenere. E per lo stesso motivo non si assume nulla su quali
+ * uscite esistano: si mostra ciò che c'è.
  */
 
-/** Il browser sa cambiare l'uscita audio? Falso su Safari e su Chrome Android. */
+/** Il browser sa cambiare l'uscita audio? Vedi la tabella qui sopra. */
 export function audioOutputSupported(): boolean {
   return (
     typeof window !== 'undefined' &&
