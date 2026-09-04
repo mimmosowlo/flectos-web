@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { cachedIceConfig, resolveIceServers } from './iceServers'
+import { cachedIceConfig, iceCacheVersion, resolveIceServers, subscribeIceCache } from './iceServers'
 import { useAuthStore } from '../../store/authStore'
 
 /**
@@ -19,6 +19,12 @@ import { useAuthStore } from '../../store/authStore'
 export function useRelayAvailability(enabled: boolean): boolean | null {
   const loginMethod = useAuthStore((a) => a.loginMethod)
   const [hasRelay, setHasRelay] = useState<boolean | null>(() => cachedIceConfig()?.hasRelay ?? null)
+  // Segue le variazioni della cache condivisa: la tab Chiamate la aggiorna (e
+  // l'acquisto del piano la azzera) mentre questo hook è già montato, e senza
+  // seguirla il riepilogo in cima continuerebbe a dire "indirizzo visibile" a
+  // chi ha appena comprato il relay.
+  const [versione, setVersione] = useState(iceCacheVersion)
+  useEffect(() => subscribeIceCache(() => setVersione(iceCacheVersion())), [])
 
   useEffect(() => {
     if (!enabled) {
@@ -38,7 +44,7 @@ export function useRelayAvailability(enabled: boolean): boolean | null {
       .then((c) => { if (!annullato) setHasRelay(c.hasRelay) })
       .catch(() => { if (!annullato) setHasRelay(false) })
     return () => { annullato = true }
-  }, [enabled, loginMethod])
+  }, [enabled, loginMethod, versione])
 
   return hasRelay
 }

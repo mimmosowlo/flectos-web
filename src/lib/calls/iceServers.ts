@@ -60,6 +60,28 @@ export interface IceConfig {
 
 let cache: IceConfig | null = null
 
+// Chi mostra "il tuo indirizzo è protetto" deve leggere UNA sola verità. Senza
+// questa notifica la riga di postura e la tab Chiamate tengono due copie
+// indipendenti della stessa risposta, e dopo un acquisto del piano — che azzera
+// la cache — la tab si aggiorna mentre il riepilogo in cima continua a dire
+// "indirizzo visibile" finché non si riapre il pannello.
+let cacheVersion = 0
+const cacheListeners = new Set<() => void>()
+
+function bumpIceCache(): void {
+  cacheVersion++
+  for (const l of cacheListeners) l()
+}
+
+export function iceCacheVersion(): number {
+  return cacheVersion
+}
+
+export function subscribeIceCache(listener: () => void): () => void {
+  cacheListeners.add(listener)
+  return () => cacheListeners.delete(listener)
+}
+
 /**
  * La stessa configurazione senza i server TURN.
  *
@@ -85,6 +107,7 @@ export function withoutRelay(config: IceConfig): IceConfig {
 /** Da chiamare al logout, al cambio identità e quando cambia il TURN in Impostazioni. */
 export function clearIceCache(): void {
   cache = null
+  bumpIceCache()
 }
 
 /**
@@ -225,9 +248,11 @@ export async function resolveIceServers(
   const override = overrideConfig()
   if (override) {
     cache = override
+    bumpIceCache()
     return override
   }
 
   cache = (await fetchFlectosTurn(loginMethod)) ?? stunOnly()
+  bumpIceCache()
   return cache
 }
