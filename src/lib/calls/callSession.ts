@@ -75,6 +75,10 @@ export type CallEndReason =
   | 'timeout'
   | 'failed'
   | 'glare-lost'
+  /** Un nostro altro dispositivo ha già risposto o rifiutato: qui non è successo
+   *  niente da raccontare. Non è una persa, e non va nello storico — la chiamata
+   *  la sta registrando il device che l'ha presa. */
+  | 'handled-elsewhere'
 
 export interface CallEndInfo {
   /** Portato qui dentro perché una sessione può concludersi PRIMA di essere

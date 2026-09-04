@@ -1154,6 +1154,7 @@ export function ChatLayout() {
       selfPubkey: publicKey,
       loginMethod: loginMethod ?? 'generated',
       publishSignal: (wrap, peer) => client.publishCallSignal(wrap, peer),
+      publishToOwnDevices: (wrap) => client.publishToOwnDevices(wrap),
     })
     // Sblocca l'audio al primo gesto dell'utente, qualunque esso sia. Le policy
     // autoplay tengono l'AudioContext sospeso finché non c'è stata

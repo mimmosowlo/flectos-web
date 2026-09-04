@@ -850,6 +850,29 @@ export class NostrClient {
     }
   }
 
+  /**
+   * Pubblica un wrap destinato ai PROPRI altri dispositivi (es. "ho risposto
+   * io", così gli altri smettono di squillare).
+   *
+   * Deliberatamente NON passa dai DM-relay del destinatario, che qui saremmo noi
+   * stessi: il proprio inbox esiste per bufferizzare quando si è offline e per
+   * far scattare il push, e qui non serve né l'uno né l'altro. Un device offline
+   * non ha niente da zittire, e un push verso sé stessi sarebbe una notifica
+   * mentre si sta già parlando. Passando solo dai relay condivisi, il messaggio
+   * arriva a chi è online — che è esattamente l'insieme che ci interessa — e il
+   * problema del push non si pone alla radice, senza dover marcare nulla in
+   * chiaro sulla busta.
+   */
+  async publishToOwnDevices(wrap: Event): Promise<void> {
+    const results = this.pool.publish(this._allRelays(), wrap)
+    // Nessuno aspetta questo segnale: se non arriva, l'altro device smette di
+    // squillare al timeout come faceva prima. Si consumano i rifiuti e basta.
+    const outcomes = await Promise.allSettled(results)
+    if (!outcomes.some((o) => o.status === 'fulfilled')) {
+      console.debug('[NostrClient] "ho risposto io": nessun relay ha accettato')
+    }
+  }
+
   updateRelays(relays: string[]) {
     this.pool.close(this._allRelays())
     this.relays = relays

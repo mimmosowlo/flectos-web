@@ -16,7 +16,17 @@ import { useSettingsStore } from './settingsStore'
 import { useBlockStore } from './blockStore'
 import { useContactsStore } from './contactsStore'
 import { unwrapEphemeral } from '../lib/calls/ephemeralWrap'
-import { parseSignal, buildReject, KIND_CALL_OFFER, KIND_CALL_CANDIDATE, type CallSignal, type CallType } from '../lib/calls/nipAC'
+import {
+  parseSignal,
+  buildReject,
+  buildHangup,
+  KIND_CALL_OFFER,
+  KIND_CALL_CANDIDATE,
+  KIND_CALL_HANGUP,
+  KIND_CALL_REJECT,
+  type CallSignal,
+  type CallType,
+} from '../lib/calls/nipAC'
 import { createEphemeralWrap } from '../lib/calls/ephemeralWrap'
 import { resolveIceServers } from '../lib/calls/iceServers'
 import {
@@ -78,6 +88,9 @@ interface CallConfig {
   selfPubkey: string
   loginMethod: LoginMethod
   publishSignal: (wrap: Event, peerPubkey: string) => Promise<void>
+  /** Canale verso i propri altri dispositivi. Separato da publishSignal perché
+   *  NON deve passare dal proprio inbox: vedi publishToOwnDevices. */
+  publishToOwnDevices: (wrap: Event) => Promise<void>
 }
 
 interface CallStore {
@@ -115,6 +128,15 @@ let config: CallConfig | null = null
 let endedNoticeTimer: ReturnType<typeof setTimeout> | null = null
 /** Inizio dello squillo, per lo storico: la sessione conosce solo la durata connessa. */
 let startedAt = 0
+/**
+ * Call-id per cui SIAMO NOI ad aver annunciato "risposto qui".
+ *
+ * L'annuncio torna indietro dai relay anche a chi l'ha spedito, e in quel
+ * momento la nostra sessione è ancora 'incoming' (l'annuncio parte prima di
+ * getUserMedia, di proposito): senza questo, il device che risponde chiuderebbe
+ * da solo la chiamata che sta accettando.
+ */
+let announcedByUs: string | null = null
 
 const IDLE = {
   session: null,
@@ -142,6 +164,32 @@ export const useCallStore = create<CallStore>((set, get) => {
       await config.publishSignal(wrap, peerPubkey)
     } catch {
       // Il chiamante andrà comunque in timeout: non vale un errore in UI.
+    }
+  }
+
+  /**
+   * Dice ai PROPRI altri dispositivi che questa chiamata l'abbiamo presa noi,
+   * così smettono di squillare invece di continuare per un minuto e registrare
+   * una "persa" mentre stiamo parlando.
+   *
+   * È un 25053 con lo stesso call-id indirizzato alla nostra stessa pubkey.
+   * Convenzione nostra, non della spec: NIP-AC descrive solo il dialogo con il
+   * peer. Non aggiunge metadati per nessuno — il wrap parte da una chiave
+   * effimera monouso, quindi il relay vede una busta anonima diretta a noi,
+   * esattamente come le altre.
+   */
+  async function announceHandledElsewhere(callId: string): Promise<void> {
+    if (!config) return
+    announcedByUs = callId
+    try {
+      const wrap = await createEphemeralWrap(
+        buildHangup({ callId, recipientPubkey: config.selfPubkey }),
+        config.selfPubkey,
+        config.loginMethod,
+      )
+      await config.publishToOwnDevices(wrap)
+    } catch {
+      // Nessuno lo aspetta: senza, gli altri device chiudono al timeout come prima.
     }
   }
 
@@ -182,6 +230,13 @@ export const useCallStore = create<CallStore>((set, get) => {
       onError: (error: string) => set({ error }),
       onEnded: (info: CallEndInfo) => {
         silenzia()
+        if (info.reason === 'handled-elsewhere') {
+          // Ha risposto un altro nostro dispositivo: qui non è successo niente.
+          // Niente banner d'esito, niente notifica di persa, niente storico —
+          // la chiamata la registra il device che l'ha presa davvero.
+          set({ ...IDLE, relayActive: false })
+          return
+        }
         // Chiamata persa: è l'unico esito su cui l'utente potrebbe voler agire,
         // e senza notifica non ne saprebbe mai nulla (nessuna traccia visibile
         // se la tab era in secondo piano).
@@ -253,13 +308,23 @@ export const useCallStore = create<CallStore>((set, get) => {
     },
 
     accept: async () => {
+      const s = get().session
+      if (!s) return
+      // Prima si zittiscono gli altri device, poi si apre il microfono: al
+      // contrario, il tempo di getUserMedia (e del permesso, se è la prima
+      // volta) sarebbe tutto tempo in cui il telefono in tasca continua a
+      // suonare. È fire-and-forget: se non parte, la chiamata si fa lo stesso.
+      void announceHandledElsewhere(s.callId)
       // relayActive lo imposta la sessione via onRelayDecided, appena sa se un
       // TURN esiste davvero: qui non c'è niente da indovinare.
-      await get().session?.accept()
+      await s.accept()
     },
 
     reject: async () => {
-      await get().session?.reject()
+      const s = get().session
+      if (!s) return
+      void announceHandledElsewhere(s.callId)
+      await s.reject()
     },
 
     hangup: async () => {
@@ -297,6 +362,14 @@ export const useCallStore = create<CallStore>((set, get) => {
       } catch {
         // Wrap non nostro, malformato, scaduto o firmato male: chiunque può
         // spedircene, quindi è normale amministrazione e non un errore da mostrare.
+        return
+      }
+
+      // Segnale firmato da NOI: è l'avviso "ho risposto da un altro dispositivo".
+      // Va prima dei filtri su chi può chiamarci, perché nella nostra rubrica non
+      // ci siamo — "solo contatti" lo scarterebbe.
+      if (signal.senderPubkey === config.selfPubkey) {
+        handleOwnDeviceSignal(signal)
         return
       }
 
@@ -338,9 +411,30 @@ export const useCallStore = create<CallStore>((set, get) => {
       get().session?.end('hangup-local')
       if (endedNoticeTimer) clearTimeout(endedNoticeTimer)
       endedNoticeTimer = null
+      announcedByUs = null
       config = null
       set({ ...IDLE, error: null, endedNotice: null })
     },
+  }
+
+  /**
+   * Segnale che arriva da un nostro altro dispositivo. Può fare UNA cosa sola:
+   * far smettere di squillare una chiamata che sta squillando qui.
+   *
+   * Deliberatamente stretto. Un evento firmato dalla nostra chiave non può
+   * essere fabbricato da estranei, ma può tornare indietro dai relay, essere
+   * ritrasmesso da due relay diversi, o riferirsi a una chiamata già conclusa:
+   * limitare l'effetto alla sola chiusura di uno squillo in corso rende
+   * innocuo ognuno di quei casi.
+   */
+  function handleOwnDeviceSignal(signal: CallSignal): void {
+    // L'annuncio che abbiamo spedito noi torna indietro: ignorarlo, o il device
+    // che sta rispondendo chiuderebbe la propria chiamata.
+    if (signal.callId === announcedByUs) return
+    if (signal.kind !== KIND_CALL_HANGUP && signal.kind !== KIND_CALL_REJECT) return
+    const s = get().session
+    if (!s || s.callId !== signal.callId || s.getState() !== 'incoming') return
+    s.end('handled-elsewhere')
   }
 
   /** Offer che non appartiene alla sessione corrente: nuova chiamata, occupato, o glare. */

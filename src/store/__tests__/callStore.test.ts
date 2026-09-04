@@ -82,6 +82,7 @@ import {
   buildCandidate,
   buildHangup,
   KIND_CALL_REJECT,
+  KIND_CALL_HANGUP,
   KIND_CALL_OFFER,
 } from '../../lib/calls/nipAC'
 import { takeGlobalCandidates, resetGlobalCandidateBuffer } from '../../lib/calls/callSession'
@@ -96,9 +97,20 @@ const CALL_ID = '550e8400-e29b-41d4-a716-446655440000'
 const ALTRO_CALL_ID = '660e8400-e29b-41d4-a716-446655440000'
 
 let published: { wrap: FakeWrap & { __template?: EventTemplate }; to: string }[] = []
+let versoPropriDevice: (FakeWrap & { __template?: EventTemplate })[] = []
 
 function wrapWith(template: EventTemplate): FakeWrap {
   return { id: Math.random().toString(36), kind: 21059, __inner: finalizeEvent(template, PEER_SK) }
+}
+
+/** Wrap il cui evento interno risulta firmato da `pubkey`. La firma vera la
+ *  verifica ephemeralWrap, che qui è mockato: serve solo il mittente. */
+function wrapFrom(pubkey: string, template: EventTemplate): FakeWrap {
+  return {
+    id: Math.random().toString(36),
+    kind: 21059,
+    __inner: { ...finalizeEvent(template, PEER_SK), pubkey } as Event,
+  }
 }
 
 const offerFrom = (self: string, callId = CALL_ID) =>
@@ -110,6 +122,9 @@ function configure(self: string) {
     loginMethod: 'generated',
     publishSignal: async (wrap, to) => {
       published.push({ wrap: wrap as unknown as FakeWrap & { __template?: EventTemplate }, to })
+    },
+    publishToOwnDevices: async (wrap) => {
+      versoPropriDevice.push(wrap as unknown as FakeWrap & { __template?: EventTemplate })
     },
   })
 }
@@ -138,6 +153,7 @@ beforeEach(() => {
   )
   vi.stubGlobal('navigator', { mediaDevices: { getUserMedia: async () => fakeStream(false) } })
   published = []
+  versoPropriDevice = []
   saveCallRecord.mockClear()
   suoneria.start.mockClear()
   suoneria.stop.mockClear()
@@ -482,5 +498,71 @@ describe('chiamata in uscita', () => {
     const prima = useCallStore.getState().session
     await useCallStore.getState().startCall('a'.repeat(64), 'voice')
     expect(useCallStore.getState().session).toBe(prima)
+  })
+})
+
+// Più dispositivi sulla stessa identità squillano tutti: è il protocollo, non un
+// difetto. Quello che non deve succedere è che continuino a squillare dopo che
+// uno ha risposto, e che registrino una "persa" mentre si sta parlando.
+describe('più dispositivi sulla stessa identità', () => {
+  const selfHangup = (self: string, callId = CALL_ID) =>
+    wrapFrom(self, buildHangup({ callId, recipientPubkey: self }))
+
+  it('rispondendo, avvisa i propri altri dispositivi', async () => {
+    configure(SELF_BASSA)
+    await useCallStore.getState().handleWrap(offerFrom(SELF_BASSA) as unknown as Event)
+    await useCallStore.getState().accept()
+
+    expect(versoPropriDevice).toHaveLength(1)
+    const t = versoPropriDevice[0].__template
+    expect(t?.kind).toBe(KIND_CALL_HANGUP)
+    // Indirizzato a NOI stessi, con lo stesso call-id: è la chiave con cui gli
+    // altri device riconoscono quale squillo spegnere.
+    expect(t?.tags).toContainEqual(['p', SELF_BASSA])
+    expect(t?.tags).toContainEqual(['call-id', CALL_ID])
+  })
+
+  it('anche rifiutando: chi rifiuta da un device zittisce gli altri', async () => {
+    configure(SELF_BASSA)
+    await useCallStore.getState().handleWrap(offerFrom(SELF_BASSA) as unknown as Event)
+    await useCallStore.getState().reject()
+    expect(versoPropriDevice).toHaveLength(1)
+  })
+
+  it('chi lo riceve mentre squilla chiude senza persa, senza storico e senza banner', async () => {
+    configure(SELF_BASSA)
+    await useCallStore.getState().handleWrap(offerFrom(SELF_BASSA) as unknown as Event)
+    expect(useCallStore.getState().status).toBe('incoming')
+
+    await useCallStore.getState().handleWrap(selfHangup(SELF_BASSA) as unknown as Event)
+
+    const s = useCallStore.getState()
+    expect(s.session).toBeNull()
+    expect(s.status).toBe('idle')
+    expect(suoneria.stop).toHaveBeenCalled()
+    // La chiamata la registra il device che l'ha presa davvero.
+    expect(saveCallRecord).not.toHaveBeenCalled()
+    expect(notifiche.missed).not.toHaveBeenCalled()
+    expect(s.endedNotice).toBeNull()
+  })
+
+  it('l\'eco del proprio annuncio non chiude la chiamata che si sta accettando', async () => {
+    configure(SELF_BASSA)
+    await useCallStore.getState().handleWrap(offerFrom(SELF_BASSA) as unknown as Event)
+    await useCallStore.getState().accept()
+    const sessione = useCallStore.getState().session
+
+    // Lo stesso annuncio torna indietro dai relay: chi l'ha spedito lo ignora.
+    await useCallStore.getState().handleWrap(selfHangup(SELF_BASSA) as unknown as Event)
+    expect(useCallStore.getState().session).toBe(sessione)
+  })
+
+  it('non fa altro che chiudere uno squillo: una offer da noi stessi non apre nulla', async () => {
+    configure(SELF_BASSA)
+    await useCallStore.getState().handleWrap(
+      wrapFrom(SELF_BASSA, buildOffer({ callId: ALTRO_CALL_ID, recipientPubkey: SELF_BASSA, sdp: SDP_OFFER, callType: 'voice' })) as unknown as Event,
+    )
+    expect(useCallStore.getState().session).toBeNull()
+    expect(suoneria.start).not.toHaveBeenCalled()
   })
 })
