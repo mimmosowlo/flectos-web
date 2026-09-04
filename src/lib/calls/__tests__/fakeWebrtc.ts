@@ -64,8 +64,34 @@ export class FakePeerConnection {
   async addIceCandidate(c: RTCIceCandidateInit): Promise<void> {
     this.addedCandidates.push(c)
   }
+  /**
+   * Percorso che le statistiche devono raccontare. `null` = nessuna coppia
+   * selezionata, cioè "non lo sappiamo": è lo stato in cui l'indicatore non
+   * deve muoversi.
+   */
+  selectedPath: 'relay' | 'host' | 'srflx' | null = null
+  /**
+   * Una coppia riuscita ma NON selezionata, con candidate locale relay. Serve a
+   * verificare che non venga scambiata per protezione attiva.
+   */
+  extraSucceededRelayPair = false
+
   async getStats(): Promise<Map<string, unknown>> {
-    return new Map()
+    const m = new Map<string, unknown>()
+    if (this.extraSucceededRelayPair) {
+      m.set('pair-inutilizzata', {
+        type: 'candidate-pair', state: 'succeeded', nominated: false, localCandidateId: 'loc-relay-inutile',
+      })
+      m.set('loc-relay-inutile', { type: 'local-candidate', candidateType: 'relay' })
+    }
+    if (this.selectedPath) {
+      m.set('transport', { type: 'transport', selectedCandidatePairId: 'pair-scelta' })
+      m.set('pair-scelta', {
+        type: 'candidate-pair', state: 'succeeded', nominated: true, selected: true, localCandidateId: 'loc-scelto',
+      })
+      m.set('loc-scelto', { type: 'local-candidate', candidateType: this.selectedPath })
+    }
+    return m
   }
   close(): void {
     this.closed = true

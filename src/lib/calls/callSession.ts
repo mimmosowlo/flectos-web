@@ -61,6 +61,9 @@ export const ICE_DISCONNECT_GRACE_MS = 10_000
 export const CONNECT_RECOVERY_MS = 8_000
 // Dopo il tentativo col relay, quanto ancora prima di arrendersi.
 export const CONNECT_GIVEUP_MS = 25_000
+// Ogni quanto si ricontrolla che l'indicatore di relay dica ancora il vero.
+// ICE può cambiare la coppia selezionata in qualsiasi momento della chiamata.
+export const RELAY_WATCH_MS = 5_000
 // Fine della raccolta ICE, nella forma prevista dalla spec (candidate vuoto).
 const END_OF_CANDIDATES: RTCIceCandidateInit = { candidate: '', sdpMid: null, sdpMLineIndex: null }
 
@@ -231,7 +234,11 @@ export class CallSession {
   private relayForced = false
   /** La configurazione ICE corrente contiene almeno un server TURN. */
   private relayInConfig = false
+  /** È mai passata dal relay: serve allo storico, non all'indicatore. */
   private relayDetected = false
+  /** Cosa sta dicendo l'indicatore in questo momento, per non riemettere invano. */
+  private relayShown = false
+  private relayWatch: ReturnType<typeof setInterval> | null = null
   private iceRestartTried = false
   private ended = false
 
@@ -468,6 +475,7 @@ export class CallSession {
     // NAT simmetrico dall'altra parte (le permission TURN sono per indirizzo IP,
     // la porta è ignorata — RFC 5766), e se comunque ICE fallisce interviene
     // addRelayAndRestart.
+    this.relayShown = this.relayForced
     this.events.onRelayDecided?.(this.relayForced)
 
     const serveRelay = this.direction === 'out' || this.relayForced
@@ -525,8 +533,12 @@ export class CallSession {
       if (this.state !== 'connected') {
         this.connectedAt = this.nowMs()
         this.setState('connected')
-        void this.detectRelayUsed()
       }
+      // Fuori dal ramo "prima volta": dopo un restart ICE si torna qui con la
+      // sessione già connessa, ed è ESATTAMENTE il momento in cui il percorso
+      // può essere cambiato da diretto a relay o viceversa.
+      void this.refreshRelayIndicator()
+      this.startRelayWatch()
       return
     }
     if (st === 'disconnected') {
@@ -612,29 +624,90 @@ export class CallSession {
    * in UI. Best-effort: getStats ha forme diverse fra browser, e sbagliare qui non
    * deve poter far cadere una chiamata in corso.
    */
-  private async detectRelayUsed(): Promise<void> {
-    if (this.relayForced) {
-      this.relayDetected = true
-      return
-    }
+  /**
+   * Il nostro indirizzo sta passando dal relay, ADESSO? `null` se non si può
+   * saperlo.
+   *
+   * Si guarda il candidate LOCALE della coppia SELEZIONATA. Due precisazioni che
+   * sembrano dettagli e non lo sono:
+   *
+   * - il candidate remoto non c'entra. Un relay dall'altra parte nasconde
+   *   l'indirizzo del peer a noi, non il nostro a lui: con TURN è chi alloca a
+   *   dover creare una permission verso l'indirizzo dell'altro, quindi il nostro
+   *   esce comunque. L'unica cosa che ci nasconde è un relay NOSTRO.
+   * - la coppia dev'essere quella selezionata, non una qualsiasi riuscita. ICE
+   *   può averne diverse in stato "succeeded" e usarne una sola: dire "relay"
+   *   perché ne esiste una inutilizzata sarebbe una protezione inventata.
+   */
+  private async currentRelayState(): Promise<boolean | null> {
+    // Con iceTransportPolicy 'relay' non esistono candidate locali che non siano
+    // relay: non c'è niente da verificare.
+    if (this.relayForced) return true
+    const pc = this.pc
+    if (!pc) return null
     try {
-      const stats = await this.pc?.getStats()
-      stats?.forEach((report) => {
-        const r = report as { type?: string; state?: string; nominated?: boolean; localCandidateId?: string }
-        if (r.type === 'candidate-pair' && (r.nominated || r.state === 'succeeded')) {
-          const local = stats.get(r.localCandidateId ?? '') as { candidateType?: string } | undefined
-          if (local?.candidateType === 'relay') this.relayDetected = true
-        }
+      const stats = await pc.getStats()
+      let pair: { localCandidateId?: string } | undefined
+      let selectedId: string | undefined
+      stats.forEach((report) => {
+        const r = report as { type?: string; selectedCandidatePairId?: string }
+        if (r.type === 'transport' && r.selectedCandidatePairId) selectedId = r.selectedCandidatePairId
       })
+      if (selectedId) pair = stats.get(selectedId) as { localCandidateId?: string } | undefined
+      if (!pair) {
+        // Non tutti i browser espongono selectedCandidatePairId: altrove la
+        // coppia in uso è quella marcata `selected`, o la nominata riuscita.
+        stats.forEach((report) => {
+          const r = report as {
+            type?: string; selected?: boolean; nominated?: boolean; state?: string; localCandidateId?: string
+          }
+          if (r.type === 'candidate-pair' && (r.selected || (r.nominated && r.state === 'succeeded'))) pair = r
+        })
+      }
+      const localId = pair?.localCandidateId
+      if (!localId) return null
+      const local = stats.get(localId) as { candidateType?: string } | undefined
+      if (!local?.candidateType) return null
+      return local.candidateType === 'relay'
     } catch {
-      // Statistiche non disponibili: si resta sul valore già noto.
+      return null
     }
-    // Dopo un recupero il media passa dal relay anche se non l'avevamo scelto
-    // noi: senza questo, l'overlay continuerebbe a dire "connessione diretta —
-    // il tuo indirizzo è visibile" mentre l'indirizzo non è più visibile. È lo
-    // stesso difetto già corretto nel verso opposto: l'indicatore deve leggere
-    // la realtà, non l'intenzione.
-    if (this.relayDetected) this.events.onRelayDecided?.(true)
+  }
+
+  /**
+   * Riallinea l'indicatore alla realtà, in entrambe le direzioni.
+   *
+   * Non basta guardare una volta all'aggancio: ICE può cambiare la coppia
+   * selezionata in corsa (cambio rete, restart, una coppia migliore che vince),
+   * e un indicatore fermo al primo valore finirebbe per dire "indirizzo non
+   * rivelato" mentre l'indirizzo è appena uscito. È l'unica riga della UI che
+   * fa una promessa di privacy verificabile: o è vera in ogni istante, o è
+   * peggio che non averla.
+   */
+  private async refreshRelayIndicator(): Promise<void> {
+    const adesso = await this.currentRelayState()
+    // Non lo sappiamo: si lascia quello che c'è invece di inventare un cambio.
+    if (adesso === null) return
+    // Per lo storico la domanda è diversa — «è mai passata dal relay» — quindi
+    // qui il vero resta appiccicato.
+    if (adesso) this.relayDetected = true
+    if (adesso !== this.relayShown) {
+      this.relayShown = adesso
+      this.events.onRelayDecided?.(adesso)
+    }
+  }
+
+  private startRelayWatch(): void {
+    if (this.relayWatch) return
+    // Sondaggio periodico invece che a eventi: `selectedcandidatepairchange`
+    // vive su RTCIceTransport, che Safari non espone in modo affidabile — e iOS
+    // è proprio dove queste chiamate girano di più.
+    this.relayWatch = setInterval(() => void this.refreshRelayIndicator(), RELAY_WATCH_MS)
+  }
+
+  private clearRelayWatch(): void {
+    if (this.relayWatch) clearInterval(this.relayWatch)
+    this.relayWatch = null
   }
 
   // ── Invio ──────────────────────────────────────────────────────────────────
@@ -764,6 +837,7 @@ export class CallSession {
     this.clearRingTimeout()
     this.clearDisconnectTimer()
     this.clearConnectTimeout()
+    this.clearRelayWatch()
 
     const answered = this.connectedAt > 0
     const durationSec = answered ? Math.max(0, Math.round((this.nowMs() - this.connectedAt) / 1000)) : 0

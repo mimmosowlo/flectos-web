@@ -49,6 +49,8 @@ interface Harness {
   ended: CallEndInfo[]
   states: string[]
   errors: string[]
+  /** Ogni valore che l'indicatore di relay ha mostrato, in ordine. */
+  relayStates: boolean[]
 }
 
 function harness(over: Partial<{ selfPubkey: string; peerPubkey: string; hasRelay: boolean; forceRelay: boolean }> = {}): Harness {
@@ -88,13 +90,16 @@ function harness(over: Partial<{ selfPubkey: string; peerPubkey: string; hasRela
     },
   }
 
+  const relayStates: boolean[] = []
+
   const events: CallSessionEvents = {
     onStateChange: (s) => states.push(s),
     onEnded: (info) => ended.push(info),
     onError: (m) => errors.push(m),
+    onRelayDecided: (v) => relayStates.push(v),
   }
 
-  return { deps, events, sent, pcs, mediaCalls, ended, states, errors }
+  return { deps, events, sent, pcs, mediaCalls, ended, states, errors, relayStates }
 }
 
 const signal = (over: Partial<CallSignal> & Pick<CallSignal, 'kind'>): CallSignal => ({
@@ -482,6 +487,66 @@ describe('chiusura', () => {
     // Stesso call-id, mittente diverso: un terzo non può chiudere la nostra chiamata.
     await s.handleSignal({ ...forSession(s, { kind: KIND_CALL_HANGUP }), senderPubkey: '9'.repeat(64) })
     expect(h.ended).toHaveLength(0)
+  })
+})
+
+// L'unica riga della UI che fa una promessa di privacy verificabile: o è vera in
+// ogni istante, o è peggio che non averla.
+describe('indicatore di relay', () => {
+  it('parte da "non protetto" e passa a protetto solo quando il percorso lo è davvero', async () => {
+    const h = harness({ hasRelay: true })
+    const s = await CallSession.startOutgoing(h.deps, h.events, ALTA, 'voice')
+    // All'apertura non si promette nulla: i candidate sono già usciti.
+    expect(h.relayStates).toEqual([false])
+
+    h.pcs[0].selectedPath = 'relay'
+    h.pcs[0].setIceState('connected')
+    await vi.waitFor(() => expect(h.relayStates).toEqual([false, true]))
+    expect(s.getState()).toBe('connected')
+  })
+
+  it('torna a dire il vero se il percorso cambia in corsa', async () => {
+    const h = harness({ hasRelay: true })
+    await CallSession.startOutgoing(h.deps, h.events, ALTA, 'voice')
+    h.pcs[0].selectedPath = 'relay'
+    h.pcs[0].setIceState('connected')
+    await vi.waitFor(() => expect(h.relayStates).toEqual([false, true]))
+
+    // Restart ICE che rinegozia su un percorso diretto: l'indicatore non può
+    // restare fermo a "indirizzo non rivelato" mentre l'indirizzo è uscito.
+    h.pcs[0].selectedPath = 'host'
+    h.pcs[0].setIceState('connected')
+    await vi.waitFor(() => expect(h.relayStates).toEqual([false, true, false]))
+  })
+
+  it('una coppia relay riuscita ma NON selezionata non conta come protezione', async () => {
+    const h = harness({ hasRelay: true })
+    await CallSession.startOutgoing(h.deps, h.events, ALTA, 'voice')
+    h.pcs[0].extraSucceededRelayPair = true
+    h.pcs[0].selectedPath = 'srflx'
+    h.pcs[0].setIceState('connected')
+    await vi.waitFor(() => expect(h.pcs[0].iceConnectionState).toBe('connected'))
+    // Nessun cambio: resta il `false` iniziale.
+    expect(h.relayStates).toEqual([false])
+  })
+
+  it('senza statistiche utili non inventa un cambio di stato', async () => {
+    const h = harness({ hasRelay: true })
+    await CallSession.startOutgoing(h.deps, h.events, ALTA, 'voice')
+    h.pcs[0].selectedPath = null
+    h.pcs[0].setIceState('connected')
+    await vi.waitFor(() => expect(h.pcs[0].iceConnectionState).toBe('connected'))
+    expect(h.relayStates).toEqual([false])
+  })
+
+  it('con "sempre relay" è protetto per costruzione, senza bisogno di statistiche', async () => {
+    const h = harness({ hasRelay: true, forceRelay: true })
+    await CallSession.startOutgoing(h.deps, h.events, ALTA, 'voice')
+    expect(h.relayStates).toEqual([true])
+    h.pcs[0].selectedPath = null
+    h.pcs[0].setIceState('connected')
+    await vi.waitFor(() => expect(h.pcs[0].iceConnectionState).toBe('connected'))
+    expect(h.relayStates).toEqual([true])
   })
 })
 
