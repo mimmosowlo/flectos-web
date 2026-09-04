@@ -65,7 +65,10 @@ export function CallsSection() {
   }
 
   const senzaRelay = hasRelay === false
-  const indirizzoScoperto = callsEnabled && !callsForceRelay && !callsRelayStrangers
+  // Le due opzioni proteggono solo se un relay esiste. Senza, l'indirizzo esce
+  // comunque: l'interruttore acceso descrive un'intenzione, non ciò che succede,
+  // e la riga va marcata come esposta esattamente come se fosse spento.
+  const indirizzoScoperto = callsEnabled && (senzaRelay || (!callsForceRelay && !callsRelayStrangers))
 
   const motivoRelay =
     reason === 'not_entitled'
@@ -149,7 +152,12 @@ export function CallsSection() {
         <SettingRow
           title="Nascondilo a chi non è in rubrica"
           description={
-            callsRelayStrangers || callsForceRelay
+            senzaRelay
+              // Senza relay questa opzione non sposta nulla, e la descrizione
+              // "con i contatti resta diretta" lascerebbe capire che con gli
+              // altri non lo è. Lo è.
+              ? 'Nessun relay disponibile: tutte le chiamate sono dirette.'
+              : callsRelayStrangers || callsForceRelay
               ? 'Con i contatti salvati resta la connessione diretta, più veloce.'
               : 'Tutte le chiamate sono dirette.'
           }
@@ -158,8 +166,11 @@ export function CallsSection() {
           control={
             <SettingSwitch
               label="Nascondi il mio indirizzo a chi non è in rubrica"
-              checked={callsRelayStrangers || callsForceRelay}
-              disabled={!callsEnabled || callsForceRelay}
+              // Spento quando un relay non c'è: mostrarlo acceso sarebbe una
+              // promessa che non manteniamo. La preferenza resta salvata e
+              // torna visibile appena il relay diventa disponibile.
+              checked={!senzaRelay && (callsRelayStrangers || callsForceRelay)}
+              disabled={!callsEnabled || callsForceRelay || senzaRelay}
               onChange={setCallsRelayStrangers}
             />
           }

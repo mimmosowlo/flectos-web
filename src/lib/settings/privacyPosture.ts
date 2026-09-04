@@ -49,6 +49,15 @@ export interface ExposureInput {
   callsAllowFrom: 'contacts' | 'everyone'
   callsForceRelay: boolean
   callsRelayStrangers: boolean
+  /**
+   * Esiste un TURN utilizzabile? `null` = non ancora saputo.
+   *
+   * Senza, le due opzioni di relay non hanno alcun effetto: l'indirizzo esce
+   * comunque. Ignorarlo qui significherebbe dire "sei protetto" proprio a chi ha
+   * acceso un interruttore per non esserlo — la bugia peggiore dell'elenco,
+   * perché arriva a chi si è preso la briga di configurarsi.
+   */
+  callsRelayAvailable: boolean | null
 }
 
 export interface Exposure {
@@ -110,9 +119,17 @@ export function listExposures(s: ExposureInput): Exposure[] {
     if (s.callsAllowFrom === 'everyone') {
       out.push({ id: 'chiamate-chiunque', tab: 'chiamate', label: 'Chiunque può farti squillare' })
     }
-    // L'indirizzo di rete resta scoperto solo se NESSUNA delle due protezioni è
-    // attiva: "sempre relay" comprende gli sconosciuti.
-    if (!s.callsForceRelay && !s.callsRelayStrangers) {
+    // L'indirizzo di rete resta scoperto se NESSUNA delle due protezioni è
+    // attiva ("sempre relay" comprende gli sconosciuti) — oppure se sono attive
+    // ma non c'è nessun relay che possa applicarle.
+    //
+    // `null` significa "non ancora saputo" e conta come disponibile: segnalare
+    // un'esposizione su un'informazione che non abbiamo produrrebbe un allarme
+    // che poi si spegne da solo, e un marcatore che lampeggia è un marcatore che
+    // si impara a ignorare.
+    const protetto =
+      s.callsRelayAvailable !== false && (s.callsForceRelay || s.callsRelayStrangers)
+    if (!protetto) {
       out.push({ id: 'chiamate-ip', tab: 'chiamate', label: 'Indirizzo di rete visibile a chi chiami' })
     }
   }

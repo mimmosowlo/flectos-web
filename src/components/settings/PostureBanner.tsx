@@ -3,6 +3,7 @@ import { useSettingsStore } from '../../store/settingsStore'
 import { useAuthStore } from '../../store/authStore'
 import { isRemoteLogin } from '../../lib/nostr/remoteSigner'
 import { useNotificationStore } from '../../store/notificationStore'
+import { useRelayAvailability } from '../../lib/calls/useRelayAvailability'
 import { Icon } from '../ui/Icon'
 import {
   listExposures,
@@ -21,6 +22,8 @@ export function useExposures(): Exposure[] {
   const s = useSettingsStore()
   const notifiche = useNotificationStore()
   const loginMethod = useAuthStore((a) => a.loginMethod)
+  // Le due opzioni di relay non contano come protezione se un relay non c'è.
+  const relayDisponibile = useRelayAvailability(s.callsEnabled)
   return listExposures({
     showExternalAvatars: s.showExternalAvatars,
     relayDiscovery: s.relayDiscovery,
@@ -36,6 +39,7 @@ export function useExposures(): Exposure[] {
     callsAllowFrom: s.callsAllowFrom,
     callsForceRelay: s.callsForceRelay,
     callsRelayStrangers: s.callsRelayStrangers,
+    callsRelayAvailable: relayDisponibile,
   })
 }
 

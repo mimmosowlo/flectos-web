@@ -22,6 +22,7 @@ const chiuso: ExposureInput = {
   callsAllowFrom: 'contacts',
   callsForceRelay: false,
   callsRelayStrangers: true,
+  callsRelayAvailable: true,
 }
 
 const ids = (s: ExposureInput) => listExposures(s).map((e) => e.id).sort()
@@ -92,6 +93,19 @@ describe('chiamate', () => {
     // "sempre relay" comprende gli sconosciuti: basta uno dei due.
     expect(ids({ ...chiuso, callsRelayStrangers: false, callsForceRelay: true })).toEqual([])
     expect(ids({ ...chiuso, callsRelayStrangers: true, callsForceRelay: false })).toEqual([])
+  })
+
+  it('senza un relay disponibile l\'indirizzo è scoperto anche con le protezioni accese', () => {
+    // È il caso di chi non ha il piano: i due interruttori restano accesi ma non
+    // hanno niente da applicare, e la chiamata parte in diretta.
+    expect(ids({ ...chiuso, callsRelayAvailable: false })).toEqual(['chiamate-ip'])
+    expect(ids({ ...chiuso, callsRelayAvailable: false, callsForceRelay: true })).toEqual(['chiamate-ip'])
+  })
+
+  it('finché non si sa se un relay esiste, non si inventa un\'esposizione', () => {
+    // Un marcatore che compare e poi sparisce da solo è un marcatore che si
+    // impara a ignorare.
+    expect(ids({ ...chiuso, callsRelayAvailable: null })).toEqual([])
   })
 
   it('a chiamate spente nulla delle chiamate viene contato', () => {

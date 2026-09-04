@@ -87,6 +87,17 @@ export function clearIceCache(): void {
   cache = null
 }
 
+/**
+ * La configurazione già risolta, senza toccare la rete. `null` se non è mai
+ * stata richiesta o è scaduta.
+ *
+ * Serve a chi deve solo SAPERE se un relay esiste (la riga di postura nelle
+ * Impostazioni) senza per questo firmare un NIP-98 e interrogare l'endpoint.
+ */
+export function cachedIceConfig(): IceConfig | null {
+  return cache && Date.now() < cache.expiresAt ? cache : null
+}
+
 function isRelayUrl(u: string): boolean {
   return /^turns?:/i.test(u)
 }
