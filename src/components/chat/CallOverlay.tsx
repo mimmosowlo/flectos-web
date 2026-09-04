@@ -5,6 +5,7 @@ import { Avatar } from '../ui/Avatar'
 import { useCallStore } from '../../store/callStore'
 import { useProfileStore } from '../../store/profileStore'
 import { usePeerName } from './usePeerName'
+import { applySink, useAudioOutput } from '../../lib/calls/useAudioOutput'
 
 // Schermata della chiamata in corso: video, stato, controlli.
 //
@@ -33,11 +34,17 @@ function formatElapsed(sec: number): string {
 }
 
 /** `srcObject` non è un attributo HTML: va assegnato via ref, non in JSX. */
-function Video({ stream, muted, className }: { stream: MediaStream | null; muted?: boolean; className?: string }) {
+function Video({ stream, muted, className, sinkId }: { stream: MediaStream | null; muted?: boolean; className?: string; sinkId?: string }) {
   const ref = useRef<HTMLVideoElement>(null)
   useEffect(() => {
     if (ref.current) ref.current.srcObject = stream
   }, [stream])
+  // In videochiamata l'audio remoto esce da QUESTO elemento, non da un <audio>
+  // separato: se l'uscita si applicasse solo lì, cambiarla non avrebbe effetto
+  // proprio nelle chiamate dove si usano più spesso le cuffie.
+  useEffect(() => {
+    if (!muted) void applySink(ref.current, sinkId ?? '')
+  }, [sinkId, stream, muted])
   return <video ref={ref} autoPlay playsInline muted={muted} className={className} />
 }
 
@@ -46,12 +53,70 @@ function Video({ stream, muted, className }: { stream: MediaStream | null; muted
  * <video> a farlo. Senza questo elemento la chiamata si connette e non si sente
  * nulla — guasto silenzioso e difficile da attribuire.
  */
-function RemoteAudio({ stream }: { stream: MediaStream | null }) {
+function RemoteAudio({ stream, sinkId }: { stream: MediaStream | null; sinkId?: string }) {
   const ref = useRef<HTMLAudioElement>(null)
   useEffect(() => {
     if (ref.current) ref.current.srcObject = stream
   }, [stream])
+  useEffect(() => {
+    void applySink(ref.current, sinkId ?? '')
+  }, [sinkId, stream])
   return <audio ref={ref} autoPlay />
+}
+
+/**
+ * Scelta dell'uscita audio (cuffie, casse, monitor…).
+ *
+ * NON è un vivavoce: sul telefono la scelta fra capsula e altoparlante la fa il
+ * sistema e il browser non la espone. Qui si sceglie fra i dispositivi che il
+ * browser elenca, cosa che ha senso al computer e che infatti sul telefono non
+ * è nemmeno supportata — per questo il controllo SPARISCE invece di mostrarsi
+ * disabilitato: un pulsante inerte prometterebbe qualcosa che non manteniamo.
+ *
+ * Compare solo con più di un'uscita: con una sola non c'è niente da scegliere.
+ */
+function AudioOutputPicker({ uscita }: { uscita: ReturnType<typeof useAudioOutput> }) {
+  const [aperto, setAperto] = useState(false)
+  if (!uscita.supported || uscita.devices.length < 2) return null
+
+  return (
+    <div className="relative">
+      <button
+        onClick={() => setAperto((v) => !v)}
+        title="Dispositivo audio"
+        aria-label="Scegli il dispositivo audio"
+        aria-expanded={aperto}
+        className="w-12 h-12 rounded-full flex items-center justify-center transition-colors bg-white/10 text-white hover:bg-white/20"
+      >
+        <Icon name="devices" className="w-5 h-5" />
+      </button>
+
+      {aperto && (
+        <div
+          className="absolute bottom-full mb-2 left-1/2 -translate-x-1/2 min-w-[13rem] max-w-[16rem] rounded-xl bg-gray-800 dark:bg-amoled-surface border border-white/10 shadow-xl py-1 z-10"
+          role="menu"
+        >
+          {uscita.devices.map((d, i) => (
+            <button
+              key={d.deviceId || `out-${i}`}
+              role="menuitemradio"
+              aria-checked={uscita.selected === d.deviceId}
+              onClick={() => {
+                uscita.select(d.deviceId)
+                setAperto(false)
+              }}
+              className="w-full text-left px-3 py-2 text-sm text-white hover:bg-white/10 flex items-center gap-2"
+            >
+              <span className="w-4 shrink-0">{uscita.selected === d.deviceId ? '✓' : ''}</span>
+              {/* L'etichetta è vuota finché il browser non ha i permessi media:
+                  durante una chiamata li abbiamo, ma il ripiego serve comunque. */}
+              <span className="truncate">{d.label || `Uscita ${i + 1}`}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
 }
 
 export function CallOverlay() {
@@ -76,6 +141,9 @@ export function CallOverlay() {
   const visibile =
     peerPubkey != null &&
     (status === 'connecting' || status === 'connected' || (status === 'offering' && direction === 'out'))
+  // Prima del return anticipato: gli hook si chiamano sempre, e questo dipende
+  // solo da valori già letti sopra.
+  const uscita = useAudioOutput(visibile)
   if (!visibile) return null
 
   const video = callType === 'video'
@@ -87,7 +155,7 @@ export function CallOverlay() {
       {/* Area video / avatar */}
       <div className="relative flex-1 min-h-0 flex items-center justify-center">
         {video && remoteStream ? (
-          <Video stream={remoteStream} className="w-full h-full object-cover" />
+          <Video stream={remoteStream} className="w-full h-full object-cover" sinkId={uscita.selected} />
         ) : (
           <div className="flex flex-col items-center gap-4">
             <Avatar pubkey={peerPubkey} picture={profile?.picture} name={nome} size="lg" />
@@ -95,7 +163,7 @@ export function CallOverlay() {
           </div>
         )}
 
-        {!video && <RemoteAudio stream={remoteStream} />}
+        {!video && <RemoteAudio stream={remoteStream} sinkId={uscita.selected} />}
 
         {video && localStream && (
           <div className="absolute bottom-4 right-4 w-28 aspect-[3/4] rounded-xl overflow-hidden border border-white/20 shadow-lg bg-black">
@@ -146,6 +214,8 @@ export function CallOverlay() {
             <Icon name="camera" className="w-5 h-5" />
           </button>
         )}
+
+        <AudioOutputPicker uscita={uscita} />
 
         <button
           onClick={() => void hangup()}
