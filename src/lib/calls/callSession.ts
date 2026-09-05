@@ -234,6 +234,8 @@ export class CallSession {
 
   /** SDP dell'offer entrante, tenuto in attesa dell'accept. */
   private pendingOffer: string | null = null
+  /** Un accept è già in corso: vedi il commento in accept(). */
+  private accepting = false
 
   /** Candidate arrivati dopo la creazione della PeerConnection ma prima di setRemoteDescription. */
   private sessionCandidates: RTCIceCandidateInit[] = []
@@ -342,7 +344,14 @@ export class CallSession {
 
   /** Accetta la chiamata entrante: da qui in poi il nostro IP diventa visibile al peer. */
   async accept(): Promise<void> {
+    // `state` resta 'incoming' per TUTTA la durata di openMedia — che aspetta
+    // le credenziali ICE dalla rete e poi il dialogo del permesso microfono,
+    // cioè secondi. Senza questo flag due tocchi su "Rispondi" passavano
+    // entrambi il guard, aprivano due PeerConnection e due getUserMedia, e la
+    // prima coppia restava orfana: microfono acceso a chiamata finita.
+    if (this.accepting || this.ended) return
     if (this.state !== 'incoming' || !this.pendingOffer) return
+    this.accepting = true
     this.clearRingTimeout()
     try {
       await this.openMedia()
@@ -361,7 +370,13 @@ export class CallSession {
       )
       this.flushOutgoingCandidates()
     } catch (e) {
-      this.fail(`Impossibile accettare la chiamata: ${String(e)}`)
+      // Sessione già chiusa (l'altro ha riagganciato mentre il permesso era
+      // sullo schermo): è successo quello che doveva, non c'è nessun guasto da
+      // mostrare all'utente.
+      if (this.ended) return
+      this.fail(`Impossibile accettare la chiamata: ${e instanceof Error ? e.message : String(e)}`)
+    } finally {
+      this.accepting = false
     }
   }
 
@@ -521,6 +536,22 @@ export class CallSession {
 
     const media = this.deps.getUserMedia ?? ((c) => navigator.mediaDevices.getUserMedia(c))
     const stream = await media({ audio: true, video: this.callType === 'video' })
+
+    // La sessione può essere finita mentre il permesso era sullo schermo: un
+    // hangup remoto chiude tutto, ma `end()` non può fermare tracce che in quel
+    // momento non esistevano ancora. Senza questa pulizia il microfono restava
+    // acceso a chiamata conclusa — proprio il buco che l'invariante 1 esiste
+    // per chiudere.
+    if (this.ended || this.pc !== pc) {
+      for (const t of stream.getTracks()) t.stop()
+      try {
+        pc.close()
+      } catch {
+        /* già chiusa da end() */
+      }
+      throw new Error('chiamata chiusa prima che i media fossero pronti')
+    }
+
     this.localStream = stream
     for (const track of stream.getTracks()) pc.addTrack(track, stream)
     this.events.onLocalStream?.(stream)

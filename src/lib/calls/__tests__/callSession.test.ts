@@ -609,6 +609,60 @@ describe('indicatore di relay', () => {
   })
 })
 
+// Il microfono aperto a chiamata finita è il guasto peggiore di questa classe:
+// silenzioso, e contro l'invariante che il file esiste per garantire. Questi
+// test guardano le TRACCE, non lo stato.
+describe('accept — niente media orfani', () => {
+  /** getUserMedia che si blocca finché il test non lo sblocca: è la finestra in
+   *  cui il permesso è sullo schermo e tutto il resto può succedere. */
+  function mediaSospeso(h: ReturnType<typeof harness>) {
+    const streams: MediaStream[] = []
+    let sblocca: () => void = () => {}
+    const attesa = new Promise<void>((r) => (sblocca = r))
+    h.deps.getUserMedia = async () => {
+      await attesa
+      const s = fakeStream(false)
+      streams.push(s)
+      return s
+    }
+    return { streams, sblocca }
+  }
+
+  it('due tocchi su "Rispondi" non aprono due PeerConnection', async () => {
+    const h = harness()
+    const s = CallSession.fromIncomingOffer(h.deps, h.events, incomingOffer())
+    const m = mediaSospeso(h)
+
+    // Doppio tap: lo stato resta 'incoming' per tutta l'attesa del permesso.
+    const primo = s.accept()
+    const secondo = s.accept()
+    m.sblocca()
+    await Promise.all([primo, secondo])
+
+    expect(h.pcs).toHaveLength(1)
+    expect(m.streams).toHaveLength(1)
+  })
+
+  it('se l\'altro riaggancia mentre il permesso è sullo schermo, il microfono si spegne', async () => {
+    const h = harness()
+    const s = CallSession.fromIncomingOffer(h.deps, h.events, incomingOffer())
+    const m = mediaSospeso(h)
+
+    const accettazione = s.accept()
+    // 25053 in arrivo: end() chiude tutto, ma le tracce non esistono ancora.
+    await s.handleSignal(forSession(s, { kind: KIND_CALL_HANGUP }))
+    m.sblocca()
+    await accettazione
+
+    expect(m.streams).toHaveLength(1)
+    for (const t of m.streams[0].getTracks()) expect(t.stop).toHaveBeenCalled()
+    // Nessun errore mostrato: è successo quello che doveva.
+    expect(h.errors).toHaveLength(0)
+    expect(h.ended).toHaveLength(1)
+    expect(h.ended[0].reason).toBe('hangup-remote')
+  })
+})
+
 describe('fine della raccolta ICE', () => {
   it('pubblica il candidate vuoto: senza, il peer resta in "checking" per sempre', async () => {
     const h = harness()
