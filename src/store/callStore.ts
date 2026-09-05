@@ -323,7 +323,9 @@ export const useCallStore = create<CallStore>((set, get) => {
         // Il caso di gran lunga più frequente è il permesso microfono/fotocamera
         // negato: va detto, non ingoiato.
         silenzia()
-        set({ ...IDLE, error: `Impossibile avviare la chiamata: ${String(e)}` })
+        // `e.message` e non `String(e)`: quest'ultimo antepone "Error:" a un
+        // testo che finisce sotto gli occhi dell'utente.
+        set({ ...IDLE, error: `Impossibile avviare la chiamata: ${e instanceof Error ? e.message : String(e)}` })
       }
     },
 

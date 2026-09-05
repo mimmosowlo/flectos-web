@@ -492,6 +492,34 @@ describe('chiamata in uscita', () => {
     expect(useCallStore.getState().error).toContain('NotAllowedError')
   })
 
+  it('un publish fallito non lascia lo store inceppato né la suoneria accesa', async () => {
+    configure(SELF_BASSA)
+    // Nessun relay raggiungibile: il 25050 non parte.
+    useCallStore.getState().configure({
+      selfPubkey: SELF_BASSA,
+      loginMethod: 'generated',
+      publishSignal: async () => {
+        throw new Error('nessun relay ha accettato')
+      },
+      publishToOwnDevices: async () => undefined,
+    })
+
+    await useCallStore.getState().startCall(PEER, 'voice')
+
+    const s = useCallStore.getState()
+    // Prima restava una sessione MORTA nello store: da lì il guard "una
+    // chiamata alla volta" bloccava ogni chiamata futura fino al reload.
+    expect(s.session).toBeNull()
+    expect(s.status).toBe('idle')
+    expect(s.error).toContain('Impossibile avviare la chiamata')
+    expect(suoneria.start).not.toHaveBeenCalled()
+
+    // E la prova che conta: si può richiamare.
+    configure(SELF_BASSA)
+    await useCallStore.getState().startCall(PEER, 'voice')
+    expect(useCallStore.getState().session).not.toBeNull()
+  })
+
   it('non avvia una seconda chiamata mentre una è in corso', async () => {
     configure(SELF_BASSA)
     await useCallStore.getState().startCall(PEER, 'voice')

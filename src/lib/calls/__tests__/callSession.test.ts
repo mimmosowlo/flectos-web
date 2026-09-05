@@ -178,6 +178,19 @@ describe('chiamata in uscita', () => {
     expect(h.pcs[0].addedCandidates).toHaveLength(1)
   })
 
+  it('se l\'offer non raggiunge nessun relay, NON restituisce una sessione morta', async () => {
+    const h = harness()
+    h.deps.publishSignal = async () => {
+      throw new Error('nessun relay ha accettato')
+    }
+
+    await expect(CallSession.startOutgoing(h.deps, h.events, ALTA, 'voice')).rejects.toThrow()
+    // Chiusa una volta sola, e senza il 25053 fantasma del timeout di squillo:
+    // il timer non deve nemmeno essere armato su una sessione già finita.
+    expect(h.ended).toHaveLength(1)
+    expect(h.ended[0].reason).toBe('failed')
+  })
+
   it('ignora un answer che arriva fuori stato (doppio invio)', async () => {
     const h = harness()
     const s = await CallSession.startOutgoing(h.deps, h.events, ALTA, 'voice')

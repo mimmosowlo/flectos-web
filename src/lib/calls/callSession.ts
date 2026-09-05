@@ -299,6 +299,15 @@ export class CallSession {
         callType,
       }),
     )
+    // `sendSignal` NON rilancia: su un fallimento critico chiude la sessione e
+    // basta. Senza questo controllo `startOutgoing` restituirebbe una sessione
+    // GIÀ MORTA, che il chiamante metterebbe nello store — e da lì il guard
+    // "una chiamata alla volta" bloccherebbe ogni chiamata futura fino al
+    // reload, con la suoneria che nessuno ferma più e un 25053 fantasma dopo
+    // sessanta secondi. Bastava un relay irraggiungibile.
+    if (session.getState() === 'ended') {
+      throw new Error('segnale non recapitato a nessun relay')
+    }
     session.flushOutgoingCandidates()
     session.armRingTimeout()
     return session
@@ -847,6 +856,10 @@ export class CallSession {
   }
 
   private armRingTimeout(): void {
+    // Difesa in profondità: armare un timer su una sessione già chiusa
+    // produrrebbe, sessanta secondi dopo, un 25053 per una chiamata che non è
+    // mai esistita.
+    if (this.ended) return
     this.clearRingTimeout()
     this.ringTimer = setTimeout(() => {
       // Scaduto lo squillo lato CHIAMATO non si manda nulla: un hangup direbbe al
