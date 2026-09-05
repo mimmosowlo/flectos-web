@@ -597,6 +597,23 @@ describe('replay di una chiamata già conclusa', () => {
   })
 })
 
+describe('annullamento che arriva prima dell\'offer', () => {
+  it('un hangup decifrato per primo impedisce allo squillo di partire', async () => {
+    configure(SELF_BASSA)
+    // La decifratura è asincrona: con un signer remoto i due wrap possono
+    // completare in ordine invertito. Qui si riproduce l'esito.
+    await useCallStore.getState().handleWrap(
+      wrapWith(buildHangup({ callId: CALL_ID, recipientPubkey: SELF_BASSA })) as unknown as Event,
+    )
+    await useCallStore.getState().handleWrap(offerFrom(SELF_BASSA) as unknown as Event)
+
+    // Prima: l'offer creava una sessione che nessuno cancellava più, e l'altro
+    // sentiva squillare per sessanta secondi.
+    expect(useCallStore.getState().session).toBeNull()
+    expect(suoneria.start).not.toHaveBeenCalled()
+  })
+})
+
 describe('più dispositivi sulla stessa identità', () => {
   const selfHangup = (self: string, callId = CALL_ID) =>
     wrapFrom(self, buildHangup({ callId, recipientPubkey: self }))

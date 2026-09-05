@@ -463,6 +463,20 @@ export const useCallStore = create<CallStore>((set, get) => {
       // NORMALE mentre squilla, non un'anomalia. Si accumulano nel buffer globale
       // e verranno applicati all'accept.
       if (signal.kind === KIND_CALL_CANDIDATE) bufferCandidateGlobally(signal)
+
+      // Chiusura ORFANA: un hangup o un reject per una chiamata che qui non
+      // esiste ancora. Non è spazzatura, è una corsa — la decifratura è
+      // asincrona, e se l'annullamento finisce di decifrarsi PRIMA dell'offer
+      // che lo precede trova `session` ancora null. Scartarlo lasciava l'offer,
+      // in arrivo un istante dopo, a creare una sessione che nessuno avrebbe
+      // più cancellato: sessanta secondi di squillo fantasma, e il sintomo lo
+      // vede l'altro, non noi.
+      //
+      // Si riusa lo stesso registro del replay: handleForeignOffer lo consulta
+      // già, quindi l'offer in ritardo verrà ignorato.
+      if (signal.kind === KIND_CALL_HANGUP || signal.kind === KIND_CALL_REJECT) {
+        segnaConclusa(signal.callId)
+      }
       // Ogni altro kind fuori contesto (hangup di una chiamata già chiusa, answer
       // duplicato) non ha destinatario: si scarta.
     },
