@@ -36,6 +36,7 @@ import {
   type CallState,
   type CallDirection,
   type CallEndInfo,
+  type RelayStatus,
 } from '../lib/calls/callSession'
 import { buildCallRecord, outcomeFor } from '../lib/calls/callHistory'
 import { saveCallRecord } from '../lib/db/database'
@@ -105,7 +106,11 @@ interface CallStore {
   micMuted: boolean
   cameraOff: boolean
   /** Il media sta passando (o è forzato a passare) dal TURN. */
+  /** Il media sta passando dal NOSTRO relay. */
   relayActive: boolean
+  /** Il peer ha già ricevuto un candidate col nostro indirizzo. Separato da
+   *  relayActive di proposito: vedi RelayStatus in lib/calls/callSession.ts. */
+  addressExposed: boolean
   error: string | null
   endedNotice: CallEndedNotice | null
 
@@ -149,6 +154,7 @@ const IDLE = {
   micMuted: false,
   cameraOff: false,
   relayActive: false,
+  addressExposed: false,
 }
 
 export const useCallStore = create<CallStore>((set, get) => {
@@ -225,7 +231,7 @@ export const useCallStore = create<CallStore>((set, get) => {
       // La decisione vera arriva dalla sessione, che sa anche se un TURN esiste.
       // Dedurla dalle impostazioni direbbe "indirizzo non rivelato" a un utente
       // senza relay disponibile — una promessa di privacy falsa.
-      onRelayDecided: (relayActive: boolean) => set({ relayActive }),
+      onRelayDecided: (s: RelayStatus) => set({ relayActive: s.relayed, addressExposed: s.addressExposed }),
       onRemoteStream: (remoteStream: MediaStream) => set({ remoteStream }),
       onError: (error: string) => set({ error }),
       onEnded: (info: CallEndInfo) => {
@@ -234,12 +240,12 @@ export const useCallStore = create<CallStore>((set, get) => {
           // Ha risposto un altro nostro dispositivo: qui non è successo niente.
           // Niente banner d'esito, niente notifica di persa, niente storico —
           // la chiamata la registra il device che l'ha presa davvero.
-          set({ ...IDLE, relayActive: false })
+          set({ ...IDLE, relayActive: false, addressExposed: false })
           return
         }
         const persa = direction === 'in' && outcomeFor(direction, info.reason, info.answered) === 'missed'
 
-        set({ ...IDLE, relayActive: false, endedNotice: { peerPubkey, reason: info.reason, durationSec: info.durationSec } })
+        set({ ...IDLE, relayActive: false, addressExposed: false, endedNotice: { peerPubkey, reason: info.reason, durationSec: info.durationSec } })
 
         if (endedNoticeTimer) clearTimeout(endedNoticeTimer)
         endedNoticeTimer = setTimeout(() => set({ endedNotice: null }), ENDED_NOTICE_MS)

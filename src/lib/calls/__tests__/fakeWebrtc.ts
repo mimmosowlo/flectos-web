@@ -15,7 +15,11 @@ export class FakePeerConnection {
   remoteDescription: RTCSessionDescriptionInit | null = null
   signalingState: RTCSignalingState = 'stable'
   iceConnectionState: RTCIceConnectionState = 'new'
-  onicecandidate: ((ev: { candidate: RTCIceCandidateInit | null }) => void) | null = null
+  // `type` c'è davvero su RTCIceCandidate ma non su RTCIceCandidateInit, e
+  // serve: distingue un candidate relay da uno che porta il nostro indirizzo.
+  onicecandidate:
+    | ((ev: { candidate: (RTCIceCandidateInit & { type?: RTCIceCandidateType }) | null }) => void)
+    | null = null
   ontrack: ((ev: { streams: MediaStream[]; track: MediaStreamTrack }) => void) | null = null
   oniceconnectionstatechange: (() => void) | null = null
   onnegotiationneeded: (() => void) | null = null

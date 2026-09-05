@@ -131,6 +131,7 @@ export function CallOverlay() {
   const micMuted = useCallStore((s) => s.micMuted)
   const cameraOff = useCallStore((s) => s.cameraOff)
   const relayActive = useCallStore((s) => s.relayActive)
+  const addressExposed = useCallStore((s) => s.addressExposed)
   const hangup = useCallStore((s) => s.hangup)
   const toggleMic = useCallStore((s) => s.toggleMic)
   const toggleCamera = useCallStore((s) => s.toggleCamera)
@@ -182,10 +183,17 @@ export function CallOverlay() {
           {/* Detto in entrambi i casi, non solo in quello buono: sapere che la
               connessione e' diretta e' l'informazione che serve per decidere di
               riagganciare, e tacerla equivarrebbe a nasconderla. */}
+          {/* Tre stati, non due. "Via relay" NON significa "indirizzo non
+              rivelato": se la protezione non era attiva dall'inizio, i candidate
+              col nostro indirizzo sono già stati consegnati al peer e il
+              ripiego sul relay non li richiama indietro. Dirlo protetto in quel
+              caso era la bugia peggiore di questa schermata. */}
           <p className="text-[11px] text-white/60 inline-flex items-center gap-1">
             <Icon name="shield" className="w-3 h-3" />
-            {relayActive
+            {!addressExposed && relayActive
               ? 'Instradata via relay — indirizzo di rete non rivelato'
+              : relayActive
+              ? 'Instradata via relay — il tuo indirizzo era però già stato condiviso'
               : 'Connessione diretta — il tuo indirizzo di rete è visibile al contatto'}
           </p>
         </div>

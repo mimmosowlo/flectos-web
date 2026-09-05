@@ -70,6 +70,27 @@ const END_OF_CANDIDATES: RTCIceCandidateInit = { candidate: '', sdpMid: null, sd
 export type CallState = 'idle' | 'offering' | 'incoming' | 'connecting' | 'connected' | 'ended'
 export type CallDirection = 'in' | 'out'
 
+/**
+ * Cosa sa il peer del nostro indirizzo di rete, e da dove passa il media.
+ *
+ * SONO DUE FATTI DIVERSI, e trattarli come uno solo ha prodotto la bugia
+ * peggiore che questa UI potesse dire. Con `iceTransportPolicy: 'all'` il
+ * browser raccoglie candidate host e srflx e noi li spediamo TUTTI al peer: da
+ * quel momento il peer conosce il nostro indirizzo, qualunque coppia ICE
+ * finisca poi per trasportare il media. Se dopo un fallimento si ripiega sul
+ * relay, il media passa di lì — ma l'indirizzo è uscito da un pezzo.
+ *
+ * Quindi "instradata via relay" NON implica "indirizzo non rivelato". L'unico
+ * caso in cui la seconda è vera è la policy `'relay'` fin dall'inizio, dove
+ * candidate con IP non vengono proprio generati.
+ */
+export interface RelayStatus {
+  /** Il media sta passando dal NOSTRO relay. */
+  relayed: boolean
+  /** È già uscito almeno un candidate che porta con sé il nostro indirizzo. */
+  addressExposed: boolean
+}
+
 export type CallEndReason =
   | 'hangup-local'
   | 'hangup-remote'
@@ -102,13 +123,10 @@ export interface CallSessionEvents {
   onRemoteStream?: (stream: MediaStream) => void
   onEnded?: (info: CallEndInfo) => void
   /**
-   * Comunica se il media passerà DAVVERO dal relay. Non coincide con la
-   * preferenza dell'utente: "instrada via relay" senza un TURN disponibile non
-   * ha effetto, e la chiamata parte diretta. Chi mostra l'indicatore in UI deve
-   * usare questo valore, non l'impostazione — altrimenti prometterebbe una
-   * protezione che non c'è.
+   * Stato reale della privacy di rete. Vedi [RelayStatus]: sono DUE fatti
+   * distinti, e confonderli è già costato una promessa falsa in UI.
    */
-  onRelayDecided?: (relayed: boolean) => void
+  onRelayDecided?: (status: RelayStatus) => void
   /** Guasti locali (permessi negati, TURN irraggiungibile, SDP rifiutato). */
   onError?: (message: string) => void
 }
@@ -237,7 +255,7 @@ export class CallSession {
   /** È mai passata dal relay: serve allo storico, non all'indicatore. */
   private relayDetected = false
   /** Cosa sta dicendo l'indicatore in questo momento, per non riemettere invano. */
-  private relayShown = false
+  private relayShown: RelayStatus = { relayed: false, addressExposed: false }
   private relayWatch: ReturnType<typeof setInterval> | null = null
   private iceRestartTried = false
   private ended = false
@@ -475,8 +493,12 @@ export class CallSession {
     // NAT simmetrico dall'altra parte (le permission TURN sono per indirizzo IP,
     // la porta è ignorata — RFC 5766), e se comunque ICE fallisce interviene
     // addRelayAndRestart.
-    this.relayShown = this.relayForced
-    this.events.onRelayDecided?.(this.relayForced)
+    // Con la policy 'relay' non vengono generati candidate host o srflx: non
+    // c'è nessun indirizzo da esporre, ed è l'unico caso in cui si può
+    // affermarlo. In tutti gli altri l'esposizione si constata guardando cosa
+    // esce davvero (vedi onicecandidate), non cosa speriamo.
+    this.relayShown = { relayed: this.relayForced, addressExposed: false }
+    this.events.onRelayDecided?.(this.relayShown)
 
     const serveRelay = this.direction === 'out' || this.relayForced
     const ice = serveRelay ? risolta : withoutRelay(risolta)
@@ -503,6 +525,13 @@ export class CallSession {
       const init = ev.candidate
         ? (ev.candidate.toJSON ? ev.candidate.toJSON() : (ev.candidate as RTCIceCandidateInit))
         : END_OF_CANDIDATES
+      // Un candidate che non sia di tipo relay porta con sé un indirizzo
+      // raggiungibile: host quello locale, srflx quello pubblico visto dal
+      // NAT. Spedirlo significa consegnarlo al peer, e non si può richiamare
+      // indietro. Da qui in poi nessun indicatore può dire "non rivelato".
+      if (ev.candidate && ev.candidate.type && ev.candidate.type !== 'relay') {
+        this.markAddressExposed()
+      }
       if (!this.localDescriptionSent) {
         this.outgoingCandidateQueue.push(init)
         return
@@ -686,15 +715,30 @@ export class CallSession {
    */
   private async refreshRelayIndicator(): Promise<void> {
     const adesso = await this.currentRelayState()
+    // La sessione può essere finita mentre getStats() era in volo: scrivere
+    // adesso vorrebbe dire aggiornare l'indicatore di una chiamata che non c'è
+    // più.
+    if (this.ended) return
     // Non lo sappiamo: si lascia quello che c'è invece di inventare un cambio.
     if (adesso === null) return
     // Per lo storico la domanda è diversa — «è mai passata dal relay» — quindi
     // qui il vero resta appiccicato.
     if (adesso) this.relayDetected = true
-    if (adesso !== this.relayShown) {
-      this.relayShown = adesso
-      this.events.onRelayDecided?.(adesso)
-    }
+    this.emitRelayStatus({ relayed: adesso })
+  }
+
+  /** Segna che il nostro indirizzo è uscito. Non torna mai indietro: un
+   *  candidate consegnato al peer non si può richiamare. */
+  private markAddressExposed(): void {
+    if (this.relayShown.addressExposed) return
+    this.emitRelayStatus({ addressExposed: true })
+  }
+
+  private emitRelayStatus(patch: Partial<RelayStatus>): void {
+    const next: RelayStatus = { ...this.relayShown, ...patch }
+    if (next.relayed === this.relayShown.relayed && next.addressExposed === this.relayShown.addressExposed) return
+    this.relayShown = next
+    this.events.onRelayDecided?.(next)
   }
 
   private startRelayWatch(): void {

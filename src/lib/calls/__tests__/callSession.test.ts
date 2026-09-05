@@ -20,6 +20,7 @@ import {
   type CallSessionDeps,
   type CallSessionEvents,
   type CallEndInfo,
+  type RelayStatus,
 } from '../callSession'
 import {
   KIND_CALL_OFFER,
@@ -50,7 +51,7 @@ interface Harness {
   states: string[]
   errors: string[]
   /** Ogni valore che l'indicatore di relay ha mostrato, in ordine. */
-  relayStates: boolean[]
+  relayStates: RelayStatus[]
 }
 
 function harness(over: Partial<{ selfPubkey: string; peerPubkey: string; hasRelay: boolean; forceRelay: boolean }> = {}): Harness {
@@ -90,7 +91,7 @@ function harness(over: Partial<{ selfPubkey: string; peerPubkey: string; hasRela
     },
   }
 
-  const relayStates: boolean[] = []
+  const relayStates: RelayStatus[] = []
 
   const events: CallSessionEvents = {
     onStateChange: (s) => states.push(s),
@@ -492,17 +493,49 @@ describe('chiusura', () => {
 
 // L'unica riga della UI che fa una promessa di privacy verificabile: o è vera in
 // ogni istante, o è peggio che non averla.
+// "Il media passa dal relay" e "il peer non conosce il mio indirizzo" sono DUE
+// fatti diversi. Confonderli ha prodotto un indicatore che certificava
+// "indirizzo non rivelato" dopo che i candidate con l'IP erano già stati
+// consegnati al peer.
 describe('indicatore di relay', () => {
-  it('parte da "non protetto" e passa a protetto solo quando il percorso lo è davvero', async () => {
+  const ultimo = (h: ReturnType<typeof harness>) => h.relayStates[h.relayStates.length - 1]
+
+  it('parte senza promettere nulla, e segnala il relay quando il percorso lo è davvero', async () => {
     const h = harness({ hasRelay: true })
     const s = await CallSession.startOutgoing(h.deps, h.events, ALTA, 'voice')
-    // All'apertura non si promette nulla: i candidate sono già usciti.
-    expect(h.relayStates).toEqual([false])
+    expect(h.relayStates).toEqual([{ relayed: false, addressExposed: false }])
 
     h.pcs[0].selectedPath = 'relay'
     h.pcs[0].setIceState('connected')
-    await vi.waitFor(() => expect(h.relayStates).toEqual([false, true]))
+    await vi.waitFor(() => expect(ultimo(h)).toEqual({ relayed: true, addressExposed: false }))
     expect(s.getState()).toBe('connected')
+  })
+
+  it('UN candidate col nostro indirizzo marca l\'esposizione, e il relay non la cancella', async () => {
+    const h = harness({ hasRelay: true })
+    await CallSession.startOutgoing(h.deps, h.events, ALTA, 'voice')
+
+    // Policy 'all': il browser produce anche candidate srflx, che portano
+    // l'indirizzo pubblico. Spedito quello, non si torna indietro.
+    h.pcs[0].onicecandidate?.({ candidate: { candidate: 'c-srflx', type: 'srflx' } })
+    await vi.waitFor(() => expect(ultimo(h).addressExposed).toBe(true))
+
+    // ICE ripiega sul relay: il media ci passa, ma l'indirizzo è già uscito.
+    h.pcs[0].selectedPath = 'relay'
+    h.pcs[0].setIceState('connected')
+    await vi.waitFor(() => expect(ultimo(h)).toEqual({ relayed: true, addressExposed: true }))
+  })
+
+  it('con "sempre relay" nessun candidate porta un indirizzo, e si può dirlo', async () => {
+    const h = harness({ hasRelay: true, forceRelay: true })
+    await CallSession.startOutgoing(h.deps, h.events, ALTA, 'voice')
+    expect(h.pcs[0].config.iceTransportPolicy).toBe('relay')
+
+    // Con quella policy il browser genera SOLO candidate relay.
+    h.pcs[0].onicecandidate?.({ candidate: { candidate: 'c-relay', type: 'relay' } })
+    h.pcs[0].setIceState('connected')
+    await vi.waitFor(() => expect(h.pcs[0].iceConnectionState).toBe('connected'))
+    expect(ultimo(h)).toEqual({ relayed: true, addressExposed: false })
   })
 
   it('torna a dire il vero se il percorso cambia in corsa', async () => {
@@ -510,13 +543,11 @@ describe('indicatore di relay', () => {
     await CallSession.startOutgoing(h.deps, h.events, ALTA, 'voice')
     h.pcs[0].selectedPath = 'relay'
     h.pcs[0].setIceState('connected')
-    await vi.waitFor(() => expect(h.relayStates).toEqual([false, true]))
+    await vi.waitFor(() => expect(ultimo(h).relayed).toBe(true))
 
-    // Restart ICE che rinegozia su un percorso diretto: l'indicatore non può
-    // restare fermo a "indirizzo non rivelato" mentre l'indirizzo è uscito.
     h.pcs[0].selectedPath = 'host'
     h.pcs[0].setIceState('connected')
-    await vi.waitFor(() => expect(h.relayStates).toEqual([false, true, false]))
+    await vi.waitFor(() => expect(ultimo(h).relayed).toBe(false))
   })
 
   it('una coppia relay riuscita ma NON selezionata non conta come protezione', async () => {
@@ -526,8 +557,7 @@ describe('indicatore di relay', () => {
     h.pcs[0].selectedPath = 'srflx'
     h.pcs[0].setIceState('connected')
     await vi.waitFor(() => expect(h.pcs[0].iceConnectionState).toBe('connected'))
-    // Nessun cambio: resta il `false` iniziale.
-    expect(h.relayStates).toEqual([false])
+    expect(ultimo(h).relayed).toBe(false)
   })
 
   it('senza statistiche utili non inventa un cambio di stato', async () => {
@@ -536,17 +566,33 @@ describe('indicatore di relay', () => {
     h.pcs[0].selectedPath = null
     h.pcs[0].setIceState('connected')
     await vi.waitFor(() => expect(h.pcs[0].iceConnectionState).toBe('connected'))
-    expect(h.relayStates).toEqual([false])
+    expect(h.relayStates).toEqual([{ relayed: false, addressExposed: false }])
+  })
+
+  it('non emette più nulla dopo la fine della chiamata', async () => {
+    const h = harness({ hasRelay: true })
+    const s = await CallSession.startOutgoing(h.deps, h.events, ALTA, 'voice')
+    h.pcs[0].selectedPath = 'relay'
+    h.pcs[0].setIceState('connected')
+    await vi.waitFor(() => expect(ultimo(h).relayed).toBe(true))
+
+    // Un getStats() in volo non deve scrivere l'indicatore di una chiamata che
+    // non esiste più.
+    s.end('hangup-local')
+    const dopo = h.relayStates.length
+    h.pcs[0].selectedPath = 'host'
+    await new Promise((r) => setTimeout(r, 20))
+    expect(h.relayStates).toHaveLength(dopo)
   })
 
   it('con "sempre relay" è protetto per costruzione, senza bisogno di statistiche', async () => {
     const h = harness({ hasRelay: true, forceRelay: true })
     await CallSession.startOutgoing(h.deps, h.events, ALTA, 'voice')
-    expect(h.relayStates).toEqual([true])
+    expect(h.relayStates).toEqual([{ relayed: true, addressExposed: false }])
     h.pcs[0].selectedPath = null
     h.pcs[0].setIceState('connected')
     await vi.waitFor(() => expect(h.pcs[0].iceConnectionState).toBe('connected'))
-    expect(h.relayStates).toEqual([true])
+    expect(h.relayStates).toEqual([{ relayed: true, addressExposed: false }])
   })
 })
 
