@@ -8,6 +8,7 @@ import { revokeAllDecryptedMedia } from '../lib/media/mediaCrypto'
 import { syncPushForActiveIdentity } from '../lib/push/pushClient'
 import { cancelBackgroundProfileRetries } from '../lib/nostr/profile'
 import { useSettingsStore } from './settingsStore'
+import { clearIceCache } from '../lib/calls/iceServers'
 
 export type LoginMethod = 'generated' | 'nsec' | 'nip07' | 'nip46'
 
@@ -66,6 +67,11 @@ export const useAuthStore = create<AuthStore>()(
       hasKey: false,
 
       setAuth: async (state) => {
+        // Le credenziali TURN sono legate all'entitlement di UNA identità:
+        // lasciarle in cache le regalerebbe alla successiva, che userebbe il
+        // relay pagato da un altro account. Il commento in iceServers.ts diceva
+        // "da chiamare al cambio identità" e nessuno lo faceva.
+        clearIceCache()
         const pk = state.privateKey
         if (pk) await step('Chiave non impostata', () => storeKeyBytes(pk))
         // Attiva il DB partizionato dell'identità PRIMA di segnalare l'auth, così le
@@ -98,6 +104,9 @@ export const useAuthStore = create<AuthStore>()(
 
       logout: async () => {
         zeroizeKeyBytes().catch(() => {})
+        // Vedi setAuth: la cache TURN non deve sopravvivere all'identità che
+        // l'ha ottenuta.
+        clearIceCache()
         // Revoca i blob dei media decifrati in sessione: sono plaintext in memoria,
         // non devono sopravvivere al cambio identità.
         revokeAllDecryptedMedia()
