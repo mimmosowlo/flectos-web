@@ -159,6 +159,26 @@ export interface CallSessionDeps {
 
 const GLOBAL_BUFFER_MAX_PER_CALL = 64
 const GLOBAL_BUFFER_TTL_MS = 90_000
+/**
+ * Quante chiamate distinte si accettano in attesa, in tutto.
+ *
+ * Il tetto per-chiamata da solo non bastava: era per chiave
+ * `mittente:call-id`, e il call-id lo sceglie chi manda. Bastava variarlo a
+ * ogni evento per creare chiavi nuove all'infinito — 64 candidate ciascuna,
+ * tenute 90 secondi — e la memoria cresceva quanto il ritmo degli invii.
+ *
+ * Sedici squilli contemporanei da mittenti diversi non esistono nell'uso
+ * reale; oltre, si scartano i più vecchi. Tenere basso questo numero rende
+ * anche irrilevante il costo della potatura, che scorre la mappa intera.
+ */
+const GLOBAL_BUFFER_MAX_CALLS = 16
+/**
+ * Tetto ai candidate accumulati per la chiamata che sta squillando QUI.
+ *
+ * Mancava del tutto, ed è il percorso davvero caldo: dopo l'accept i candidate
+ * del peer entrano in questa coda finché non c'è la remoteDescription.
+ */
+const SESSION_BUFFER_MAX = 128
 
 interface BufferedCandidates {
   candidates: RTCIceCandidateInit[]
@@ -183,9 +203,25 @@ export function bufferCandidateGlobally(
   if (!signal.candidate) return
   pruneGlobalBuffer(now)
   const key = bufferKey(signal.senderPubkey, signal.callId)
-  const entry = globalCandidateBuffer.get(key) ?? { candidates: [], updatedAt: now }
+  const entry = globalCandidateBuffer.get(key)
+
+  if (!entry) {
+    // Chiave nuova: se siamo al tetto si sacrifica la più vecchia. Una Map
+    // conserva l'ordine di inserimento, e le voci vengono reinserite a ogni
+    // aggiornamento (sotto), quindi la prima è davvero la meno recente.
+    if (globalCandidateBuffer.size >= GLOBAL_BUFFER_MAX_CALLS) {
+      const piuVecchia = globalCandidateBuffer.keys().next().value
+      if (piuVecchia !== undefined) globalCandidateBuffer.delete(piuVecchia)
+    }
+    globalCandidateBuffer.set(key, { candidates: [signal.candidate], updatedAt: now })
+    return
+  }
+
   if (entry.candidates.length < GLOBAL_BUFFER_MAX_PER_CALL) entry.candidates.push(signal.candidate)
   entry.updatedAt = now
+  // Reinserimento: sposta la voce in coda all'ordine della Map, così
+  // l'eviction sopra colpisce la meno usata di recente e non la prima nata.
+  globalCandidateBuffer.delete(key)
   globalCandidateBuffer.set(key, entry)
 }
 
@@ -455,7 +491,13 @@ export class CallSession {
     if (!signal.candidate) return
     // Prima di setRemoteDescription addIceCandidate lancia: si accumula.
     if (!this.pc || !this.pc.remoteDescription) {
-      this.sessionCandidates.push(signal.candidate)
+      // Con un tetto: il peer di questa chiamata è già filtrato (call-id e
+      // mittente devono corrispondere), ma resta una coda che cresce su input
+      // altrui. Una raccolta ICE reale sta ampiamente sotto questo numero;
+      // oltre, i candidate in più non aggiungono percorsi, aggiungono memoria.
+      if (this.sessionCandidates.length < SESSION_BUFFER_MAX) {
+        this.sessionCandidates.push(signal.candidate)
+      }
       return
     }
     try {
@@ -475,7 +517,21 @@ export class CallSession {
       return
     }
     try {
-      if (collision) await this.pc.setLocalDescription({ type: 'rollback' })
+      // Il rollback ESPLICITO è valido solo in 'have-local-offer'. `collision`
+      // però è vera anche quando `makingOffer` è già alzato ma
+      // setLocalDescription non è ancora arrivata: lì lo stato è ancora
+      // 'stable', e `setLocalDescription({type:'rollback'})` solleva
+      // InvalidStateError. Finiva nel catch, chiamava fail(), e una chiamata
+      // sana veniva abbattuta da una rinegoziazione che doveva solo cedere il
+      // passo.
+      //
+      // Il pattern canonico non fa questa chiamata: si affida al rollback
+      // IMPLICITO di setRemoteDescription, che i browser eseguono da soli
+      // quando ricevono un'offer in 'have-local-offer'. Qui lo si tiene
+      // esplicito solo dove è lecito, e altrove si lascia fare a loro.
+      if (collision && this.pc.signalingState === 'have-local-offer') {
+        await this.pc.setLocalDescription({ type: 'rollback' })
+      }
       await this.pc.setRemoteDescription({ type: 'offer', sdp: signal.sdp })
       await this.drainRemoteCandidates()
       const answer = await this.pc.createAnswer()

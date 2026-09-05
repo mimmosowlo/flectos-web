@@ -53,6 +53,14 @@ export class FakePeerConnection {
   }
   async setLocalDescription(d?: RTCLocalSessionDescriptionInit): Promise<void> {
     if (d?.type === 'rollback') {
+      // I browser veri accettano il rollback SOLO in 'have-local-offer':
+      // altrove sollevano InvalidStateError. Il finto lo accettava sempre, e
+      // per questo nessun test poteva accorgersi che il codice lo chiamava in
+      // 'stable' — un finto troppo indulgente nasconde proprio i bug che i
+      // test dovrebbero trovare.
+      if (this.signalingState !== 'have-local-offer') {
+        throw new DOMException('Cannot rollback in stable state', 'InvalidStateError')
+      }
       this.rollbacks++
       this.signalingState = 'stable'
       this.localDescription = null

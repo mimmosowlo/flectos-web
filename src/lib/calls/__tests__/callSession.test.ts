@@ -612,6 +612,79 @@ describe('indicatore di relay', () => {
 // Il microfono aperto a chiamata finita è il guasto peggiore di questa classe:
 // silenzioso, e contro l'invariante che il file esiste per garantire. Questi
 // test guardano le TRACCE, non lo stato.
+// Chiunque conosca la nostra pubkey può spedirci 25052 senza che esista alcuna
+// chiamata. I tetti non sono cosmetici: sono l'unica cosa fra quel fatto e una
+// crescita di memoria proporzionale al ritmo degli invii.
+describe('tetti dei buffer dei candidate', () => {
+  const candidato = (sender: string, callId: string): CallSignal =>
+    ({ ...signal({ kind: KIND_CALL_CANDIDATE, candidate: { candidate: 'c' } }), senderPubkey: sender, callId })
+
+  it('call-id sempre nuovi non fanno crescere la memoria all\'infinito', () => {
+    // Il tetto per-chiamata non bastava: il call-id lo sceglie chi manda.
+    for (let i = 0; i < 200; i++) bufferCandidateGlobally(candidato(ALTA, `call-${i}`))
+
+    let vive = 0
+    for (let i = 0; i < 200; i++) {
+      if (takeGlobalCandidates(ALTA, `call-${i}`).length > 0) vive++
+    }
+    expect(vive).toBeLessThanOrEqual(16)
+    // E le sopravvissute sono le PIÙ RECENTI: una chiamata che sta squillando
+    // davvero non dev'essere sfrattata da un'ondata precedente.
+    expect(vive).toBeGreaterThan(0)
+  })
+
+  it('mittenti diversi non aggirano il tetto complessivo', () => {
+    for (let i = 0; i < 100; i++) {
+      bufferCandidateGlobally(candidato(`${i}`.padStart(64, '0'), CALL_ID))
+    }
+    let vive = 0
+    for (let i = 0; i < 100; i++) {
+      if (takeGlobalCandidates(`${i}`.padStart(64, '0'), CALL_ID).length > 0) vive++
+    }
+    expect(vive).toBeLessThanOrEqual(16)
+  })
+
+  it('la coda della sessione ha un tetto anche lei', async () => {
+    const h = harness()
+    const s = CallSession.fromIncomingOffer(h.deps, h.events, incomingOffer())
+    // Nessuna remoteDescription ancora: tutto finisce in coda.
+    for (let i = 0; i < 500; i++) {
+      await s.handleSignal(forSession(s, { kind: KIND_CALL_CANDIDATE, candidate: { candidate: `c${i}` } }))
+    }
+    await s.accept()
+    // Applicati solo quelli entro il tetto, non cinquecento.
+    expect(h.pcs[0].addedCandidates.length).toBeLessThanOrEqual(128)
+  })
+})
+
+describe('glare di rinegoziazione', () => {
+  it('non abbatte una chiamata sana quando la collisione è solo "sto preparando un offer"', async () => {
+    // BASSA è polite verso ALTA: tocca a noi cedere il passo.
+    const h = harness({ selfPubkey: BASSA })
+    const s = await CallSession.startOutgoing(h.deps, h.events, ALTA, 'voice')
+    await s.handleSignal(forSession(s, { kind: KIND_CALL_ANSWER, sdp: SDP_ANSWER }))
+
+    // createOffer lento: apre la finestra in cui `makingOffer` è già true ma
+    // setLocalDescription non è ancora arrivata, quindi lo stato è ANCORA
+    // 'stable'. È lì che il rollback esplicito sarebbe illegale.
+    let sbloccaOfferta: () => void = () => {}
+    h.pcs[0].createOffer = () =>
+      new Promise((r) => (sbloccaOfferta = () => r({ type: 'offer', sdp: SDP_OFFER })))
+    h.pcs[0].onnegotiationneeded?.()
+    await vi.waitFor(() => expect(h.pcs[0].signalingState).toBe('stable'))
+
+    // Arriva il loro 25055 proprio in quella finestra.
+    await s.handleSignal(forSession(s, { kind: KIND_CALL_RENEGOTIATE, sdp: SDP_OFFER }))
+
+    // Prima: rollback in 'stable' → InvalidStateError → fail() → chiamata sana
+    // abbattuta. Ora si cede il passo e si risponde, come previsto.
+    expect(h.errors).toHaveLength(0)
+    expect(h.ended).toHaveLength(0)
+    expect(h.sent.filter((e) => e.kind === KIND_CALL_ANSWER)).toHaveLength(1)
+    sbloccaOfferta()
+  })
+})
+
 describe('accept — niente media orfani', () => {
   /** getUserMedia che si blocca finché il test non lo sblocca: è la finestra in
    *  cui il permesso è sullo schermo e tutto il resto può succedere. */
