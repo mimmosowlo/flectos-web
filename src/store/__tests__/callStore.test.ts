@@ -567,6 +567,36 @@ describe('una notifica che fallisce non ferma la chiamata', () => {
   })
 })
 
+describe('replay di una chiamata già conclusa', () => {
+  it('lo stesso offer ripubblicato non fa risquillare', async () => {
+    configure(SELF_BASSA)
+    await useCallStore.getState().handleWrap(offerFrom(SELF_BASSA) as unknown as Event)
+    await useCallStore.getState().reject()
+    expect(useCallStore.getState().session).toBeNull()
+
+    suoneria.start.mockClear()
+    published.length = 0
+    // Stesso call-id, evento NUOVO: la deduplica dei wrap è sull'id
+    // dell'evento e non lo ferma.
+    await useCallStore.getState().handleWrap(offerFrom(SELF_BASSA) as unknown as Event)
+
+    expect(useCallStore.getState().session).toBeNull()
+    expect(suoneria.start).not.toHaveBeenCalled()
+    // E nemmeno un secondo rifiuto: chi l'ha mandata ha già avuto risposta, e
+    // un altro 25054 direbbe solo che siamo ancora qui.
+    expect(published).toHaveLength(0)
+  })
+
+  it('una chiamata NUOVA dallo stesso peer squilla comunque', async () => {
+    configure(SELF_BASSA)
+    await useCallStore.getState().handleWrap(offerFrom(SELF_BASSA) as unknown as Event)
+    await useCallStore.getState().reject()
+
+    await useCallStore.getState().handleWrap(offerFrom(SELF_BASSA, ALTRO_CALL_ID) as unknown as Event)
+    expect(useCallStore.getState().status).toBe('incoming')
+  })
+})
+
 describe('più dispositivi sulla stessa identità', () => {
   const selfHangup = (self: string, callId = CALL_ID) =>
     wrapFrom(self, buildHangup({ callId, recipientPubkey: self }))

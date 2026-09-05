@@ -62,18 +62,23 @@ async function registrazioneAttiva(): Promise<ServiceWorkerRegistration | null> 
 const dirette = new Map<string, Notification>()
 
 /**
- * L'ultima operazione di apertura ancora in corso.
+ * Aperture ancora in corso, PER TAG.
  *
  * Serve a chiudere davvero: mostrare e chiudere sono entrambe asincrone, e una
  * chiusura che parte prima che l'apertura sia completata non trova nulla da
  * chiudere. Succede sul serio — chi risponde al primo squillo fa scattare
  * `closeCallNotification()` a pochi millisecondi dalla `showNotification()`.
+ *
+ * Per tag e non una variabile sola: con una sola, la chiusura di una notifica
+ * finisce ad aspettare l'apertura di un'ALTRA — un messaggio in arrivo che
+ * ritarda la chiusura dello squillo, o viceversa. Aspettare la cosa sbagliata
+ * è un modo silenzioso di non aspettare niente.
  */
-let aperturaInCorso: Promise<void> = Promise.resolve()
+const apertureInCorso = new Map<string, Promise<void>>()
 
 /** Mostra una notifica dal canale che funziona su questa piattaforma. Non lancia. */
 function mostra(title: string, options: NotificationOptions): void {
-  aperturaInCorso = (async () => {
+  const apertura = (async () => {
     try {
       const reg = await registrazioneAttiva()
       if (reg) {
@@ -89,15 +94,23 @@ function mostra(title: string, options: NotificationOptions): void {
       // messaggio arriva, l'app continua.
     }
   })()
-  void aperturaInCorso
+  if (options.tag) {
+    apertureInCorso.set(options.tag, apertura)
+    // Si toglie da sola a operazione conclusa: senza, la mappa crescerebbe di
+    // una voce per ogni conversazione notificata.
+    void apertura.finally(() => {
+      if (apertureInCorso.get(options.tag!) === apertura) apertureInCorso.delete(options.tag!)
+    })
+  }
+  void apertura
 }
 
 /** Chiude le notifiche con un certo tag, da qualunque canale siano state mostrate. */
 function chiudiPerTag(tag: string): void {
   void (async () => {
-    // Si aspetta l'apertura eventualmente in volo, o non ci sarebbe niente da
-    // trovare e la notifica resterebbe sullo schermo.
-    await aperturaInCorso
+    // Si aspetta l'apertura eventualmente in volo PER QUESTO tag, o non ci
+    // sarebbe niente da trovare e la notifica resterebbe sullo schermo.
+    await apertureInCorso.get(tag)
     try {
       const diretta = dirette.get(tag)
       if (diretta) {
@@ -125,6 +138,12 @@ if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
       new CustomEvent('nostr:open-conversation', { detail: { conversationId: data.conversationId } }),
     )
   })
+  // Il click può essere avvenuto quando qui non c'era nessuno ad ascoltare —
+  // app chiusa, o scheda appena riesumata. Il service worker se l'è tenuto da
+  // parte: adesso che siamo pronti, glielo si chiede.
+  void navigator.serviceWorker.ready
+    .then((reg) => reg.active?.postMessage({ type: 'pending-conversation' }))
+    .catch(() => undefined)
 }
 
 /**
@@ -183,8 +202,11 @@ const CALL_TAG = 'flectos-call'
  */
 export function showIncomingCallNotification(displayName: string, video: boolean): void {
   if (!canNotify()) return
-  closeCallNotification()
-
+  // NIENTE closeCallNotification() qui: il tag garantisce già una sola notifica
+  // di chiamata: il sistema sostituisce la precedente. Chiudere prima apriva
+  // invece una corsa contro noi stessi — la chiusura, asincrona, poteva
+  // arrivare DOPO la nuova showNotification e spegnere proprio lo squillo
+  // appena mostrato.
   const options: NotificationOptions & { renotify?: boolean } = {
     body: video ? 'Videochiamata in arrivo' : 'Chiamata in arrivo',
     icon: '/icons/icon-192.png',

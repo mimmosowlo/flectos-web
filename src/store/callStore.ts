@@ -105,7 +105,6 @@ interface CallStore {
   remoteStream: MediaStream | null
   micMuted: boolean
   cameraOff: boolean
-  /** Il media sta passando (o è forzato a passare) dal TURN. */
   /** Il media sta passando dal NOSTRO relay. */
   relayActive: boolean
   /** Il peer ha già ricevuto un candidate col nostro indirizzo. Separato da
@@ -142,6 +141,45 @@ let startedAt = 0
  * da solo la chiamata che sta accettando.
  */
 let announcedByUs: string | null = null
+
+/**
+ * Call-id conclusi di recente, con la loro scadenza.
+ *
+ * La deduplica dei wrap è sull'id dell'EVENTO, non sulla chiamata: lo stesso
+ * offer ripubblicato — da un relay lento, da un peer che ritenta, o da chi lo
+ * ha catturato — è un evento nuovo e passava tutti i controlli. Risultato: una
+ * chiamata appena rifiutata tornava a squillare, e l'utente doveva rifiutarla
+ * di nuovo.
+ *
+ * La finestra copre quella di freschezza del wrap (60s): oltre, l'evento viene
+ * già scartato da unwrapEphemeral.
+ */
+const CONCLUSE_TTL_MS = 90_000
+const CONCLUSE_MAX = 32
+const chiamateConcluse = new Map<string, number>()
+
+function segnaConclusa(callId: string, now = Date.now()): void {
+  // Potatura prima dell'inserimento: la mappa non deve crescere con le
+  // chiamate, e a questi numeri lo scorrimento non costa nulla.
+  for (const [id, scade] of chiamateConcluse) {
+    if (scade <= now) chiamateConcluse.delete(id)
+  }
+  if (chiamateConcluse.size >= CONCLUSE_MAX) {
+    const piuVecchia = chiamateConcluse.keys().next().value
+    if (piuVecchia !== undefined) chiamateConcluse.delete(piuVecchia)
+  }
+  chiamateConcluse.set(callId, now + CONCLUSE_TTL_MS)
+}
+
+function giaConclusa(callId: string, now = Date.now()): boolean {
+  const scade = chiamateConcluse.get(callId)
+  if (scade === undefined) return false
+  if (scade <= now) {
+    chiamateConcluse.delete(callId)
+    return false
+  }
+  return true
+}
 
 const IDLE = {
   session: null,
@@ -236,6 +274,7 @@ export const useCallStore = create<CallStore>((set, get) => {
       onError: (error: string) => set({ error }),
       onEnded: (info: CallEndInfo) => {
         silenzia()
+        segnaConclusa(info.callId)
         if (info.reason === 'handled-elsewhere') {
           // Ha risposto un altro nostro dispositivo: qui non è successo niente.
           // Niente banner d'esito, niente notifica di persa, niente storico —
@@ -434,6 +473,7 @@ export const useCallStore = create<CallStore>((set, get) => {
       if (endedNoticeTimer) clearTimeout(endedNoticeTimer)
       endedNoticeTimer = null
       announcedByUs = null
+      chiamateConcluse.clear()
       config = null
       set({ ...IDLE, error: null, endedNotice: null })
     },
@@ -461,6 +501,11 @@ export const useCallStore = create<CallStore>((set, get) => {
 
   /** Offer che non appartiene alla sessione corrente: nuova chiamata, occupato, o glare. */
   async function handleForeignOffer(signal: CallSignal, current: CallSession | null): Promise<void> {
+    // Offer di una chiamata già conclusa: si ignora in silenzio. Non è un
+    // rifiuto — chi l'ha mandata la prima volta ha già avuto la sua risposta,
+    // e un secondo 25054 direbbe solo che siamo ancora qui.
+    if (giaConclusa(signal.callId)) return
+
     if (!current) {
       startedAt = Math.floor(Date.now() / 1000)
       // Videochiamata in arrivo con il video spento in Impostazioni: si risponde

@@ -134,6 +134,25 @@ self.addEventListener('push', (event: PushEvent) => {
   )
 })
 
+/**
+ * Conversazione da aprire, in attesa che una pagina sia pronta a riceverla.
+ *
+ * Il click su una notifica non ha sempre qualcuno che ascolta: l'app può essere
+ * chiusa, o la scheda appena riesumata dopo essere stata scartata. Senza questo,
+ * il tocco portava in primo piano l'ultima schermata guardata invece della chat.
+ */
+let conversazionePendente: string | null = null
+
+self.addEventListener('message', (event: ExtendableMessageEvent) => {
+  const data = event.data as { type?: string } | undefined
+  if (data?.type !== 'pending-conversation') return
+  const richiedente = event.source as Client | null
+  if (conversazionePendente && richiedente && 'postMessage' in richiedente) {
+    richiedente.postMessage({ type: 'open-conversation', conversationId: conversazionePendente })
+    conversazionePendente = null
+  }
+})
+
 self.addEventListener('notificationclick', (event: NotificationEvent) => {
   event.notification.close()
   // Le notifiche mostrate DAL service worker non hanno un `onclick` nella
@@ -148,12 +167,19 @@ self.addEventListener('notificationclick', (event: NotificationEvent) => {
       const existing = all.find((c) => 'focus' in c)
       if (existing) {
         await existing.focus()
-        if (conversationId) existing.postMessage({ type: 'open-conversation', conversationId })
+        if (conversationId) {
+          // Si manda E si tiene da parte: se la scheda era congelata potrebbe
+          // non avere ancora un ascoltatore, e la richiederà appena sveglia.
+          conversazionePendente = conversationId
+          existing.postMessage({ type: 'open-conversation', conversationId })
+        }
         return
       }
-      // App chiusa: si apre e basta. Aprirla su una conversazione richiederebbe
-      // di leggere un parametro all'avvio, e il percorso dei deep link da
-      // notifica ha già la sua strada.
+      // App chiusa, oppure una scheda che non ha ancora un ascoltatore (appena
+      // riesumata, o in fase di avvio): il postMessage andrebbe nel vuoto. Si
+      // tiene da parte la conversazione e la pagina viene a chiederla quando è
+      // pronta — vedi il messaggio 'pending-conversation'.
+      conversazionePendente = conversationId ?? null
       await self.clients.openWindow('/')
     })()
   )

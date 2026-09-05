@@ -4,6 +4,8 @@ import { Avatar } from '../ui/Avatar'
 import { useCallStore } from '../../store/callStore'
 import { useProfileStore } from '../../store/profileStore'
 import { usePeerName } from './usePeerName'
+import { useSettingsStore } from '../../store/settingsStore'
+import { useRelayAvailability } from '../../lib/calls/useRelayAvailability'
 
 // Squillo di una chiamata in arrivo.
 //
@@ -23,6 +25,10 @@ export function IncomingCallModal() {
   const callType = useCallStore((s) => s.callType)
   const accept = useCallStore((s) => s.accept)
   const reject = useCallStore((s) => s.reject)
+  const forceRelay = useSettingsStore((s) => s.callsForceRelay)
+  // Un TURN dev'esserci DAVVERO: "sempre relay" senza relay non ha effetto, e
+  // la sessione parte comunque in diretta.
+  const relayDisponibile = useRelayAvailability(true) === true
   const profile = useProfileStore((s) => (peerPubkey ? s.profiles[peerPubkey] : undefined))
   const nome = usePeerName(peerPubkey)
 
@@ -41,9 +47,14 @@ export function IncomingCallModal() {
           </p>
         </div>
 
+        {/* Con "sempre relay" attivo E un TURN disponibile la policy è 'relay'
+            dal primo istante: candidate col nostro indirizzo non vengono
+            generati, e promettere un'esposizione che non avverrà contraddice
+            l'interruttore che l'utente ha acceso apposta. */}
         <p className="text-[11px] text-center text-gray-400 dark:text-gray-600 leading-relaxed">
-          Rispondendo, il tuo indirizzo di rete diventa visibile al contatto —
-          compreso quello della tua rete locale. Lasciando squillare, no.
+          {relayDisponibile && forceRelay
+            ? 'Rispondendo, la chiamata passa dal relay: il tuo indirizzo di rete non viene rivelato al contatto.'
+            : 'Rispondendo, il tuo indirizzo di rete diventa visibile al contatto — compreso quello della tua rete locale. Lasciando squillare, no.'}
         </p>
 
         <div className="flex gap-3 w-full">
