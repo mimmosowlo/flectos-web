@@ -41,7 +41,7 @@ async function apriSessioni(browser, settingsA = APERTE, settingsB = APERTE) {
 
 async function testBase(browser) {
   console.log('\n\x1b[1mCHIAMATA VOCALE — accettata e conclusa\x1b[0m')
-  const { B, sA, sB } = await apriSessioni(browser)
+  const { A, B, sA, sB } = await apriSessioni(browser)
 
   await UI.apriChatPrivata(sA.page, B.npub)
   const chiama = pulsanteChiama(sA.page)
@@ -91,8 +91,13 @@ async function testBase(browser) {
 
   await sA.page.getByRole('button', { name: 'Termina chiamata' }).click()
 
-  ok('chi ha chiamato vede la riga in chat', await UI.vede(sA.page, 'Chiamata', 20000))
-  ok('chi ha risposto vede la riga in chat', await UI.vede(sB.page, 'Chiamata', 20000))
+  // Il testo esatto contiene la durata, che varia: si verifica la forma.
+  ok('chi ha chiamato vede la riga in chat', await UI.vedeMotivo(sA.page, /^Chiamata in uscita · \d+:\d{2}$/, 20000))
+  // B la chat non l'ha mai aperta: ha solo risposto allo squillo. Va aperta,
+  // altrimenti si sta verificando che una riga sia assente da una schermata che
+  // non la contiene per costruzione.
+  await UI.apriChatPrivata(sB.page, A.npub)
+  ok('chi ha risposto vede la riga in chat', await UI.vedeMotivo(sB.page, /^Chiamata in entrata · \d+:\d{2}$/, 20000))
 
   await sA.ctx.close()
   await sB.ctx.close()
@@ -112,8 +117,13 @@ async function testRifiuto(browser) {
   }
 
   await sB.page.getByRole('button', { name: 'Rifiuta' }).click()
-  ok('chi rifiuta esce dallo squillo', await UI.vede(sB.page, 'Chiamata', 20000))
-  ok('chi chiamava viene informato del rifiuto', await UI.vede(sA.page, 'Chiamata', 25000))
+  // L'intento e' proprio questo: la modale sparisce. Verificarlo con una riga
+  // in chat significava dipendere da una schermata che B non ha nemmeno aperto.
+  ok(
+    'chi rifiuta esce dallo squillo',
+    await waitFor(async () => !(await modaleInArrivo(sB.page).isVisible().catch(() => false)), 20000),
+  )
+  ok('chi chiamava viene informato del rifiuto', await UI.vedeMotivo(sA.page, /^Chiamata rifiutata dal destinatario$/, 25000))
 
   await sA.ctx.close()
   await sB.ctx.close()

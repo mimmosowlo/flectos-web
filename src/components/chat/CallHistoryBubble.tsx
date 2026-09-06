@@ -27,6 +27,27 @@ function label(call: CallRecord): string {
   }
 }
 
+/**
+ * Cosa dire davvero dello scudo.
+ *
+ * `relayUsed` significa solo "il media è passato dal TURN". Non implica affatto
+ * che l'indirizzo sia rimasto nascosto: con politica `all` i candidate diretti
+ * partono comunque durante la negoziazione, e se poi ICE sceglie la coppia relay
+ * il traffico è instradato ma l'indirizzo è uscito da un pezzo. Questo tooltip
+ * affermava il contrario in tutti i casi — l'ultima copia rimasta di una bugia
+ * già tolta dal resto della UI.
+ */
+function titoloRelay(call: CallRecord): string {
+  if (call.addressExposed === undefined) {
+    // Record salvato prima che si registrasse l'esposizione: non si sa, e non
+    // sapere non autorizza a rassicurare.
+    return 'Instradata via TURN'
+  }
+  return call.addressExposed
+    ? 'Instradata via TURN, ma il tuo indirizzo era già stato condiviso con il contatto'
+    : 'Instradata via TURN: il tuo indirizzo non è mai stato rivelato al contatto'
+}
+
 export function CallHistoryBubble({ call }: { call: CallRecord }) {
   // Solo le perse hanno rilievo cromatico: sono le uniche su cui l'utente
   // potrebbe voler agire. Le altre restano informazione di sfondo.
@@ -45,7 +66,7 @@ export function CallHistoryBubble({ call }: { call: CallRecord }) {
         <Icon name={call.media === 'video' ? 'video' : 'phone'} className="w-3.5 h-3.5 shrink-0" />
         <span>{label(call)}</span>
         {call.relayUsed && (
-          <span title="Instradata via TURN: il tuo indirizzo IP non è stato rivelato al contatto">
+          <span title={titoloRelay(call)}>
             <Icon name="shield" className="w-3.5 h-3.5 shrink-0 opacity-70" />
           </span>
         )}

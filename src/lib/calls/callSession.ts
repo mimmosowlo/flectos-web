@@ -114,6 +114,17 @@ export interface CallEndInfo {
   durationSec: number
   /** Il media è passato dal TURN (o è stato forzato a passarci). */
   relayUsed: boolean
+  /**
+   * Il peer ha ricevuto almeno un candidate col nostro indirizzo.
+   *
+   * Separato da relayUsed di proposito, come ovunque: passare dal TURN non
+   * significa essere rimasti nascosti. Con politica 'all' i candidate diretti
+   * partono comunque durante la negoziazione, e se poi ICE sceglie la coppia
+   * relay il media è instradato ma l'indirizzo è già uscito. Senza questo campo
+   * lo storico non poteva distinguere i due casi, e infatti ne affermava uno
+   * falso.
+   */
+  addressExposed: boolean
   answered: boolean
 }
 
@@ -1042,6 +1053,7 @@ export class CallSession {
       reason,
       durationSec,
       relayUsed: this.relayForced || this.relayDetected,
+      addressExposed: this.relayShown.addressExposed,
       answered,
     })
   }

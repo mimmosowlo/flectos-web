@@ -41,6 +41,14 @@ export interface CallRecord {
   durationSec: number
   /** Il media è passato dal TURN (o è stato forzato a passarci). */
   relayUsed: boolean
+  /**
+   * Il nostro indirizzo era già stato consegnato al peer.
+   *
+   * Opzionale perché i record salvati prima che esistesse non ce l'hanno: lì
+   * vale `undefined`, che significa "non si sa" — e in quel caso la UI non deve
+   * affermare nulla, in nessuna delle due direzioni.
+   */
+  addressExposed?: boolean
 }
 
 /**
@@ -88,6 +96,7 @@ export function buildCallRecord(params: {
     startedAt: params.startedAt,
     durationSec: params.end.durationSec,
     relayUsed: params.end.relayUsed,
+    addressExposed: params.end.addressExposed,
   }
 }
 

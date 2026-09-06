@@ -37,7 +37,14 @@ describe('outcomeFor', () => {
 })
 
 describe('buildCallRecord', () => {
-  const end: CallEndInfo = { callId: 'c1', reason: 'hangup-local', durationSec: 42, relayUsed: true, answered: true }
+  const end: CallEndInfo = {
+    callId: 'c1',
+    reason: 'hangup-local',
+    durationSec: 42,
+    relayUsed: true,
+    addressExposed: false,
+    answered: true,
+  }
 
   it('usa la pubkey del peer come conversationId (stessa convenzione dei DM)', () => {
     const r = buildCallRecord({
@@ -58,6 +65,7 @@ describe('buildCallRecord', () => {
       startedAt: 1_700_000_000,
       durationSec: 42,
       relayUsed: true,
+      addressExposed: false,
     })
   })
 
@@ -71,5 +79,21 @@ describe('buildCallRecord', () => {
       end: { ...end, relayUsed: false },
     })
     expect(r.relayUsed).toBe(false)
+  })
+
+  // I due fatti vanno tenuti separati fin dallo storico: passare dal TURN non
+  // significa essere rimasti nascosti, ed e' la distinzione su cui il tooltip
+  // della riga in chat affermava il falso.
+  it('registra l\'esposizione dell\'indirizzo separatamente dal passaggio dal TURN', () => {
+    const r = buildCallRecord({
+      callId: 'c3',
+      peerPubkey: PEER,
+      direction: 'out',
+      media: 'voice',
+      startedAt: 1,
+      end: { ...end, relayUsed: true, addressExposed: true },
+    })
+    expect(r.relayUsed).toBe(true)
+    expect(r.addressExposed).toBe(true)
   })
 })
