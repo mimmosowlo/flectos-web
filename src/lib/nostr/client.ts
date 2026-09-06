@@ -799,10 +799,18 @@ export class NostrClient {
       since: Math.floor(Date.now() / 1000) - WRAP_BACKDATE_TOLERANCE_SEC,
     }
 
-    return this.pool.subscribeMany(this._allRelays(), filter, {
+    const targets = this._allRelays()
+    // Se questa REQ non c'è, o è su relay diversi da quelli su cui pubblica
+    // l'altro, non arriva niente e non si vede perché.
+    console.debug(`[chiamate] sub segnalazione aperta su ${targets.length} relay:`, targets)
+
+    return this.pool.subscribeMany(targets, filter, {
       onauth: this._canAuth() ? this._onauthSigner : undefined,
       onevent: (event) => {
-        if (this._isDuplicateLive(event.id)) return
+        if (this._isDuplicateLive(event.id)) {
+          console.debug('[chiamate] wrap gia\' visto, ignorato', event.id.slice(0, 8))
+          return
+        }
         onEvent(event)
       },
     })
@@ -837,9 +845,18 @@ export class NostrClient {
 
     // Consuma anche i rifiuti tardivi: senza, ogni relay lento produrrebbe una
     // unhandled rejection dopo che Promise.any ha già risolto.
+    //
+    // Il conteggio si traccia sempre, non solo quando è zero: davanti a una
+    // chiamata che non aggancia la domanda è "su quanti relay è finita, e su
+    // quanti di quelli è sottoscritto l'altro", e "almeno uno ha accettato" non
+    // la distingue da "uno solo, e non è il suo".
     Promise.allSettled(results).then((outcomes) => {
       const ok = outcomes.filter((o) => o.status === 'fulfilled').length
-      if (ok === 0) console.debug('[NostrClient] signaling chiamata: nessun relay ha accettato')
+      // Il kind del wrap è sempre 21059: quello vero è dentro, cifrato, e non
+      // si logga. Contano i numeri.
+      console.debug(
+        `[chiamate] wrap pubblicato: ${ok}/${targets.length} relay, ${cached.length} noti del peer ${peerPubkey.slice(0, 8)}`,
+      )
     })
 
     try {

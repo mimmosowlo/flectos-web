@@ -70,6 +70,19 @@ function inRubrica(selfPubkey: string, peerPubkey: string): boolean {
   return (useContactsStore.getState().contacts[selfPubkey] ?? []).includes(peerPubkey)
 }
 
+/**
+ * Traccia della segnalazione, in console.
+ *
+ * Una chiamata che non aggancia lasciava dietro di sé esattamente nulla: ogni
+ * scarto qui dentro è silenzioso di proposito — chiunque può spedirci wrap, e
+ * un errore in UI per ognuno sarebbe rumore — ma il risultato era che "non è
+ * mai arrivato" e "è arrivato e l'ho buttato" avevano lo stesso aspetto: la
+ * ruota che gira. Mai contenuti, solo kind e identificatori troncati.
+ */
+function traccia(msg: string, ...extra: unknown[]): void {
+  console.debug(`[chiamate] ${msg}`, ...extra)
+}
+
 /** Suoneria e notifica finiscono sempre insieme: un solo posto da chiamare. */
 function silenzia(): void {
   stopRing()
@@ -409,22 +422,33 @@ export const useCallStore = create<CallStore>((set, get) => {
     dismissError: () => set({ error: null }),
 
     handleWrap: async (wrap) => {
-      if (!config) return
+      traccia('wrap 21059 ricevuto', wrap.id.slice(0, 8))
+      if (!config) {
+        traccia('scartato: store non configurato')
+        return
+      }
 
       // Chiamate spente: si ignora e basta. NON si manda un reject — un 25054
       // confermerebbe al mittente che siamo online, che è proprio l'informazione
       // che spegnere le chiamate deve negare.
-      if (!useSettingsStore.getState().callsEnabled) return
+      if (!useSettingsStore.getState().callsEnabled) {
+        traccia('scartato: chiamate disattivate')
+        return
+      }
 
       let signal: CallSignal
       try {
         const inner = await unwrapEphemeral(wrap, config.loginMethod)
         signal = parseSignal(inner, config.selfPubkey)
-      } catch {
+      } catch (e) {
         // Wrap non nostro, malformato, scaduto o firmato male: chiunque può
         // spedircene, quindi è normale amministrazione e non un errore da mostrare.
+        traccia('scartato in apertura o validazione:', e)
         return
       }
+      traccia(
+        `segnale kind=${signal.kind} call=${signal.callId.slice(0, 8)} da ${signal.senderPubkey.slice(0, 8)}`,
+      )
 
       // Segnale firmato da NOI: è l'avviso "ho risposto da un altro dispositivo".
       // Va prima dei filtri su chi può chiamarci, perché nella nostra rubrica non
@@ -456,11 +480,20 @@ export const useCallStore = create<CallStore>((set, get) => {
       // stiamo già facendo. Il call-id lo conoscono solo noi due, e il peer è
       // già fissato. Uno sconosciuto non ha nessuna nuova strada per entrare.
       if (current && signal.callId === current.callId && signal.senderPubkey === current.peerPubkey) {
+        traccia(`instradato alla sessione in corso, stato ${get().status}`)
         await current.handleSignal(signal)
         return
       }
+      if (current) {
+        traccia(
+          `NON e' della sessione in corso (nostra call=${current.callId.slice(0, 8)} peer=${current.peerPubkey.slice(0, 8)})`,
+        )
+      }
 
-      if (useBlockStore.getState().isBlocked(config.selfPubkey, signal.senderPubkey)) return
+      if (useBlockStore.getState().isBlocked(config.selfPubkey, signal.senderPubkey)) {
+        traccia('scartato: mittente bloccato')
+        return
+      }
 
       // Solo dalla rubrica: si ignora in silenzio, come per le chiamate spente.
       // Un reject direbbe a uno sconosciuto che siamo online, che è esattamente
@@ -469,6 +502,7 @@ export const useCallStore = create<CallStore>((set, get) => {
         useSettingsStore.getState().callsAllowFrom === 'contacts' &&
         !inRubrica(config.selfPubkey, signal.senderPubkey)
       ) {
+        traccia('scartato: "solo contatti" e il mittente non e\' in rubrica')
         return
       }
 
