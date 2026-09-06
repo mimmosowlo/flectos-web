@@ -81,7 +81,14 @@ e restano valide comunque.
 | Data | 2026-09-06 |
 | Contro | Amethyst |
 | Pin al momento della prova | `31c7a410dc4bfea12e127b1065e3dcd1ad150d58` (invariato) |
-| Esito | chiamata funzionante |
+| Nostro lato | Flectos **web** |
+| Direzione | **entrambe**: Flectos → Amethyst e Amethyst → Flectos |
+| Tipo | solo **vocale** (audio) |
+| Esito | chiamata funzionante nei due sensi |
+
+Non ancora provato contro Amethyst: il **video**, e il lato **Android** di
+Flectos (l'interop Android resta una deduzione, non una misura). Le due cose
+non sono coperte da questa riga.
 
 Fino a questa data l'interoperabilità era una **deduzione dalla lettura della
 spec**, mai una misura: nessuna chiamata era mai stata fatta contro un'altra
