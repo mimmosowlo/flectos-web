@@ -4,6 +4,7 @@ import { Icon } from '../ui/Icon'
 import { Avatar } from '../ui/Avatar'
 import { useCallStore } from '../../store/callStore'
 import { useProfileStore } from '../../store/profileStore'
+import { useSettingsStore } from '../../store/settingsStore'
 import { usePeerName } from './usePeerName'
 import { applySink, useAudioOutput } from '../../lib/calls/useAudioOutput'
 
@@ -11,6 +12,34 @@ import { applySink, useAudioOutput } from '../../lib/calls/useAudioOutput'
 //
 // Compare per le chiamate in uscita fin dallo squillo e per quelle in entrata
 // dal momento in cui si accetta. Lo squillo entrante è invece IncomingCallModal.
+
+/** Quanto resta sullo schermo l'avviso "ha attivato la fotocamera". */
+const AVVISO_VIDEO_MS = 4000
+
+/**
+ * Segnala che il peer ha appena acceso la sua fotocamera.
+ *
+ * Serve perché il video è unilaterale: lui accende, noi riceviamo, e senza un
+ * avviso il layout cambierebbe da solo senza che nessuno abbia detto perché.
+ * La NOSTRA fotocamera resta spenta — non c'è niente da autorizzare, solo da
+ * sapere.
+ */
+function useAvvisoVideoPeer(remoteVideo: boolean, nome: string): string | null {
+  const [avviso, setAvviso] = useState<string | null>(null)
+  const precedente = useRef(remoteVideo)
+  useEffect(() => {
+    // Solo sul fronte di salita: allo spegnimento il layout torna all'avatar e
+    // si spiega da sé.
+    if (remoteVideo && !precedente.current) {
+      setAvviso(`${nome} ha attivato la fotocamera`)
+      const t = setTimeout(() => setAvviso(null), AVVISO_VIDEO_MS)
+      precedente.current = remoteVideo
+      return () => clearTimeout(t)
+    }
+    precedente.current = remoteVideo
+  }, [remoteVideo, nome])
+  return avviso
+}
 
 /** Il timer parte da quando la chiamata è connessa, non da quando è iniziata. */
 function useElapsed(active: boolean): number {
@@ -125,11 +154,13 @@ export function CallOverlay() {
   const status = useCallStore((s) => s.status)
   const direction = useCallStore((s) => s.direction)
   const peerPubkey = useCallStore((s) => s.peerPubkey)
-  const callType = useCallStore((s) => s.callType)
+  const videoCallsEnabled = useSettingsStore((s) => s.videoCallsEnabled)
   const localStream = useCallStore((s) => s.localStream)
   const remoteStream = useCallStore((s) => s.remoteStream)
   const micMuted = useCallStore((s) => s.micMuted)
-  const cameraOff = useCallStore((s) => s.cameraOff)
+  const localVideo = useCallStore((s) => s.localVideo)
+  const remoteVideo = useCallStore((s) => s.remoteVideo)
+  const videoBusy = useCallStore((s) => s.videoBusy)
   const relayActive = useCallStore((s) => s.relayActive)
   const addressExposed = useCallStore((s) => s.addressExposed)
   const hangup = useCallStore((s) => s.hangup)
@@ -147,9 +178,17 @@ export function CallOverlay() {
   // Prima del return anticipato: gli hook si chiamano sempre, e questo dipende
   // solo da valori già letti sopra.
   const uscita = useAudioOutput(visibile)
+  const avvisoVideo = useAvvisoVideoPeer(remoteVideo, nome)
   if (!visibile) return null
 
-  const video = callType === 'video'
+  // Il layout segue chi manda video ADESSO, non come la chiamata è cominciata:
+  // una vocale può diventare video a metà, e viceversa. `callType` resta il tag
+  // del 25050 e non descrive più lo stato corrente, quindi qui non compare.
+  //
+  // Spegnere resta sempre possibile, anche se le videochiamate sono state
+  // disattivate nelle impostazioni a fotocamera già accesa: togliere il bottone
+  // lascerebbe l'utente senza modo di chiudere la propria fotocamera.
+  const videoAmmesso = videoCallsEnabled || localVideo
   const stato =
     status === 'offering' ? 'Sta squillando…' : status === 'connecting' ? 'Connessione…' : formatElapsed(elapsed)
 
@@ -157,7 +196,10 @@ export function CallOverlay() {
     <div className="fixed inset-0 z-[60] bg-gray-900 dark:bg-amoled-bg flex flex-col">
       {/* Area video / avatar */}
       <div className="relative flex-1 min-h-0 flex items-center justify-center">
-        {video && remoteStream ? (
+        {/* Il grande è il video DEL PEER: si mostra se sta mandando lui, non se
+            stiamo mandando noi. Con la nostra fotocamera accesa e la sua spenta
+            resta l'avatar, ed è giusto — non c'è niente di suo da guardare. */}
+        {remoteVideo && remoteStream ? (
           <Video stream={remoteStream} className="w-full h-full object-cover" sinkId={uscita.selected} />
         ) : (
           <div className="flex flex-col items-center gap-4">
@@ -166,9 +208,11 @@ export function CallOverlay() {
           </div>
         )}
 
-        {!video && <RemoteAudio stream={remoteStream} sinkId={uscita.selected} />}
+        {/* Senza il video del peer non c'è nessun elemento che ne suoni l'audio:
+            l'elemento dedicato serve esattamente in quel caso. */}
+        {!remoteVideo && <RemoteAudio stream={remoteStream} sinkId={uscita.selected} />}
 
-        {video && localStream && (
+        {localVideo && localStream && (
           <div className="absolute bottom-4 right-4 w-28 aspect-[3/4] rounded-xl overflow-hidden border border-white/20 shadow-lg bg-black">
             {/* muted sul proprio video: senza, si sente l'eco della propria voce. */}
             <Video stream={localStream} muted className="w-full h-full object-cover" />
@@ -176,10 +220,15 @@ export function CallOverlay() {
         )}
 
         <div className="absolute top-4 left-0 right-0 flex flex-col items-center gap-1.5 pointer-events-none">
-          {video && remoteStream && (
+          {remoteVideo && remoteStream && (
             <p className="text-sm font-medium text-white/90 break-all px-6 text-center">{nome}</p>
           )}
           <p className="text-xs text-white/70 tabular-nums">{stato}</p>
+          {avvisoVideo && (
+            <p role="status" className="text-xs text-white bg-white/15 rounded-full px-3 py-1">
+              {avvisoVideo}
+            </p>
+          )}
           {/* Detto in entrambi i casi, non solo in quello buono: sapere che la
               connessione e' diretta e' l'informazione che serve per decidere di
               riagganciare, e tacerla equivarrebbe a nasconderla. */}
@@ -212,13 +261,19 @@ export function CallOverlay() {
           <Icon name="mic" className="w-5 h-5" />
         </button>
 
-        {video && (
+        {/* Il bottone c'è anche in una chiamata VOCALE: è l'unico modo di
+            passare al video senza riagganciare, ed è il motivo di tutto questo.
+            Solo a chiamata connessa, però: prima non esiste PeerConnection e
+            non c'è niente da rinegoziare. */}
+        {videoAmmesso && connected && (
           <button
-            onClick={toggleCamera}
-            title={cameraOff ? 'Riattiva fotocamera' : 'Spegni fotocamera'}
-            aria-label={cameraOff ? 'Riattiva fotocamera' : 'Spegni fotocamera'}
-            className={`w-12 h-12 rounded-full flex items-center justify-center transition-colors ${
-              cameraOff ? 'bg-white text-gray-900' : 'bg-white/10 text-white hover:bg-white/20'
+            onClick={() => void toggleCamera()}
+            disabled={videoBusy}
+            title={localVideo ? 'Spegni fotocamera' : 'Attiva fotocamera'}
+            aria-label={localVideo ? 'Spegni fotocamera' : 'Attiva fotocamera'}
+            aria-pressed={localVideo}
+            className={`w-12 h-12 rounded-full flex items-center justify-center transition-colors disabled:opacity-50 ${
+              localVideo ? 'bg-white text-gray-900' : 'bg-white/10 text-white hover:bg-white/20'
             }`}
           >
             <Icon name="camera" className="w-5 h-5" />

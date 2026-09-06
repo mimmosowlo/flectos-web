@@ -37,6 +37,7 @@ import {
   type CallDirection,
   type CallEndInfo,
   type RelayStatus,
+  type VideoState,
 } from '../lib/calls/callSession'
 import { buildCallRecord, outcomeFor } from '../lib/calls/callHistory'
 import { saveCallRecord } from '../lib/db/database'
@@ -132,7 +133,16 @@ interface CallStore {
   localStream: MediaStream | null
   remoteStream: MediaStream | null
   micMuted: boolean
-  cameraOff: boolean
+  /**
+   * Chi manda video ADESSO. Sostituisce il vecchio `cameraOff`, che era un
+   * booleano solo e non sapeva distinguere «non mando» da «non riceve
+   * nessuno»: il layout e (su Android) l'uscita audio dipendono da entrambi.
+   * `callType` resta accanto, ma dice soltanto come la chiamata è cominciata.
+   */
+  localVideo: boolean
+  remoteVideo: boolean
+  /** Il tocco sul bottone fotocamera è in volo: il bottone si disabilita. */
+  videoBusy: boolean
   /** Il media sta passando dal NOSTRO relay. */
   relayActive: boolean
   /** Il peer ha già ricevuto un candidate col nostro indirizzo. Separato da
@@ -147,7 +157,8 @@ interface CallStore {
   reject: () => Promise<void>
   hangup: () => Promise<void>
   toggleMic: () => void
-  toggleCamera: () => void
+  /** Accende o spegne la NOSTRA fotocamera a chiamata in corso, rinegoziando. */
+  toggleCamera: () => Promise<void>
   dismissError: () => void
   /** Entry point dei kind:21059 in arrivo dai relay. Non lancia mai. */
   handleWrap: (wrap: Event) => Promise<void>
@@ -218,7 +229,9 @@ const IDLE = {
   localStream: null,
   remoteStream: null,
   micMuted: false,
-  cameraOff: false,
+  localVideo: false,
+  remoteVideo: false,
+  videoBusy: false,
   relayActive: false,
   addressExposed: false,
 }
@@ -284,7 +297,7 @@ export const useCallStore = create<CallStore>((set, get) => {
     }
   }
 
-  function sessionEvents(peerPubkey: string, direction: CallDirection, callType: CallType) {
+  function sessionEvents(peerPubkey: string, direction: CallDirection) {
     return {
       onStateChange: (status: CallState) => {
         // Squilla solo mentre si squilla. 'connecting' arriva appena l'utente
@@ -298,6 +311,10 @@ export const useCallStore = create<CallStore>((set, get) => {
       // Dedurla dalle impostazioni direbbe "indirizzo non rivelato" a un utente
       // senza relay disponibile — una promessa di privacy falsa.
       onRelayDecided: (s: RelayStatus) => set({ relayActive: s.relayed, addressExposed: s.addressExposed }),
+      // Anche questo viene dalla sessione e non dalle impostazioni: il video è
+      // unilaterale, e l'unico posto che sa chi sta mandando davvero è il
+      // transceiver.
+      onVideoStateChange: (v: VideoState) => set({ localVideo: v.local, remoteVideo: v.remote }),
       onRemoteStream: (remoteStream: MediaStream) => set({ remoteStream }),
       onError: (error: string) => set({ error }),
       onEnded: (info: CallEndInfo) => {
@@ -325,7 +342,11 @@ export const useCallStore = create<CallStore>((set, get) => {
             callId: info.callId,
             peerPubkey,
             direction,
-            media: callType,
+            // Cosa è SUCCESSO, non come era intitolata: basta un istante di
+            // video da una qualsiasi delle due parti e la riga in chat dice
+            // videochiamata. `callType` direbbe solo com'è cominciata, e per
+            // una chiamata passata al video a metà sarebbe una riga falsa.
+            media: info.videoEverActive ? 'video' : 'voice',
             startedAt: startedAt || Math.floor(Date.now() / 1000),
             end: info,
           }),
@@ -401,7 +422,7 @@ export const useCallStore = create<CallStore>((set, get) => {
       try {
         const session = await CallSession.startOutgoing(
           sessionDeps(peerPubkey),
-          sessionEvents(peerPubkey, 'out', callType),
+          sessionEvents(peerPubkey, 'out'),
           peerPubkey,
           callType,
         )
@@ -454,11 +475,23 @@ export const useCallStore = create<CallStore>((set, get) => {
       set({ micMuted: !micMuted })
     },
 
-    toggleCamera: () => {
-      const { session, cameraOff } = get()
-      if (!session) return
-      session.setCameraEnabled(cameraOff)
-      set({ cameraOff: !cameraOff })
+    toggleCamera: async () => {
+      const { session, localVideo, videoBusy } = get()
+      if (!session || videoBusy) return
+      // Il gate delle impostazioni vale anche qui, non solo sulla comparsa del
+      // bottone: è lo stato delle impostazioni a decidere se la fotocamera può
+      // essere richiesta, non la UI. Stessa regola già applicata a startCall.
+      if (!localVideo && !useSettingsStore.getState().videoCallsEnabled) return
+      // Lo stato NON si scrive qui: lo emette la sessione via
+      // onVideoStateChange, e solo quando la fotocamera si è aperta davvero.
+      // Scriverlo in anticipo mostrerebbe "video attivo" anche con il permesso
+      // negato — la stessa specie di bugia dell'indicatore di relay.
+      set({ videoBusy: true })
+      try {
+        await session.setLocalVideo(!localVideo)
+      } finally {
+        set({ videoBusy: false })
+      }
     },
 
     dismissError: () => set({ error: null }),
@@ -627,7 +660,7 @@ export const useCallStore = create<CallStore>((set, get) => {
         signal.callType === 'video' && useSettingsStore.getState().videoCallsEnabled ? 'video' : 'voice'
       const session = CallSession.fromIncomingOffer(
         sessionDeps(signal.senderPubkey),
-        sessionEvents(signal.senderPubkey, 'in', callType),
+        sessionEvents(signal.senderPubkey, 'in'),
         signal,
       )
       set({

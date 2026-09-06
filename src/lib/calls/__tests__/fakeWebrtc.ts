@@ -10,6 +10,56 @@ import { vi } from 'vitest'
 export const SDP_OFFER = 'v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\ns=offer\r\n'
 export const SDP_ANSWER = 'v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\ns=answer\r\n'
 
+/** Il sender restituito da addTrack. Registra le sostituzioni: `replaceTrack(null)`
+ *  è metà dello spegnimento della fotocamera, e va potuto verificare. */
+export class FakeSender {
+  replaceCalls: (MediaStreamTrack | null)[] = []
+  constructor(public track: MediaStreamTrack | null) {}
+  async replaceTrack(t: MediaStreamTrack | null): Promise<void> {
+    this.track = t
+    this.replaceCalls.push(t)
+  }
+}
+
+/**
+ * Transceiver finto.
+ *
+ * Due comportamenti sono copiati dal browser vero perché senza di loro il finto
+ * sarebbe indulgente proprio dove serve severità:
+ *   - cambiare `direction` marca la sessione da rinegoziare e fa scattare
+ *     `onnegotiationneeded` (in un microtask, come nel browser: sincrono
+ *     nasconderebbe gli ordinamenti sbagliati);
+ *   - `currentDirection` NON segue `direction` all'istante: si aggiorna solo
+ *     quando una descrizione viene applicata. È la ragione per cui il codice
+ *     legge il video remoto dopo setLocalDescription e non prima.
+ */
+export class FakeTransceiver {
+  currentDirection: RTCRtpTransceiverDirection | null = null
+  receiver: { track: MediaStreamTrack | null }
+  private _direction: RTCRtpTransceiverDirection = 'sendrecv'
+
+  constructor(
+    public readonly sender: FakeSender,
+    public readonly kind: 'audio' | 'video',
+    private readonly pc: FakePeerConnection,
+    direzione: RTCRtpTransceiverDirection = 'sendrecv',
+  ) {
+    this.receiver = { track: fakeTrack(kind) }
+    // Diretto sul campo privato: la direzione INIZIALE non è un cambio, e non
+    // deve far scattare una rinegoziazione.
+    this._direction = direzione
+  }
+
+  get direction(): RTCRtpTransceiverDirection {
+    return this._direction
+  }
+  set direction(d: RTCRtpTransceiverDirection) {
+    if (d === this._direction) return
+    this._direction = d
+    queueMicrotask(() => this.pc.onnegotiationneeded?.())
+  }
+}
+
 export class FakePeerConnection {
   localDescription: RTCSessionDescriptionInit | null = null
   remoteDescription: RTCSessionDescriptionInit | null = null
@@ -42,8 +92,49 @@ export class FakePeerConnection {
     this.reconfigured++
   }
 
-  addTrack(track: unknown): void {
+  transceivers: FakeTransceiver[] = []
+  /**
+   * Il peer sta inviando video sulla sua metà della m-line?
+   *
+   * Modella la META' REMOTA della negoziazione, che il finto non può dedurre da
+   * sé: quando è false, all'applicazione della descrizione la direzione
+   * corrente perde la componente di ricezione ('sendrecv' → 'sendonly',
+   * 'recvonly' → 'inactive'), che è quello che un vero SDP produrrebbe.
+   */
+  remoteSendsVideo = false
+
+  addTrack(track: MediaStreamTrack): FakeSender {
     this.addedTracks.push(track)
+    const sender = new FakeSender(track)
+    this.transceivers.push(new FakeTransceiver(sender, track.kind as 'audio' | 'video', this))
+    // Nel browser aggiungere una traccia marca la sessione da rinegoziare. È
+    // proprio il meccanismo su cui si appoggia l'accensione della fotocamera:
+    // senza, il finto non vedrebbe mai partire il 25055.
+    queueMicrotask(() => this.onnegotiationneeded?.())
+    return sender
+  }
+
+  getTransceivers(): FakeTransceiver[] {
+    return this.transceivers
+  }
+
+  /** Applica alla direzione corrente ciò che la negoziazione avrebbe prodotto. */
+  private negozia(): void {
+    // Il peer che accende la fotocamera manda un SDP con una m-line video che
+    // prima non c'era: applicarlo crea da noi un transceiver in sola ricezione.
+    // Senza questo il finto non saprebbe rappresentare il caso in cui è l'ALTRO
+    // ad accendere, che è metà della funzione.
+    if (this.remoteSendsVideo && !this.transceivers.some((t) => t.kind === 'video')) {
+      this.transceivers.push(new FakeTransceiver(new FakeSender(null), 'video', this, 'recvonly'))
+    }
+    for (const t of this.transceivers) {
+      if (t.kind !== 'video' || this.remoteSendsVideo) {
+        t.currentDirection = t.direction
+        continue
+      }
+      t.currentDirection =
+        t.direction === 'sendrecv' ? 'sendonly' : t.direction === 'recvonly' ? 'inactive' : t.direction
+    }
   }
   async createOffer(): Promise<RTCSessionDescriptionInit> {
     return { type: 'offer', sdp: SDP_OFFER }
@@ -68,10 +159,16 @@ export class FakePeerConnection {
     }
     this.localDescription = (d ?? { type: 'offer', sdp: SDP_OFFER }) as RTCSessionDescriptionInit
     this.signalingState = this.localDescription.type === 'offer' ? 'have-local-offer' : 'stable'
+    // Per CHI RISPONDE è l'applicazione della propria answer a fissare la
+    // direzione corrente: è il motivo per cui il codice legge il video remoto
+    // qui e non dopo setRemoteDescription.
+    if (this.localDescription.type === 'answer') this.negozia()
   }
   async setRemoteDescription(d: RTCSessionDescriptionInit): Promise<void> {
     this.remoteDescription = d
     this.signalingState = d.type === 'offer' ? 'have-remote-offer' : 'stable'
+    // Per chi ha fatto l'offer, è l'answer che arriva a chiudere la negoziazione.
+    if (d.type === 'answer') this.negozia()
   }
   async addIceCandidate(c: RTCIceCandidateInit): Promise<void> {
     this.addedCandidates.push(c)
@@ -120,10 +217,19 @@ export function fakeTrack(kind: 'audio' | 'video') {
 }
 
 export function fakeStream(video: boolean) {
+  // Mutabile: la fotocamela entra ed esce dallo stream a chiamata in corso, e
+  // uno stream immutabile non permetterebbe di verificarlo.
   const tracks = video ? [fakeTrack('audio'), fakeTrack('video')] : [fakeTrack('audio')]
   return {
-    getTracks: () => tracks,
+    getTracks: () => [...tracks],
     getAudioTracks: () => tracks.filter((t) => t.kind === 'audio'),
     getVideoTracks: () => tracks.filter((t) => t.kind === 'video'),
+    addTrack: (t: MediaStreamTrack) => {
+      if (!tracks.includes(t)) tracks.push(t)
+    },
+    removeTrack: (t: MediaStreamTrack) => {
+      const i = tracks.indexOf(t)
+      if (i >= 0) tracks.splice(i, 1)
+    },
   } as unknown as MediaStream
 }

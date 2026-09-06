@@ -43,6 +43,7 @@ describe('buildCallRecord', () => {
     durationSec: 42,
     relayUsed: true,
     addressExposed: false,
+    videoEverActive: false,
     answered: true,
   }
 

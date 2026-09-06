@@ -783,3 +783,173 @@ describe('watchdog della connessione', () => {
     expect(h.ended).toHaveLength(0)
   })
 })
+
+// ── Passaggio voce ⇄ video a chiamata in corso ───────────────────────────────
+//
+// Il modello è UNILATERALE, e non per comodità: `call-type` sta solo sul 25050
+// e la spec NIP-AC non ha nessun messaggio per chiedere «passiamo al video».
+// Chi accende accende solo la propria fotocamera; il cambio viaggia dentro
+// l'SDP di un 25055, a cui si risponde con un 25051. Nessun kind nuovo, nessun
+// tag nuovo: un client che di questa funzione non sa niente vede una
+// rinegoziazione ordinaria.
+describe('switch voce ⇄ video', () => {
+  /** Porta una chiamata in uscita fino a 'connected', come nella realtà. */
+  async function connessa(h: Harness, tipo: 'voice' | 'video' = 'voice') {
+    const s = await CallSession.startOutgoing(h.deps, h.events, ALTA, tipo)
+    await s.handleSignal(forSession(s, { kind: KIND_CALL_ANSWER, sdp: SDP_ANSWER }))
+    h.pcs[0].setIceState('connected')
+    return s
+  }
+
+  /** Lascia girare i microtask: onnegotiationneeded è asincrono, come nel browser. */
+  const respira = () => new Promise((r) => setTimeout(r, 0))
+
+  it('accende la fotocamera con un 25055, senza kind nuovi né call-type', async () => {
+    const h = harness()
+    const s = await connessa(h)
+    const primaDei25055 = h.sent.filter((e) => e.kind === KIND_CALL_RENEGOTIATE).length
+
+    await s.setLocalVideo(true)
+    await respira()
+
+    expect(h.mediaCalls[1]).toEqual({ video: true })
+    const rinegoziazioni = h.sent.filter((e) => e.kind === KIND_CALL_RENEGOTIATE)
+    expect(rinegoziazioni.length).toBe(primaDei25055 + 1)
+    // Il tipo vive nell'SDP: sul 25055 non deve comparire nessun call-type.
+    const ultima = rinegoziazioni[rinegoziazioni.length - 1]
+    expect(ultima.tags.find((t: string[]) => t[0] === 'call-type')).toBeUndefined()
+    // E nessun kind fuori da quelli della spec.
+    for (const e of h.sent) {
+      expect([
+        KIND_CALL_OFFER, KIND_CALL_ANSWER, KIND_CALL_CANDIDATE,
+        KIND_CALL_HANGUP, KIND_CALL_REJECT, KIND_CALL_RENEGOTIATE,
+      ]).toContain(e.kind)
+    }
+  })
+
+  it('non chiede di nuovo il microfono: aggiungerebbe una seconda traccia audio', async () => {
+    const h = harness()
+    const s = await connessa(h)
+    await s.setLocalVideo(true)
+    expect(h.mediaCalls[1]).toEqual({ video: true })
+    expect(h.mediaCalls[1]).not.toHaveProperty('audio')
+  })
+
+  it('spegnere la fotocamera la CHIUDE davvero e passa a recvonly', async () => {
+    const h = harness()
+    const s = await connessa(h, 'video')
+    const pc = h.pcs[0]
+    const traccia = pc.getTransceivers().find((t) => t.kind === 'video')!.sender.track!
+
+    await s.setLocalVideo(false)
+    await respira()
+
+    // 1. la fotocamera è chiusa: è questo, non `enabled = false`, che spegne la spia
+    expect(traccia.stop).toHaveBeenCalled()
+    // 2. non si invia più
+    const tr = pc.getTransceivers().find((t) => t.kind === 'video')!
+    expect(tr.sender.replaceCalls).toContain(null)
+    // 3. la m-line resta, in recvonly: senza questo il peer resterebbe con
+    //    l'ultimo fotogramma congelato invece di vedere il video sparire
+    expect(tr.direction).toBe('recvonly')
+    expect(h.sent.filter((e) => e.kind === KIND_CALL_RENEGOTIATE).length).toBeGreaterThan(0)
+  })
+
+  it('riaccendere riusa il transceiver invece di crearne un secondo', async () => {
+    const h = harness()
+    const s = await connessa(h, 'video')
+    const pc = h.pcs[0]
+    const quanti = pc.getTransceivers().length
+
+    await s.setLocalVideo(false)
+    await respira()
+    await s.setLocalVideo(true)
+    await respira()
+
+    // Un secondo addTrack aggiungerebbe una m-line a ogni ciclo di accensione.
+    expect(pc.getTransceivers()).toHaveLength(quanti)
+    expect(pc.getTransceivers().find((t) => t.kind === 'video')!.direction).toBe('sendrecv')
+  })
+
+  it('il permesso negato NON abbatte la chiamata: si prosegue a voce', async () => {
+    const h = harness()
+    const s = await connessa(h)
+    h.deps.getUserMedia = async () => {
+      throw new DOMException('Permission denied', 'NotAllowedError')
+    }
+
+    await s.setLocalVideo(true)
+
+    expect(s.getState()).toBe('connected')
+    expect(h.ended).toHaveLength(0)
+    expect(h.errors[h.errors.length - 1]).toContain('permesso negato')
+    // E soprattutto: non deve consigliare di ricaricare la pagina, che a
+    // chiamata in corso vorrebbe dire buttarla giù.
+    expect(h.errors[h.errors.length - 1]).not.toContain('ricarica')
+  })
+
+  it('non fa nulla prima che la chiamata sia connessa', async () => {
+    const h = harness()
+    const s = await CallSession.startOutgoing(h.deps, h.events, ALTA, 'voice')
+    expect(s.getState()).toBe('offering')
+
+    await s.setLocalVideo(true)
+
+    expect(h.mediaCalls).toHaveLength(1)
+    expect(h.sent.filter((e) => e.kind === KIND_CALL_RENEGOTIATE)).toHaveLength(0)
+  })
+
+  it('legge il video del peer dal transceiver, non dagli eventi della traccia', async () => {
+    const h = harness()
+    const video: boolean[] = []
+    h.events.onVideoStateChange = (v) => video.push(v.remote)
+
+    const s = await CallSession.startOutgoing(h.deps, h.events, ALTA, 'voice')
+    h.pcs[0].remoteSendsVideo = true
+    await s.handleSignal(forSession(s, { kind: KIND_CALL_ANSWER, sdp: SDP_ANSWER }))
+
+    expect(video[video.length - 1]).toBe(true)
+
+    // Il peer spegne: la sua metà della m-line smette di inviare.
+    h.pcs[0].remoteSendsVideo = false
+    h.pcs[0].signalingState = 'stable'
+    await s.handleSignal(forSession(s, { kind: KIND_CALL_RENEGOTIATE, sdp: SDP_OFFER }))
+    expect(video[video.length - 1]).toBe(false)
+  })
+
+  it('lo storico dice videochiamata anche se il video c\'è stato solo un istante', async () => {
+    const h = harness()
+    const s = await connessa(h)
+    await s.setLocalVideo(true)
+    await respira()
+    await s.setLocalVideo(false)
+    await respira()
+    s.end('hangup-local')
+
+    // Cominciata a voce, finita a voce, ma del video c'è stato: la riga in chat
+    // deve descrivere cosa è successo, non il titolo iniziale.
+    expect(h.ended[0].videoEverActive).toBe(true)
+  })
+
+  it('una chiamata vocale senza video non sporca lo storico', async () => {
+    const h = harness()
+    const s = await connessa(h)
+    s.end('hangup-local')
+    expect(h.ended[0].videoEverActive).toBe(false)
+  })
+
+  it('due tocchi rapidi non aprono due getUserMedia', async () => {
+    const h = harness()
+    const s = await connessa(h)
+    let sblocca: (v: MediaStream) => void = () => {}
+    h.deps.getUserMedia = () => new Promise<MediaStream>((r) => (sblocca = r))
+
+    const primo = s.setLocalVideo(true)
+    const secondo = s.setLocalVideo(true)
+    sblocca(fakeStream(true))
+    await Promise.all([primo, secondo])
+
+    // Il secondo tocco è caduto sul guard: una sola apertura di fotocamera.
+    expect(h.mediaCalls).toHaveLength(1)
+  })
+})

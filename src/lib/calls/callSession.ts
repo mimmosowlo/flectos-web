@@ -91,6 +91,24 @@ export interface RelayStatus {
   addressExposed: boolean
 }
 
+/**
+ * Chi sta mandando video, in questo momento.
+ *
+ * DUE fatti separati, per la stessa ragione di [RelayStatus]: il video è
+ * unilaterale. La spec NIP-AC non ha modo di chiedere «passiamo al video» —
+ * `call-type` sta solo sul 25050 — quindi chi accende la fotocamera accende
+ * SOLO la propria, e il peer riceve senza che nulla di suo si attivi. Fondere
+ * i due fatti in un `callType` solo significherebbe non poter distinguere «sto
+ * mandando» da «sto ricevendo», che è esattamente la differenza da cui dipende
+ * il layout e, su Android, l'uscita audio.
+ */
+export interface VideoState {
+  /** Stiamo inviando video. */
+  local: boolean
+  /** Stiamo ricevendo video vivo dal peer. */
+  remote: boolean
+}
+
 export type CallEndReason =
   | 'hangup-local'
   | 'hangup-remote'
@@ -126,6 +144,16 @@ export interface CallEndInfo {
    */
   addressExposed: boolean
   answered: boolean
+  /**
+   * C'è stato del video, da una parte o dall'altra, anche per un istante solo.
+   *
+   * Non è `callType`: quello dice come la chiamata è COMINCIATA, ed è il valore
+   * che va nel tag `call-type` del 25050. Lo storico deve invece descrivere
+   * cosa è successo — dire "Chiamata" per una sessione passata in
+   * videochiamata sarebbe la stessa specie di errore dell'indicatore di relay
+   * che affermava il falso.
+   */
+  videoEverActive: boolean
 }
 
 export interface CallSessionEvents {
@@ -138,6 +166,11 @@ export interface CallSessionEvents {
    * distinti, e confonderli è già costato una promessa falsa in UI.
    */
   onRelayDecided?: (status: RelayStatus) => void
+  /**
+   * Chi manda video è cambiato: la fotocamera si è accesa o spenta, di qua o di
+   * là. Da qui dipendono il layout e — su Android — l'uscita audio.
+   */
+  onVideoStateChange?: (state: VideoState) => void
   /** Guasti locali (permessi negati, TURN irraggiungibile, SDP rifiutato). */
   onError?: (message: string) => void
 }
@@ -266,6 +299,40 @@ export function losesGlare(selfPubkey: string, peerPubkey: string): boolean {
   return selfPubkey < peerPubkey
 }
 
+/**
+ * Traduce un errore di getUserMedia in una frase che dice anche COSA FARE.
+ *
+ * Il nome dell'eccezione è standardizzato, il testo no: si guarda quello.
+ * `a` e `il` nominano i dispositivi coinvolti ("al microfono" / "il
+ * microfono"), `rimedio` chiude il caso del permesso negato — e non è lo
+ * stesso per tutti i chiamanti: all'avvio si può dire "ricarica la pagina",
+ * a chiamata in corso quel consiglio la butterebbe giù.
+ *
+ * Torna null per gli errori che non sappiamo tradurre: quelli restano tali e
+ * quali, senza essere travestiti da diagnosi che non abbiamo.
+ */
+export function mediaErrorMessage(
+  e: unknown,
+  opts: { a: string; il: string; rimedio: string },
+): string | null {
+  const nome = e instanceof DOMException ? e.name : ''
+  if (nome === 'NotAllowedError' || nome === 'SecurityError') {
+    return `permesso negato. Consenti l'accesso ${opts.a} ${opts.rimedio}`
+  }
+  if (nome === 'NotFoundError' || nome === 'OverconstrainedError') {
+    return `nessun dispositivo disponibile: manca ${opts.il}.`
+  }
+  if (nome === 'NotReadableError') {
+    return `un'altra applicazione sta già usando ${opts.il}.`
+  }
+  return null
+}
+
+/** Rimedio per il permesso negato PRIMA che la chiamata esista. */
+const RIMEDIO_AVVIO = "dall'icona a sinistra dell'indirizzo, poi ricarica la pagina."
+/** Rimedio a chiamata in corso: ricaricare la butterebbe giù. */
+const RIMEDIO_IN_CHIAMATA = "dall'icona a sinistra dell'indirizzo, poi riprova."
+
 // ── Sessione ─────────────────────────────────────────────────────────────────
 
 export class CallSession {
@@ -308,6 +375,17 @@ export class CallSession {
   private relayWatch: ReturnType<typeof setInterval> | null = null
   private iceRestartTried = false
   private ended = false
+
+  /** Il sender della nostra traccia video, se esiste. Tenuto per RIUSARLO allo
+   *  spegnimento e alla riaccensione: un secondo `addTrack` creerebbe un
+   *  transceiver in più, e con lui una m-line in più a ogni ciclo. */
+  private videoSender: RTCRtpSender | null = null
+  private videoShown: VideoState = { local: false, remote: false }
+  /** Monotono: una volta acceso non torna indietro. Va nello storico. */
+  private videoEverActive = false
+  /** Un cambio di stato video è già in volo: senza, due tocchi rapidi sul
+   *  bottone aprirebbero due getUserMedia e due rinegoziazioni. */
+  private videoBusy = false
 
   private constructor(
     private readonly deps: CallSessionDeps,
@@ -449,8 +527,158 @@ export class CallSession {
     for (const t of this.localStream?.getAudioTracks() ?? []) t.enabled = !muted
   }
 
-  setCameraEnabled(enabled: boolean): void {
-    for (const t of this.localStream?.getVideoTracks() ?? []) t.enabled = enabled
+  /**
+   * Accende o spegne la NOSTRA fotocamera a chiamata in corso.
+   *
+   * Sostituisce il vecchio `setCameraEnabled`, che si limitava a mettere
+   * `enabled = false` sulla traccia: la fotocamera restava aperta (spia
+   * compresa), la m-line video restava viva e al peer arrivavano fotogrammi
+   * neri — indistinguibili, da lui, da un video assente.
+   *
+   * INTEROPERABILITÀ: il cambio di tipo viaggia SOLO dentro l'SDP di un 25055,
+   * a cui il peer risponde con un 25051 sullo stesso call-id. Nessun kind
+   * nuovo, nessun tag nuovo, `call-type` resta dov'era — sul 25050 — a dire
+   * come la chiamata è cominciata. Un client che di questa funzione non sa
+   * nulla vede una rinegoziazione ordinaria.
+   */
+  async setLocalVideo(enabled: boolean): Promise<void> {
+    // Solo su una chiamata viva: prima dell'accept non esiste PeerConnection
+    // (è la difesa contro il leak dell'IP allo squillo) e non c'è niente da
+    // rinegoziare.
+    if (this.ended || !this.pc || this.state !== 'connected') return
+    if (enabled === this.videoShown.local) return
+    if (this.videoBusy) return
+    this.videoBusy = true
+    try {
+      if (enabled) await this.addLocalVideo()
+      else this.removeLocalVideo()
+    } finally {
+      this.videoBusy = false
+    }
+  }
+
+  /**
+   * Accende la fotocamera. Il 25055 NON parte da qui: aggiungere la traccia (o
+   * riportare a 'sendrecv' un transceiver che era 'recvonly') fa scattare
+   * `onnegotiationneeded`, che chiama `renegotiate()`. Farlo anche a mano
+   * manderebbe due offer — lo stesso difetto già visto e corretto sull'avvio.
+   */
+  private async addLocalVideo(): Promise<void> {
+    const media = this.deps.getUserMedia ?? ((c) => navigator.mediaDevices.getUserMedia(c))
+    let stream: MediaStream
+    try {
+      // Solo video: l'audio sta già girando, e richiederlo di nuovo
+      // aggiungerebbe una seconda traccia microfono alla stessa chiamata.
+      stream = await media({ video: true })
+    } catch (e) {
+      // A differenza dell'avvio, qui NON si abbatte la chiamata. Peggio di una
+      // fotocamera che non si accende c'è solo una voce che si interrompe per
+      // colpa della fotocamera: si dice cos'è successo e si prosegue a voce.
+      const messaggio = mediaErrorMessage(e, {
+        a: 'alla fotocamera',
+        il: 'la fotocamera',
+        rimedio: RIMEDIO_IN_CHIAMATA,
+      })
+      this.events.onError?.(`Fotocamera non attivata: ${messaggio ?? String(e)}`)
+      return
+    }
+
+    const track = stream.getVideoTracks()[0]
+    // La sessione può essere finita mentre il permesso era sullo schermo: la
+    // stessa trappola già chiusa in openMedia. Senza questo, la fotocamera
+    // resterebbe accesa su una chiamata che non c'è più.
+    if (!track || this.ended || !this.pc || !this.localStream) {
+      for (const t of stream.getTracks()) t.stop()
+      return
+    }
+
+    // La traccia entra nello stream che la UI sta già mostrando: l'anteprima
+    // locale la vede comparire senza che l'oggetto MediaStream cambi identità.
+    this.localStream.addTrack(track)
+
+    if (this.videoSender) {
+      // Riuso: c'era già un transceiver video, spento con replaceTrack(null).
+      await this.videoSender.replaceTrack(track)
+      const tr = this.pc.getTransceivers().find((t) => t.sender === this.videoSender)
+      // Se è già 'sendrecv' (il peer manda video e noi ricevevamo soltanto) la
+      // m-line è pronta così com'è: il media riparte senza rinegoziare.
+      if (tr && tr.direction !== 'sendrecv') tr.direction = 'sendrecv'
+    } else {
+      this.videoSender = this.pc.addTrack(track, this.localStream)
+    }
+
+    this.emitVideoState({ local: true })
+  }
+
+  /**
+   * Spegne la fotocamera davvero: niente più invio, niente più cattura.
+   *
+   * `replaceTrack(null)` da solo non cambierebbe l'SDP, quindi non ci sarebbe
+   * nessuna rinegoziazione e il peer resterebbe con l'ultimo fotogramma
+   * congelato — il difetto di prima con un altro nome. È il passaggio a
+   * `recvonly` a produrre `a=recvonly` (RFC 3264, che libwebrtc gestisce) e a
+   * far scattare `onnegotiationneeded`.
+   *
+   * Non si usa `transceiver.stop()`: porterebbe la m-line a porta 0 e aprirebbe
+   * il capitolo del riciclo delle m-line, molto più fragile in interop.
+   */
+  private removeLocalVideo(): void {
+    if (!this.pc) return
+    const tr = this.videoSender
+      ? this.pc.getTransceivers().find((t) => t.sender === this.videoSender)
+      : undefined
+    void this.videoSender?.replaceTrack(null)
+    if (tr && tr.direction !== 'recvonly' && tr.direction !== 'inactive') {
+      tr.direction = 'recvonly'
+    }
+    for (const t of this.localStream?.getVideoTracks() ?? []) {
+      this.localStream?.removeTrack(t)
+      // È QUESTO, e non `enabled = false`, che chiude la fotocamera e spegne la
+      // spia. Riaccenderla vorrà un nuovo getUserMedia, ed è corretto così.
+      t.stop()
+    }
+    this.emitVideoState({ local: false })
+  }
+
+  /**
+   * Il peer ci sta mandando video?
+   *
+   * Si legge dal transceiver, NON dagli eventi mute/unmute della traccia
+   * remota: Safari li emette in modo inaffidabile, ed è proprio la piattaforma
+   * dove queste chiamate girano di più. È la stessa ragione per cui
+   * l'indicatore di relay fa polling invece di ascoltare
+   * `selectedcandidatepairchange`.
+   *
+   * `currentDirection` è dal NOSTRO punto di vista: il peer sta inviando se
+   * riceviamo, cioè in 'sendrecv' (mandiamo entrambi) o 'recvonly' (manda solo
+   * lui). Va richiamata dopo ogni setRemoteDescription, che è l'unico momento
+   * in cui quel valore può essere cambiato.
+   */
+  private refreshRemoteVideo(): void {
+    if (!this.pc) return
+    // Sta dentro il try di onRemoteAnswer e onRemoteRenegotiate, dove un throw
+    // finisce in fail() e chiude la chiamata. Un INDICATORE non può avere quel
+    // potere: se non riusciamo a leggere i transceiver si lascia l'ultimo
+    // valore noto, esattamente come fa refreshRelayIndicator quando getStats
+    // non risponde. Meglio un layout fermo di una chiamata abbattuta.
+    let attivo: boolean
+    try {
+      attivo = this.pc.getTransceivers().some((t) => {
+        if (t.receiver?.track?.kind !== 'video') return false
+        return t.currentDirection === 'sendrecv' || t.currentDirection === 'recvonly'
+      })
+    } catch {
+      return
+    }
+    this.emitVideoState({ remote: attivo })
+  }
+
+  private emitVideoState(patch: Partial<VideoState>): void {
+    const next: VideoState = { ...this.videoShown, ...patch }
+    if (next.local === this.videoShown.local && next.remote === this.videoShown.remote) return
+    this.videoShown = next
+    if (next.local || next.remote) this.videoEverActive = true
+    this.events.onVideoStateChange?.(next)
   }
 
   // ── Segnali entranti ───────────────────────────────────────────────────────
@@ -490,6 +718,10 @@ export class CallSession {
     if (this.pc.signalingState !== 'have-local-offer') return
     try {
       await this.pc.setRemoteDescription({ type: 'answer', sdp: signal.sdp })
+      // Anche l'answer può cambiare chi manda video: è la risposta alla NOSTRA
+      // rinegoziazione, ed è lì che il peer dice se accetta di ricevere o se a
+      // sua volta invia.
+      this.refreshRemoteVideo()
       await this.drainRemoteCandidates()
       if (this.state === 'offering') this.setState('connecting')
       this.clearRingTimeout()
@@ -547,6 +779,11 @@ export class CallSession {
       await this.drainRemoteCandidates()
       const answer = await this.pc.createAnswer()
       await this.pc.setLocalDescription(answer)
+      // DOPO setLocalDescription, non prima: per chi risponde è l'applicazione
+      // della propria answer a fissare `currentDirection`. Letto subito dopo
+      // setRemoteDescription darebbe ancora il valore della negoziazione
+      // precedente, e il layout resterebbe indietro di un giro.
+      this.refreshRemoteVideo()
       // La spec è esplicita: alla rinegoziazione si risponde con un 25051, con lo
       // stesso call-id. Non con un altro 25055.
       await this.sendSignal(
@@ -609,23 +846,17 @@ export class CallSession {
       // Il messaggio del browser finisce sotto gli occhi dell'utente, e da solo
       // non dice mai cosa fare: "Permission denied" e "Requested device not
       // found" sono due problemi diversi con due rimedi diversi, e nessuno dei
-      // due si risolve riprovando. Il nome dell'eccezione e' standardizzato,
-      // il testo no: si guarda quello.
-      const nome = e instanceof DOMException ? e.name : ''
+      // due si risolve riprovando.
       const video = this.callType === 'video'
-      const a = video ? 'al microfono e alla fotocamera' : 'al microfono'
-      const il = video ? 'il microfono o la fotocamera' : 'il microfono'
-      if (nome === 'NotAllowedError' || nome === 'SecurityError') {
-        throw new Error(
-          `permesso negato. Consenti l'accesso ${a} dall'icona a sinistra dell'indirizzo, poi ricarica la pagina.`,
-        )
-      }
-      if (nome === 'NotFoundError' || nome === 'OverconstrainedError') {
-        throw new Error(`nessun dispositivo disponibile: manca ${il}.`)
-      }
-      if (nome === 'NotReadableError') {
-        throw new Error(`un'altra applicazione sta già usando ${il}.`)
-      }
+      const messaggio = mediaErrorMessage(e, {
+        a: video ? 'al microfono e alla fotocamera' : 'al microfono',
+        il: video ? 'il microfono o la fotocamera' : 'il microfono',
+        rimedio: RIMEDIO_AVVIO,
+      })
+      // Qui l'errore ABBATTE la chiamata, ed è giusto: una chiamata senza
+      // microfono non è una chiamata. All'accensione della fotocamera a
+      // sessione viva vale l'opposto — vedi setLocalVideo.
+      if (messaggio) throw new Error(messaggio)
       throw e
     }
 
@@ -645,8 +876,17 @@ export class CallSession {
     }
 
     this.localStream = stream
-    for (const track of stream.getTracks()) pc.addTrack(track, stream)
+    for (const track of stream.getTracks()) {
+      const sender = pc.addTrack(track, stream)
+      // Il sender video si tiene da subito: allo spegnimento va riusato, non
+      // ricreato. Vale anche per una chiamata nata video, che può tornare
+      // vocale e poi di nuovo video nella stessa sessione.
+      if (track.kind === 'video') this.videoSender = sender
+    }
     this.events.onLocalStream?.(stream)
+    // Lo stato di partenza si constata dalle tracce che ci sono davvero, non
+    // dal callType richiesto: getUserMedia può aver dato meno di quanto chiesto.
+    this.emitVideoState({ local: stream.getVideoTracks().length > 0 })
 
     pc.onicecandidate = (ev) => {
       // `null` significa "raccolta finita", e va SPEDITO. Senza, l'ICE agent del
@@ -1055,6 +1295,7 @@ export class CallSession {
       relayUsed: this.relayForced || this.relayDetected,
       addressExposed: this.relayShown.addressExposed,
       answered,
+      videoEverActive: this.videoEverActive,
     })
   }
 }
