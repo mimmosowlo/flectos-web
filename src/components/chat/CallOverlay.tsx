@@ -159,7 +159,7 @@ export function CallOverlay() {
   const remoteStream = useCallStore((s) => s.remoteStream)
   const micMuted = useCallStore((s) => s.micMuted)
   const localVideo = useCallStore((s) => s.localVideo)
-  const remoteVideo = useCallStore((s) => s.remoteVideo)
+  const remoteVideoInArrivo = useCallStore((s) => s.remoteVideo)
   const videoBusy = useCallStore((s) => s.videoBusy)
   const relayActive = useCallStore((s) => s.relayActive)
   const addressExposed = useCallStore((s) => s.addressExposed)
@@ -175,11 +175,6 @@ export function CallOverlay() {
   const visibile =
     peerPubkey != null &&
     (status === 'connecting' || status === 'connected' || (status === 'offering' && direction === 'out'))
-  // Prima del return anticipato: gli hook si chiamano sempre, e questo dipende
-  // solo da valori già letti sopra.
-  const uscita = useAudioOutput(visibile)
-  const avvisoVideo = useAvvisoVideoPeer(remoteVideo, nome)
-  if (!visibile) return null
 
   // Il layout segue chi manda video ADESSO, non come la chiamata è cominciata:
   // una vocale può diventare video a metà, e viceversa. `callType` resta il tag
@@ -189,6 +184,23 @@ export function CallOverlay() {
   // disattivate nelle impostazioni a fotocamera già accesa: togliere il bottone
   // lascerebbe l'utente senza modo di chiudere la propria fotocamera.
   const videoAmmesso = videoCallsEnabled || localVideo
+  // Con le videochiamate spente il video del peer NON si mostra. Il filtro
+  // esiste già sull'offer entrante (callStore), ma lì copre solo le chiamate
+  // NATE video: chi accende la fotocamera a metà lo aggirava. L'impostazione
+  // spegne la funzione, non solo il pulsante.
+  //
+  // Il media continua ad arrivare — rifiutarlo davvero vorrebbe dire portare il
+  // nostro transceiver a inactive — ma non finisce sullo schermo, e senza
+  // nemmeno l'avviso: annunciare una fotocamera accesa che poi non si vede
+  // sarebbe indicare qualcosa di invisibile.
+  const remoteVideo = remoteVideoInArrivo && videoCallsEnabled
+
+  // Prima del return anticipato: gli hook si chiamano sempre, e questi
+  // dipendono solo da valori già calcolati sopra.
+  const uscita = useAudioOutput(visibile)
+  const avvisoVideo = useAvvisoVideoPeer(remoteVideo, nome)
+  if (!visibile) return null
+
   const stato =
     status === 'offering' ? 'Sta squillando…' : status === 'connecting' ? 'Connessione…' : formatElapsed(elapsed)
 
