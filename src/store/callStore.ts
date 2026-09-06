@@ -105,6 +105,21 @@ interface CallConfig {
   /** Canale verso i propri altri dispositivi. Separato da publishSignal perché
    *  NON deve passare dal proprio inbox: vedi publishToOwnDevices. */
   publishToOwnDevices: (wrap: Event) => Promise<void>
+  /**
+   * Scalda la cache dei DM-relay del peer. Fire-and-forget: non si aspetta.
+   *
+   * publishCallSignal usa SOLO la cache, di proposito — una chiamata è viva, e
+   * una scoperta che blocca l'invio la ucciderebbe. Ma quella cache la
+   * riempiva soltanto l'invio di un DM, quindi chiamando qualcuno a cui non si
+   * era ancora scritto restava vuota e il segnale partiva solo sui relay
+   * generici. Fra quei relay c'era anche l'inbox del destinatario — che è
+   * l'unico su cui è sempre in ascolto, e che tiene i 21059 per 75 secondi
+   * apposta per far squillare un device che si sveglia dopo un push.
+   *
+   * Si scalda all'inizio della chiamata: lo squillo dura secondi, e la offer
+   * parte comunque subito sui relay generici senza aspettare.
+   */
+  warmPeerRelays?: (peerPubkey: string) => void
 }
 
 interface CallStore {
@@ -379,6 +394,10 @@ export const useCallStore = create<CallStore>((set, get) => {
       const callType: CallType =
         requestedType === 'video' && useSettingsStore.getState().videoCallsEnabled ? 'video' : 'voice'
       startedAt = Math.floor(Date.now() / 1000)
+      // Prima di tutto il resto: la scoperta gira mentre l'altro squilla, così
+      // answer, candidate e hangup trovano la cache calda e passano anche
+      // dall'inbox del peer.
+      config.warmPeerRelays?.(peerPubkey)
       try {
         const session = await CallSession.startOutgoing(
           sessionDeps(peerPubkey),
@@ -597,6 +616,9 @@ export const useCallStore = create<CallStore>((set, get) => {
 
     if (!current) {
       startedAt = Math.floor(Date.now() / 1000)
+      // Vale anche per chi riceve: la answer e i nostri candidate devono poter
+      // passare dall'inbox di chi ci ha chiamato, non solo dai relay generici.
+      config?.warmPeerRelays?.(signal.senderPubkey)
       // Videochiamata in arrivo con il video spento in Impostazioni: si risponde
       // come chiamata vocale invece di rifiutare. Rifiutare punirebbe chi chiama
       // per una preferenza nostra; cosi' la chiamata si fa, la fotocamera non

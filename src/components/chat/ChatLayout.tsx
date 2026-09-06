@@ -1155,6 +1155,12 @@ export function ChatLayout() {
       loginMethod: loginMethod ?? 'generated',
       publishSignal: (wrap, peer) => client.publishCallSignal(wrap, peer),
       publishToOwnDevices: (wrap) => client.publishToOwnDevices(wrap),
+      // Scoperta dei DM-relay del peer, non bloccante: riempie la cache che
+      // publishCallSignal legge, e con essa l'inbox del destinatario. Fallire
+      // non ha conseguenze — si resta sui relay generici, come prima.
+      warmPeerRelays: (peer) => {
+        void client.fetchDmRelays(peer).catch(() => {})
+      },
     })
     // Sblocca l'audio al primo gesto dell'utente, qualunque esso sia. Le policy
     // autoplay tengono l'AudioContext sospeso finché non c'è stata
