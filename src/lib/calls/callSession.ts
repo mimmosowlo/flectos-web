@@ -672,6 +672,18 @@ export class CallSession {
     pc.oniceconnectionstatechange = () => this.onIceStateChange()
 
     pc.onnegotiationneeded = () => {
+      // Scatta anche subito dopo `addTrack`, PRIMA che la offer iniziale sia
+      // partita: assecondarlo lì manderebbe un 25055 al posto — o peggio in
+      // mezzo — del 25050. La rinegoziazione serve ai cambi a chiamata già
+      // stabilita (fotocamera accesa, rete cambiata).
+      //
+      // Il guard dentro renegotiate() non bastava: controlla signalingState
+      // DOPO createOffer, e in quel momento la nostra setLocalDescription non
+      // è ancora atterrata, quindi lo stato risulta ancora 'stable' e passano
+      // entrambe. Visto in webrtc-internals su una chiamata vera: due
+      // createOffer nello stesso istante e un setLocalDescriptionOnFailure.
+      // Android aveva già questa guardia, il web no.
+      if (this.state !== 'connected') return
       void this.renegotiate()
     }
   }
