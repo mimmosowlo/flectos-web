@@ -434,6 +434,32 @@ export const useCallStore = create<CallStore>((set, get) => {
         return
       }
 
+      const current = get().session
+
+      // Segnale della chiamata in corso: instradamento diretto, PRIMA dei filtri
+      // qui sotto.
+      //
+      // L'ordine non è un dettaglio, era il guasto. "Solo contatti" e la lista
+      // dei bloccati decidono se accettare una chiamata da uno SCONOSCIUTO:
+      // rispondono alla domanda "questa persona può farmi squillare il
+      // telefono?". Applicarli anche ai segnali di una chiamata che esiste già
+      // rispondeva a una domanda diversa e sbagliata — e la risposta era no.
+      //
+      // Chiamavamo qualcuno fuori dalla nostra rubrica (che è il DEFAULT: le
+      // chiamate nascono su "solo contatti"), l'altro rispondeva, e il suo 25051
+      // veniva scartato qui. Chi chiamava continuava a squillare all'infinito,
+      // chi rispondeva restava su "connessione" per sempre. Stessa fine per i
+      // suoi candidate e per il suo hangup.
+      //
+      // Non allarga niente: si passa solo se il call-id coincide con quello
+      // della sessione viva E il mittente è esattamente il peer con cui la
+      // stiamo già facendo. Il call-id lo conoscono solo noi due, e il peer è
+      // già fissato. Uno sconosciuto non ha nessuna nuova strada per entrare.
+      if (current && signal.callId === current.callId && signal.senderPubkey === current.peerPubkey) {
+        await current.handleSignal(signal)
+        return
+      }
+
       if (useBlockStore.getState().isBlocked(config.selfPubkey, signal.senderPubkey)) return
 
       // Solo dalla rubrica: si ignora in silenzio, come per le chiamate spente.
@@ -443,14 +469,6 @@ export const useCallStore = create<CallStore>((set, get) => {
         useSettingsStore.getState().callsAllowFrom === 'contacts' &&
         !inRubrica(config.selfPubkey, signal.senderPubkey)
       ) {
-        return
-      }
-
-      const current = get().session
-
-      // Segnale della chiamata in corso: instradamento diretto.
-      if (current && signal.callId === current.callId && signal.senderPubkey === current.peerPubkey) {
-        await current.handleSignal(signal)
         return
       }
 

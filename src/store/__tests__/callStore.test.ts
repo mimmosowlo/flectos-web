@@ -9,7 +9,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { finalizeEvent, generateSecretKey, getPublicKey } from 'nostr-tools'
 import type { Event, EventTemplate } from 'nostr-tools'
 
-import { FakePeerConnection, fakeStream, SDP_OFFER } from '../../lib/calls/__tests__/fakeWebrtc'
+import { FakePeerConnection, fakeStream, SDP_OFFER, SDP_ANSWER } from '../../lib/calls/__tests__/fakeWebrtc'
 
 // Il parametro serve a tipizzare mock.calls: senza, TypeScript vede una tupla
 // vuota e `mock.calls[0][0]` non compila.
@@ -79,6 +79,7 @@ import { useBlockStore } from '../blockStore'
 import { useContactsStore } from '../contactsStore'
 import {
   buildOffer,
+  buildAnswer,
   buildCandidate,
   buildHangup,
   KIND_CALL_REJECT,
@@ -674,5 +675,53 @@ describe('più dispositivi sulla stessa identità', () => {
     )
     expect(useCallStore.getState().session).toBeNull()
     expect(suoneria.start).not.toHaveBeenCalled()
+  })
+})
+
+describe('segnali della chiamata in corso contro i filtri in ingresso', () => {
+  // Regressione. "Solo contatti" e la lista dei bloccati esistono per decidere
+  // se uno SCONOSCIUTO puo' farci squillare il telefono. Applicandoli anche ai
+  // segnali di una chiamata gia' aperta, la risposta di chi stavamo chiamando
+  // veniva buttata: chi chiamava squillava all'infinito e chi rispondeva
+  // restava su "connessione". Ed e' il caso normale, perche' "solo contatti"
+  // e' il default.
+  it('la answer di chi NON e\' in rubrica raggiunge comunque la chiamata che abbiamo iniziato noi', async () => {
+    configure(SELF_BASSA)
+    useSettingsStore.setState({ callsAllowFrom: 'contacts' })
+    useContactsStore.setState({ contacts: {} })
+    await useCallStore.getState().startCall(PEER, 'voice')
+    const callId = useCallStore.getState().session!.callId
+
+    await useCallStore.getState().handleWrap(
+      wrapWith(buildAnswer({ callId, recipientPubkey: SELF_BASSA, sdp: SDP_ANSWER })) as unknown as Event,
+    )
+
+    expect(useCallStore.getState().status).toBe('connecting')
+  })
+
+  it('anche l\'hangup di chi NON e\' in rubrica chiude la chiamata che abbiamo iniziato noi', async () => {
+    configure(SELF_BASSA)
+    useSettingsStore.setState({ callsAllowFrom: 'contacts' })
+    useContactsStore.setState({ contacts: {} })
+    await useCallStore.getState().startCall(PEER, 'voice')
+    const callId = useCallStore.getState().session!.callId
+
+    await useCallStore.getState().handleWrap(
+      wrapWith(buildHangup({ callId, recipientPubkey: SELF_BASSA })) as unknown as Event,
+    )
+
+    expect(useCallStore.getState().session).toBeNull()
+  })
+
+  it('uno sconosciuto con un call-id che non e\' il nostro resta fuori', async () => {
+    configure(SELF_BASSA)
+    useSettingsStore.setState({ callsAllowFrom: 'contacts' })
+    useContactsStore.setState({ contacts: {} })
+    await useCallStore.getState().startCall(PEER, 'voice')
+    const sessione = useCallStore.getState().session
+
+    await useCallStore.getState().handleWrap(offerFrom(SELF_BASSA, ALTRO_CALL_ID) as unknown as Event)
+
+    expect(useCallStore.getState().session).toBe(sessione)
   })
 })
