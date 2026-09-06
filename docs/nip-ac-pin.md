@@ -73,3 +73,28 @@ e restano valide comunque.
   locale.
 - Suoneria, notifiche, filtro "chi può chiamarti", relay automatico verso gli
   sconosciuti: tutta UX nostra.
+
+## Interop verificata
+
+| | |
+|---|---|
+| Data | 2026-09-06 |
+| Contro | Amethyst |
+| Pin al momento della prova | `31c7a410dc4bfea12e127b1065e3dcd1ad150d58` (invariato) |
+| Esito | chiamata funzionante |
+
+Fino a questa data l'interoperabilità era una **deduzione dalla lettura della
+spec**, mai una misura: nessuna chiamata era mai stata fatta contro un'altra
+implementazione. Ora lo è.
+
+Due nostre decisioni erano le candidate a rompere l'interop in silenzio, ed è
+utile sapere che NON l'hanno rotta:
+
+- la **freschezza ±60 s sull'evento interno**. Non viene dalla spec: se un altro
+  client randomizzasse anche il `created_at` interno invece del solo wrap, noi
+  lo scarteremmo e la chiamata non squillerebbe. Amethyst non lo fa.
+- il **candidate vuoto** come fine della raccolta ICE, che su Android viene
+  riconosciuto e scartato invece di essere passato all'agente ICE.
+
+Da rifare a ogni cambio di revisione della PR, insieme al diff: è l'unica
+verifica che distingue "non conosciamo divergenze" da "non ce ne sono".
