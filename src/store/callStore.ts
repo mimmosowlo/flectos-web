@@ -346,10 +346,33 @@ export const useCallStore = create<CallStore>((set, get) => {
 
     configure: (next) => {
       config = next
+      traccia(`store configurato per ${next.selfPubkey.slice(0, 8)} (${next.loginMethod})`)
     },
 
     startCall: async (peerPubkey, requestedType) => {
-      if (!config || get().session) return
+      // Questi due casi uscivano in silenzio, e il silenzio era il guasto: il
+      // pulsante di chiamata compare guardando solo `callsEnabled`, mentre
+      // partire richiede anche che lo store sia stato configurato — cosa che
+      // accade in un effetto che può uscire prima (chiave privata non ancora
+      // pronta). Risultato: pulsante visibile, clic senza alcun effetto e
+      // nessuna spiegazione, né per l'utente né nei log.
+      if (!config) {
+        traccia('startCall: store non configurato, chiamata non avviata')
+        set({
+          error:
+            'Le chiamate non sono ancora pronte: la connessione ai relay si sta avviando. Riprova fra qualche secondo.',
+        })
+        return
+      }
+      if (get().session) {
+        // Una sessione rimasta appesa zittiva ogni chiamata successiva senza
+        // dire niente. Se c'è davvero una chiamata in corso la sua schermata è
+        // già sullo schermo e l'utente non è qui; se non c'è, questo messaggio
+        // è l'unico indizio che qualcosa è rimasto indietro.
+        traccia(`startCall: c'e' gia' una sessione (stato ${get().status}), chiamata non avviata`)
+        set({ error: 'C’è già una chiamata in corso.' })
+        return
+      }
       // Il pulsante video non compare se le videochiamate sono spente, ma il
       // gate sta anche qui: e' lo stato delle impostazioni a decidere se la
       // fotocamera puo' essere richiesta, non la UI.
