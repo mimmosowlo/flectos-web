@@ -116,6 +116,8 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
   const videoCallsEnabled = useSettingsStore((s) => s.videoCallsEnabled)
   const callInCorso = useCallStore((s) => s.session !== null)
   const startCall = useCallStore((s) => s.startCall)
+  const callError = useCallStore((s) => s.error)
+  const dismissCallError = useCallStore((s) => s.dismissError)
   const [profilePubkey, setProfilePubkey] = useState<string | null>(null)
   const timerMenuRef = useRef<HTMLDivElement>(null)
   const [editingNickname, setEditingNickname] = useState(false)
@@ -1075,6 +1077,24 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
           <p className="text-xs text-red-500 dark:text-red-400">{sendError}</p>
           <button
             onClick={() => setSendError(null)}
+            className="shrink-0 text-red-400 hover:text-red-600 dark:hover:text-red-300 transition-colors"
+            aria-label="Chiudi errore"
+          >
+            <Icon name="close" className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {/* Errori delle chiamate. Lo store li scriveva da sempre e nessun
+          componente li leggeva: microfono negato, chiamata non partita,
+          segnale non pubblicato — tutti finivano in un campo che non
+          compariva da nessuna parte. Dal lato utente era un pulsante che
+          non fa niente, che e' il modo peggiore di fallire. */}
+      {callError && (
+        <div className="px-4 py-2 bg-red-50 dark:bg-red-950/50 border-t border-red-100 dark:border-red-900/50 shrink-0 flex items-center justify-between gap-2">
+          <p className="text-xs text-red-500 dark:text-red-400">{callError}</p>
+          <button
+            onClick={dismissCallError}
             className="shrink-0 text-red-400 hover:text-red-600 dark:hover:text-red-300 transition-colors"
             aria-label="Chiudi errore"
           >
