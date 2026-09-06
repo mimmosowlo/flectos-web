@@ -591,7 +591,32 @@ export class CallSession {
     this.pc = pc
 
     const media = this.deps.getUserMedia ?? ((c) => navigator.mediaDevices.getUserMedia(c))
-    const stream = await media({ audio: true, video: this.callType === 'video' })
+    let stream: MediaStream
+    try {
+      stream = await media({ audio: true, video: this.callType === 'video' })
+    } catch (e) {
+      // Il messaggio del browser finisce sotto gli occhi dell'utente, e da solo
+      // non dice mai cosa fare: "Permission denied" e "Requested device not
+      // found" sono due problemi diversi con due rimedi diversi, e nessuno dei
+      // due si risolve riprovando. Il nome dell'eccezione e' standardizzato,
+      // il testo no: si guarda quello.
+      const nome = e instanceof DOMException ? e.name : ''
+      const video = this.callType === 'video'
+      const a = video ? 'al microfono e alla fotocamera' : 'al microfono'
+      const il = video ? 'il microfono o la fotocamera' : 'il microfono'
+      if (nome === 'NotAllowedError' || nome === 'SecurityError') {
+        throw new Error(
+          `permesso negato. Consenti l'accesso ${a} dall'icona a sinistra dell'indirizzo, poi ricarica la pagina.`,
+        )
+      }
+      if (nome === 'NotFoundError' || nome === 'OverconstrainedError') {
+        throw new Error(`nessun dispositivo disponibile: manca ${il}.`)
+      }
+      if (nome === 'NotReadableError') {
+        throw new Error(`un'altra applicazione sta già usando ${il}.`)
+      }
+      throw e
+    }
 
     // La sessione può essere finita mentre il permesso era sullo schermo: un
     // hangup remoto chiude tutto, ma `end()` non può fermare tracce che in quel
