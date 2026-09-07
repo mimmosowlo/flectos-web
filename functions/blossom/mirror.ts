@@ -13,6 +13,7 @@ import {
   checkAndRecordUploadRate, uploadRateMax, uploadRateWindowSec,
   getFreeBytesTotal, globalFreeCapBytes, recordBlobBilling,
 } from '../lib/blossom/limits'
+import { safeBlobMime } from '../lib/blossom/mime'
 
 const MAX_REDIRECTS = 3
 
@@ -115,7 +116,9 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
     )
   }
 
-  const contentType = res.headers.get('Content-Type') || 'application/octet-stream'
+  // Il tipo lo dichiara un host remoto scelto da chi chiama: stesso input non
+  // fidato dell'upload diretto, stessa riduzione all'allowlist (vedi mime.ts).
+  const contentType = safeBlobMime(res.headers.get('Content-Type'))
 
   // Stream su R2 con: (a) cap byte hard sullo stream (#19), (b) verifica SHA-256
   // di R2 contro il tag `x` firmato (BUD-04: hash mismatch → 409).

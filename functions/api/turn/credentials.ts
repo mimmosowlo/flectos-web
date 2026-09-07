@@ -16,15 +16,20 @@
 // Cloudflare, che è il metadato che il resto dell'architettura evita.
 // Vedi STUDIO-privacy-chiamate.md §4 e STUDIO-prezzi-turn.md §4.
 
-import { nowSec, type Env as BaseEnv } from '../../lib/db'
+import { consumeAuthEvent, nowSec, type Env as BaseEnv } from '../../lib/db'
 import { verifyNip98 } from '../../lib/nip98'
 import { checkEntitlement } from '../../lib/pay/entitlement'
+import { checkAndRecordRate, posInt } from '../../lib/ratelimit'
 
 interface Env extends BaseEnv {
   /** Id della TURN key creata dal dashboard Cloudflare Realtime. */
   TURN_KEY_ID?: string
   /** API token associato alla TURN key. Segreto. */
   TURN_KEY_API_TOKEN?: string
+  /** Rilasci TURN consentiti per pubkey nella finestra. Default 30. */
+  TURN_RATE_MAX?: string
+  /** Ampiezza della finestra del rate-limit, in secondi. Default 3600. */
+  TURN_RATE_WINDOW_SEC?: string
 }
 
 /** Durata delle credenziali. Il client le rinnova da solo prima della scadenza. */
@@ -52,6 +57,30 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
 
   const auth = await verifyNip98(request.headers.get('Authorization'), request.url, 'POST', rawBody, now)
   if (!auth.ok) return json({ error: `auth_${auth.code}`, message: auth.message }, 401)
+
+  // Dedup dell'event.id: senza, l'header Authorization catturato una volta vale
+  // per tutti i 60 s della finestra di freschezza, e ogni replay è un rilascio
+  // di credenziali in più verso l'API a consumo di Cloudflare.
+  const fresh = await consumeAuthEvent(env.DB, auth.event.id, now)
+  if (!fresh) return json({ error: 'auth_replay', message: 'Evento di auth già utilizzato.' }, 401)
+
+  // Freno a monte della chiamata upstream: una pubkey legittima rinnova ogni
+  // ~10 min (TTL_SEC), quindi il default è largo rispetto all'uso reale e
+  // stretto rispetto a un abuso. Il soggetto è la pubkey firmante, non l'IP:
+  // l'IP dietro NAT è condiviso e taglierebbe fuori utenti innocenti.
+  const consentito = await checkAndRecordRate(
+    env.DB,
+    {
+      bucket: 'turn',
+      subject: auth.pubkey,
+      max: posInt(env.TURN_RATE_MAX, 30),
+      windowSec: posInt(env.TURN_RATE_WINDOW_SEC, 3600),
+    },
+    now,
+  )
+  if (!consentito) {
+    return json({ error: 'rate_limited', message: 'Troppe richieste di credenziali, riprova più tardi.' }, 429)
+  }
 
   const check = await checkEntitlement(env.DB, auth.pubkey, 'calls', now)
   if (!check.active) return stunOnly('not_entitled')

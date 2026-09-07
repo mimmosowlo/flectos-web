@@ -1450,33 +1450,14 @@ export function ChatLayout() {
 
     ;(async () => {
       try {
-        const { groupId, keyHex, adminPubkey, groupName } = JSON.parse(pendingJoinRaw) as {
-          groupId: string; keyHex: string | null; adminPubkey: string | null; groupName: string
-        }
-        if (keyHex && /^[0-9a-f]{64}$/.test(keyHex)) {
-          const existing = await getGroupById(groupId)
-          if (!existing) {
-            const now = Math.floor(Date.now() / 1000)
-            const groupRecord = {
-              groupId, name: groupName, groupType: 'large' as const,
-              access: 'open' as const, myRole: 'member' as const,
-              // Entrati da link: degli altri membri non sappiamo nulla finche' non
-              // arriva il kind:39101 dell'admin. Fino ad allora i loro messaggi
-              // vanno messi in attesa, non rifiutati.
-              membersProvisional: true,
-              createdAt: now, lastMessageAt: now, unreadCount: 0
-            }
-            await upsertGroup(groupRecord)
-            await upsertGroupMembers([{ groupId, pubkey: publicKey, role: 'member', addedAt: now }])
-            const keyRecord = { groupId, keyVersion: 1, keyHex }
-            await upsertGroupKey(keyRecord)
-            addGroup({ ...groupRecord, members: [{ pubkey: publicKey, role: 'member' }] })
-            setGroupKey(keyRecord)
-          }
-          setActiveGroup(groupId)
-          markGroupRead(groupId)
-          setShowSidebar(false)
-          return
+        // `keyHex` NON viene più letto: era la seconda copia dell'adesione con
+        // la chiave nel link (l'altra era in GroupJoinPage), quella che scatta
+        // dopo il login. Installava una chiave di gruppo scelta da chi ha
+        // scritto l'URL senza passare da evaluateIncomingGroupKey e senza
+        // consenso. Un `pendingGroupJoin` salvato da una versione precedente
+        // può ancora contenere il campo: viene semplicemente ignorato.
+        const { groupId, adminPubkey, groupName } = JSON.parse(pendingJoinRaw) as {
+          groupId: string; adminPubkey: string | null; groupName: string
         }
         if (adminPubkey && /^[0-9a-f]{64}$/.test(adminPubkey) && clientRef.current) {
           const payload = JSON.stringify({ type: 'join_request', groupId, groupName })

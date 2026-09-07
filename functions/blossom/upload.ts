@@ -17,6 +17,7 @@ import {
   checkAndRecordUploadRate, uploadRateMax, uploadRateWindowSec,
   getFreeBytesTotal, globalFreeCapBytes, recordBlobBilling,
 } from '../lib/blossom/limits'
+import { safeBlobMime } from '../lib/blossom/mime'
 
 function json(body: unknown, status: number, reason?: string): Response {
   const headers = withCors({ 'Content-Type': 'application/json' })
@@ -41,8 +42,15 @@ async function preflightUpload(request: Request, env: Env): Promise<Response> {
   const auth = verifyBlossomAuth(request.headers.get('Authorization'), { verb: 'upload', now, blobHash: xHash })
   if (!auth.ok) return json({ error: auth.code, message: auth.message }, 401, 'auth')
 
-  const size = Number(request.headers.get('X-Content-Length'))
-  if (!Number.isFinite(size) || size < 0) {
+  // Header assente ⇒ `Number(null)` sarebbe 0, e un preflight "0 byte" passa
+  // ogni controllo dicendo al client "vai pure" a prescindere dalla quota.
+  // Qui la dimensione è OBBLIGATORIA: è tutto il senso del preflight.
+  const rawSize = request.headers.get('X-Content-Length')
+  if (rawSize === null || !/^\d+$/.test(rawSize.trim())) {
+    return json({ error: 'bad_length' }, 400, 'missing_x_content_length')
+  }
+  const size = Number(rawSize.trim())
+  if (!Number.isFinite(size)) {
     return json({ error: 'bad_length' }, 400, 'missing_x_content_length')
   }
   if (size > MAX_BLOB_BYTES) {
@@ -78,26 +86,42 @@ async function putUpload(request: Request, env: Env): Promise<Response> {
     return json({ error: 'missing_x_tag' }, 400, 'missing_x_tag')
   }
   const pubkey = auth.pubkey
-  const contentType = request.headers.get('Content-Type') || 'application/octet-stream'
+  // Il Content-Type dichiarato è input dell'uploader (chiunque abbia una chiave
+  // Nostr può caricare) e `/blossom` è STESSO ORIGIN dell'app: memorizzarlo
+  // grezzo significa poter farsi servire `text/html` da flectos.com. Ridotto
+  // all'allowlist qui, alla sorgente; il retrieval lo ri-riduce comunque.
+  const contentType = safeBlobMime(request.headers.get('Content-Type'))
 
-  const declaredLen = Number(request.headers.get('Content-Length'))
-  if (Number.isFinite(declaredLen) && declaredLen > MAX_BLOB_BYTES) {
+  // Content-Length assente (upload chunked) o non numerico = dimensione
+  // SCONOSCIUTA. Trattarla come `Number(null) === 0` faceva passare ogni
+  // controllo di quota con 0 byte dichiarati, e il body poi streammava senza
+  // tetto. Sconosciuto ⇒ nessuna scorciatoia: decide il cap sullo stream.
+  const rawLen = request.headers.get('Content-Length')
+  const declaredLen = rawLen !== null && /^\d+$/.test(rawLen.trim()) ? Number(rawLen.trim()) : NaN
+  const hasDeclaredLen = Number.isFinite(declaredLen)
+  if (hasDeclaredLen && declaredLen > MAX_BLOB_BYTES) {
     return json({ error: 'too_large', max: MAX_BLOB_BYTES }, 413, 'blob_too_large')
   }
 
   // Pre-check quota + freni anti-abuso (#21), solo per un blob NUOVO per l'owner.
   const alreadyOwns = await ownsBlob(env.DB, xHash, pubkey)
+  let cap = MAX_BLOB_BYTES
   let isFree = false
   let wasDistinct = false
   if (!alreadyOwns) {
     const { quotaBytes, tier } = await resolveBlossomQuota(env.DB, pubkey, now)
     isFree = tier === 'free'
-    // Quota per-pubkey (usa Content-Length se dichiarato).
-    if (Number.isFinite(declaredLen)) {
-      const usage = await getBlobUsage(env.DB, pubkey)
-      if (usage + declaredLen > quotaBytes) {
-        return json({ error: 'quota_exceeded', quota: quotaBytes, used: usage }, 402, 'quota_exceeded')
-      }
+    // Quota per-pubkey. Il tetto effettivo dello stream è il minore fra il cap
+    // per-blob e la quota residua: vale anche quando la lunghezza non è nota.
+    const usage = await getBlobUsage(env.DB, pubkey)
+    const remaining = quotaBytes - usage
+    if (remaining <= 0) {
+      return json({ error: 'quota_exceeded', quota: quotaBytes, used: usage }, 402, 'quota_exceeded')
+    }
+    cap = Math.min(MAX_BLOB_BYTES, remaining)
+    // Fast-reject se il client dichiara già una dimensione oltre il tetto.
+    if (hasDeclaredLen && declaredLen > cap) {
+      return json({ error: 'quota_exceeded', quota: quotaBytes, used: usage }, 402, 'quota_exceeded')
     }
     // Rate-limit anti-churn per-pubkey.
     if (!(await checkAndRecordUploadRate(env.DB, pubkey, now, uploadRateMax(env), uploadRateWindowSec(env)))) {
@@ -106,9 +130,12 @@ async function putUpload(request: Request, env: Env): Promise<Response> {
     // Cap globale del free tier: solo per un blob DISTINTO (nuovo su R2) di una
     // pubkey free. I paganti (trial/GB) non sono soggetti al cap free.
     wasDistinct = (await countOwners(env.DB, xHash)) === 0
-    if (isFree && wasDistinct && Number.isFinite(declaredLen)) {
+    if (isFree && wasDistinct) {
       const freeTotal = await getFreeBytesTotal(env.DB)
-      if (freeTotal + declaredLen > globalFreeCapBytes(env)) {
+      const freeCap = globalFreeCapBytes(env)
+      // Pool già pieno, oppure lo riempirebbe la dimensione dichiarata. Con
+      // lunghezza ignota resta il tetto sullo stream a fare da rete.
+      if (freeTotal >= freeCap || (hasDeclaredLen && freeTotal + declaredLen > freeCap)) {
         return json({ error: 'free_tier_full', message: 'Spazio free esaurito: passa al trial.' }, 507, 'free_tier_full')
       }
     }
@@ -116,15 +143,34 @@ async function putUpload(request: Request, env: Env): Promise<Response> {
 
   if (!request.body) return json({ error: 'empty_body' }, 400)
 
-  // Streaming su R2 con verifica SHA-256: se i byte non corrispondono a `x`,
-  // R2 rifiuta la put → 400 hash_mismatch (l'integrità è garantita, non fidata).
+  // Streaming su R2 con: (a) tetto di byte HARD sullo stream — non sul solo
+  // Content-Length dichiarato, che un client può omettere o falsificare (stesso
+  // fix #19 già applicato a mirror.ts); (b) verifica SHA-256 nativa di R2 contro
+  // il tag `x` firmato: se i byte non corrispondono, la put viene rifiutata.
+  let capExceeded = false
+  let total = 0
+  const capped = request.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+    transform(chunk, controller) {
+      total += chunk.byteLength
+      if (total > cap) { capExceeded = true; controller.error(new Error('cap_exceeded')); return }
+      controller.enqueue(chunk)
+    },
+  }))
   let obj: R2Object
   try {
-    obj = await bucket.put(xHash, request.body, {
+    obj = await bucket.put(xHash, capped, {
       httpMetadata: { contentType },
       sha256: xHash,
     })
   } catch {
+    if (capExceeded) {
+      const overQuota = cap < MAX_BLOB_BYTES
+      return json(
+        overQuota ? { error: 'quota_exceeded', max: cap } : { error: 'too_large', max: cap },
+        overQuota ? 402 : 413,
+        overQuota ? 'quota_exceeded' : 'blob_too_large',
+      )
+    }
     return json({ error: 'hash_mismatch' }, 400, 'sha256_mismatch')
   }
 

@@ -10,6 +10,7 @@ import { HEX64, corsResponse, preflight, parseRange } from '../lib/blossom/http'
 import { verifyBlossomAuth } from '../lib/blossom/auth'
 import { deleteBlobOwnership, countOwners } from '../lib/blossom/blobs'
 import { releaseBlobBilling } from '../lib/blossom/limits'
+import { hardenBlobHeaders } from '../lib/blossom/mime'
 
 export const onRequest: PagesFunction<Env> = async ({ request, params, env }) => {
   if (request.method === 'OPTIONS') return preflight()
@@ -51,7 +52,7 @@ export const onRequest: PagesFunction<Env> = async ({ request, params, env }) =>
     headers.set('Content-Length', String(meta.size))
     headers.set('ETag', etag)
     headers.set('Accept-Ranges', 'bytes')
-    if (!headers.has('Content-Type')) headers.set('Content-Type', 'application/octet-stream')
+    hardenBlobHeaders(headers, hash)
     return corsResponse(null, { status: 200, headers })
   }
 
@@ -73,7 +74,7 @@ export const onRequest: PagesFunction<Env> = async ({ request, params, env }) =>
       headers.set('Content-Length', String(r.length))
       headers.set('ETag', etag)
       headers.set('Accept-Ranges', 'bytes')
-      if (!headers.has('Content-Type')) headers.set('Content-Type', 'application/octet-stream')
+      hardenBlobHeaders(headers, hash)
       return corsResponse(obj.body, { status: 206, headers })
     }
     // range malformato: cade al full body sotto.
@@ -86,7 +87,7 @@ export const onRequest: PagesFunction<Env> = async ({ request, params, env }) =>
   headers.set('Content-Length', String(obj.size))
   headers.set('ETag', etag)
   headers.set('Accept-Ranges', 'bytes')
-  if (!headers.has('Content-Type')) headers.set('Content-Type', 'application/octet-stream')
+  hardenBlobHeaders(headers, hash)
   return corsResponse(obj.body, { status: 200, headers })
 }
 

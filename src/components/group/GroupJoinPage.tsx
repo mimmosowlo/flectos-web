@@ -1,10 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuthStore } from '../../store/authStore'
-import { useGroupStore } from '../../store/groupStore'
 import { useLeftGroupsStore } from '../../store/leftGroupsStore'
 import { useRelayStore } from '../../store/relayStore'
-import { upsertGroup, upsertGroupMembers, upsertGroupKey, getGroupById } from '../../lib/db/database'
 import { NostrClient } from '../../lib/nostr/client'
 import { createGiftWrapsAny } from '../../lib/nostr/nip17'
 import { getSigner, isRemoteLogin } from '../../lib/nostr/remoteSigner'
@@ -39,15 +37,21 @@ export function GroupJoinPage() {
   const navigate = useNavigate()
   const { isAuthenticated, publicKey, loginMethod, hasKey } = useAuthStore()
   const relays = useRelayStore(s => s.relays)
-  const { addGroup, setGroupKey } = useGroupStore()
   const [phase, setPhase] = useState<Phase>('idle')
   const [message, setMessage] = useState('')
   const processingRef = useRef(false)
 
   const groupId = searchParams.get('id') ?? ''
-  const keyHex = searchParams.get('key')
   const adminPubkey = searchParams.get('admin')
   const groupName = searchParams.get('name') ?? groupId.slice(0, 8)
+  // I vecchi link portavano la chiave del gruppo nell'URL (`&key=`). Non viene
+  // più né emessa né ACCETTATA: installare una chiave simmetrica scelta da chi
+  // ha scritto il link, senza passare da evaluateIncomingGroupKey e senza un
+  // consenso esplicito, significa che chiunque può iscriverti a un "gruppo"
+  // di cui possiede la chiave — e legge in chiaro tutto ciò che ci scrivi.
+  // Il flusso sostitutivo esiste già ed è quello sotto: join_request → l'admin
+  // approva → la chiave arriva dentro un gift wrap.
+  const legacyKeyLink = searchParams.get('key') !== null
 
   const isValidGroupId = UUID_RE.test(groupId)
 
@@ -59,9 +63,11 @@ export function GroupJoinPage() {
     }
 
     if (!isAuthenticated) {
-      // Salva i parametri per dopo il login
+      // Salva i parametri per dopo il login. La chiave NON viene messa qui:
+      // finirebbe in sessionStorage in chiaro e sarebbe comunque inutilizzabile
+      // (vedi legacyKeyLink).
       sessionStorage.setItem('pendingGroupJoin', JSON.stringify({
-        groupId, keyHex: keyHex ?? null, adminPubkey: adminPubkey ?? null, groupName
+        groupId, adminPubkey: adminPubkey ?? null, groupName
       }))
       return
     }
@@ -79,31 +85,6 @@ export function GroupJoinPage() {
       setPhase('processing')
 
       try {
-        if (keyHex && HEX64_RE.test(keyHex)) {
-          // Gruppo aperto Tipo B: aderisci con la chiave nel link
-          const existing = await getGroupById(groupId)
-          if (!existing) {
-            const now = Math.floor(Date.now() / 1000)
-            const groupRecord = {
-              groupId, name: groupName,
-              groupType: 'large' as const, access: 'open' as const,
-              myRole: 'member' as const,
-              createdAt: now, lastMessageAt: now, unreadCount: 0
-            }
-            await upsertGroup(groupRecord)
-            await upsertGroupMembers([{ groupId, pubkey: publicKey, role: 'member', addedAt: now }])
-            const keyRecord = { groupId, keyVersion: 1, keyHex }
-            await upsertGroupKey(keyRecord)
-            addGroup({ ...groupRecord, members: [{ pubkey: publicKey, role: 'member' }] })
-            setGroupKey(keyRecord)
-          }
-          sessionStorage.setItem('pendingOpenGroup', groupId)
-          setPhase('done')
-          setMessage(`Hai aderito al gruppo "${groupName}"! Reindirizzamento…`)
-          setTimeout(() => navigate('/', { replace: true }), 1000)
-          return
-        }
-
         if (adminPubkey && HEX64_RE.test(adminPubkey)) {
           // Gruppo chiuso: invia join_request DM all'admin
           const payload = JSON.stringify({ type: 'join_request', groupId, groupName })
@@ -121,7 +102,11 @@ export function GroupJoinPage() {
         }
 
         setPhase('error')
-        setMessage('Link incompleto: manca la chiave di accesso o il contatto admin.')
+        setMessage(
+          legacyKeyLink
+            ? 'Questo invito usa un formato non più supportato: la chiave del gruppo viaggiava nel link. Chiedi all\'amministratore un invito nuovo.'
+            : 'Link incompleto: manca il contatto dell\'amministratore.'
+        )
       } catch (e) {
         setPhase('error')
         setMessage(e instanceof Error ? e.message : 'Errore durante l\'adesione al gruppo.')
