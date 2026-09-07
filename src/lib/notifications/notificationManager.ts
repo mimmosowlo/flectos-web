@@ -164,6 +164,15 @@ export function showMessageNotification(payload: NotificationPayload): void {
     ? (messagePreview.length > 80 ? messagePreview.slice(0, 77) + '…' : messagePreview)
     : 'Nuovo messaggio'
 
+  // Il TITOLO seguiva l'impostazione? No: `mostra(displayName, …)` passava il
+  // nome del mittente sempre, anche con l'anteprima spenta. Ma il titolo sta
+  // sulla schermata di blocco esattamente come il corpo, e la copia
+  // dell'impostazione promette «La notifica dice solo "Nuovo messaggio"».
+  // Nascondere il testo e lasciare in chiaro CON CHI stai parlando manca il
+  // punto: su Nostr il grafo sociale è il metadato che conta. E `showPreview`
+  // e' false di default, quindi era il comportamento normale.
+  const title = showPreview ? displayName : 'Flectos'
+
   // renotify: true → vibra/suona anche se il tag esiste già
   // Supportato dai browser moderni ma non nel tipo NotificationOptions di TS 5.x
   // → variabile intermedia con tipo esteso per evitare TS2353
@@ -179,7 +188,7 @@ export function showMessageNotification(payload: NotificationPayload): void {
     // che sul SW non esiste.
     data: { conversationId, senderPubkey },
   }
-  mostra(displayName, options)
+  mostra(title, options)
 }
 
 /** Tag unico: una sola notifica di chiamata alla volta, e richiudibile. */

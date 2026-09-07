@@ -1,14 +1,31 @@
 # FLECTOS
 
 > Client di messaggistica privata per il protocollo Nostr. Cifratura end-to-end
-> (NIP-17/NIP-44), nessun server centrale, nessun account, nessuna raccolta dati.
-> La chiave privata resta sotto il controllo dell'utente.
+> (NIP-17/NIP-44), nessun account, nessun tracciamento. La chiave privata resta
+> sotto il controllo dell'utente e l'operatore non può leggere i messaggi.
 
 Flectos è una PWA (web app installabile) open source, rilasciata sotto licenza MIT.
-I messaggi sono cifrati sul dispositivo e distribuiti su relay Nostr indipendenti;
-nemmeno i relay vedono il contenuto o i metadati. L'accesso avviene con una chiave
-Nostr, un'estensione del browser (NIP-07), un signer remoto (NIP-46) o la biometria
-(passkey).
+I messaggi sono cifrati sul dispositivo e distribuiti su relay Nostr indipendenti.
+L'accesso avviene con una chiave Nostr, un'estensione del browser (NIP-07), un
+signer remoto (NIP-46) o la biometria (passkey).
+
+## Cosa vedono i relay
+
+I relay vedono SOLO ciphertext, ma non "nessun metadato": un gift wrap NIP-59
+porta il destinatario in un tag `p` in chiaro, più orario e dimensione. Il
+mittente è nascosto dietro una chiave effimera monouso, e solo verso chi legge
+gli eventi passivamente — il relay a cui il client si autentica (NIP-42) sa
+comunque quale connessione ha pubblicato. L'inbox opzionale di Flectos serve
+esattamente a togliere il metadato del destinatario dai relay di terzi.
+
+## Servizi lato operatore
+
+Il grosso di Flectos non ha bisogno di alcun server, ma alcune funzioni
+opzionali sì, e sono gestite dall'operatore su Cloudflare: registro dei nomi
+NIP-05, archiviazione dei file (già cifrati dal client), gateway per le
+notifiche push (payload vuoti), inbox relay personale e un nodo Lightning per i
+pagamenti. Nessuno di questi può leggere i messaggi: nel codice del backend non
+esiste alcuna primitiva di decifratura. Dettagli e conservazione: vedi Privacy.
 
 ## Pagine
 
