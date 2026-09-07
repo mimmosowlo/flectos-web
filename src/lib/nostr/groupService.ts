@@ -228,6 +228,40 @@ async function _notifyRemoved(
   await nostrClient.publish(toRecipient)
 }
 
+/**
+ * Comunica agli admin che stiamo uscendo dal gruppo.
+ *
+ * Perché serve: uscire era un'operazione puramente LOCALE. Nessuno veniva
+ * informato e, in un gruppo Tipo B, la chiave non veniva ruotata — quindi chi se
+ * ne andava continuava a decifrare ogni messaggio successivo per sempre, solo
+ * ascoltando i kind:1060 che sono pubblici sui relay. Ai membri rimasti non
+ * arrivava alcun segnale. Il meccanismo di rotazione esisteva già, ma era
+ * collegato solo alla rimozione decisa da un admin.
+ *
+ * Best-effort: se la pubblicazione fallisce si esce lo stesso. Restare in un
+ * gruppo che si è deciso di lasciare sarebbe la conseguenza peggiore, e la
+ * rotazione manuale resta disponibile all'admin.
+ */
+export async function notifyLeaving(params: {
+  group: Group
+  publicKey: string
+  loginMethod: LoginMethod
+  nostrClient: NostrClient | null
+}): Promise<void> {
+  const { group, publicKey, loginMethod, nostrClient } = params
+  if (!nostrClient) return
+  const admins = group.members
+    .filter(m => m.role === 'admin' && m.pubkey !== publicKey)
+    .map(m => m.pubkey)
+  if (admins.length === 0) return
+
+  const payload = JSON.stringify({ type: 'group_leave', groupId: group.groupId })
+  for (const admin of admins) {
+    const { toRecipient } = await createGiftWrapsAny(payload, publicKey, admin, loginMethod)
+    await nostrClient.publish(toRecipient)
+  }
+}
+
 export async function removeMember(params: {
   group: Group
   pubkeyToRemove: string

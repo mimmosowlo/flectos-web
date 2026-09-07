@@ -24,7 +24,7 @@ import { CallOverlay } from './CallOverlay'
 import { subscribeInbox, reconcileInboxMembership, inboxRelayUrl } from '../../lib/nostr/inbox'
 import { getSigner, isRemoteLogin } from '../../lib/nostr/remoteSigner'
 import { decryptGroupMessage, parseGroupContent, parseGroupControl } from '../../lib/nostr/nip17Group'
-import { addMember } from '../../lib/nostr/groupService'
+import { addMember, removeMember } from '../../lib/nostr/groupService'
 import { evaluateIncomingGroupKey } from '../../lib/nostr/groupKeyTrust'
 import { evaluateGroupSender, initialMembersForInvite } from '../../lib/nostr/groupMembershipTrust'
 import { useDeclinedGroupInvitesStore } from '../../store/declinedGroupInvitesStore'
@@ -989,6 +989,42 @@ export function ChatLayout() {
             removed: true,
             members: afterRemoval.map(m => ({ pubkey: m.pubkey, role: m.role }))
           })
+          return
+        }
+        // Un membro comunica che sta uscendo. Lo gestisce solo l'admin, e la
+        // risposta è la stessa della rimozione: fuori dalla lista e, nel Tipo B,
+        // rotazione della chiave. Senza rotazione l'ex membro continuerebbe a
+        // decifrare tutto il traffico successivo — è esattamente la proprietà
+        // che la rotazione esiste per garantire.
+        //
+        // Non serve verificare che il mittente sia admin: sta parlando di SE
+        // STESSO e l'unica cosa che ottiene è farsi togliere. Che non possa far
+        // uscire qualcun ALTRO è garantito dal fatto che la pubkey usata è
+        // quella del seal verificato, non un campo del payload.
+        if (
+          payload.type === 'group_leave' &&
+          typeof payload.groupId === 'string' &&
+          publicKey
+        ) {
+          const group = useGroupStore.getState().groups.find(g => g.groupId === payload.groupId)
+          if (group?.myRole !== 'admin') return
+          if (senderPubkey === publicKey) return
+          if (!group.members.some(m => m.pubkey === senderPubkey)) return // eco / duplicato
+          try {
+            await removeMember({
+              group,
+              pubkeyToRemove: senderPubkey,
+              publicKey,
+              loginMethod: loginMethod ?? 'generated',
+              nostrClient: clientRef.current
+            })
+            updateGroup({
+              groupId: group.groupId,
+              members: group.members.filter(m => m.pubkey !== senderPubkey)
+            })
+          } catch (e) {
+            console.warn('[group_leave] rimozione/rotazione fallita:', e)
+          }
           return
         }
         if (

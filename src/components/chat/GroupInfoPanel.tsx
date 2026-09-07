@@ -15,7 +15,8 @@ import {
   removeMember as removeMemberService,
   rotateGroupKey as rotateGroupKeyService,
   updateGroupMetadata,
-  generateInviteLink
+  generateInviteLink,
+  notifyLeaving
 } from '../../lib/nostr/groupService'
 import { GroupPicturePicker } from '../ui/GroupPicturePicker'
 import { resolvePubkeyInput } from '../../lib/nostr/nip05'
@@ -56,6 +57,15 @@ export function GroupInfoPanel({ groupId, onClose, nostrClient }: Props) {
   const isAdmin = group.myRole === 'admin'
 
   const handleLeave = async () => {
+    // Avvisa gli admin PRIMA della cancellazione locale: dopo non sapremmo più
+    // né chi sono né che il gruppo esisteva. Loro tolgono la nostra pubkey dalla
+    // lista e, nel Tipo B, ruotano la chiave — senza, continueremmo a decifrare
+    // ogni messaggio successivo del gruppo per sempre.
+    if (publicKey) {
+      await notifyLeaving({
+        group, publicKey, loginMethod: loginMethod ?? 'generated', nostrClient
+      }).catch(e => console.warn('[leave] avviso agli admin non inviato:', e))
+    }
     // Marca il gruppo come "uscito" PRIMA di cancellarlo: impedisce che il replay
     // dell'invito dai relay lo ricrei al reload (vedi leftGroupsStore).
     if (publicKey) useLeftGroupsStore.getState().markLeft(publicKey, groupId)

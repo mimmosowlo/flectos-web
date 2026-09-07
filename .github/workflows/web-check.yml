@@ -1,0 +1,59 @@
+# Controllo del client web. Prima non esisteva: il repo aveva un solo workflow
+# (il cron NIP-05) e nessuno compilava o eseguiva i test, nemmeno sulle PR.
+# I test ci sono e sono buoni — coprono NIP-44, la fiducia sulle chiavi di
+# gruppo, la crittografia dei media, il rail dei pagamenti, la guardia SSRF —
+# ma girarli era lasciato alla memoria di chi faceva la modifica.
+
+name: Web check
+
+on:
+  push:
+    branches:
+      - main
+      - develop
+      - 'feature/**'
+  pull_request:
+    branches:
+      - main
+      - develop
+  workflow_dispatch: {}
+
+permissions: {}
+
+jobs:
+  check:
+    name: Typecheck, test, build
+    runs-on: ubuntu-latest
+
+    steps:
+      # Pinnate al SHA e non al tag: un tag e' mutabile, e chi controlla il
+      # repository dell'action decide cosa gira qui dentro.
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+
+      - name: Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      # `npm ci` e non `npm install`: rispetta il lockfile alla lettera. Se il
+      # lockfile e' fuori sincrono con package.json, questo comando fallisce —
+      # ed e' il comportamento che si vuole.
+      - name: Install
+        run: npm ci
+
+      - name: Test
+        run: npm test
+
+      # `npm run build` = `tsc --noEmit && vite build`: copre sia i tipi sia il
+      # bundle, service worker incluso.
+      - name: Build
+        run: npm run build
+
+      # `npm audit` NON fa fallire il job: le advisory compaiono e spariscono
+      # per conto loro, e un check rosso che nessuno puo' risolvere subito
+      # smette di essere letto. Serve a essere informati, non a bloccare.
+      - name: Audit (informativo)
+        continue-on-error: true
+        run: npm audit --omit=dev
