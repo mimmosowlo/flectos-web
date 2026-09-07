@@ -13,8 +13,22 @@ import { getConversationKey, encrypt } from 'nostr-tools/nip44'
 
 // NIP-59: created_at del seal/wrap offuscato fino a ~2 giorni nel passato, per
 // non rivelare il timing reale dell'invio.
+//
+// CSPRNG e rejection sampling, identico al gemello client (fix SEC-2 in
+// src/lib/nostr/nip17.ts). Math.random() non e' materiale di chiave, ma
+// xorshift128+ si ricostruisce da poche uscite: chi osserva i wrap del servizio
+// puo' predire lo stato del generatore e togliere l'offuscamento, cioe' risalire
+// all'orario di invio reale — l'unica cosa che questa funzione doveva nascondere.
+// Il modulo 2^32 su 172800 non e' esatto: si scarta la coda oltre il multiplo
+// piu' alto invece di introdurre un bias verso i valori bassi.
+const JITTER_SEC = 2 * 24 * 60 * 60
+
 function randomTimestamp(): number {
-  return Math.floor(Date.now() / 1000) - Math.floor(Math.random() * 2 * 24 * 60 * 60)
+  const now = Math.floor(Date.now() / 1000)
+  const buf = new Uint32Array(1)
+  const limit = JITTER_SEC * Math.floor(0xFFFFFFFF / JITTER_SEC)
+  do { crypto.getRandomValues(buf) } while (buf[0] >= limit)
+  return now - (buf[0] % JITTER_SEC)
 }
 
 /**

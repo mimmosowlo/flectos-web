@@ -71,11 +71,19 @@ export interface ReservePayment {
 
 export type EntryStatus = 'free' | 'pending' | 'active' | 'grace' | 'revoked'
 
+/**
+ * Risposta di /api/nip05/status, che è PUBBLICO e non autenticato.
+ *
+ * Volutamente più povera di [EntryStatus]: l'endpoint distingue solo `free`,
+ * `active` e `taken`. Prima esponeva anche pending/grace/revoked con i
+ * timestamp esatti, per qualsiasi nome — abbastanza per cronometrare uno snipe
+ * nell'istante in cui la finestra di grazia di qualcun altro si chiude.
+ * Lo stato di dettaglio dei PROPRI nomi arriva da /api/nip05/names, firmato.
+ */
 export interface StatusResult {
   name: string
-  status: EntryStatus
+  status: 'free' | 'active' | 'taken'
   expires_at?: number | null
-  reserved_until?: number | null
 }
 
 /** Stato corrente di un nome (per il polling post-invoice). */

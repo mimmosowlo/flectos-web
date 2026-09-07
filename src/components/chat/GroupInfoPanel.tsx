@@ -5,7 +5,6 @@ import { Icon } from '../ui/Icon'
 import { useGroupStore } from '../../store/groupStore'
 import { resolveDisplayName } from '../../lib/displayName'
 import { useAuthStore } from '../../store/authStore'
-import { useSettingsStore } from '../../store/settingsStore'
 import { useLeftGroupsStore } from '../../store/leftGroupsStore'
 import { useProfileStore } from '../../store/profileStore'
 import { useNicknameStore } from '../../store/nicknameStore'
@@ -22,6 +21,7 @@ import { GroupPicturePicker } from '../ui/GroupPicturePicker'
 import { resolvePubkeyInput } from '../../lib/nostr/nip05'
 import type { NostrClient } from '../../lib/nostr/client'
 import type { GroupMember } from '../../types/nostr'
+import { GroupAvatar } from '../ui/GroupAvatar'
 
 interface Props {
   groupId: string
@@ -32,7 +32,6 @@ interface Props {
 export function GroupInfoPanel({ groupId, onClose, nostrClient }: Props) {
   const { groups, activeGroup, setActiveGroup, deleteGroup: deleteGroupStore, updateGroup, groupKeys, setGroupKey, joinRequests, removeJoinRequest } = useGroupStore()
   const { publicKey, loginMethod } = useAuthStore()
-  const showExternalAvatars = useSettingsStore((s) => s.showExternalAvatars)
   const { getProfile } = useProfileStore()
   const { getNickname } = useNicknameStore()
 
@@ -252,13 +251,7 @@ export function GroupInfoPanel({ groupId, onClose, nostrClient }: Props) {
               </>
             ) : (
               <>
-                {group.picture && showExternalAvatars ? (
-                  <img src={group.picture} alt={group.name} referrerPolicy="no-referrer" className="w-16 h-16 rounded-full object-cover" />
-                ) : (
-                  <div className="w-16 h-16 rounded-full bg-purple-600 flex items-center justify-center">
-                    <span className="text-white text-2xl font-bold">{group.name.charAt(0).toUpperCase()}</span>
-                  </div>
-                )}
+                <GroupAvatar name={group.name} picture={group.picture} size="xl" shrink={false} />
                 <div className="flex items-center gap-1.5">
                   <p className="font-semibold text-gray-900 dark:text-gray-100">{group.name}</p>
                   {isAdmin && (

@@ -13,6 +13,7 @@
 import { getSigner, getFreshNip46Signer } from './remoteSigner'
 import { fetchDbKeyEscrowStatus, ensureDbKeyEscrow } from './dbKeyEscrow'
 import { setDbKeyFromRawHex, clearDbKey, getDbKey } from '../crypto/keys'
+import { useAtRestStore } from '../../store/atRestStore'
 import { rewriteAllPlaintext } from '../db/database'
 import { fetchDrivePointerEx } from '../drive/pointer'
 import { useSettingsStore } from '../../store/settingsStore'
@@ -129,8 +130,14 @@ export async function ensureRemoteDbKeyReady(pubkey: string, loginMethod: LoginM
   )
   try {
     await Promise.race([doSetup(pubkey, loginMethod), timeout])
+    useAtRestStore.getState().segnalaAttiva()
   } catch (e) {
+    // Il degrado in chiaro resta la scelta giusta — bloccare l'app perché un
+    // relay non risponde sarebbe peggio — ma finora l'unica traccia era questo
+    // console.warn. L'utente ha l'opzione ACCESA e i suoi messaggi finiscono in
+    // chiaro: deve poterlo sapere, quindi lo stato va nella postura privacy.
     console.warn('[remoteDbKey] sblocco at-rest fallito/timeout, resto in chiaro:', e)
+    useAtRestStore.getState().segnalaDegrado(e instanceof Error ? e.message : String(e))
     clearDbKey()
   }
 }
@@ -148,4 +155,7 @@ export async function downgradeRemoteAtRest(pubkey: string): Promise<void> {
   await rewriteAllPlaintext()
   clearDbKey()
   localStorage.removeItem(blobKey(pubkey))
+  // Opt-out deliberato: non è il guasto che segnala `degradato`. L'esposizione
+  // continua a comparire nella postura, ma come `at-rest-spento`.
+  useAtRestStore.getState().segnalaAttiva()
 }

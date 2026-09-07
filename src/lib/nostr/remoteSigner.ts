@@ -211,9 +211,25 @@ async function withRecovery<T>(label: string, op: (b: BunkerSigner) => Promise<T
   }
 }
 
+/**
+ * Toglie il segreto di pairing da un auth_url prima che finisca in un log.
+ *
+ * Il gruppo catturato deve essere la CHIAVE, non il valore: la versione
+ * precedente catturava `([?&]secret=[^&]*)` — cioè `$1` conteneva anche il
+ * segreto — e la sostituzione gli appendeva i puntini invece di rimuoverlo.
+ * Il risultato finisce in `debugStore.nip46Logs`, e SettingsPanel offre un
+ * bottone "Copia log": la redazione fallita usciva esattamente nel punto in cui
+ * un utente incolla i log a qualcun altro.
+ *
+ * Esportata per i test: era invisibile e per questo è rimasta rotta.
+ */
+export function redactAuthUrl(url: string): string {
+  return url.replace(/([?&]secret=)[^&]*/gi, '$1…').slice(0, 80)
+}
+
 // Il bunker richiede approvazione esplicita: apriamo l'auth_url per l'utente.
 function openAuthUrl(url: string): void {
-  const safe = url.replace(/([?&]secret=[^&]*)/, '$1…').slice(0, 80)
+  const safe = redactAuthUrl(url)
   // #10: l'auth_url arriva dal bunker (NIP-46, non fidato). Apriamo SOLO https://
   // — mai javascript:/data:/blob: o schemi arbitrari (esecuzione script / phishing).
   if (!/^https:\/\//i.test(url)) {

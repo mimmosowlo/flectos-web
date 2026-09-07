@@ -2,7 +2,7 @@
 // buco qui = lettura di metadata cloud / servizi interni. Copre loopback, reti
 // private, link-local (metadata), IPv6, offuscamento IPv4 e schemi non http(s).
 import { describe, it, expect } from 'vitest'
-import { checkUrlSsrf } from '../ssrf'
+import { checkUrlSsrf, checkRelayUrlSsrf } from '../ssrf'
 
 const blocked = (u: string) => expect(checkUrlSsrf(u).ok).toBe(false)
 const allowed = (u: string) => expect(checkUrlSsrf(u).ok).toBe(true)
@@ -68,5 +68,34 @@ describe('checkUrlSsrf — bloccati: offuscamento e schemi', () => {
   })
   it('URL invalido', () => {
     expect(checkUrlSsrf('not a url')).toMatchObject({ ok: false, reason: 'invalid_url' })
+  })
+})
+
+// F-61: la guardia esisteva ma era cablata solo in mirror.ts. relayQuery e
+// relayPublish fetchano URL presi dal kind:10050 di un utente — stessa
+// primitiva, stesso rischio — e non la chiamavano.
+describe('checkRelayUrlSsrf', () => {
+  it('accetta un relay pubblico', () => {
+    expect(checkRelayUrlSsrf('wss://relay.damus.io').ok).toBe(true)
+    expect(checkRelayUrlSsrf('wss://nos.lol/').ok).toBe(true)
+  })
+
+  it('blocca loopback e reti private', () => {
+    expect(checkRelayUrlSsrf('wss://127.0.0.1').ok).toBe(false)
+    expect(checkRelayUrlSsrf('wss://localhost:7777').ok).toBe(false)
+    expect(checkRelayUrlSsrf('wss://10.0.0.5').ok).toBe(false)
+    expect(checkRelayUrlSsrf('wss://192.168.1.1').ok).toBe(false)
+    expect(checkRelayUrlSsrf('wss://[::1]').ok).toBe(false)
+  })
+
+  it('blocca il link-local, metadata cloud incluso', () => {
+    expect(checkRelayUrlSsrf('wss://169.254.169.254').ok).toBe(false)
+  })
+
+  it('rifiuta ws:// in chiaro e ogni altro schema', () => {
+    expect(checkRelayUrlSsrf('ws://relay.damus.io').ok).toBe(false)
+    expect(checkRelayUrlSsrf('https://relay.damus.io').ok).toBe(false)
+    expect(checkRelayUrlSsrf('file:///etc/passwd').ok).toBe(false)
+    expect(checkRelayUrlSsrf('non-un-url').ok).toBe(false)
   })
 })

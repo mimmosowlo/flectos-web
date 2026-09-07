@@ -9,6 +9,7 @@ import { formatDistanceToNow } from 'date-fns'
 import { it } from 'date-fns/locale'
 import type { DecryptedMessage } from '../../types/nostr'
 import { Icon } from '../ui/Icon'
+import { GroupAvatar } from '../ui/GroupAvatar'
 
 interface Props {
   onSelectResult: (contactPubkey: string, messageId?: string) => void
@@ -222,13 +223,7 @@ export function SearchPanel({ onSelectResult, onSelectGroup, onClose }: Props) {
                     className="w-full flex items-center gap-3 px-4 py-2 hover:bg-gray-50 dark:hover:bg-amoled-elevated transition-colors group"
                   >
                     {isGroup ? (
-                      group?.picture ? (
-                        <img src={group.picture} alt={displayName} className="w-7 h-7 rounded-full object-cover shrink-0" />
-                      ) : (
-                        <div className="w-7 h-7 rounded-full bg-purple-600 flex items-center justify-center shrink-0">
-                          <span className="text-white text-xs font-bold">{displayName.charAt(0).toUpperCase()}</span>
-                        </div>
-                      )
+                      <GroupAvatar name={displayName} picture={group?.picture} size="sm" />
                     ) : (
                       <Avatar
                         pubkey={key}

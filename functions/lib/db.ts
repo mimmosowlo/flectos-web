@@ -10,10 +10,21 @@ export interface Env {
   // su Production E Preview. Opzionale nel tipo: gli endpoint Blossom rispondono
   // 503 se assente (finché il bucket non è configurato).
   BLOSSOM_BUCKET?: R2Bucket
-  // Segreto del webhook Lightning (stub: il provider è ancora da scegliere, §11).
-  LN_WEBHOOK_SECRET?: string
+  // NB: NON esiste un segreto del webhook Lightning, ed è deliberato. Il webhook
+  // porta solo un payment hash; l'autenticità la stabilisce settle.ts
+  // ri-chiedendo a phoenixd se quella invoice è pagata, per quanto e con quale
+  // externalId (server-minted). Un segreto condiviso qui aggiungerebbe zero
+  // sicurezza e toglierebbe attenzione all'invariante che la regge davvero.
   // Segreto Bearer per /api/nip05/cron (manutenzione scadenze). Pages secret.
   CRON_SECRET?: string
+  // Freni anti-abuso condivisi (lib/ratelimit.ts). Tutti opzionali: i default
+  // stanno nel codice, questi servono a stringere senza un redeploy.
+  NIP05_RESERVE_MAX?: string          // prenotazioni per pubkey nella finestra (10)
+  NIP05_RESERVE_IP_MAX?: string       // prenotazioni per IP nella finestra (30)
+  NIP05_RESERVE_WINDOW_SEC?: string   // ampiezza della finestra (3600)
+  NIP05_PENDING_MAX?: string          // nomi `pending` contemporanei per pubkey (3)
+  LNURL_CALLBACK_MAX?: string         // invoice di donazione per IP nella finestra (20)
+  LNURL_CALLBACK_WINDOW_SEC?: string  // ampiezza della finestra (3600)
   // Pubkey admin (hex lowercase, separate da virgola) che possono revocare
   // qualsiasi nome via /api/nip05/revoke. Vuoto => solo il titolare revoca.
   ADMIN_PUBKEYS?: string

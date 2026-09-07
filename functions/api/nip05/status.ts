@@ -20,10 +20,21 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
   const row = await getName(env.DB, name)
   if (!row) return json({ name, status: 'free' })
 
-  return json({
-    name,
-    status: row.status, // pending | active | grace | revoked
-    expires_at: row.expires_at,
-    reserved_until: row.reserved_until,
-  })
+  // Il commento in testa dice "non espone nulla di più del lookup pubblico", ma
+  // non era vero: `.well-known/nostr.json` serve deliberatamente SOLO i nomi
+  // `active`, mentre qui uscivano anche `pending`, `grace` e `revoked` con i
+  // timestamp esatti di scadenza — per qualsiasi nome, senza autenticazione.
+  // Basta a cronometrare uno snipe nell'istante in cui una finestra di grazia
+  // si chiude, cioè a soffiare il nome a un cliente che ha tardato il rinnovo.
+  //
+  // Cosa serve DAVVERO a questo endpoint: il polling dopo aver mostrato
+  // l'invoice, cioè "il nome che ho appena prenotato è diventato attivo?".
+  // Per quello bastano tre stati e nessuna data. La distinzione fine resta
+  // disponibile a chi prova il possesso della chiave, via /api/entitlement/status.
+  if (row.status === 'active') {
+    return json({ name, status: 'active', expires_at: row.expires_at })
+  }
+  // pending / grace / revoked collassano in "occupato": chi sta facendo polling
+  // sulla PROPRIA prenotazione sa già di averla fatta, e non gli serve altro.
+  return json({ name, status: 'taken' })
 }

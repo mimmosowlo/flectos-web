@@ -6,3 +6,17 @@ dist
 # Harness di test locale (diagnostica gruppi Tipo B) + bundle generato da esbuild
 scripts/test-typeb.ts
 scripts/test-typeb.mjs
+
+# Segreti. `.dev.vars` è il file dei secret locali di wrangler ed è il posto
+# naturale dove finiscono FLECTOS_SERVICE_NSEC, CRON_SECRET, TURN_KEY_API_TOKEN
+# e VAPID_PRIVATE. Finora l'unica difesa era ricordarsene. L'.gitignore di
+# Android questi pattern li ha già.
+.env
+.env.*
+.dev.vars
+.dev.vars.*
+*.pem
+*.key
+*.jks
+*.p12
+*.keystore

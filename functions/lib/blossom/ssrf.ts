@@ -82,3 +82,22 @@ export function checkUrlSsrf(raw: string): SsrfResult {
 
   return { ok: true } // hostname DNS pubblico
 }
+
+/**
+ * Come [checkUrlSsrf] ma per un URL di RELAY (`wss://` / `ws://`).
+ *
+ * Serve perché la guardia sopra accetta solo http(s), mentre relayQuery e
+ * relayPublish fanno `fetch()` verso URL di relay presi dal kind:10050 di un
+ * utente — cioè input non fidato, sullo stesso identico percorso per cui la
+ * guardia era stata scritta, ma senza mai chiamarla. Il traffico è comunque
+ * un `fetch` in uscita dal Worker: stessa primitiva, stesso rischio.
+ *
+ * `ws://` in chiaro viene rifiutato a prescindere: il resto del prodotto non
+ * lo usa e un downgrade non deve passare da qui.
+ */
+export function checkRelayUrlSsrf(raw: string): SsrfResult {
+  if (!/^wss:\/\//i.test(raw)) return { ok: false, reason: 'bad_scheme' }
+  // ws(s):// -> http(s):// è la stessa riscrittura che fa l'handshake di
+  // upgrade, quindi controlliamo esattamente l'URL che verrà fetchato.
+  return checkUrlSsrf(raw.replace(/^wss/i, 'https'))
+}

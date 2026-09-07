@@ -7,6 +7,7 @@
 // response.webSocket (i Workers non hanno `new WebSocket()` in uscita).
 
 import { verifyEvent, type Event } from 'nostr-tools'
+import { checkRelayUrlSsrf } from './blossom/ssrf'
 
 /**
  * Scopre la lista relay-per-DM (NIP-17 kind:10050) di `pubkeyHex` interrogando
@@ -38,6 +39,11 @@ export async function fetchDmRelayList(
 }
 
 async function fetchOne10050(url: string, pubkeyHex: string, timeoutMs: number): Promise<Event | null> {
+  // L'URL arriva dalla lista relay di un utente: input non fidato, e da qui
+  // parte un fetch in uscita dal Worker. La guardia SSRF esisteva già ma era
+  // cablata solo in mirror.ts.
+  const guard = checkRelayUrlSsrf(url)
+  if (!guard.ok) return null
   // ws(s):// -> http(s):// per l'handshake di upgrade.
   const httpUrl = url.replace(/^ws/i, 'http')
   const resp = await fetch(httpUrl, { headers: { Upgrade: 'websocket' } })

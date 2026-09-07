@@ -5,7 +5,6 @@ import { useChatStore } from '../../store/chatStore'
 import { resolveDisplayName } from '../../lib/displayName'
 import { useAuthStore } from '../../store/authStore'
 import { useProfileStore } from '../../store/profileStore'
-import { useSettingsStore } from '../../store/settingsStore'
 import { useNicknameStore } from '../../store/nicknameStore'
 import { MessageBubble } from './MessageBubble'
 import { MessageInput } from './MessageInput'
@@ -28,6 +27,7 @@ import type { NostrClient } from '../../lib/nostr/client'
 import type { DecryptedMessage } from '../../types/nostr'
 import type { LoginMethod } from '../../lib/nostr/nip17Group'
 import type { FileMeta } from '../../lib/nostr/nip17'
+import { GroupAvatar } from '../ui/GroupAvatar'
 
 interface Props {
   groupId: string
@@ -76,7 +76,6 @@ function DateSep({ timestamp }: { timestamp: number }) {
 
 export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: Props) {
   const { publicKey } = useAuthStore()
-  const showExternalAvatars = useSettingsStore((s) => s.showExternalAvatars)
   const { groups, groupMessages, setGroupMessages, addGroupMessage, upsertGroupConversation, removeGroupMessage, groupKeys } = useGroupStore()
   const { conversations, addMessage, upsertConversation } = useChatStore()
   const { getProfile, isStale } = useProfileStore()
@@ -521,13 +520,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
             <Icon name="back" className="w-5 h-5" />
           </button>
         )}
-        {group.picture && showExternalAvatars ? (
-          <img src={group.picture} alt={group.name} referrerPolicy="no-referrer" className="w-9 h-9 rounded-full object-cover shrink-0" />
-        ) : (
-          <div className="w-9 h-9 rounded-full bg-purple-600 flex items-center justify-center shrink-0">
-            <span className="text-white text-sm font-bold">{group.name.charAt(0).toUpperCase()}</span>
-          </div>
-        )}
+        <GroupAvatar name={group.name} picture={group.picture} size="md" />
         <div className="flex-1 min-w-0">
           <p className="font-semibold text-gray-900 dark:text-gray-100 text-sm truncate">{group.name}</p>
           <p className="text-xs text-gray-400 dark:text-gray-500">

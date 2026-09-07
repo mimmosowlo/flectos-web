@@ -11,6 +11,7 @@ import { normalizeName, validateName, isValidPubkeyHex } from '../../lib/names'
 import { verifyNip98 } from '../../lib/nip98'
 import { phoenixdConfigured, phoenixd, priceForTier } from '../../lib/lightning'
 import { buildExternalId } from '../../lib/pay/externalId'
+import { checkAndRecordRate, clientIp, posInt } from '../../lib/ratelimit'
 
 // TTL della prenotazione. ~15 min: andrà allineato alla scadenza dell'invoice
 // LNURL quando si sceglie il provider (nodo aperto §12).
@@ -83,6 +84,39 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   const fresh = await consumeAuthEvent(env.DB, auth.event.id, now)
   if (!fresh) {
     return err('auth_replay', 'Evento di auth già utilizzato.', 401)
+  }
+
+  // Freno allo squatting. Ogni prenotazione blocca il nome per TUTTI per 15
+  // minuti (RESERVE_TTL_SEC) ed è ri-armabile all'infinito: senza un tetto, con
+  // chiavi gratuite un intero insieme di nomi diventa permanentemente
+  // inutilizzabile al solo costo di firmare. Ogni tentativo crea anche una
+  // invoice su phoenixd, quindi il limite copre due abusi con una regola sola.
+  //
+  // Due soggetti perché uno solo si aggira: la pubkey si rigenera in un
+  // millisecondo, l'IP no (e viceversa dietro NAT).
+  const limiti = [
+    { bucket: 'nip05_reserve_pk', subject: pubkey, max: posInt(env.NIP05_RESERVE_MAX, 10), windowSec: posInt(env.NIP05_RESERVE_WINDOW_SEC, 3600) },
+    { bucket: 'nip05_reserve_ip', subject: clientIp(request), max: posInt(env.NIP05_RESERVE_IP_MAX, 30), windowSec: posInt(env.NIP05_RESERVE_WINDOW_SEC, 3600) },
+  ]
+  for (const limite of limiti) {
+    if (!(await checkAndRecordRate(env.DB, limite, now))) {
+      return err('rate_limited', 'Troppe prenotazioni, riprova più tardi.', 429)
+    }
+  }
+
+  // Tetto ai `pending` CONTEMPORANEI della stessa pubkey: il rate-limit conta gli
+  // eventi nella finestra, questo conta i nomi tenuti in ostaggio adesso.
+  const pendenti = await env.DB.prepare(
+    "SELECT COUNT(*) AS n FROM names WHERE pubkey_hex = ? AND status = 'pending' AND reserved_until > ?",
+  )
+    .bind(pubkey, now)
+    .first<{ n: number }>()
+  if ((pendenti?.n ?? 0) >= posInt(env.NIP05_PENDING_MAX, 3)) {
+    return err(
+      'too_many_pending',
+      'Hai troppe prenotazioni in attesa di pagamento: completane una o aspetta che scadano.',
+      429,
+    )
   }
 
   // --- unicità / stato corrente del nome -------------------------------------

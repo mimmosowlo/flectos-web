@@ -5,6 +5,8 @@
 // `Upgrade: websocket` e usando `response.webSocket` (poi `.accept()`).
 // Protocollo relay: si manda ["EVENT", <event>] e si aspetta ["OK", id, ok, ...].
 
+import { checkRelayUrlSsrf } from './blossom/ssrf'
+
 export interface PublishResult {
   ok: number // quanti relay hanno accettato (OK true)
   tried: number
@@ -18,6 +20,10 @@ export async function publishToRelays(relays: string[], event: unknown, timeoutM
 }
 
 async function publishOne(url: string, event: unknown, timeoutMs: number): Promise<boolean> {
+  // Stessa ragione di relayQuery: l'URL non è nostro e il fetch parte dal
+  // Worker. La guardia c'era, semplicemente non era collegata qui.
+  const guard = checkRelayUrlSsrf(url)
+  if (!guard.ok) return false
   // ws(s):// -> http(s):// per l'handshake di upgrade.
   const httpUrl = url.replace(/^ws/i, 'http')
   const resp = await fetch(httpUrl, { headers: { Upgrade: 'websocket' } })

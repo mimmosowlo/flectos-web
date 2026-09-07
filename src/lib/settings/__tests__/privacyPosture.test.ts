@@ -16,6 +16,7 @@ const chiuso: ExposureInput = {
   pushAllAccounts: false,
   remoteLogin: false,
   encryptAtRestRemote: true,
+  atRestDegradato: false,
   uploadServer: `${ORIGIN}/blossom`,
   ownOrigin: ORIGIN,
   callsEnabled: true,
@@ -131,5 +132,29 @@ describe('riepilogo testuale', () => {
     const s = { ...chiuso, showExternalAvatars: true, relayDiscovery: true, pushAllAccounts: true }
     const lista = listExposures(s)
     expect(postureSummary(lista).startsWith(`${lista.length} impostazioni`)).toBe(true)
+  })
+})
+
+// F-21: la cifratura at-rest fallisce in chiaro in silenzio. L'unica traccia
+// era un console.warn, quindi chi aveva ACCESO l'opzione restava convinto di
+// essere protetto per tutta la sessione.
+describe('at-rest degradato', () => {
+  const remoto = { ...chiuso, remoteLogin: true, encryptAtRestRemote: true }
+
+  it('segnala il degrado a runtime anche con l\'opzione accesa', () => {
+    expect(ids({ ...remoto, atRestDegradato: true })).toEqual(['at-rest-degradato'])
+  })
+
+  it('non segnala nulla quando la cifratura è davvero attiva', () => {
+    expect(ids({ ...remoto, atRestDegradato: false })).toEqual([])
+  })
+
+  it('con l\'opzione spenta vince `at-rest-spento`: una voce sola, non due', () => {
+    const spento = { ...remoto, encryptAtRestRemote: false, atRestDegradato: true }
+    expect(ids(spento)).toEqual(['at-rest-spento'])
+  })
+
+  it('con login locale non riguarda nessuno dei due casi', () => {
+    expect(ids({ ...chiuso, remoteLogin: false, atRestDegradato: true })).toEqual([])
   })
 })

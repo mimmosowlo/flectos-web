@@ -250,6 +250,28 @@ class ErrorBoundary extends React.Component<
   }
 }
 
+// Un link in forma di PATH (`/privacy`) invece che di HASH (`/#/privacy`)
+// arrivava fin qui e non falliva: `_redirects` serve index.html con 200, e
+// HashRouter — che guarda solo `location.hash` — trovandolo vuoto rendeva la
+// home. Risultato: `https://flectos.com/privacy` rispondeva 200 e mostrava la
+// chat, non l'informativa. Un regolatore, una scheda di uno store o una mail
+// che usa la forma con path finisce sulla schermata sbagliata mentre tutto
+// sembra funzionare, e nessun controllo automatico se ne accorge.
+//
+// Qui la URL viene riscritta nella forma con hash prima del render, così è
+// HashRouter a instradare. `replace` e non `assign`: il back del browser non
+// deve rimbalzare fra le due forme.
+const PERCORSI_HASH = ['/login', '/drive', '/group/join', '/nip05', '/admin/reminders', '/privacy', '/terms', '/s/']
+if (!window.location.hash) {
+  const percorso = window.location.pathname
+  const daRiscrivere = PERCORSI_HASH.some(
+    (r) => percorso === r || percorso.startsWith(r === '/s/' ? r : r + '/'),
+  )
+  if (daRiscrivere) {
+    window.location.replace(`${window.location.origin}/#${percorso}${window.location.search}`)
+  }
+}
+
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <ErrorBoundary>

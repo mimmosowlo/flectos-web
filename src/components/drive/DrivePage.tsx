@@ -907,7 +907,20 @@ export function DrivePage() {
               ) : preview.kind === 'text' ? (
                 <pre className="w-full max-h-[70vh] overflow-auto p-4 text-xs font-mono text-left text-gray-800 dark:text-gray-200 whitespace-pre-wrap break-words">{preview.text}</pre>
               ) : (
-                <iframe src={preview.url} title={preview.entry.name} className="w-full h-[70vh] bg-white" />
+                // `sandbox` senza `allow-same-origin`: il blob: eredita l'origine
+                // della pagina, quindi un documento attivo qui dentro girerebbe
+                // COME flectos.com. Oggi non è raggiungibile (safeBlobMime lascia
+                // passare solo application/pdf), ma la sicurezza dipendeva
+                // interamente da un'allowlist in un ALTRO modulo: sarebbe bastato
+                // aggiungere image/svg+xml a RASTER_IMAGE per trasformare questa
+                // riga in una XSS same-origin. La difesa va anche al sink.
+                // `allow-popups` resta per i link interni al PDF.
+                <iframe
+                  src={preview.url}
+                  title={preview.entry.name}
+                  sandbox="allow-popups allow-popups-to-escape-sandbox"
+                  className="w-full h-[70vh] bg-white"
+                />
               )}
             </div>
             <button

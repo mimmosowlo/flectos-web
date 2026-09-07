@@ -35,9 +35,18 @@ binding = "BLOSSOM_BUCKET"   # accessibile nelle Functions come env.BLOSSOM_BUCK
 bucket_name = "flectos-blossom"
 
 # --- Variabili / segreti (placeholder, da impostare in dashboard o via secret) -
-# LN_WEBHOOK_SECRET  -> autenticità del webhook Lightning (stub per ora)
-# Il provider Lightning concreto è un nodo aperto (§11/§12): nessun binding
-# pagamento qui finché non è scelto.
+# NB: NON esiste un LN_WEBHOOK_SECRET, ed è voluto. Il webhook Lightning porta
+# solo un payment hash: l'autenticità la stabilisce settle.ts ri-chiedendo a
+# phoenixd se quella invoice è pagata, per quanto e con quale externalId
+# (coniato dal server). Un segreto condiviso qui non aggiungerebbe sicurezza e
+# distoglierebbe l'attenzione dall'invariante che la regge davvero.
+#
+# --- Freni anti-abuso condivisi (lib/ratelimit.ts) ---
+# Tutti opzionali: i default stanno nel codice, questi servono a stringere
+# senza redeploy. NIP05_RESERVE_MAX (10/h per pubkey),
+# NIP05_RESERVE_IP_MAX (30/h per IP), NIP05_RESERVE_WINDOW_SEC (3600),
+# NIP05_PENDING_MAX (3 nomi pending insieme), LNURL_CALLBACK_MAX (20/h per IP),
+# LNURL_CALLBACK_WINDOW_SEC (3600), TURN_RATE_MAX (30/h), TURN_RATE_WINDOW_SEC.
 #
 # --- Web Push gateway (Fase 3) ---
 # VAPID_PUBLIC   -> chiave pubblica VAPID (esposta al client via /api/push/vapid-public)

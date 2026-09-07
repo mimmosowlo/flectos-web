@@ -23,6 +23,7 @@ import { pushMuteList, mergeAndPublishMuteList } from '../../lib/nostr/nip51Mute
 import { mergeAndPublishContactList } from '../../lib/nostr/nip51Contacts'
 import { mergeAndPublishNicknames } from '../../lib/nostr/nip51Nicknames'
 import { ensureRemoteDbKeyReady, downgradeRemoteAtRest } from '../../lib/nostr/remoteDbKey'
+import { deleteAllData } from '../../lib/db/database'
 import { Avatar } from '../ui/Avatar'
 import { DonateButton } from '../donate/DonateButton'
 import { nip19 } from 'nostr-tools'
@@ -189,6 +190,8 @@ const SETTINGS_TABS: { id: SettingsTab; label: string }[] = [
 export function SettingsPanel({ onClose }: SettingsPanelProps) {
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('privacy')
   const [npubCopiato, setNpubCopiato] = useState(false)
+  const [wipeInCorso, setWipeInCorso] = useState(false)
+  const [wipeEsito, setWipeEsito] = useState<string | null>(null)
   const { enabled, setEnabled, showPreview, setShowPreview } = useNotificationStore()
   const { permissionStatus, requestPermission, canNotify } = useNotifications()
   const { showExternalAvatars, setShowExternalAvatars, showConversationPreview, setShowConversationPreview, uploadServer, setUploadServer, resetUploadServer, blossomServer, setBlossomServer, resetBlossomServer, syncBlocks, setSyncBlocks, syncContacts, setSyncContacts, syncNicknames, setSyncNicknames, encryptAtRestRemote, setEncryptAtRestRemote, relayDiscovery, setRelayDiscovery, attachmentRetentionDays, setAttachmentRetentionDays } = useSettingsStore()
@@ -485,6 +488,44 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
                     />
                   }
                 />
+              )}
+
+              {/* Il logout NON cancella i dati locali, ed è deliberato: gli
+                  archivi sono partizionati per identità, quindi rientrare o
+                  passare a un'altra identità deve ritrovare le conversazioni
+                  senza un re-sync completo dai relay. Il costo è che chi vuole
+                  davvero ripulire il dispositivo non aveva nessun modo di
+                  farlo: `deleteAllData` esisteva e non era chiamata da nessuna
+                  parte. Qui è un'azione esplicita, non un effetto collaterale
+                  del logout. */}
+              <SettingRow
+                title="Elimina i dati locali di questa identità"
+                description="Messaggi, gruppi, chiavi di gruppo, inviti e storico chiamate salvati su questo dispositivo."
+                why="Il logout lascia i dati in locale per non doverli riscaricare al rientro. Questa azione li rimuove davvero. Messaggi e gruppi si ricostruiscono dai relay al prossimo accesso; lo storico chiamate no, è solo locale. L'identità e la chiave non vengono toccate."
+                control={
+                  <button
+                    type="button"
+                    disabled={wipeInCorso}
+                    onClick={async () => {
+                      if (!confirm('Eliminare messaggi, gruppi e storico chiamate salvati su questo dispositivo?\n\nL\'identità resta. Messaggi e gruppi si ricostruiscono dai relay; lo storico chiamate no.')) return
+                      setWipeInCorso(true)
+                      try {
+                        await deleteAllData()
+                        setWipeEsito('Dati locali eliminati.')
+                      } catch (e) {
+                        setWipeEsito(e instanceof Error ? e.message : 'Eliminazione fallita.')
+                      } finally {
+                        setWipeInCorso(false)
+                      }
+                    }}
+                    className="px-3 py-1.5 rounded-lg text-xs font-medium border border-red-300 dark:border-red-500/40 text-red-700 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10 disabled:opacity-50 transition-colors"
+                  >
+                    {wipeInCorso ? 'Elimino…' : 'Elimina'}
+                  </button>
+                }
+              />
+              {wipeEsito && (
+                <p className="px-1 text-xs text-gray-500 dark:text-gray-400">{wipeEsito}</p>
               )}
             </SettingGroup>
           </div>

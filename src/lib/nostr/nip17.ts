@@ -13,6 +13,13 @@ import type { LoginMethod } from '../../store/authStore'
 // (es. Gson con HTML-escaping del '=' base64 → id divergente). La firma Schnorr
 // su seal.id è prova crittograficamente sufficiente di autenticità.
 function verifySealSchnorr(seal: Event): boolean {
+  // `kind === 13` non è un dettaglio formale: tutto l'argomento per cui NON
+  // ricalcoliamo l'id (vedi sopra) vale perché il contenuto di un seal è
+  // ciphertext AEAD che solo la chiave del firmatario può produrre. Su un
+  // evento in CHIARO lo stesso argomento crolla — id e firma si possono
+  // riusare cambiando content e tag. Accettando qui un kind qualsiasi si
+  // aprirebbe quella porta. Android questo controllo ce l'ha già.
+  if (seal.kind !== 13) return false
   if (seal.id.length !== 64 || seal.sig.length !== 128 || seal.pubkey.length !== 64) return false
   try {
     return schnorr.verify(hexToBytes(seal.sig), hexToBytes(seal.id), hexToBytes(seal.pubkey))

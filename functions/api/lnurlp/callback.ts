@@ -9,6 +9,7 @@
 // Convenzione LNURL sugli errori: HTTP 200 con { status: "ERROR", reason }.
 
 import { nowSec, type Env } from '../../lib/db'
+import { checkAndRecordRate, clientIp, posInt } from '../../lib/ratelimit'
 import { phoenixdConfigured, phoenixd } from '../../lib/lightning'
 import { parseServiceKey } from '../../lib/serviceKey'
 import {
@@ -21,8 +22,6 @@ import {
 } from '../../lib/donations'
 
 const INVOICE_EXPIRY_SEC = 3600
-// Righe zap non pagate più vecchie di un giorno: spazzatura da ripulire.
-const ZAP_STALE_SEC = 24 * 3600
 
 const CORS: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
@@ -83,6 +82,26 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
 
   // --- crea l'invoice ---------------------------------------------------------
   const now = nowSec()
+
+  // Endpoint non autenticato — e non può esserlo: LNURL è un protocollo aperto,
+  // chi paga non ha un'identità da presentare. Ogni hit però crea una invoice
+  // VERA su phoenixd, quindi senza freno un ciclo di richieste riempie il nodo
+  // di invoice non pagate. Il soggetto è l'IP: è tutto ciò che si ha.
+  //
+  // Il tetto è largo di proposito: un donatore reale fa una, forse due
+  // richieste, e le invoice scadono in un'ora comunque.
+  const consentito = await checkAndRecordRate(
+    env.DB,
+    {
+      bucket: 'lnurl_callback',
+      subject: clientIp(request),
+      max: posInt(env.LNURL_CALLBACK_MAX, 20),
+      windowSec: posInt(env.LNURL_CALLBACK_WINDOW_SEC, 3600),
+    },
+    now,
+  )
+  if (!consentito) return lnurlError('Troppe richieste, riprova fra poco.')
+
   let inv
   try {
     inv = await phoenixd(cfg).createInvoice({
@@ -101,9 +120,9 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
   // receipt pubblica, non i sats. Perciò non facciamo fallire il callback.
   if (zapRaw) {
     try {
-      await env.DB.prepare('DELETE FROM zap_pending WHERE receipt_sent = 0 AND created_at < ?')
-        .bind(now - ZAP_STALE_SEC)
-        .run()
+      // La potatura delle righe zap stantie NON sta più qui: girava dentro
+      // l'endpoint più esposto del servizio, cioè aggiungeva lavoro proprio
+      // quando il carico è massimo. Ora la fa il cron orario (lib/cron.ts).
       await env.DB.prepare(
         `INSERT OR REPLACE INTO zap_pending
            (payment_hash, zap_request, amount_msat, bolt11, created_at, receipt_sent)

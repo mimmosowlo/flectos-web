@@ -22,6 +22,7 @@ import { getCachedDecryptedMediaUrl } from '../../lib/media/mediaCrypto'
 const MEDIA_LABEL_IT: Record<string, string> = { image: 'Immagine', video: 'Video', audio: 'Audio', file: 'Allegato' }
 import type { NostrClient } from '../../lib/nostr/client'
 import type { PendingGroupInvite, DecryptedMessage } from '../../types/nostr'
+import { GroupAvatar } from '../ui/GroupAvatar'
 
 // conversationId dei gruppi = UUID; dei DM = pubkey hex (64). Distingue i due tipi
 // nei risultati della ricerca per contenuto (sezione "Nei messaggi").
@@ -72,7 +73,7 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
   const { groups, activeGroup, pendingGroupInvites } = useGroupStore()
   const { getProfile, isStale } = useProfileStore()
   const { getNickname } = useNicknameStore()
-  const { showConversationPreview, showExternalAvatars } = useSettingsStore()
+  const { showConversationPreview } = useSettingsStore()
   const { collapsed, order, toggleCollapsed, moveSection } = useListLayoutStore()
   const [ctxMenu, setCtxMenu] = useState<CtxMenu | null>(null)
   const [confirmDeleteFor, setConfirmDeleteFor] = useState<string | null>(null)
@@ -364,15 +365,10 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
                       isActive ? 'bg-purple-50 dark:bg-purple-950/30 border-l-2 border-l-purple-600' : ''
                     }`}
                   >
-                    {/* Avatar gruppo: foto o prima lettera. #8: la foto remota è
-                        caricata solo col gate privacy (evita IP leak/tracking pixel). */}
-                    {group.picture && showExternalAvatars ? (
-                      <img src={group.picture} alt={group.name} referrerPolicy="no-referrer" className="w-10 h-10 rounded-full object-cover shrink-0" />
-                    ) : (
-                      <div className="w-10 h-10 rounded-full bg-purple-600 flex items-center justify-center shrink-0">
-                        <span className="text-white text-sm font-bold">{group.name.charAt(0).toUpperCase()}</span>
-                      </div>
-                    )}
+                    {/* #8: la foto remota è caricata solo col gate privacy
+                        (evita IP leak/tracking pixel). Il gate vive dentro
+                        GroupAvatar, uno solo per tutta l'app. */}
+                    <GroupAvatar name={group.name} picture={group.picture} size="lg" />
                     <div className="flex-1 min-w-0">
                       <div className="flex justify-between items-baseline">
                         <span className={`text-sm truncate ${hasUnread ? 'font-semibold' : 'font-medium'} text-gray-900 dark:text-gray-100`}>
@@ -526,13 +522,7 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
                     className="w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-gray-50 dark:hover:bg-amoled-elevated transition-colors border-b border-gray-50 dark:border-amoled-border"
                   >
                     {isGroup ? (
-                      g?.picture && showExternalAvatars ? (
-                        <img src={g.picture} alt={name} referrerPolicy="no-referrer" className="w-10 h-10 rounded-full object-cover shrink-0" />
-                      ) : (
-                        <div className="w-10 h-10 rounded-full bg-purple-600 flex items-center justify-center shrink-0">
-                          <span className="text-white text-sm font-bold">{name.charAt(0).toUpperCase()}</span>
-                        </div>
-                      )
+                      <GroupAvatar name={name} picture={g?.picture} size="lg" />
                     ) : (
                       <Avatar pubkey={key} picture={dmProfile?.picture} name={dmProfile?.display_name ?? dmProfile?.name} size="md" />
                     )}

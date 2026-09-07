@@ -44,6 +44,12 @@ export interface ExposureInput {
    */
   remoteLogin: boolean
   encryptAtRestRemote: boolean
+  /**
+   * Cifratura at-rest ACCESA ma non sbloccata in questa sessione (signer in
+   * timeout, relay muti): i dati locali stanno andando in chiaro mentre
+   * l'impostazione dice il contrario. Stato di runtime, non un'impostazione.
+   */
+  atRestDegradato: boolean
   // Chiamate
   callsEnabled: boolean
   callsAllowFrom: 'contacts' | 'everyone'
@@ -109,6 +115,12 @@ export function listExposures(s: ExposureInput): Exposure[] {
   // dell'elenco rivolta a chi ti sta accanto invece che alla rete, e mancava.
   if (s.remoteLogin && !s.encryptAtRestRemote) {
     out.push({ id: 'at-rest-spento', tab: 'privacy', label: 'Dati locali non cifrati su questo dispositivo' })
+  } else if (s.remoteLogin && s.atRestDegradato) {
+    // Caso peggiore del precedente, non un suo doppione: qui l'utente ha
+    // ACCESO la cifratura e crede di essere protetto. Il degrado è silenzioso
+    // (solo un console.warn) e dura tutta la sessione. Voce distinta perché
+    // l'azione da fare è diversa: non "accendila", ma "riprova o rientra".
+    out.push({ id: 'at-rest-degradato', tab: 'privacy', label: 'Cifratura locale attiva ma non sbloccata: dati in chiaro' })
   }
 
   if (isThirdPartyUpload(s.uploadServer, s.ownOrigin)) {
