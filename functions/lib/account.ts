@@ -149,8 +149,19 @@ export async function cancellaAccount(
   const entitlements = await db.prepare('DELETE FROM entitlements WHERE pubkey_hex = ?').bind(pubkey).run()
   const push = await db.prepare('DELETE FROM push_subs WHERE pubkey_hex = ?').bind(pubkey).run()
   const reminder = await db.prepare('DELETE FROM reminder_log WHERE pubkey_hex = ?').bind(pubkey).run()
-  const upload = await db.prepare('DELETE FROM blossom_upload_log WHERE pubkey_hex = ?').bind(pubkey).run()
-  const rate = await db.prepare('DELETE FROM rate_limit_log WHERE subject = ?').bind(pubkey).run()
+  // Le due tabelle di housekeeping non sono dati dell'utente: sono contatori
+  // anti-abuso. Vanno ripulite, ma un problema qui NON deve far fallire la
+  // cancellazione — che è il diritto dell'utente e la parte irreversibile
+  // dell'operazione, per giunta già eseguita sopra. In particolare
+  // `rate_limit_log` arriva con la migrazione 0013: se il codice va in
+  // produzione prima che la migrazione sia applicata, senza questa protezione
+  // una richiesta di cancellazione risponderebbe 500 dopo aver già cancellato.
+  const potate = await Promise.all([
+    db.prepare('DELETE FROM blossom_upload_log WHERE pubkey_hex = ?').bind(pubkey).run()
+      .then(r => r.meta?.changes ?? 0).catch(() => 0),
+    db.prepare('DELETE FROM rate_limit_log WHERE subject = ?').bind(pubkey).run()
+      .then(r => r.meta?.changes ?? 0).catch(() => 0),
+  ])
 
   return {
     nip05_revocati: nomi.meta?.changes ?? 0,
@@ -159,7 +170,7 @@ export async function cancellaAccount(
     oggetti_cancellati: oggettiCancellati,
     push_rimossi: push.meta?.changes ?? 0,
     reminder_rimossi: reminder.meta?.changes ?? 0,
-    rate_limit_rimossi: (rate.meta?.changes ?? 0) + (upload.meta?.changes ?? 0),
+    rate_limit_rimossi: potate[0] + potate[1],
   }
 }
 
