@@ -6,6 +6,7 @@ import { Icon } from '../ui/Icon'
 import { useProfile } from '../../hooks/useProfile'
 import { getProfileMeta, type ProfileMeta } from '../../lib/nostr/profilePublish'
 import { resolveDisplayName } from '../../lib/displayName'
+import { safetyNumber } from '../../lib/nostr/safetyNumber'
 import { copyText } from '../../lib/clipboard'
 import { useAuthStore } from '../../store/authStore'
 import { useNicknameStore } from '../../store/nicknameStore'
@@ -34,10 +35,14 @@ export function ProfileModal({ pubkey, nostrClient, onClose }: Props) {
 
   const [meta, setMeta] = useState<ProfileMeta | null>(null)
   const [copied, setCopied] = useState(false)
+  const [improntaCopiata, setImprontaCopiata] = useState(false)
 
   const isSelf = pubkey === publicKey
   const isContact = publicKey ? (contactsByOwner[publicKey] ?? []).includes(pubkey) : false
   const npub = nip19.npubEncode(pubkey)
+  // null se una delle due chiavi manca (non ancora loggati): meglio non
+  // mostrare nulla che un'impronta che l'utente confronterebbe in buona fede.
+  const impronta = publicKey ? safetyNumber(publicKey, pubkey) : null
   const name = resolveDisplayName(getNickname(pubkey), cached, pubkey)
 
   // Metadati completi (about/website/lud16) non presenti nella cache profileStore.
@@ -111,6 +116,43 @@ export function ProfileModal({ pubkey, nostrClient, onClose }: Props) {
             <span className="text-xs font-mono text-gray-600 dark:text-gray-300 truncate flex-1">{npub}</span>
             <span className="text-xs text-primary shrink-0 inline-flex items-center gap-1">{copied ? <><Icon name="check" className="w-3.5 h-3.5" /> copiato</> : 'copia'}</span>
           </button>
+
+          {/* Numero di sicurezza. Nome e badge NIP-05 vengono entrambi da un
+              kind:0, e il NIP-05 lo verifica il dominio DICHIARATO dentro
+              quell'evento: chi controlla attacker.com ottiene un badge verde
+              per alice@attacker.com. Verificare gli eventi impedisce a un relay
+              di manomettere il profilo di Alice, ma non aiuta se la pubkey che
+              credi di Alice non e' mai stata sua. Contro quel caso serve un
+              confronto FUORI BANDA, e finora non c'era niente da confrontare. */}
+          {impronta && (
+            <div className="w-full px-3 py-2 rounded-lg bg-gray-50 dark:bg-amoled-elevated space-y-1">
+              <div className="flex items-center gap-2">
+                <span className="text-xs text-gray-400 dark:text-gray-600 shrink-0">sicurezza</span>
+                <span className="text-xs font-mono tracking-wider text-gray-700 dark:text-gray-200 flex-1">
+                  {impronta}
+                </span>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    if (await copyText(impronta)) {
+                      setImprontaCopiata(true)
+                      setTimeout(() => setImprontaCopiata(false), 1500)
+                    }
+                  }}
+                  className="text-xs text-primary shrink-0 inline-flex items-center gap-1"
+                  title="Copia il numero di sicurezza"
+                >
+                  {improntaCopiata ? <><Icon name="check" className="w-3.5 h-3.5" /> copiato</> : 'copia'}
+                </button>
+              </div>
+              <p className="text-[11px] leading-snug text-gray-400 dark:text-gray-600">
+                {isSelf
+                  ? 'Ogni conversazione ha un numero diverso: confrontalo con chi ti scrive, non con te stesso.'
+                  : 'Leggetelo a voce o confrontatelo di persona: se combacia, state usando le chiavi giuste. Se no, uno dei due sta parlando con qualcun altro.'}
+              </p>
+            </div>
+          )}
+
           {websiteOk && (
             <a
               href={website}
