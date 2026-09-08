@@ -24,6 +24,7 @@ import { mergeAndPublishContactList } from '../../lib/nostr/nip51Contacts'
 import { mergeAndPublishNicknames } from '../../lib/nostr/nip51Nicknames'
 import { ensureRemoteDbKeyReady, downgradeRemoteAtRest } from '../../lib/nostr/remoteDbKey'
 import { deleteAllData } from '../../lib/db/database'
+import { esportaAccount, eliminaAccount, scaricaJson } from '../../lib/nostr/accountClient'
 import { Avatar } from '../ui/Avatar'
 import { DonateButton } from '../donate/DonateButton'
 import { nip19 } from 'nostr-tools'
@@ -192,6 +193,8 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
   const [npubCopiato, setNpubCopiato] = useState(false)
   const [wipeInCorso, setWipeInCorso] = useState(false)
   const [wipeEsito, setWipeEsito] = useState<string | null>(null)
+  const [accountBusy, setAccountBusy] = useState<'export' | 'delete' | null>(null)
+  const [accountEsito, setAccountEsito] = useState<string | null>(null)
   const { enabled, setEnabled, showPreview, setShowPreview } = useNotificationStore()
   const { permissionStatus, requestPermission, canNotify } = useNotifications()
   const { showExternalAvatars, setShowExternalAvatars, showConversationPreview, setShowConversationPreview, uploadServer, setUploadServer, resetUploadServer, blossomServer, setBlossomServer, resetBlossomServer, syncBlocks, setSyncBlocks, syncContacts, setSyncContacts, syncNicknames, setSyncNicknames, encryptAtRestRemote, setEncryptAtRestRemote, relayDiscovery, setRelayDiscovery, attachmentRetentionDays, setAttachmentRetentionDays } = useSettingsStore()
@@ -526,6 +529,78 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
               />
               {wipeEsito && (
                 <p className="px-1 text-xs text-gray-500 dark:text-gray-400">{wipeEsito}</p>
+              )}
+
+              {/* I due precedenti riguardano il DISPOSITIVO. Questi riguardano
+                  ciò che tiene l'OPERATORE — registro NIP-05, abbonamenti con i
+                  riferimenti di pagamento, dispositivi push — che l'utente non
+                  poteva né vedere né togliere: c'era solo un indirizzo email.
+                  Sono GDPR Art. 20 e Art. 17. */}
+              <SettingRow
+                title="Scarica i dati che conserviamo su di te"
+                description="Nomi NIP-05, abbonamenti, elenco dei file caricati, dispositivi per le notifiche."
+                why="Sono i dati che stanno sui nostri server, diversi dal backup (che esporta i tuoi dati locali cifrati). I messaggi non ci sono perché non li abbiamo mai avuti in chiaro."
+                control={
+                  <button
+                    type="button"
+                    disabled={accountBusy !== null}
+                    onClick={async () => {
+                      setAccountBusy('export'); setAccountEsito(null)
+                      try {
+                        const dati = await esportaAccount(loginMethod ?? 'generated')
+                        scaricaJson(`flectos-export-${new Date().toISOString().slice(0, 10)}.json`, dati)
+                        setAccountEsito('Export scaricato.')
+                      } catch (e) {
+                        setAccountEsito(e instanceof Error ? e.message : 'Export fallito.')
+                      } finally {
+                        setAccountBusy(null)
+                      }
+                    }}
+                    className="px-3 py-1.5 rounded-lg text-xs font-medium border border-gray-300 dark:border-amoled-border text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-amoled-elevated disabled:opacity-50 transition-colors"
+                  >
+                    {accountBusy === 'export' ? 'Preparo…' : 'Scarica'}
+                  </button>
+                }
+              />
+
+              <SettingRow
+                title="Elimina i dati che conserviamo su di te"
+                description="Irreversibile. I nomi NIP-05 vengono revocati e gli abbonamenti attivi rimossi, senza rimborso."
+                why="Rimuove dai nostri server registro dei nomi, abbonamenti (riferimenti di pagamento compresi), file caricati e dispositivi per le notifiche. La tua identità Nostr e i messaggi non sono coinvolti: non sono mai stati nostri. Prima di procedere ti viene scaricata una copia."
+                exposes={false}
+                control={
+                  <button
+                    type="button"
+                    disabled={accountBusy !== null}
+                    onClick={async () => {
+                      if (!confirm(
+                        'Eliminare tutto ciò che i server di Flectos conservano su di te?\n\n' +
+                        'I nomi NIP-05 vengono REVOCATI e gli abbonamenti attivi rimossi, senza rimborso. ' +
+                        'L\'operazione è irreversibile.\n\nTi verrà scaricata una copia finale dei dati.'
+                      )) return
+                      setAccountBusy('delete'); setAccountEsito(null)
+                      try {
+                        const esito = await eliminaAccount(loginMethod ?? 'generated')
+                        scaricaJson(`flectos-copia-finale-${new Date().toISOString().slice(0, 10)}.json`, esito.copia_finale)
+                        const c = esito.cancellato
+                        setAccountEsito(
+                          `Fatto: ${c.nip05_revocati} nomi revocati, ${c.entitlements_rimossi} abbonamenti, ` +
+                          `${c.blob_rimossi} file, ${c.push_rimossi} dispositivi. Copia finale scaricata.`
+                        )
+                      } catch (e) {
+                        setAccountEsito(e instanceof Error ? e.message : 'Eliminazione fallita.')
+                      } finally {
+                        setAccountBusy(null)
+                      }
+                    }}
+                    className="px-3 py-1.5 rounded-lg text-xs font-medium border border-red-300 dark:border-red-500/40 text-red-700 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10 disabled:opacity-50 transition-colors"
+                  >
+                    {accountBusy === 'delete' ? 'Elimino…' : 'Elimina'}
+                  </button>
+                }
+              />
+              {accountEsito && (
+                <p className="px-1 text-xs text-gray-500 dark:text-gray-400">{accountEsito}</p>
               )}
             </SettingGroup>
           </div>

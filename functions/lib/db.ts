@@ -25,6 +25,8 @@ export interface Env {
   NIP05_PENDING_MAX?: string          // nomi `pending` contemporanei per pubkey (3)
   LNURL_CALLBACK_MAX?: string         // invoice di donazione per IP nella finestra (20)
   LNURL_CALLBACK_WINDOW_SEC?: string  // ampiezza della finestra (3600)
+  ACCOUNT_EXPORT_MAX?: string         // export account per pubkey nella finestra (10)
+  ACCOUNT_EXPORT_WINDOW_SEC?: string  // ampiezza della finestra (3600)
   // Pubkey admin (hex lowercase, separate da virgola) che possono revocare
   // qualsiasi nome via /api/nip05/revoke. Vuoto => solo il titolare revoca.
   ADMIN_PUBKEYS?: string

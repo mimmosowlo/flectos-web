@@ -63,7 +63,12 @@ async function buildAuthEvent(url: string, method: string, payloadHash: string, 
   return createNip98AuthEvent(url, method, payloadHash)
 }
 
-async function signedPost<T>(path: string, bodyObj: unknown, loginMethod: LoginMethod): Promise<T> {
+/**
+ * POST firmato NIP-98. Esportato perché lo riusa anche accountClient: la firma
+ * è legata all'''hash del body, quindi il body va serializzato UNA volta sola e
+ * quella logica non va duplicata.
+ */
+export async function signedPost<T>(path: string, bodyObj: unknown, loginMethod: LoginMethod): Promise<T> {
   const url = `${location.origin}${path}`
   // Il body firmato DEVE essere identico a quello inviato: serializza una volta.
   const body = JSON.stringify(bodyObj)
