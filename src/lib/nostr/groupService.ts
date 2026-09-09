@@ -4,7 +4,8 @@ import { createGiftWrapsAny } from './nip17'
 import { generateGroupKey, encryptGroupMessage, signEventTemplate } from './nip17Group'
 import {
   upsertGroup, upsertGroupMembers, upsertGroupKey, deleteGroup,
-  removeGroupMember, getMembersForGroup, getCurrentGroupKey
+  removeGroupMember, getMembersForGroup, getCurrentGroupKey,
+  getAllGroupKeys, getGroupById
 } from '../db/database'
 import type { NostrClient } from './client'
 import type { Group, GroupType, GroupAccess, GroupKey, GroupMember } from '../../types/nostr'
@@ -391,9 +392,29 @@ async function _rotateKey(params: {
 }): Promise<GroupKey> {
   const { group, publicKey, loginMethod, nostrClient, excludePubkey } = params
   const newKeyHex = generateGroupKey()
-  const version = (group.keyVersion ?? 1) + 1
+
+  // La versione si deriva dalle chiavi REALMENTE memorizzate, non da
+  // `group.keyVersion`.
+  //
+  // Quel campo lo aggiornavano i chiamanti via `updateGroup`, che scrive solo
+  // nello store in memoria e non su Dexie: dopo un reload tornava al valore
+  // persistito, e la rotazione successiva rigenerava una versione GIÀ ESISTENTE.
+  // A quel punto `evaluateIncomingGroupKey` la rifiuta come `duplicate-version`
+  // — correttamente — e la rotazione non arriva a nessuno, in silenzio.
+  //
+  // `getAllGroupKeys` è la stessa fonte che il RICEVENTE usa per decidere se una
+  // versione è nuova: derivare da lì significa che le due parti non possono più
+  // essere in disaccordo.
+  const conosciute = await getAllGroupKeys(group.groupId)
+  const massima = conosciute.reduce((max, k) => Math.max(max, k.keyVersion), group.keyVersion ?? 1)
+  const version = massima + 1
+
   const newGroupKey: GroupKey = { groupId: group.groupId, keyVersion: version, keyHex: newKeyHex }
   await upsertGroupKey(newGroupKey)
+
+  // Persiste anche sul record del gruppo, così il valore sopravvive al reload.
+  const rec = await getGroupById(group.groupId)
+  if (rec) await upsertGroup({ ...rec, keyVersion: version })
 
   const members = await getMembersForGroup(group.groupId)
   const recipients = members.filter(m => m.pubkey !== publicKey && m.pubkey !== excludePubkey)
