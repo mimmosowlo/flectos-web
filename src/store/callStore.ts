@@ -42,6 +42,7 @@ import {
 import { buildCallRecord, outcomeFor } from '../lib/calls/callHistory'
 import { saveCallRecord } from '../lib/db/database'
 import { startRing, stopRing } from '../lib/calls/ringtone'
+import { consumaSquillo, azzeraSquilli } from '../lib/calls/ringBudget'
 import {
   showIncomingCallNotification,
   closeCallNotification,
@@ -452,6 +453,11 @@ export const useCallStore = create<CallStore>((set, get) => {
       // volta) sarebbe tutto tempo in cui il telefono in tasca continua a
       // suonare. È fire-and-forget: se non parte, la chiamata si fa lo stesso.
       void announceHandledElsewhere(s.callId)
+      // Rispondere azzera il budget di squilli di quella persona (F-20): una
+      // chiamata accettata dice che e' la benvenuta, e il conto non deve
+      // seguirla nella conversazione successiva.
+      const chiamante = get().peerPubkey
+      if (chiamante) azzeraSquilli(chiamante)
       // relayActive lo imposta la sessione via onRelayDecided, appena sa se un
       // TURN esiste davvero: qui non c'è niente da indovinare.
       await s.accept()
@@ -648,6 +654,19 @@ export const useCallStore = create<CallStore>((set, get) => {
     if (giaConclusa(signal.callId)) return
 
     if (!current) {
+      // F-20 — budget di squilli per chiamante.
+      //
+      // Non c'era alcun limite: bastava richiamare con un callId nuovo per far
+      // ripartire suoneria e notifica, all'infinito. `callsAllowFrom: 'contacts'`
+      // non protegge da questo, perche' chi molesta di solito e' gia' in rubrica.
+      //
+      // Oltre il budget si ignora in SILENZIO: niente squillo, niente notifica e
+      // soprattutto nessun 25054 di rifiuto, che direbbe a chi chiama "il suo
+      // telefono e' acceso" — trasformando il limite in un oracolo di presenza.
+      if (!consumaSquillo(signal.senderPubkey)) {
+        console.debug('[calls] squillo soppresso: budget esaurito per', signal.senderPubkey.slice(0, 8))
+        return
+      }
       startedAt = Math.floor(Date.now() / 1000)
       // Vale anche per chi riceve: la answer e i nostri candidate devono poter
       // passare dall'inbox di chi ci ha chiamato, non solo dai relay generici.

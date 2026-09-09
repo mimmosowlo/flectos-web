@@ -10,6 +10,7 @@ import { finalizeEvent, generateSecretKey, getPublicKey } from 'nostr-tools'
 import type { Event, EventTemplate } from 'nostr-tools'
 
 import { FakePeerConnection, fakeStream, SDP_OFFER, SDP_ANSWER } from '../../lib/calls/__tests__/fakeWebrtc'
+import { azzeraTutto as azzeraTuttiGliSquilli } from '../../lib/calls/ringBudget'
 
 // Il parametro serve a tipizzare mock.calls: senza, TypeScript vede una tupla
 // vuota e `mock.calls[0][0]` non compila.
@@ -162,6 +163,11 @@ beforeEach(() => {
   notifiche.close.mockClear()
   notifiche.missed.mockClear()
   resetGlobalCandidateBuffer()
+  // Il budget di squilli (F-20) e' stato di modulo e sopravvive fra un test e
+  // l'altro: senza questo, dopo cinque chiamate entranti dalla stessa pubkey
+  // tutte le successive verrebbero zittite e i test fallirebbero per un motivo
+  // che non c'entra con cio' che stanno verificando.
+  azzeraTuttiGliSquilli()
   useCallStore.getState().teardown()
   // I test esistenti usano un peer che non e' in rubrica: senza 'everyone'
   // verrebbero filtrati dal nuovo default, e fallirebbero per il motivo
@@ -594,6 +600,52 @@ describe('replay di una chiamata già conclusa', () => {
     await useCallStore.getState().reject()
 
     await useCallStore.getState().handleWrap(offerFrom(SELF_BASSA, ALTRO_CALL_ID) as unknown as Event)
+    expect(useCallStore.getState().status).toBe('incoming')
+  })
+})
+
+// F-20: prima di questo, un contatto poteva far ripartire suoneria e notifica
+// all'infinito, bastava un callId nuovo ogni volta.
+describe('budget di squilli per chiamante', () => {
+  /** Una chiamata entrante da `da`, con callId unico, poi chiusa. */
+  async function squilloEChiudi(da: string, n: number) {
+    await useCallStore.getState().handleWrap(offerFrom(da, `call-budget-${n}`) as unknown as Event)
+    const suonava = useCallStore.getState().status === 'incoming'
+    if (suonava) await useCallStore.getState().reject()
+    return suonava
+  }
+
+  it('chi insiste viene zittito, e in SILENZIO', async () => {
+    configure(SELF_BASSA)
+    let squillati = 0
+    for (let i = 0; i < 9; i++) if (await squilloEChiudi(SELF_BASSA, i)) squillati++
+
+    // Il budget e' 5: le prime passano, le altre no.
+    expect(squillati).toBe(5)
+
+    // E dopo il budget non deve partire NESSUNA sessione: niente squillo,
+    // niente notifica. Se rispondessimo con un 25054 diremmo a chi chiama che
+    // il telefono e' acceso — un oracolo di presenza travestito da difesa.
+    const primaDeiRifiuti = published.length
+    await useCallStore.getState().handleWrap(offerFrom(SELF_BASSA, 'call-budget-muto') as unknown as Event)
+    expect(useCallStore.getState().session).toBeNull()
+    expect(published.length).toBe(primaDeiRifiuti)
+  })
+
+  it('un altro chiamante non viene toccato', async () => {
+    configure(SELF_BASSA)
+    for (let i = 0; i < 9; i++) await squilloEChiudi(SELF_BASSA, i)
+    expect(useCallStore.getState().session).toBeNull() // PEER e' zittito
+
+    // Un mittente DIVERSO: il budget e' per-chiamante, e zittire uno non deve
+    // zittire nessun altro — sarebbe una negazione di servizio regalata a chi
+    // molesta.
+    const ALTRO_PEER = '7'.repeat(64)
+    await useCallStore.getState().handleWrap(
+      wrapFrom(ALTRO_PEER, buildOffer({
+        callId: 'call-altro', recipientPubkey: SELF_BASSA, sdp: SDP_OFFER, callType: 'voice',
+      })) as unknown as Event,
+    )
     expect(useCallStore.getState().status).toBe('incoming')
   })
 })
