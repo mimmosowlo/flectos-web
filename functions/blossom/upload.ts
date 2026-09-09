@@ -18,6 +18,7 @@ import {
   getFreeBytesTotal, globalFreeCapBytes, recordBlobBilling,
 } from '../lib/blossom/limits'
 import { safeBlobMime } from '../lib/blossom/mime'
+import { fixedLengthBody, isOverLength } from '../lib/blossom/stream'
 
 function json(body: unknown, status: number, reason?: string): Response {
   const headers = withCors({ 'Content-Type': 'application/json' })
@@ -143,36 +144,31 @@ async function putUpload(request: Request, env: Env): Promise<Response> {
 
   if (!request.body) return json({ error: 'empty_body' }, 400)
 
-  // Streaming su R2 con: (a) tetto di byte HARD sullo stream — non sul solo
-  // Content-Length dichiarato, che un client può omettere o falsificare (stesso
-  // fix #19 già applicato a mirror.ts); (b) verifica SHA-256 nativa di R2 contro
-  // il tag `x` firmato: se i byte non corrispondono, la put viene rifiutata.
-  let capExceeded = false
-  let total = 0
-  const capped = request.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
-    transform(chunk, controller) {
-      total += chunk.byteLength
-      if (total > cap) { capExceeded = true; controller.error(new Error('cap_exceeded')); return }
-      controller.enqueue(chunk)
-    },
-  }))
+  // Lunghezza ignota = non caricabile. R2 vuole uno stream di lunghezza nota
+  // (vedi stream.ts) e l'unica alternativa sarebbe bufferare tutto in RAM,
+  // cioe' proprio cio' che il tetto doveva impedire. Meglio un rifiuto chiaro
+  // che un 500 opaco: il client manda un Blob, il Content-Length ce l'ha sempre.
+  if (!hasDeclaredLen) return json({ error: 'length_required' }, 411, 'missing_content_length')
+
+  // Il tetto e' gia' stato applicato sopra confrontando `declaredLen` con `cap`.
+  // Qui la FixedLengthStream fa da rete per il caso restante: un client che
+  // dichiara poco e poi spedisce molto. R2 verifica in piu' lo SHA-256 nativo
+  // contro il tag `x` firmato, quindi i byte non possono nemmeno cambiare.
+  const { readable, drained } = fixedLengthBody(request.body, declaredLen)
   let obj: R2Object
   try {
-    obj = await bucket.put(xHash, capped, {
+    obj = await bucket.put(xHash, readable, {
       httpMetadata: { contentType },
       sha256: xHash,
     })
-  } catch {
-    if (capExceeded) {
-      const overQuota = cap < MAX_BLOB_BYTES
-      return json(
-        overQuota ? { error: 'quota_exceeded', max: cap } : { error: 'too_large', max: cap },
-        overQuota ? 402 : 413,
-        overQuota ? 'quota_exceeded' : 'blob_too_large',
-      )
-    }
+  } catch (err) {
+    await drained
+    // Piu' byte del dichiarato: e' una violazione del protocollo, non un hash
+    // sbagliato. Erano lo stesso 400 e mandavano la diagnosi fuori strada.
+    if (isOverLength(err)) return json({ error: 'length_mismatch', declared: declaredLen }, 400, 'length_mismatch')
     return json({ error: 'hash_mismatch' }, 400, 'sha256_mismatch')
   }
+  await drained
 
   const size = obj.size
   await insertBlobOwnership(env.DB, { sha256: xHash, pubkey, size, type: contentType, now })

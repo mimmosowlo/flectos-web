@@ -14,6 +14,7 @@ import {
   getFreeBytesTotal, globalFreeCapBytes, recordBlobBilling,
 } from '../lib/blossom/limits'
 import { safeBlobMime } from '../lib/blossom/mime'
+import { fixedLengthBody, isOverLength } from '../lib/blossom/stream'
 
 const MAX_REDIRECTS = 3
 
@@ -120,24 +121,27 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
   // fidato dell'upload diretto, stessa riduzione all'allowlist (vedi mime.ts).
   const contentType = safeBlobMime(res.headers.get('Content-Type'))
 
-  // Stream su R2 con: (a) cap byte hard sullo stream (#19), (b) verifica SHA-256
-  // di R2 contro il tag `x` firmato (BUD-04: hash mismatch → 409).
-  let capExceeded = false
-  let total = 0
-  const capped = res.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
-    transform(chunk, controller) {
-      total += chunk.byteLength
-      if (total > cap) { capExceeded = true; controller.error(new Error('cap_exceeded')); return }
-      controller.enqueue(chunk)
-    },
-  }))
+  // Upstream senza Content-Length: non specchiabile. R2 pretende uno stream di
+  // lunghezza nota (vedi stream.ts) e bufferare in RAM riaprirebbe il buco che
+  // il tetto #19 chiudeva. Il blob resta prendibile con un upload diretto.
+  if (!Number.isFinite(declaredLen)) {
+    return json({ error: 'upstream_length_unknown' }, 502, 'upstream_length_unknown')
+  }
+
+  // Stream su R2: la FixedLengthStream tiene la lunghezza nota E fa da tetto
+  // (il confronto con `cap` e' gia' avvenuto sopra), R2 verifica lo SHA-256
+  // contro il tag `x` firmato (BUD-04: hash mismatch → 409).
+  const { readable, drained } = fixedLengthBody(res.body, declaredLen)
   let obj: R2Object
   try {
-    obj = await bucket.put(xHash, capped, { httpMetadata: { contentType }, sha256: xHash })
-  } catch {
-    if (capExceeded) return json({ error: 'too_large', max: cap }, 413, 'blob_too_large')
+    obj = await bucket.put(xHash, readable, { httpMetadata: { contentType }, sha256: xHash })
+  } catch (err) {
+    await drained
+    // L'upstream ha mandato piu' byte di quanti ne dichiarava: non e' l'hash.
+    if (isOverLength(err)) return json({ error: 'upstream_length_mismatch', declared: declaredLen }, 502, 'upstream_length_mismatch')
     return json({ error: 'hash_mismatch' }, 409, 'sha256_mismatch')
   }
+  await drained
 
   const size = obj.size
   await insertBlobOwnership(env.DB, { sha256: xHash, pubkey, size, type: contentType, now })
