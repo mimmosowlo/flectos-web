@@ -64,19 +64,39 @@ const CALL_RATE_MAX = 90
 // una finestra piu' lunga della raffica di candidate di un singolo handshake.
 const CALL_PUSH_THROTTLE_SEC = 25
 
+/**
+ * Stato per-connessione. Con l'hibernation NON puo' vivere in un campo di
+ * istanza: il Durable Object viene sgomberato dalla memoria mentre la
+ * WebSocket resta aperta, quindi tutto cio' che serve al messaggio successivo
+ * deve stare nell'attachment della socket (`serializeAttachment`), che
+ * Cloudflare conserva al posto nostro.
+ *
+ * `subs` e' un array e non una Map perche' l'attachment ha un tetto di 2 KB e
+ * un array si misura con JSON.stringify prima di scriverlo.
+ *
+ * Le finestre del rate-limit stanno QUI e non in memoria per un motivo di
+ * sicurezza: se si azzerassero a ogni sospensione, basterebbe aspettare che il
+ * DO si addormenti per ricominciare da capo — cioe' il limite non sarebbe un
+ * limite.
+ */
 interface Conn {
-  subs: Map<string, Filter[]>
+  subs: [string, Filter[]][]
   challenge: string
   authed: boolean
   evTimes: number[] // timestamp (s) degli ultimi EVENT, per il rate-limit
   callTimes: number[] // idem per il signaling chiamate: finestra separata e piu' larga
 }
 
+/** Tetto dell'attachment di una WebSocket (limite di piattaforma: 2 KB). */
+const MAX_ATTACHMENT_BYTES = 2048
+/** Sottoscrizioni contemporanee per connessione: tiene l'attachment nel tetto. */
+const MAX_SUBS = 20
+
 export class Inbox {
   private sql: SqlStorage
   private storage: DurableObjectStorage
   private env: Env
-  private conns = new Map<WebSocket, Conn>()
+  private state: DurableObjectState
   private owner = ''
   /** Ultimo push di chiamata inviato (epoch s), per lo throttle. */
   private lastCallPushAt = 0
@@ -86,8 +106,21 @@ export class Inbox {
 
   constructor(state: DurableObjectState, env: Env) {
     this.env = env
+    this.state = state
     this.storage = state.storage
     this.sql = state.storage.sql
+
+    // `owner` e `selfUrl` sono nati in fetch(), ma dopo una sospensione fetch()
+    // non viene piu' chiamato: i messaggi arrivano dritti a webSocketMessage su
+    // un'istanza nuova. Senza questo ripristino l'owner sarebbe vuoto e la
+    // verifica NIP-42 fallirebbe per tutti, in silenzio.
+    //
+    // blockConcurrencyWhile: nessun messaggio viene servito prima che la lettura
+    // sia finita.
+    state.blockConcurrencyWhile(async () => {
+      this.owner = (await this.storage.get<string>('owner')) ?? ''
+      this.selfUrl = (await this.storage.get<string>('selfUrl')) ?? ''
+    })
     this.sql.exec(
       `CREATE TABLE IF NOT EXISTS events (
         id TEXT PRIMARY KEY, pubkey TEXT NOT NULL, kind INTEGER NOT NULL,
@@ -109,20 +142,82 @@ export class Inbox {
     // URL pubblico di questo relay (schema/host reali della richiesta) + path
     // per-pubkey: è quello che il client mette nel tag `relay` dell'AUTH NIP-42.
     this.selfUrl = `${reqUrl.origin}/${this.owner}`
+    // Persistiti: dopo una sospensione il costruttore li rilegge da qui, perche'
+    // fetch() non viene piu' chiamato per i messaggi successivi.
+    await this.storage.put({ owner: this.owner, selfUrl: this.selfUrl })
+
     if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') {
       return new Response('expected websocket', { status: 426 })
     }
     const pair = new WebSocketPair()
     const client = pair[0]
     const server = pair[1]
-    server.accept()
-    const conn: Conn = { subs: new Map(), challenge: crypto.randomUUID(), authed: false, evTimes: [], callTimes: [] }
-    this.conns.set(server, conn)
-    server.addEventListener('message', (ev) => this.onMessage(server, ev.data))
-    server.addEventListener('close', () => this.conns.delete(server))
-    server.addEventListener('error', () => this.conns.delete(server))
+
+    // Hibernation invece di `server.accept()`.
+    //
+    // Con `accept()` il Durable Object resta in memoria per TUTTA la durata
+    // della connessione, e la durata viene conteggiata anche mentre non
+    // succede niente. Un'inbox e' fatta per stare aperta e silenziosa per ore:
+    // con qualche utente collegato il budget del piano gratuito finisce, e da
+    // quel momento OGNI connessione fallisce con "Exceeded allowed duration in
+    // Durable Objects free tier" finche' il contatore non si azzera.
+    //
+    // Con acceptWebSocket la socket resta aperta mentre il DO viene sgomberato,
+    // e si paga solo quando arriva davvero un messaggio. In cambio niente piu'
+    // stato in memoria: vedi Conn e l'attachment.
+    this.state.acceptWebSocket(server)
+    const conn: Conn = { subs: [], challenge: crypto.randomUUID(), authed: false, evTimes: [], callTimes: [] }
+    this.saveConn(server, conn)
     this.send(server, ['AUTH', conn.challenge]) // NIP-42: sfida per l'autenticazione
     return new Response(null, { status: 101, webSocket: client })
+  }
+
+  // ── Stato per-connessione, dentro l'attachment della socket ────────────────
+
+  /** Stato della connessione, o `null` se la socket non e' nostra/e' rotta. */
+  private connOf(ws: WebSocket): Conn | null {
+    try {
+      return (ws.deserializeAttachment() as Conn) ?? null
+    } catch {
+      return null
+    }
+  }
+
+  /**
+   * Scrive lo stato nell'attachment. Se supera il tetto di 2 KB la scrittura
+   * fallirebbe e la connessione resterebbe con lo stato VECCHIO — cioe' un
+   * rate-limit che non avanza. Meglio accorgersene qui: si sfoltiscono le
+   * sottoscrizioni (le piu' vecchie) finche' non rientra.
+   */
+  private saveConn(ws: WebSocket, conn: Conn): boolean {
+    let c = conn
+    while (JSON.stringify(c).length > MAX_ATTACHMENT_BYTES && c.subs.length > 0) {
+      c = { ...c, subs: c.subs.slice(1) }
+    }
+    if (JSON.stringify(c).length > MAX_ATTACHMENT_BYTES) return false
+    try {
+      ws.serializeAttachment(c)
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  // Handler dell'hibernation API. Sostituiscono gli addEventListener: il
+  // runtime li chiama su un'istanza che puo' essere appena stata ricostruita.
+  async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer) {
+    this.onMessage(ws, message)
+  }
+
+  async webSocketClose(ws: WebSocket, code: number, _reason: string, _wasClean: boolean) {
+    // Niente da ripulire: lo stato viveva nell'attachment e se ne va con la
+    // socket. Si richiude solo il lato server, con un codice valido — 1005 e
+    // 1006 non si possono rimandare indietro.
+    try { ws.close(code >= 1000 && code < 5000 && code !== 1005 && code !== 1006 ? code : 1000) } catch { /* gia' chiusa */ }
+  }
+
+  async webSocketError(_ws: WebSocket, _error: unknown) {
+    /* niente da fare: la socket viene chiusa dal runtime */
   }
 
   private onMessage(ws: WebSocket, data: string | ArrayBuffer) {
@@ -140,9 +235,14 @@ export class Inbox {
       case 'REQ':
         this.onReq(ws, String(msg[1]), msg.slice(2) as Filter[])
         break
-      case 'CLOSE':
-        this.conns.get(ws)?.subs.delete(String(msg[1]))
+      case 'CLOSE': {
+        const conn = this.connOf(ws)
+        if (conn) {
+          const subId = String(msg[1])
+          this.saveConn(ws, { ...conn, subs: conn.subs.filter(([id]) => id !== subId) })
+        }
         break
+      }
       case 'AUTH':
         this.onAuth(ws, msg[1])
         break
@@ -150,11 +250,11 @@ export class Inbox {
   }
 
   private onAuth(ws: WebSocket, event: unknown) {
-    const conn = this.conns.get(ws)
+    const conn = this.connOf(ws)
     if (!conn) return
     const pk = authedPubkey(event, conn.challenge, Math.floor(Date.now() / 1000), this.selfUrl)
     const ok = pk === this.owner
-    conn.authed = ok
+    this.saveConn(ws, { ...conn, authed: ok })
     this.send(ws, ['OK', (event as NostrEvent)?.id ?? '', ok, ok ? '' : 'auth-failed: challenge/pubkey non validi'])
   }
 
@@ -180,20 +280,20 @@ export class Inbox {
     // Anti-abuso: rate-limit per connessione, con finestra separata per il
     // signaling chiamate (vedi CALL_RATE_MAX: una raffica di candidate ICE
     // supererebbe il limite dei messaggi a meta' handshake).
-    const conn = this.conns.get(ws)
+    const conn = this.connOf(ws)
     if (conn) {
       const window = isCall ? CALL_RATE_WINDOW_SEC : RATE_WINDOW_SEC
       const max = isCall ? CALL_RATE_MAX : RATE_MAX
-      const times = isCall ? conn.callTimes.filter((t) => now - t < window) : conn.evTimes.filter((t) => now - t < window)
+      const times = (isCall ? conn.callTimes : conn.evTimes).filter((t) => now - t < window)
       if (times.length >= max) {
+        // Si riscrive comunque la finestra potata: e' cio' che fa scadere il
+        // blocco. Senza, un client a raffica resterebbe limitato per sempre.
+        this.saveConn(ws, isCall ? { ...conn, callTimes: times } : { ...conn, evTimes: times })
         this.send(ws, ['OK', event.id, false, 'rate-limited: troppi eventi, rallenta'])
-        if (isCall) conn.callTimes = times
-        else conn.evTimes = times
         return
       }
       times.push(now)
-      if (isCall) conn.callTimes = times
-      else conn.evTimes = times
+      this.saveConn(ws, isCall ? { ...conn, callTimes: times } : { ...conn, evTimes: times })
     }
     // Anti-abuso: cap dimensione evento.
     const raw = JSON.stringify(event)
@@ -303,14 +403,25 @@ export class Inbox {
   }
 
   private onReq(ws: WebSocket, subId: string, filters: Filter[]) {
-    const conn = this.conns.get(ws)
+    const conn = this.connOf(ws)
     if (!conn) return
     // Leggere l'inbox richiede l'autenticazione come titolare (NIP-42).
     if (!conn.authed) {
       this.send(ws, ['CLOSED', subId, 'auth-required: autenticati come titolare dell’inbox'])
       return
     }
-    conn.subs.set(subId, filters)
+    // Tetto alle sottoscrizioni contemporanee: l'attachment ha 2 KB, e senza un
+    // limite un client potrebbe riempirlo finche' le scritture non falliscono
+    // — portandosi dietro il rate-limit, che vive nello stesso posto.
+    const altre = conn.subs.filter(([id]) => id !== subId)
+    if (altre.length >= MAX_SUBS) {
+      this.send(ws, ['CLOSED', subId, `too-many-subscriptions: massimo ${MAX_SUBS}`])
+      return
+    }
+    if (!this.saveConn(ws, { ...conn, subs: [...altre, [subId, filters]] })) {
+      this.send(ws, ['CLOSED', subId, 'filter-too-large: filtro troppo grande'])
+      return
+    }
     for (const e of this.query(filters)) this.send(ws, ['EVENT', subId, e])
     this.send(ws, ['EOSE', subId])
   }
@@ -329,8 +440,12 @@ export class Inbox {
   }
 
   private broadcast(e: NostrEvent) {
-    for (const [ws, conn] of this.conns) {
-      if (!conn.authed) continue // solo il titolare autenticato riceve il live
+    // Le socket le tiene il runtime, non piu' una mappa in memoria: dopo una
+    // sospensione quella mappa sarebbe vuota e il live non arriverebbe a
+    // nessuno, senza alcun errore.
+    for (const ws of this.state.getWebSockets()) {
+      const conn = this.connOf(ws)
+      if (!conn?.authed) continue // solo il titolare autenticato riceve il live
       for (const [subId, filters] of conn.subs) {
         if (matchFilters(filters, e)) this.send(ws, ['EVENT', subId, e])
       }
