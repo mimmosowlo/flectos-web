@@ -1074,6 +1074,24 @@ export function ChatLayout() {
           }
           return
         }
+
+        // Tipo di controllo SCONOSCIUTO: si scarta comunque.
+        //
+        // Senza questo, un payload di controllo che questa versione non conosce
+        // cadeva nel path del DM normale e il suo JSON veniva salvato e MOSTRATO
+        // IN CHAT. Non è teorico: `group_leave` è appena stato aggiunto, e ogni
+        // client non ancora aggiornato che lo riceve vedrebbe comparire
+        // `{"type":"group_leave",...}` in una conversazione. Lo stesso varrà per
+        // qualunque tipo futuro — ed è ciò che rende possibile aggiornare le due
+        // piattaforme in momenti diversi senza sporcare le chat di nessuno.
+        //
+        // La forma `{type, groupId}` è l'involucro dei nostri payload di
+        // controllo, non un messaggio scritto da una persona: scartarlo è la
+        // scelta giusta anche quando non sappiamo cosa farne.
+        if (typeof payload.type === 'string' && payload.type && typeof payload.groupId === 'string') {
+          console.debug('[onEvent] payload di controllo sconosciuto, ignorato:', payload.type)
+          return
+        }
       } catch { /* non è JSON — cade nel path DM normale */ }
 
       // DM normale
