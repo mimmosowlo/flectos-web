@@ -1,0 +1,155 @@
+# Relay inbox (Durable Object). Vive in questo repo ma NON viene deployato dal
+# push: Cloudflare Pages costruisce il sito, il Worker è un altro sistema.
+# Finora si deployava a mano, e si vedeva: l'ultimo deploy prima del passaggio
+# all'hibernation era di quasi un mese prima, e nel frattempo il relay è stato
+# giù per giorni senza che nessuno se ne accorgesse.
+#
+# Qui ci sono due job.
+#
+# `test` gira SEMPRE che si tocchi il Worker, PR comprese. Fa partire un Worker
+# vero (wrangler dev --local, che non ha bisogno di credenziali Cloudflare) e ci
+# parla con un client WebSocket: sfida NIP-42, autenticazione, sottoscrizioni,
+# broadcast, rate-limit. Sono cose che il typecheck non vede — e da quando il
+# Durable Object usa l'hibernation, lo stato per-connessione vive
+# nell'attachment della socket, dove un errore non si manifesta finché un utente
+# non perde le sottoscrizioni.
+#
+# `deploy` è SPENTO per default. Si accende impostando la variabile di
+# repository INBOX_AUTO_DEPLOY=true e il secret CLOUDFLARE_API_TOKEN. Vedi le
+# note in fondo prima di farlo: mettere una credenziale di deploy su GitHub
+# allarga il raggio di un'eventuale compromissione del repository.
+
+name: Inbox worker
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'workers/inbox/**'
+      - '.github/workflows/inbox-worker.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'workers/inbox/**'
+      - '.github/workflows/inbox-worker.yml'
+  workflow_dispatch: {}
+
+permissions: {}
+
+defaults:
+  run:
+    working-directory: workers/inbox
+
+jobs:
+  test:
+    name: Typecheck e prova end-to-end
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read # il checkout di un repo privato ne ha bisogno
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+
+      - name: Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: workers/inbox/package-lock.json
+
+      # `npm ci` e non `npm install`: rispetta il lockfile alla lettera. Il
+      # lockfile è arrivato tardi (il sotto-progetto si appoggiava al
+      # node_modules del repo padre) e senza di esso le dipendenze transitive
+      # di nostr-tools — la crittografia che verifica le firme in questo relay —
+      # si risolvevano a caso a ogni install.
+      - name: Install
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      # Il gate dell'entitlement legge il D1: senza una riga attiva ogni EVENT
+      # viene rifiutato con `restricted` e i test fallirebbero per il motivo
+      # sbagliato. Il database è quello LOCALE di miniflare, non la produzione.
+      - name: Prepara il D1 locale
+        run: |
+          set -euo pipefail
+          PK=$(node test/inbox-e2e.mjs 0 --pubkey)
+          npx wrangler d1 execute flectos-nip05 --local --command \
+            "CREATE TABLE IF NOT EXISTS entitlements (pubkey_hex TEXT NOT NULL, service TEXT NOT NULL, tier TEXT NOT NULL, status TEXT NOT NULL, paid_until INTEGER, grace_until INTEGER, invoice_id TEXT, payment_ref TEXT, reserved_until INTEGER, reminded_stage INTEGER, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY (pubkey_hex, service));
+             INSERT OR REPLACE INTO entitlements (pubkey_hex,service,tier,status,paid_until,created_at,updated_at)
+             VALUES ('$PK','inbox','inbox_1y','active',4102444800,0,0);"
+
+      - name: Avvia il Worker locale
+        run: |
+          set -euo pipefail
+          npx wrangler dev --port 8787 --local > /tmp/wrangler-dev.log 2>&1 &
+          echo $! > /tmp/wrangler.pid
+          # Attesa attiva con tetto: se non risponde entro 90 s è rotto, e
+          # aspettare all'infinito significherebbe far scadere il job senza
+          # dire perché.
+          for i in $(seq 1 45); do
+            if curl -sf -o /dev/null --max-time 2 http://127.0.0.1:8787/ 2>/dev/null; then exit 0; fi
+            if ! curl -s -o /dev/null --max-time 2 http://127.0.0.1:8787/ 2>/dev/null; then sleep 2; fi
+          done
+          echo "::error::il Worker locale non ha risposto entro 90 s"
+          cat /tmp/wrangler-dev.log
+          exit 1
+
+      - name: Prova end-to-end
+        run: npm run test:e2e
+
+      - name: Tetto di scrittura per-inbox (F-31)
+        run: npm run test:f31
+
+      - name: Log del Worker in caso di fallimento
+        if: failure()
+        run: cat /tmp/wrangler-dev.log || true
+
+      - name: Ferma il Worker
+        if: always()
+        run: kill "$(cat /tmp/wrangler.pid)" 2>/dev/null || true
+
+  deploy:
+    name: Deploy in produzione
+    needs: test
+    # SPENTO finché non si imposta la variabile di repository. Un deploy
+    # automatico senza il gate dei test manderebbe in produzione codice che
+    # nessuno ha provato — ed è come il relay è finito giù.
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      github.event_name == 'push' &&
+      vars.INBOX_AUTO_DEPLOY == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+
+      - name: Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: workers/inbox/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      # Il token va creato con il permesso MINIMO: "Workers Scripts: Edit" sul
+      # solo account di Flectos. Non serve altro, e un token più largo qui
+      # diventerebbe una chiave del regno raggiungibile da chiunque possa far
+      # partire un workflow.
+      - name: Deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${CLOUDFLARE_API_TOKEN:-}" ]; then
+            echo "::error::INBOX_AUTO_DEPLOY è attivo ma manca il secret CLOUDFLARE_API_TOKEN"
+            exit 1
+          fi
+          npx wrangler deploy
