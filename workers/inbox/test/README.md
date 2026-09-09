@@ -31,3 +31,21 @@ npx wrangler dev --port 8787 --local
 # 4. la prova
 npm run test:e2e
 ```
+
+## `inbox-f31.mjs` — il tetto per-inbox
+
+Riproduce F-31: il rate-limit per-connessione si aggira aprendo più
+connessioni. Il test ne apre 8, ognuna resta esattamente dentro il proprio
+limite (20 eventi in 10 s), e insieme provano a scriverne 160 — oltre il tetto
+per-inbox di 120/minuto. I wrap sono firmati con chiavi **effimere**, come vuole
+NIP-59: è per questo che una quota per-mittente non è applicabile e serve un
+tetto condiviso nel Durable Object.
+
+Esito atteso: 120 accettati, il resto rifiutato con `inbox troppo sollecitata`,
+e **zero** rifiuti dal limite per-connessione — cioè la prova che da sole quelle
+connessioni sarebbero passate tutte.
+
+```sh
+npx wrangler dev --port 8787 --local   # in un terminale
+npm run test:f31
+```

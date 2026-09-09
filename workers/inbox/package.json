@@ -8,7 +8,8 @@
     "deploy": "wrangler deploy",
     "dev": "wrangler dev",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test:e2e": "node test/inbox-e2e.mjs"
+    "test:e2e": "node test/inbox-e2e.mjs",
+    "test:f31": "node test/inbox-f31.mjs"
   },
   "dependencies": {
     "@noble/curves": "1.9.7",

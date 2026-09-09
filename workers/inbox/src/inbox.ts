@@ -36,6 +36,17 @@ const MAX_EVENT_BYTES = 128 * 1024
 const RATE_WINDOW_SEC = 10
 const RATE_MAX = 20
 const INBOX_QUOTA_BYTES = 200 * 1024 * 1024
+// Tetto di scrittura PER-INBOX, condiviso da tutte le connessioni (F-31).
+// Il rate-limit per-connessione da solo non basta: apri K connessioni e il
+// limite diventa K volte piu' alto. Questo invece vive nel Durable Object, che
+// e' uno solo per pubkey — quindi K non conta.
+//
+// 120/minuto e' larghissimo per una casella vera (chi riceve piu' di due DM al
+// secondo, di continuo, non esiste) e stretto per chi vuole riempire 200 MB:
+// al tetto per-evento di 128 KB servono giorni invece di minuti, e nel
+// frattempo lo sweep di retention libera spazio.
+const INBOX_WRITE_WINDOW_SEC = 60
+const INBOX_WRITE_MAX = 120
 // Dedup #12: cache in-memory degli id già accettati → un replay dello STESSO id
 // salta la verifica Schnorr (costosa) e il re-store. Bounded (anti-memory-DoS);
 // alla perdita (restart DO) il DB dedup comunque via INSERT OR REPLACE.
@@ -131,6 +142,11 @@ export class Inbox {
     this.sql.exec(`CREATE INDEX IF NOT EXISTS idx_events_created ON events(created_at)`)
     this.sql.exec(`CREATE INDEX IF NOT EXISTS idx_events_kind ON events(pubkey, kind, d_tag)`)
     this.sql.exec(`CREATE INDEX IF NOT EXISTS idx_events_expires ON events(expires_at)`)
+    // Finestra scorrevole delle scritture di TERZI, per il tetto per-inbox.
+    // In SQLite del DO e non in memoria: con l'hibernation l'istanza sparisce
+    // fra un messaggio e l'altro, e un contatore che si azzera non e' un tetto.
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS write_log (ts INTEGER NOT NULL)`)
+    this.sql.exec(`CREATE INDEX IF NOT EXISTS idx_write_log_ts ON write_log(ts)`)
   }
 
   async fetch(request: Request): Promise<Response> {
@@ -314,6 +330,24 @@ export class Inbox {
     if (!isCall && event.pubkey !== this.owner && this.sql.databaseSize + raw.length > INBOX_QUOTA_BYTES) {
       this.send(ws, ['OK', event.id, false, 'full: inbox piena (quota superata)'])
       return
+    }
+    // Anti-abuso: tetto di scrittura PER-INBOX (F-31). Il limite per-connessione
+    // piu' sopra si aggira aprendo piu' connessioni — lo dice l'audit e ha
+    // ragione. Questo sta nel Durable Object, che e' uno solo per pubkey.
+    //
+    // Stesse esclusioni della quota: non tocca il titolare (le sue self-copy) ne'
+    // il signaling chiamate, che scade in poco piu' di un minuto e che rifiutare
+    // renderebbe impossibile chiamare chi ha l'inbox trafficata.
+    if (!isCall && event.pubkey !== this.owner) {
+      this.sql.exec(`DELETE FROM write_log WHERE ts < ?`, now - INBOX_WRITE_WINDOW_SEC)
+      const scritture = this.sql
+        .exec<{ n: number }>(`SELECT COUNT(*) AS n FROM write_log`)
+        .one().n
+      if (scritture >= INBOX_WRITE_MAX) {
+        this.send(ws, ['OK', event.id, false, 'rate-limited: inbox troppo sollecitata, riprova fra poco'])
+        return
+      }
+      this.sql.exec(`INSERT INTO write_log (ts) VALUES (?)`, now)
     }
     const expires = this.store(event, isCall ? CALL_SIGNAL_RETENTION_SEC : ent.retentionSec, now)
     if (expires != null) void this.ensureAlarm()
