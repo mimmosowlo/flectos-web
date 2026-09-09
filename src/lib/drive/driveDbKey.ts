@@ -32,7 +32,7 @@
 //    irrecuperabile per chiunque (chiavi perse) — ma questa logica non
 //    SOVRASCRIVE mai il puntatore: nessuna perdita aggiuntiva.
 
-import { hexToBytes, bytesToHex } from '@noble/hashes/utils'
+import { hexToBytes, bytesToHex } from '@noble/hashes/utils.js'
 import { useAuthStore, type LoginMethod } from '../../store/authStore'
 import { getCryptoWorker } from '../crypto/workerClient'
 import { getDbKey } from '../crypto/keys'

@@ -1,5 +1,5 @@
-import { bytesToHex } from '@noble/hashes/utils'
-import { sha256 } from '@noble/hashes/sha256'
+import { bytesToHex } from '@noble/hashes/utils.js'
+import { sha256 } from '@noble/hashes/sha2.js'
 import { getCryptoWorker } from '../crypto/workerClient'
 import { getSigner, isRemoteLogin } from './remoteSigner'
 import type { LoginMethod } from '../../store/authStore'

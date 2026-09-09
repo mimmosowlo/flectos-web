@@ -5,7 +5,7 @@
 // legittimi). Vedi spec §reminder.
 
 import { getPublicKey, nip19 } from 'nostr-tools'
-import { hexToBytes } from '@noble/hashes/utils'
+import { hexToBytes } from '@noble/hashes/utils.js'
 
 export interface ServiceKey {
   sk: Uint8Array

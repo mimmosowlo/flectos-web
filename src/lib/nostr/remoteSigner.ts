@@ -19,7 +19,7 @@ import {
 } from 'nostr-tools/nip46'
 import { SimplePool, finalizeEvent } from 'nostr-tools'
 import { generateSecretKey, getPublicKey } from 'nostr-tools/pure'
-import { bytesToHex, hexToBytes } from '@noble/hashes/utils'
+import { bytesToHex, hexToBytes } from '@noble/hashes/utils.js'
 import type { Event, EventTemplate } from 'nostr-tools'
 import type { LoginMethod } from '../../store/authStore'
 import { useDebugStore } from '../../store/debugStore'

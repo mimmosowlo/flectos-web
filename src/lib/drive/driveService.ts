@@ -7,8 +7,8 @@
 // la stessa DB-key (login seed-derived), come il backup. Tutti i blob (chunk +
 // manifest) stanno sul server corrente.
 
-import { sha256 } from '@noble/hashes/sha256'
-import { bytesToHex } from '@noble/hashes/utils'
+import { sha256 } from '@noble/hashes/sha2.js'
+import { bytesToHex } from '@noble/hashes/utils.js'
 import { useAuthStore } from '../../store/authStore'
 import { useSettingsStore } from '../../store/settingsStore'
 import { uploadBlobBlossom, deleteBlobBlossom } from '../nostr/blossom'

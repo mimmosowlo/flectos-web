@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect } from 'react'
 import { useAuthStore } from '../../store/authStore'
 import { nip19, getPublicKey } from 'nostr-tools'
-import { hexToBytes, bytesToHex } from '@noble/hashes/utils'
+import { hexToBytes, bytesToHex } from '@noble/hashes/utils.js'
 import { hasPasskey, isPasskeySupported, unlockWithPasskey } from '../../lib/auth/passkey'
 import { Icon } from '../ui/Icon'
 

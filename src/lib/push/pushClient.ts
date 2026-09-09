@@ -4,8 +4,8 @@
 
 import { createNip98AuthEvent, createNip98AuthEventNip07 } from '../nostr/nip96'
 import { getSigner, getFreshNip46Signer } from '../nostr/remoteSigner'
-import { bytesToHex } from '@noble/hashes/utils'
-import { sha256 } from '@noble/hashes/sha256'
+import { bytesToHex } from '@noble/hashes/utils.js'
+import { sha256 } from '@noble/hashes/sha2.js'
 import type { LoginMethod } from '../../store/authStore'
 
 export function isPushSupported(): boolean {

@@ -17,7 +17,7 @@ import { useAtRestStore } from '../../store/atRestStore'
 import { rewriteAllPlaintext } from '../db/database'
 import { fetchDrivePointerEx } from '../drive/pointer'
 import { useSettingsStore } from '../../store/settingsStore'
-import { bytesToHex } from '@noble/hashes/utils'
+import { bytesToHex } from '@noble/hashes/utils.js'
 import type { LoginMethod } from '../../store/authStore'
 
 const BLOB_PREFIX = 'flectos-dbkey-'

@@ -15,8 +15,8 @@
 // Il TURN vede metadati (chi parla con chi, quanto a lungo, quanti byte) ma mai il
 // contenuto: il media è cifrato DTLS-SRTP end-to-end e il relay inoltra ciphertext.
 
-import { bytesToHex } from '@noble/hashes/utils'
-import { sha256 } from '@noble/hashes/sha256'
+import { bytesToHex } from '@noble/hashes/utils.js'
+import { sha256 } from '@noble/hashes/sha2.js'
 import { createNip98AuthEvent, createNip98AuthEventNip07 } from '../nostr/nip96'
 import { getSigner, getFreshNip46Signer } from '../nostr/remoteSigner'
 import { useSettingsStore } from '../../store/settingsStore'

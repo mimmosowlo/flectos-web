@@ -6,7 +6,7 @@
 // DB-key corrente (migrazione). Se i blob non ci sono più, non c'è nulla da
 // recuperare (chiave persa = dati non decifrabili, per design zero-knowledge).
 
-import { hexToBytes } from '@noble/hashes/utils'
+import { hexToBytes } from '@noble/hashes/utils.js'
 import { getCryptoWorker } from '../crypto/workerClient'
 import { fetchDbKeyEscrow } from '../nostr/dbKeyEscrow'
 import { fetchDrivePointer } from './pointer'

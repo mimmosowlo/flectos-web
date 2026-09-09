@@ -11,8 +11,8 @@
 // il servizio firma e pubblica una zap receipt (kind:9735). Vedi NIP-57.
 
 import { finalizeEvent, verifyEvent, type Event, type EventTemplate } from 'nostr-tools'
-import { sha256 } from '@noble/hashes/sha256'
-import { bytesToHex } from '@noble/hashes/utils'
+import { sha256 } from '@noble/hashes/sha2.js'
+import { bytesToHex } from '@noble/hashes/utils.js'
 import type { ServiceKey } from './serviceKey'
 
 // Limiti dell'importo (in millisat). 1 sat minimo, 1M sat massimo: una donazione,

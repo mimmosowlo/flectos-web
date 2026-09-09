@@ -31,8 +31,8 @@
 // diventa troppo lungo da leggere ad alta voce — che è l'unico modo in cui
 // verrà usato davvero. Un'impronta che nessuno confronta protegge zero.
 
-import { bytesToHex, hexToBytes } from '@noble/hashes/utils'
-import { sha256 } from '@noble/hashes/sha256'
+import { bytesToHex, hexToBytes } from '@noble/hashes/utils.js'
+import { sha256 } from '@noble/hashes/sha2.js'
 
 const HEX64 = /^[0-9a-f]{64}$/i
 

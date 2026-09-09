@@ -11,7 +11,7 @@
 // La chiave è monouso per file: comprometterla espone quel singolo media,
 // non la conversazione (che resta protetta da NIP-44).
 
-import { bytesToHex, hexToBytes } from '@noble/hashes/utils'
+import { bytesToHex, hexToBytes } from '@noble/hashes/utils.js'
 import type { FileMeta } from '../nostr/nip17'
 
 export interface EncryptedUpload {

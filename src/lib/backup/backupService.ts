@@ -13,8 +13,8 @@
 // riconosce anche il v1 legacy del web (stessa piattaforma) e RIFIUTA in modo
 // pulito il v1 dell'altra piattaforma — mai un errore criptico, mai un wipe.
 
-import { sha256 } from '@noble/hashes/sha256'
-import { bytesToHex } from '@noble/hashes/utils'
+import { sha256 } from '@noble/hashes/sha2.js'
+import { bytesToHex } from '@noble/hashes/utils.js'
 import {
   CANONICAL_FORMAT_VERSION,
   buildCanonicalSnapshot,

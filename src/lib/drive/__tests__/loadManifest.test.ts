@@ -2,8 +2,8 @@
 // tornare automaticamente al manifest PRECEDENTE (pointer.prev). Mock del fetch
 // puntatore + rete Blossom; crypto reale (encrypt/decrypt del manifest).
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { sha256 } from '@noble/hashes/sha256'
-import { bytesToHex } from '@noble/hashes/utils'
+import { sha256 } from '@noble/hashes/sha2.js'
+import { bytesToHex } from '@noble/hashes/utils.js'
 import { emptyManifest, addEntry, encryptManifest, type DriveManifest } from '../manifest'
 
 // --- mock delle dipendenze di rete/identità di driveService ---

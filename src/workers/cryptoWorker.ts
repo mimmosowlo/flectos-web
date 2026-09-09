@@ -2,7 +2,7 @@
 import { finalizeEvent, getPublicKey } from 'nostr-tools'
 import type { EventTemplate } from 'nostr-tools'
 import { getConversationKey, encrypt, decrypt } from 'nostr-tools/nip44'
-import { hexToBytes } from '@noble/hashes/utils'
+import { hexToBytes } from '@noble/hashes/utils.js'
 
 let _privkeyBytes: Uint8Array | null = null
 

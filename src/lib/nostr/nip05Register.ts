@@ -6,8 +6,8 @@
 // (createNip98AuthEvent / createNip98AuthEventNip07) — kind:27235, tag u/method/
 // payload, base64 standard via btoa, lato server verificati con verifyEvent.
 
-import { bytesToHex } from '@noble/hashes/utils'
-import { sha256 } from '@noble/hashes/sha256'
+import { bytesToHex } from '@noble/hashes/utils.js'
+import { sha256 } from '@noble/hashes/sha2.js'
 import {
   createNip98AuthEvent,
   createNip98AuthEventNip07,

@@ -1,5 +1,5 @@
 import type { Event, EventTemplate } from 'nostr-tools'
-import { bytesToHex } from '@noble/hashes/utils'
+import { bytesToHex } from '@noble/hashes/utils.js'
 
 type Pending = { resolve: (v: unknown) => void; reject: (e: Error) => void }
 

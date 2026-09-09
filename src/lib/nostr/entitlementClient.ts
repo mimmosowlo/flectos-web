@@ -3,8 +3,8 @@
 // metodo di login, POST del body firmato. I prezzi vengono dal catalogo pubblico
 // /api/entitlement/tiers (nessun prezzo hardcoded lato client).
 
-import { bytesToHex } from '@noble/hashes/utils'
-import { sha256 } from '@noble/hashes/sha256'
+import { bytesToHex } from '@noble/hashes/utils.js'
+import { sha256 } from '@noble/hashes/sha2.js'
 import { createNip98AuthEvent, createNip98AuthEventNip07 } from './nip96'
 import { getSigner, getFreshNip46Signer } from './remoteSigner'
 import type { LoginMethod } from '../../store/authStore'

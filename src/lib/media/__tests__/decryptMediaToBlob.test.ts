@@ -3,8 +3,8 @@
 // passava da un object URL + fetch(blob:) → bloccato da connect-src, l'anteprima
 // falliva. Qui verifichiamo decifratura corretta e controllo d'integrità.
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { sha256 } from '@noble/hashes/sha256'
-import { bytesToHex } from '@noble/hashes/utils'
+import { sha256 } from '@noble/hashes/sha2.js'
+import { bytesToHex } from '@noble/hashes/utils.js'
 import { decryptMediaToBlob, safeBlobMime } from '../mediaCrypto'
 
 const KEY = new Uint8Array(32).fill(7)
