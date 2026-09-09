@@ -137,6 +137,34 @@ export async function addMember(params: {
   await upsertGroupMembers([{ groupId: group.groupId, pubkey: newPubkey, role: 'member', addedAt: now }])
   if (!nostrClient) return
 
+  // F-14 — confine dello storico all'ingresso.
+  //
+  // Consegnare la chiave CORRENTE a chi entra gli dà, in un colpo solo, tutto
+  // ciò che è stato scritto dall'ultima rotazione in poi: i kind:1060 stanno sui
+  // relay pubblici e la sottoscrizione parte da `since: 0`. Con l'uscita che ora
+  // ruota (F-07), questo era il lato opposto rimasto scoperto — e nessuno lo
+  // diceva né a chi entra né a chi c'era già.
+  //
+  // Rimedio: si RUOTA, così il nuovo arrivato riceve una chiave che non ha mai
+  // cifrato nulla. Non è un filtro lato client — quello sarebbe cosmetico, visto
+  // che con la chiave in mano chiunque può interrogare i relay da sé — è un
+  // confine crittografico.
+  //
+  // MA SOLO PER I GRUPPI CHIUSI. In un gruppo aperto l'adesione è automatica
+  // (join_request → addMember senza intervento umano): ruotare a ogni ingresso
+  // significherebbe che N richieste da N chiavi usa-e-getta costano 2N² gift
+  // wrap all'admin. Chiuderei un problema di riservatezza aprendo un'amplificazione,
+  // e in un gruppo dove entra chiunque lo storico non è comunque un segreto.
+  const ruotaAllIngresso = group.groupType === 'large' && group.access !== 'open' && !!nostrClient
+
+  if (ruotaAllIngresso) {
+    // Il nuovo membro è già nella lista (upsertGroupMembers sopra), quindi la
+    // rotazione consegna la chiave nuova a lui e a tutti gli altri. Le versioni
+    // precedenti restano solo a chi le aveva: lo storico non si perde per loro.
+    await _rotateKey({ group, publicKey, loginMethod, nostrClient: nostrClient!, excludePubkey: undefined })
+    return
+  }
+
   if (group.groupType === 'large' && currentGroupKey) {
     const keyPayload = JSON.stringify({
       type: 'group_key',

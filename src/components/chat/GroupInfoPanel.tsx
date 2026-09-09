@@ -420,6 +420,17 @@ export function GroupInfoPanel({ groupId, onClose, nostrClient }: Props) {
                 </button>
               </div>
               {addError && <p className="text-xs text-red-500 mt-1">{addError}</p>}
+
+              {/* F-14: l'audit segnalava "nessuna disclosure". Chi aggiunge deve
+                  sapere cosa sta concedendo — sono due comportamenti opposti a
+                  seconda del tipo di gruppo, e prima non lo diceva nulla. */}
+              {group.groupType === 'large' && (
+                <p className="text-[11px] leading-snug text-gray-400 dark:text-gray-600 mt-2">
+                  {group.access === 'open'
+                    ? 'Gruppo aperto: chi entra riceve la chiave attuale e può leggere i messaggi già scritti, fino all\'ultimo cambio di chiave.'
+                    : 'Chi entra riceve una chiave nuova: i messaggi scritti prima restano illeggibili per lui. Il cambio di chiave viene inviato a tutti i membri.'}
+                </p>
+              )}
             </div>
           )}
 
