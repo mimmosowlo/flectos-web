@@ -18,7 +18,7 @@ async function apriSpazio(page) {
   await page.waitForTimeout(1000)
   await page.getByRole('button', { name: /Impostazioni/ }).click()
   await page.waitForTimeout(2500)
-  await page.getByRole('button', { name: 'Spazio', exact: true }).click()
+  await page.getByRole('tab', { name: 'Spazio', exact: true }).click()
   await page.waitForTimeout(3000)
 }
 

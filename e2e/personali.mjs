@@ -37,7 +37,9 @@ async function testRubricaENickname(browser) {
   await sA.page.waitForTimeout(1200)
   await UI.apriChatPrivata(sA.page, B.npub)
   await UI.invia(sA.page, `hi-${tag()}`)
-  await sA.page.locator('[aria-label="Imposta nickname"]').first().click()
+  await sA.page.locator('[aria-label="Altre azioni"]').first().click()
+  await sA.page.waitForTimeout(800)
+  await sA.page.getByRole('menuitem', { name: 'Imposta soprannome' }).click()
   await sA.page.waitForTimeout(1200)
   const campo = sA.page.locator('input:visible').last()
   await campo.fill(nick)
@@ -133,13 +135,13 @@ async function testEffimeri(browser) {
 
   await UI.apriChatPrivata(sA.page, B.npub)
   await UI.invia(sA.page, `normale-${t}`)
-  await sA.page.locator('[aria-label="Imposta messaggi effimeri"]').first().click()
+  await sA.page.locator('[aria-label="Altre azioni"]').first().click()
   await sA.page.waitForTimeout(1200)
   const opzioni = (await sA.page.locator('button').allTextContents()).map(x => x.trim())
   ok('il selettore offre delle durate',
     ['1 ora', '1 giorno', '1 settimana'].some(o => opzioni.includes(o)), opzioni.slice(-6).join(','))
 
-  await sA.page.getByRole('button', { name: '1 ora', exact: true }).click()
+  await sA.page.getByRole('menuitem', { name: '1 ora', exact: true }).click()
   await sA.page.waitForTimeout(2000)
   await UI.invia(sA.page, `effimero-${t}`)
   ok('il messaggio effimero parte e arriva', await UI.vede(sB.page, `effimero-${t}`))
@@ -316,9 +318,11 @@ async function testProfiloContattoDaiRelay(browser) {
   const displayNameInput = sB.page.locator('label:has-text("Nome visualizzato") + input')
   await displayNameInput.fill(nome)
   await sB.page.getByRole('button', { name: 'Salva' }).click()
-  await sB.page.waitForTimeout(5000)
+  // Il salvataggio ripubblica il kind:0 e ridisegna la scheda: quanto ci mette
+  // dipende dai relay. Un'attesa fissa qui rendeva il controllo intermittente
+  // mentre l'evento era gia' partito davvero (A lo vede sotto).
   ok('B salva il proprio display_name (kind:0 pubblicato)',
-    (await sB.page.locator('body').innerText()).includes(nome))
+    await waitFor(async () => (await sB.page.locator('body').innerText()).includes(nome), 60_000))
   await sB.page.keyboard.press('Escape')
   await sB.page.waitForTimeout(1500)
 
