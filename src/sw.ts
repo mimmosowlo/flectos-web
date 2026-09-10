@@ -2,8 +2,7 @@
 
 import { PrecacheController } from 'workbox-precaching'
 import { NavigationRoute, registerRoute } from 'workbox-routing'
-import { NetworkOnly, NetworkFirst } from 'workbox-strategies'
-import { ExpirationPlugin } from 'workbox-expiration'
+import { NetworkOnly } from 'workbox-strategies'
 
 declare const self: ServiceWorkerGlobalScope & {
   __WB_MANIFEST: Array<{ url: string; revision: string | null }>
@@ -43,6 +42,10 @@ self.addEventListener('activate', event => {
   event.waitUntil((async () => {
     await self.clients.claim()
     await purgePoisonedAssetEntries()
+    // La cache 'nostr-profiles' apparteneva a una regola rimossa (vedi sotto).
+    // Nessuno la leggera' piu', ma sui dispositivi che hanno usato una versione
+    // precedente resta li' a occupare spazio con risposte di terzi: si butta.
+    await caches.delete('nostr-profiles').catch(() => {})
   })())
 })
 
@@ -75,7 +78,13 @@ async function purgePoisonedAssetEntries(): Promise<void> {
 // can serve old-hash chunks that are no longer in the new manifest but are
 // still present in the old precache cache storage (because we skip activate).
 registerRoute(
-  ({ url }: { url: URL }) => url.pathname.startsWith('/assets/'),
+  // `sameOrigin` non era nel match: la regola valeva anche per un
+  // `https://qualunque.host/assets/x.js`, che sarebbe stato risolto da
+  // `caches.match()` prima della rete. Nessuna cache contiene voci
+  // cross-origin, quindi non era sfruttabile — ma una regola che copre origini
+  // che non ci riguardano e' superficie che non serve a niente.
+  ({ url, sameOrigin }: { url: URL; sameOrigin: boolean }) =>
+    sameOrigin && url.pathname.startsWith('/assets/'),
   async ({ request }: { request: Request }) => {
     const cached = await caches.match(request)
     // Guard anti-veleno: una voce in cache con content-type HTML è spazzatura
@@ -109,15 +118,15 @@ registerRoute(
 // Nostr relay WebSockets — never cache
 registerRoute(/^wss?:\/\/.*/i, new NetworkOnly(), 'GET')
 
-// Nostr profile cache — network-first, 24h TTL, max 200 entries
-registerRoute(
-  /^https:\/\/.*\/profile/,
-  new NetworkFirst({
-    cacheName: 'nostr-profiles',
-    plugins: [new ExpirationPlugin({ maxEntries: 200, maxAgeSeconds: 86400 })],
-  }),
-  'GET'
-)
+// RIMOSSA: cache dei profili Nostr, `/^https:\/\/.*\/profile/`.
+//
+// Non ha mai intercettato nulla — i profili sono kind:0 che arrivano dai relay
+// via WebSocket, non c'e' un solo GET verso un percorso `/profile` in tutto il
+// progetto. Intanto pero' la regola copriva QUALSIASI origine: bastava che il
+// percorso contenesse `/profile` perche' la risposta di un host di terzi
+// finisse in una cache del nostro service worker per 24 ore. Oggi non e'
+// raggiungibile (`script-src 'self'` impedisce di richiedere script altrove),
+// ma e' una regola larga che non serviva a niente: meglio non averla.
 
 // --- Web Push (Fase 3): sveglia l'app quando arriva un gift wrap ---
 // Il push è VUOTO per costruzione (nessun contenuto passa dal gateway): mostriamo
