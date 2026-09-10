@@ -180,3 +180,84 @@ describe('fetchAndStoreProfile — background retry', () => {
     expect(client.fetchProfile).toHaveBeenCalledTimes(1)
   })
 })
+
+// ── Cambio di identità apparente (F-19) ─────────────────────────────────────
+//
+// Il rilevamento vero sta in profileChange.ts, con i suoi test. Qui si verifica
+// il CONTORNO: quando l'avviso deve scattare e — soprattutto — quando NO.
+// Un avviso che scatta anche quando non deve insegna a ignorarlo, ed è il modo
+// più rapido di renderlo inutile proprio quando servirebbe.
+describe('avviso di cambio identità', () => {
+  const ALTRO = 'b'.repeat(64)
+
+  function kind0(meta: Record<string, unknown>, createdAt: number) {
+    return { content: JSON.stringify(meta), created_at: createdAt } as unknown as Event
+  }
+
+  beforeEach(async () => {
+    const { useIdentityChangeStore } = await import('../../../store/identityChangeStore')
+    useIdentityChangeStore.setState({ pending: {} })
+    useProfileStore.setState({ profiles: {} })
+    const { useAuthStore } = await import('../../../store/authStore')
+    useAuthStore.setState({ publicKey: PUBKEY } as never)
+  })
+
+  async function pending(pk: string) {
+    const { useIdentityChangeStore } = await import('../../../store/identityChangeStore')
+    return useIdentityChangeStore.getState().get(pk)
+  }
+
+  it('un nome cambiato in un evento più recente viene segnalato', async () => {
+    const client = makeClient([kind0({ display_name: 'Alice' }, 100), kind0({ display_name: 'Bob' }, 200)])
+    await call(fetchAndStoreProfile(client, ALTRO))
+    useProfileStore.setState((s) => ({ profiles: { ...s.profiles, [ALTRO]: { ...s.profiles[ALTRO], fetchedAt: 0 } } }))
+    await call(fetchAndStoreProfile(client, ALTRO))
+
+    expect((await pending(ALTRO))?.cambi).toEqual([{ campo: 'nome', prima: 'Alice', dopo: 'Bob' }])
+  })
+
+  it('un evento PIÙ VECCHIO non sovrascrive e non avvisa', async () => {
+    // `profilePool.get` tiene il created_at maggiore fra chi ha risposto IN
+    // TEMPO: un relay lento in un giro e presente nel successivo fa vincere una
+    // versione diversa. Senza questo controllo il profilo oscillerebbe fra due
+    // copie entrambe legittime, e l'avviso scatterebbe a ogni oscillazione.
+    const client = makeClient([kind0({ display_name: 'Bob' }, 200), kind0({ display_name: 'Alice' }, 100)])
+    await call(fetchAndStoreProfile(client, ALTRO))
+    useProfileStore.setState((s) => ({ profiles: { ...s.profiles, [ALTRO]: { ...s.profiles[ALTRO], fetchedAt: 0 } } }))
+    await call(fetchAndStoreProfile(client, ALTRO))
+
+    expect(await pending(ALTRO)).toBeNull()
+    // E il profilo resta quello nuovo, non torna indietro.
+    expect(useProfileStore.getState().getProfile(ALTRO)?.display_name).toBe('Bob')
+  })
+
+  it('il PROPRIO profilo non genera avvisi', async () => {
+    // Modificarlo da un altro device è una cosa che ci si è fatti da soli.
+    const client = makeClient([kind0({ display_name: 'Io' }, 100), kind0({ display_name: 'Io2' }, 200)])
+    await call(fetchAndStoreProfile(client, PUBKEY))
+    useProfileStore.setState((s) => ({ profiles: { ...s.profiles, [PUBKEY]: { ...s.profiles[PUBKEY], fetchedAt: 0 } } }))
+    await call(fetchAndStoreProfile(client, PUBKEY))
+
+    expect(await pending(PUBKEY)).toBeNull()
+  })
+
+  it('il primo fetch non avvisa mai', async () => {
+    const client = makeClient([kind0({ display_name: 'Alice' }, 100)])
+    await call(fetchAndStoreProfile(client, ALTRO))
+    expect(await pending(ALTRO)).toBeNull()
+  })
+
+  it('un profilo in cache SENZA created_at non avvisa, ma si allinea', async () => {
+    // Cache scritta da una versione precedente: non si può sapere se l'evento
+    // in arrivo sia più nuovo o più vecchio. Avvisare qui vorrebbe dire una
+    // raffica di falsi al primo avvio dopo l'aggiornamento.
+    useProfileStore.setState({
+      profiles: { [ALTRO]: { pubkey: ALTRO, display_name: 'Alice', fetchedAt: 0 } },
+    })
+    const client = makeClient([kind0({ display_name: 'Bob' }, 200)])
+    await call(fetchAndStoreProfile(client, ALTRO))
+
+    expect(await pending(ALTRO)).toBeNull()
+    expect(useProfileStore.getState().getProfile(ALTRO)?.eventCreatedAt).toBe(200)
+  })
+})

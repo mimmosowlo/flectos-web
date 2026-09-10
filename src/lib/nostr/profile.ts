@@ -2,6 +2,7 @@ import { rilevaCambioIdentita } from './profileChange'
 import { useIdentityChangeStore } from '../../store/identityChangeStore'
 import { useProfileStore } from '../../store/profileStore'
 import { useSettingsStore } from '../../store/settingsStore'
+import { useAuthStore } from '../../store/authStore'
 import { verifyNip05 } from './nip05'
 import type { NostrClient } from './client'
 
@@ -149,7 +150,7 @@ async function doFetch(
 // Estrae i metadati dal kind:0 e popola lo store; avvia la verifica NIP-05 in
 // background. Condiviso tra primo tentativo e retry così le due strade non divergono.
 function applyProfileEvent(
-  event: { content: string },
+  event: { content: string; created_at: number },
   pubkey: string,
   now: number,
   signal?: { cancelled: boolean }
@@ -164,20 +165,47 @@ function applyProfileEvent(
       : undefined
     const nip05 = typeof meta.nip05 === 'string' ? meta.nip05 : undefined
 
-    // Prima di sovrascrivere: il profilo che l'utente ha visto finora e' cambiato
-    // in qualcosa che somiglia a un'altra persona? Il kind:0 e' un dato che un
-    // relay puo' sostituire, e nome/avatar/NIP-05 sono gli unici appigli con cui
-    // si riconosce qualcuno qui dentro. Se cambiano in silenzio, la conversazione
-    // prosegue con lo stesso identificatore e i messaggi restano cifrati — verso
-    // chi ha preso il posto. Vedi profileChange.ts.
     const precedente = store.getProfile(pubkey)
-    const cambi = rilevaCambioIdentita(precedente, {
-      display_name: typeof meta.display_name === 'string' ? meta.display_name : undefined,
-      name: typeof meta.name === 'string' ? meta.name : undefined,
-      picture: pictureUrl,
-      nip05,
-    })
-    if (cambi.length > 0) useIdentityChangeStore.getState().segnala(pubkey, cambi, now)
+
+    // Evento PIU' VECCHIO di quello che abbiamo gia': si scarta.
+    //
+    // `profilePool.get` interroga piu' relay e tiene il created_at maggiore fra
+    // CHI HA RISPOSTO in tempo. Un relay lento o assente in un giro e presente
+    // nel successivo fa quindi vincere una versione diversa: senza questo
+    // controllo il profilo oscillerebbe fra due copie entrambe legittime — e
+    // l'avviso di cambio identita' scatterebbe a ogni oscillazione, che e' il
+    // modo piu' rapido di insegnare a ignorarlo.
+    //
+    // Si aggiorna comunque `fetchedAt`, altrimenti il TTL resterebbe scaduto e
+    // i relay verrebbero interrogati in continuazione.
+    if (precedente?.eventCreatedAt != null && event.created_at < precedente.eventCreatedAt) {
+      store.setProfile({ ...precedente, fetchedAt: now })
+      return
+    }
+
+    // Il profilo che l'utente ha visto finora e' cambiato in qualcosa che
+    // somiglia a un'altra persona? Il kind:0 e' un dato che un relay puo'
+    // sostituire, e nome/avatar/NIP-05 sono gli unici appigli con cui si
+    // riconosce qualcuno qui dentro. Vedi profileChange.ts.
+    //
+    // Due casi in cui NON si avvisa:
+    //  - il proprio profilo. Modificarlo da un altro device e' una cosa che si
+    //    e' fatti da soli, e avvisarsene sarebbe solo rumore.
+    //  - un profilo in cache da PRIMA che esistesse `eventCreatedAt`: li' non si
+    //    puo' sapere se l'evento in arrivo e' piu' nuovo o piu' vecchio, e al
+    //    primo avvio dopo l'aggiornamento uscirebbe una raffica di avvisi falsi.
+    //    Si registra il created_at e si avvisera' dalla volta dopo.
+    const proprio = useAuthStore.getState().publicKey === pubkey
+    const confrontabile = precedente?.eventCreatedAt != null
+    if (!proprio && confrontabile) {
+      const cambi = rilevaCambioIdentita(precedente, {
+        display_name: typeof meta.display_name === 'string' ? meta.display_name : undefined,
+        name: typeof meta.name === 'string' ? meta.name : undefined,
+        picture: pictureUrl,
+        nip05,
+      })
+      if (cambi.length > 0) useIdentityChangeStore.getState().segnala(pubkey, cambi, now)
+    }
 
     store.setProfile({
       pubkey,
@@ -187,7 +215,8 @@ function applyProfileEvent(
       about: typeof meta.about === 'string' ? meta.about : undefined,
       nip05,
       nip05Verified: undefined,
-      fetchedAt: now
+      fetchedAt: now,
+      eventCreatedAt: event.created_at
     })
 
     // #7: la verifica NIP-05 fa un fetch a un dominio di terzi scelto dal

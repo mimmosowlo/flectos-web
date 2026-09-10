@@ -109,6 +109,12 @@ export interface NostrProfile {
   // false = risposta negativa (server down, name assente, pubkey diversa).
   nip05Verified?: boolean
   fetchedAt: number   // unix timestamp — per TTL cache (600s)
+  // created_at del kind:0 da cui vengono questi campi. Distinto da fetchedAt,
+  // che dice solo QUANDO l'abbiamo scaricato. Serve a due cose: non farsi
+  // sovrascrivere un profilo recente da una copia piu' vecchia servita da un
+  // altro relay, e non gridare al cambio di identita' per quell'oscillazione.
+  // Assente sui profili messi in cache prima che questo campo esistesse.
+  eventCreatedAt?: number
   // true = l'ultimo fetch è andato in TIMEOUT (relay lenti, transitorio) → TTL
   // cortissimo per riprovare presto. Distinto dal "nessun profilo" (relay hanno
   // risposto senza kind:0), che usa il TTL normale per non martellarli.
