@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && tsc -p tsconfig.functions.json --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",
     "e2e": "node e2e/gruppi.mjs",

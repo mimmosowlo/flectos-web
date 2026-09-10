@@ -13,5 +13,7 @@
     "noEmit": true,
     "types": ["@cloudflare/workers-types"]
   },
-  "include": ["functions"]
+  "include": ["functions"],
+  "//exclude": "I test sotto functions/ usano node:fs, import.meta e i global di vitest, e uno importa apposta da src/ per confrontare il gemello client. Niente di tutto cio' finisce nel bundle che wrangler costruisce: il gate serve sugli HANDLER, ed erano quelli a non essere controllati da nessuno.",
+  "exclude": ["functions/**/__tests__/**"]
 }

@@ -138,3 +138,32 @@ describe('_redirects', () => {
     }
   })
 })
+
+// Il typecheck delle Functions deve stare NELLA build, non in un commento.
+//
+// `tsconfig.json` include soltanto `src`: per tutta la vita del repo
+// `npm run build` non ha mai controllato una riga di `functions/`.
+// `tsconfig.functions.json` esisteva, con le istruzioni per eseguirlo scritte
+// in un campo `//` — e non lo eseguiva nessuno, ne' lo script di build ne' la
+// CI. Un file di configurazione che non configura niente: esattamente il caso
+// che ha fatto nascere questo file di test.
+//
+// Il conto e' arrivato con un `const now` dichiarato due volte nello stesso
+// handler: tsc e vite passavano, i test passavano, e il guasto e' comparso
+// nello step "Uploading Functions" del deploy, a build gia' fatta.
+describe('typecheck delle Functions', () => {
+  it('e\' agganciato allo script di build', () => {
+    const pkg = JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf8'))
+    expect(
+      pkg.scripts.build,
+      'lo script build deve eseguire tsc -p tsconfig.functions.json',
+    ).toContain('tsconfig.functions.json')
+  })
+
+  it('il config esiste e punta a functions/', () => {
+    const raw = readFileSync(join(repoRoot, 'tsconfig.functions.json'), 'utf8')
+    const cfg = JSON.parse(raw)
+    expect(cfg.include).toContain('functions')
+    expect(cfg.compilerOptions.strict).toBe(true)
+  })
+})

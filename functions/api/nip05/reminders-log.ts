@@ -173,7 +173,8 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
   const next_before = rows.length === limit ? rows[rows.length - 1].sent_at : null
 
   // pending + stats solo alla prima pagina (snapshot globale, non paginato).
-  const now = nowSec()
+  // `now` e' quello preso in cima all'handler: la freschezza dell'auth e le
+  // statistiche devono guardare lo stesso istante.
   const extra =
     before === null
       ? { pending: await computePending(env.DB, now, name), stats: await computeStats(env.DB, now) }
