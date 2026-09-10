@@ -13,7 +13,7 @@
 // max 500); ?before=<unix> paginazione "più vecchi di". `pending` e `stats`
 // sono uno snapshot globale: calcolati solo sulla prima pagina (before assente).
 
-import { nowSec, type Env } from '../../lib/db'
+import { nowSec, type Env, consumeAuthEvent } from '../../lib/db'
 import { normalizeName } from '../../lib/names'
 import { verifyNip98 } from '../../lib/nip98'
 import { DAY, dueStage } from '../../lib/reminders'
@@ -120,13 +120,22 @@ async function computeStats(db: D1Database, now: number) {
 }
 
 export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
+  const now = nowSec()
   // GET senza body: payload firmato = sha256(""). Vedi api/nip05/names.ts.
-  const auth = await verifyNip98(request.headers.get('Authorization'), request.url, 'GET', '', nowSec())
+  const auth = await verifyNip98(request.headers.get('Authorization'), request.url, 'GET', '', now)
   if (!auth.ok) {
     return err(`auth_${auth.code}`, auth.message, 401)
   }
   if (!isAdmin(env, auth.pubkey)) {
     return err('forbidden', 'Solo un admin può leggere il log dei reminder.', 403)
+  }
+
+  // Monouso, come gli altri endpoint firmati. Qui mancava: un header catturato
+  // restava spendibile per tutta la finestra di freschezza, e questo e' l'unico
+  // endpoint firmato che espone i dati di NOMI ALTRUI. Il client costruisce un
+  // evento nuovo a ogni richiesta, quindi non cambia nulla per l'uso legittimo.
+  if (!(await consumeAuthEvent(env.DB, auth.event.id, now))) {
+    return err('auth_replay', 'Evento di auth già usato.', 401)
   }
 
   const url = new URL(request.url)

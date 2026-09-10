@@ -40,14 +40,30 @@ export async function sha256Hex(input: string): Promise<string> {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('')
 }
 
-/** Confronta due URL ignorando query e trailing slash: host + pathname. */
+/**
+ * Confronta due URL: host, pathname (senza slash finale) E query.
+ *
+ * La query faceva parte del confronto solo per omissione — veniva ignorata, e
+ * l'effetto era che una firma catturata restava spendibile, per tutta la
+ * finestra di freschezza, su QUALUNQUE parametro dello stesso percorso. Su
+ * `/api/nip05/reminders-log`, che filtra per `name`, quello significa leggere
+ * gli avvisi di un nome diverso da quello che l'admin aveva autorizzato.
+ *
+ * I client firmano gia' l'URL completo di query (vedi `fetchReminderLog` nel
+ * web e `signedPost` su Android), quindi stringere qui non chiede nulla a
+ * nessuno: allinea il controllo a cio' che veniva gia' firmato.
+ *
+ * Il confronto e' esatto, non normalizzato: due query con gli stessi parametri
+ * in ordine diverso sono due richieste diverse, e riordinarle per farle
+ * combaciare riaprirebbe uno spiraglio dello stesso tipo.
+ */
 function sameUrl(a: string, b: string): boolean {
   try {
     const ua = new URL(a)
     const ub = new URL(b)
     const pa = ua.pathname.replace(/\/$/, '')
     const pb = ub.pathname.replace(/\/$/, '')
-    return ua.host === ub.host && pa === pb
+    return ua.host === ub.host && pa === pb && ua.search === ub.search
   } catch {
     return false
   }
