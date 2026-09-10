@@ -1,3 +1,5 @@
+import { rilevaCambioIdentita } from './profileChange'
+import { useIdentityChangeStore } from '../../store/identityChangeStore'
 import { useProfileStore } from '../../store/profileStore'
 import { useSettingsStore } from '../../store/settingsStore'
 import { verifyNip05 } from './nip05'
@@ -161,6 +163,21 @@ function applyProfileEvent(
       ? meta.picture
       : undefined
     const nip05 = typeof meta.nip05 === 'string' ? meta.nip05 : undefined
+
+    // Prima di sovrascrivere: il profilo che l'utente ha visto finora e' cambiato
+    // in qualcosa che somiglia a un'altra persona? Il kind:0 e' un dato che un
+    // relay puo' sostituire, e nome/avatar/NIP-05 sono gli unici appigli con cui
+    // si riconosce qualcuno qui dentro. Se cambiano in silenzio, la conversazione
+    // prosegue con lo stesso identificatore e i messaggi restano cifrati — verso
+    // chi ha preso il posto. Vedi profileChange.ts.
+    const precedente = store.getProfile(pubkey)
+    const cambi = rilevaCambioIdentita(precedente, {
+      display_name: typeof meta.display_name === 'string' ? meta.display_name : undefined,
+      name: typeof meta.name === 'string' ? meta.name : undefined,
+      picture: pictureUrl,
+      nip05,
+    })
+    if (cambi.length > 0) useIdentityChangeStore.getState().segnala(pubkey, cambi, now)
 
     store.setProfile({
       pubkey,

@@ -7,6 +7,8 @@ import { useProfile } from '../../hooks/useProfile'
 import { getProfileMeta, type ProfileMeta } from '../../lib/nostr/profilePublish'
 import { resolveDisplayName } from '../../lib/displayName'
 import { safetyNumber } from '../../lib/nostr/safetyNumber'
+import { descriviCambio } from '../../lib/nostr/profileChange'
+import { useIdentityChangeStore } from '../../store/identityChangeStore'
 import { copyText } from '../../lib/clipboard'
 import { useAuthStore } from '../../store/authStore'
 import { useNicknameStore } from '../../store/nicknameStore'
@@ -43,6 +45,8 @@ export function ProfileModal({ pubkey, nostrClient, onClose }: Props) {
   // null se una delle due chiavi manca (non ancora loggati): meglio non
   // mostrare nulla che un'impronta che l'utente confronterebbe in buona fede.
   const impronta = publicKey ? safetyNumber(publicKey, pubkey) : null
+  const cambio = useIdentityChangeStore((s) => s.pending[pubkey]) ?? null
+  const riconosci = useIdentityChangeStore((s) => s.riconosci)
   const name = resolveDisplayName(getNickname(pubkey), cached, pubkey)
 
   // Metadati completi (about/website/lud16) non presenti nella cache profileStore.
@@ -124,6 +128,40 @@ export function ProfileModal({ pubkey, nostrClient, onClose }: Props) {
               di manomettere il profilo di Alice, ma non aiuta se la pubkey che
               credi di Alice non e' mai stata sua. Contro quel caso serve un
               confronto FUORI BANDA, e finora non c'era niente da confrontare. */}
+          {/* Cambio di identita' apparente (F-19, seconda meta').
+              L'avviso sta QUI, sopra il numero di sicurezza, perche' e' la
+              coppia che serve: "questo profilo e' cambiato" da solo non dice
+              cosa fare, e il numero da solo nessuno lo confronta senza un
+              motivo. Insieme sono una domanda e la risposta. */}
+          {cambio && (
+            <div className="w-full px-3 py-2 rounded-lg border border-amber-300 dark:border-amber-900/50 bg-amber-50 dark:bg-amber-950/20 space-y-1">
+              <p className="text-xs font-medium text-amber-800 dark:text-amber-300">
+                {descriviCambio(cambio.cambi)}
+              </p>
+              <ul className="text-[11px] text-amber-700 dark:text-amber-400 space-y-0.5">
+                {cambio.cambi.map((c) => (
+                  <li key={c.campo} className="break-all">
+                    <span className="line-through opacity-70">{c.prima}</span>
+                    {' → '}
+                    <span className="font-medium">{c.dopo}</span>
+                  </li>
+                ))}
+              </ul>
+              <p className="text-[11px] leading-snug text-amber-700 dark:text-amber-400">
+                Puo' essere semplicemente che abbia aggiornato il profilo. Ma questi
+                dati li puo' cambiare anche un relay: se hai dubbi, confronta il
+                numero di sicurezza qui sotto prima di continuare.
+              </p>
+              <button
+                type="button"
+                onClick={() => riconosci(pubkey)}
+                className="text-xs text-amber-800 dark:text-amber-300 underline"
+              >
+                Ho capito, non mostrarlo piu'
+              </button>
+            </div>
+          )}
+
           {impronta && (
             <div className="w-full px-3 py-2 rounded-lg bg-gray-50 dark:bg-amoled-elevated space-y-1">
               <div className="flex items-center gap-2">

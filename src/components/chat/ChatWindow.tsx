@@ -32,6 +32,7 @@ import { useProfile } from '../../hooks/useProfile'
 import { Avatar } from '../ui/Avatar'
 import { Icon } from '../ui/Icon'
 import { ProfileModal } from './ProfileModal'
+import { useIdentityChangeStore } from '../../store/identityChangeStore'
 import { Modal } from '../ui/Modal'
 import { format, isSameDay } from 'date-fns'
 import { it } from 'date-fns/locale'
@@ -155,6 +156,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
 
   const convMessages = messages[contactPubkey] ?? []
   const npub = nip19.npubEncode(contactPubkey)
+  const cambioIdentita = useIdentityChangeStore((st) => st.pending[contactPubkey]) ?? null
   const nickname = getNickname(contactPubkey)
   const effectiveName = resolveDisplayName(nickname, profile, contactPubkey)
 
@@ -870,7 +872,27 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
                telefono l'hover non esiste, quindi era un comando invisibile e
                di fatto irraggiungibile. Ora "Imposta soprannome" sta nel menu,
                dove si tocca. */
-            <p className="text-sm font-semibold text-gray-900 dark:text-gray-100 truncate">{effectiveName}</p>
+            <p className="text-sm font-semibold text-gray-900 dark:text-gray-100 truncate flex items-center gap-1.5">
+              <span className="truncate">{effectiveName}</span>
+              {/* Il profilo di questo contatto e' cambiato e l'utente non l'ha
+                  ancora visto. Il segnale sta QUI e non solo dentro il profilo,
+                  perche' un avviso che si vede solo aprendo una schermata che
+                  nessuno apre non e' un avviso. Portare al profilo e' l'azione
+                  giusta: li' c'e' cosa e' cambiato, e il numero di sicurezza per
+                  verificarlo. */}
+              {cambioIdentita && (
+                <button
+                  type="button"
+                  onClick={() => setProfilePubkey(contactPubkey)}
+                  title="Il profilo di questo contatto è cambiato — tocca per vedere cosa"
+                  aria-label="Il profilo di questo contatto è cambiato"
+                  className="shrink-0 inline-flex items-center justify-center w-5 h-5 rounded-full
+                    bg-amber-100 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400 text-[11px] font-bold"
+                >
+                  !
+                </button>
+              )}
+            </p>
           )}
           {profile?.nip05 ? (
             <p className="text-xs truncate flex items-center gap-1">
