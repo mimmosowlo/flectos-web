@@ -22,6 +22,7 @@
 import type { Event, EventTemplate } from 'nostr-tools'
 import type { LoginMethod } from '../../store/authStore'
 import { createEphemeralWrap } from './ephemeralWrap'
+import { isRemoteLogin } from '../nostr/remoteSigner'
 import { withoutRelay, type IceConfig } from './iceServers'
 import {
   buildOffer,
@@ -1287,6 +1288,21 @@ export class CallSession {
   private startHangupArming(): void {
     void this.armHangup()
     if (this.armTimer) return
+    // Il RI-armo periodico solo per le chiavi locali.
+    //
+    // Con nip07 o nip46 la firma non e' gratis: passa da un signer remoto, in
+    // coda con i segnali veri della chiamata. Un'estensione puo' chiedere
+    // conferma a ogni firma, e un bunker vuole un round trip di rete. Rifirmare
+    // un saluto ogni minuto, su una chiamata che magari e' silenziosa da un
+    // quarto d'ora, sarebbe rumore nuovo che l'utente vede — e potrebbe
+    // ritardare un candidate o una rinegoziazione, che invece contano.
+    //
+    // Il saluto viene comunque armato UNA volta alla connessione anche per
+    // loro: li' la chiamata sta gia' firmando offer, answer e i candidate, e
+    // una firma in piu' non si nota. Su una chiamata molto lunga quel saluto
+    // invecchia, e se un relay lo scarta si ricade sul timeout ICE del peer —
+    // cioe' esattamente il comportamento che c'era prima di questo codice.
+    if (isRemoteLogin(this.deps.loginMethod)) return
     this.armTimer = setInterval(() => void this.armHangup(), HANGUP_REARM_MS)
   }
 

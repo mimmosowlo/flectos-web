@@ -1232,7 +1232,16 @@ export function ChatLayout() {
     // dove la pagina viene scaricata senza passarci. Il teardown non attende
     // nulla — il saluto e' gia' cifrato e pronto — perche' dopo questo handler
     // non c'e' piu' un turno di event loop garantito.
-    const salutaEChiudi = () => useCallStore.getState().teardown()
+    const salutaEChiudi = (e: PageTransitionEvent) => {
+      // `persisted` true = la pagina entra nella bfcache e PUO' tornare. Su
+      // mobile succede a ogni cambio di app: chiudere li' ucciderebbe una
+      // chiamata viva per un gesto che non la termina affatto, e lascerebbe la
+      // UI azzerata al ritorno. Se la pagina viene poi scartata davvero, il peer
+      // ricade sul timeout ICE — cioe' il comportamento che c'era prima di
+      // questo codice, quindi nessuna regressione.
+      if (e.persisted) return
+      useCallStore.getState().teardown()
+    }
     window.addEventListener('pagehide', salutaEChiudi)
     client
       .subscribeToCallSignaling(publicKey, (event) => {
