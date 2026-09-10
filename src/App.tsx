@@ -7,6 +7,7 @@ import { Nip05Page } from './components/nip05/Nip05Page'
 import { LandingPage } from './components/landing/LandingPage'
 import { PrivacyPage } from './components/legal/PrivacyPage'
 import { TermsPage } from './components/legal/TermsPage'
+import { SecurityPage } from './components/legal/SecurityPage'
 import { UpdateBanner } from './components/ui/UpdateBanner'
 import { GlobalUpgradeModal } from './components/blossom/GlobalUpgradeModal'
 
@@ -87,6 +88,9 @@ export default function App() {
       {/* Pagine pubbliche, accessibili anche senza login */}
       <Route path="/privacy" element={<PrivacyPage />} />
       <Route path="/terms" element={<TermsPage />} />
+      {/* Politica di divulgazione: e' il bersaglio del campo `Policy` di
+          security.txt (RFC 9116), che prima non c'era. */}
+      <Route path="/security" element={<SecurityPage />} />
       <Route
         path="/*"
         element={

@@ -77,3 +77,64 @@ describe('_routes.json', () => {
     expect(scoperte, `Function non raggiungibili: ${JSON.stringify(scoperte, null, 2)}`).toEqual([])
   })
 })
+
+// `_redirects`: il fallback SPA, per-rotta e non catch-all (il motivo sta scritto
+// in testa al file stesso).
+//
+// Il guasto che questo test previene non da' nessun segnale in sviluppo: `vite
+// dev` serve index.html per qualunque path, quindi una rotta nuova funziona
+// perfettamente in locale. In produzione, senza la sua riga qui, la stessa rotta
+// torna 404 a freddo — cioe' esattamente quando qualcuno ci arriva da un link
+// condiviso o ricarica la pagina.
+//
+// E' successo aggiungendo /security: la rotta c'era, il link nel footer pure, e
+// il 404 si sarebbe visto solo dopo il deploy.
+describe('_redirects', () => {
+  const appTsx = join(repoRoot, 'src', 'App.tsx')
+  const redirects = join(repoRoot, 'public', '_redirects')
+
+  /** I path dichiarati in App.tsx, esclusa la catch-all. */
+  function rotteDichiarate(): string[] {
+    const src = readFileSync(appTsx, 'utf8')
+    return [...src.matchAll(/path="([^"]+)"/g)]
+      .map((m) => m[1])
+      .filter((p) => p !== '/*' && p !== '/')
+  }
+
+  /** I source delle regole di `_redirects`, ignorando commenti e righe vuote. */
+  function regole(): string[] {
+    return readFileSync(redirects, 'utf8')
+      .split('\n')
+      .map((r) => r.trim())
+      .filter((r) => r && !r.startsWith('#'))
+      .map((r) => r.split(/\s+/)[0])
+  }
+
+  it('ogni rotta di App.tsx ha il suo fallback', () => {
+    const dichiarate = rotteDichiarate()
+    // Guardia sul guardiano: se il parsing smette di trovare rotte, il test
+    // passerebbe senza verificare niente.
+    expect(dichiarate.length).toBeGreaterThan(4)
+
+    const coperte = new Set(regole())
+    const scoperte = dichiarate.filter((p) => !coperte.has(p))
+    expect(scoperte, `rotte senza fallback in _redirects (404 a freddo): ${scoperte.join(', ')}`).toEqual([])
+  })
+
+  it('nessuna regola catch-all', () => {
+    // Cloudflare rileva `/*  /index.html  200` come loop e SCARTA l'intero file:
+    // zero regole valide, ogni rotta 404. Il commento in `_redirects` lo spiega;
+    // qui si impedisce che qualcuno ce la rimetta "per semplificare".
+    for (const r of regole()) {
+      expect(r.includes('*'), `regola con splat: ${r}`).toBe(false)
+    }
+  })
+
+  it('non copre /assets, che deve poter dare 404', () => {
+    // Un chunk con hash morto DEVE tornare 404: 200+index.html verrebbe parsato
+    // come JS e avvelenerebbe la cache del service worker su iOS.
+    for (const r of regole()) {
+      expect(r.startsWith('/assets'), `regola su /assets: ${r}`).toBe(false)
+    }
+  })
+})

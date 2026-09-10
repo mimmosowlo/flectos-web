@@ -272,6 +272,11 @@ export function LandingPage() {
             <Link to="/terms" className="text-gray-600 dark:text-gray-400 hover:text-primary dark:hover:text-purple-400 transition-colors">
               Termini
             </Link>
+            {/* Una policy di divulgazione che nessuno trova serve a poco: chi
+                cerca security.txt la trova comunque, chi non sa che esista no. */}
+            <Link to="/security" className="text-gray-600 dark:text-gray-400 hover:text-primary dark:hover:text-purple-400 transition-colors">
+              Sicurezza
+            </Link>
             <a
               href={REPO_URL}
               target="_blank"
