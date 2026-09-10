@@ -323,7 +323,21 @@ export function IdentityPanel({ onClose, onOpenNip05 }: Props) {
               </button>
             )}
             <p className="text-xs text-gray-500 dark:text-gray-400">
-              Cifra la chiave su questo dispositivo e la sblocca col biometrico — niente più reinserimento della nsec ad ogni apertura. La chiave resta esportabile.
+              Cifra la chiave e la sblocca col biometrico — niente più reinserimento della nsec ad ogni apertura. La chiave resta esportabile.
+            </p>
+            {/* Il testo diceva "su questo dispositivo", e non era tutta la
+                verità: per poter entrare da un telefono nuovo con la sola
+                passkey, la stessa chiave cifrata viene pubblicata sui tuoi
+                relay come kind:30078. È inerte senza il biometrico, ma è un
+                dato che esce dal dispositivo e che nessuno può garantire di
+                ritirare — i relay non sono tenuti a onorare la richiesta di
+                cancellazione NIP-09. Chi sceglie fra comodità e superficie
+                esposta ha diritto di sapere che sta scegliendo. */}
+            <p className="text-xs text-gray-500 dark:text-gray-400">
+              Una copia cifrata finisce anche sui tuoi relay, ed è ciò che ti fa
+              entrare da un dispositivo nuovo con la sola passkey. Senza il tuo
+              biometrico è inerte. Disabilitando ne chiediamo la cancellazione,
+              ma un relay non è tenuto a onorarla: consideralo un dato uscito.
             </p>
             {pkMsg && <p className="text-xs text-red-500">{pkMsg}</p>}
           </div>

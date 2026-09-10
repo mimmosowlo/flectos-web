@@ -45,6 +45,14 @@ export function PrivacyPage() {
         oppure protetta da biometria (passkey). Flectos non ne conserva una copia e non
         può ripristinarla se la perdi.
       </p>
+      <p>
+        Se attivi lo <strong>sblocco biometrico</strong>, una copia della chiave
+        <strong> cifrata</strong> viene pubblicata sui relay che hai configurato: è ciò che
+        ti permette di entrare da un dispositivo nuovo con la sola passkey. Senza il tuo
+        biometrico quella copia è inutilizzabile, e nessuno all'infuori di te può
+        decifrarla — Flectos compresa. Disattivando lo sblocco biometrico ne chiediamo la
+        cancellazione, ma i relay sono servizi indipendenti e non sono tenuti a onorarla.
+      </p>
 
       <h2>Cookie e tracciamento</h2>
       <p>
