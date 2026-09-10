@@ -37,3 +37,38 @@ describe('parsePushSubscription', () => {
     expect(parsePushSubscription('x')).toBeNull()
   })
 })
+
+// F-60 — l'endpoint push e' un URL scelto da chi chiama, e il gateway ci fara'
+// POST sopra a ogni notifica. Lo schema https da solo non basta: `https://127.0.0.1`
+// lo soddisfa. La guardia SSRF esisteva gia' (scritta per /blossom/mirror) e
+// semplicemente non era cablata qui.
+describe('endpoint che puntano all\'interno (F-60)', () => {
+  it.each([
+    ['loopback', 'https://127.0.0.1/push/abc'],
+    ['localhost', 'https://localhost/push/abc'],
+    ['rete privata', 'https://192.168.1.10/push/abc'],
+    ['10/8', 'https://10.0.0.5/push/abc'],
+    ['link-local / metadata', 'https://169.254.169.254/latest/meta-data'],
+    ['loopback IPv6', 'https://[::1]/push/abc'],
+    ['TLD interno', 'https://gateway.internal/push/abc'],
+  ])('rifiuta %s', (_caso, endpoint) => {
+    expect(parsePushSubscription({ subscription: { endpoint, keys: { p256dh: 'p', auth: 'a' } } })).toBeNull()
+  })
+
+  it.each([
+    ['FCM', 'https://fcm.googleapis.com/fcm/send/abc123'],
+    ['Mozilla', 'https://updates.push.services.mozilla.com/wpush/v2/abc'],
+    ['Apple', 'https://web.push.apple.com/abc123'],
+    ['Windows', 'https://wns2-par02p.notify.windows.com/w/?token=abc'],
+  ])('accetta un endpoint vero di %s', (_caso, endpoint) => {
+    // L'allowlist per vendor sarebbe piu' stretta, ma murerebbe fuori un browser
+    // nuovo senza preavviso: qui basta che il bersaglio non sia interno.
+    expect(parsePushSubscription({ subscription: { endpoint, keys: { p256dh: 'p', auth: 'a' } } }))
+      .toMatchObject({ endpoint })
+  })
+
+  it('http in chiaro resta rifiutato', () => {
+    const endpoint = 'http://fcm.googleapis.com/fcm/send/abc'
+    expect(parsePushSubscription({ subscription: { endpoint, keys: { p256dh: 'p', auth: 'a' } } })).toBeNull()
+  })
+})

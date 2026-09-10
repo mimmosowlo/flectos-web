@@ -6,6 +6,8 @@
 // subscription (p256dh/auth) la memorizziamo comunque, per eventuali payload futuri.
 // Spec: design interno Fase 3 (push gateway) §3.4.
 
+import { checkUrlSsrf } from '../blossom/ssrf'
+
 export interface VapidConfig {
   publicKey: string // base64url del punto EC non compresso (0x04||X||Y), 65 byte
   privateKey: string // base64url dello scalare privato d, 32 byte
@@ -74,6 +76,15 @@ export async function sendEmptyWebPush(
   ttlSec = 24 * 60 * 60,
   topic = 'flectos-wake',
 ): Promise<WebPushResult> {
+  // Ricontrollato qui, non solo in registrazione: in push_subs ci sono righe
+  // scritte PRIMA che il controllo esistesse, e questa e' l'unica funzione che
+  // trasforma quella stringa in una richiesta vera.
+  if (!checkUrlSsrf(endpoint).ok) {
+    // `gone` cosi' il chiamante la elimina: un endpoint che punta all'interno
+    // non diventera' mai valido, e riprovarci a ogni tick e' solo rumore.
+    return { ok: false, status: 0, gone: true }
+  }
+
   const jwt = await signVapidJwt(endpoint, vapid, now)
   const res = await fetch(endpoint, {
     method: 'POST',
