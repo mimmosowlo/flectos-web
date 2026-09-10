@@ -953,3 +953,55 @@ describe('switch voce ⇄ video', () => {
     expect(h.mediaCalls).toHaveLength(1)
   })
 })
+
+// F-46 — chiudere la scheda non lasciava tempo di salutare.
+//
+// `end()` spegne le nostre tracce ma non manda niente: il peer restava fino a
+// ICE_DISCONNECT_GRACE_MS col microfono aperto verso una pagina che non c'era
+// piu', senza alcun segno che la chiamata fosse finita. Cifrare e pubblicare il
+// 25053 in quel momento non e' possibile — sono due await, e la pagina muore
+// prima del primo — quindi il saluto si prepara mentre la chiamata e' viva.
+describe('saluto pre-armato (F-46)', () => {
+  it('prima della connessione non c\'e\' niente di pronto', async () => {
+    const h = harness()
+    const s = await CallSession.startOutgoing(h.deps, h.events, ALTA, 'voice')
+    // Ha senso: senza media in corso, il chiamante ha gia' il proprio timeout di
+    // squillo e il chiamato non ha nulla da chiudere.
+    expect(s.takeArmedHangup()).toBeNull()
+  })
+
+  it('a chiamata connessa il 25053 e\' gia\' cifrato e pronto', async () => {
+    const h = harness()
+    const s = await CallSession.startOutgoing(h.deps, h.events, ALTA, 'voice')
+    h.pcs[0].setIceState('connected')
+
+    await vi.waitFor(() =>
+      expect(h.sent.filter((t) => t.kind === KIND_CALL_HANGUP)).toHaveLength(1),
+    )
+    const armato = h.sent.find((t) => t.kind === KIND_CALL_HANGUP)!
+    expect(armato.tags).toContainEqual(['p', ALTA])
+    expect(s.takeArmedHangup()).not.toBeNull()
+  })
+
+  it('si consegna una volta sola', async () => {
+    const h = harness()
+    const s = await CallSession.startOutgoing(h.deps, h.events, ALTA, 'voice')
+    h.pcs[0].setIceState('connected')
+    await vi.waitFor(() => expect(s.takeArmedHangup()).not.toBeNull())
+    // Chi lo prende si impegna a spedirlo: una seconda chiusura non deve
+    // rimandarlo.
+    expect(s.takeArmedHangup()).toBeNull()
+  })
+
+  it('dopo una chiusura normale non resta armato', async () => {
+    const h = harness()
+    const s = await CallSession.startOutgoing(h.deps, h.events, ALTA, 'voice')
+    h.pcs[0].setIceState('connected')
+    await vi.waitFor(() => expect(h.sent.filter((t) => t.kind === KIND_CALL_HANGUP)).toHaveLength(1))
+
+    await s.hangup()
+    // Il peer e' gia' stato avvisato dal hangup vero: un secondo 25053 sarebbe
+    // solo traffico.
+    expect(s.takeArmedHangup()).toBeNull()
+  })
+})

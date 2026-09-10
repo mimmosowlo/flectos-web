@@ -1223,6 +1223,17 @@ export function ChatLayout() {
     const sbloccaAudio = () => primeRingtone()
     window.addEventListener('pointerdown', sbloccaAudio, { once: true })
     window.addEventListener('keydown', sbloccaAudio, { once: true })
+
+    // Scheda chiusa o navigazione via: React non smonta niente, quindi senza
+    // questo la chiamata in corso non veniva chiusa affatto e il peer restava
+    // dieci secondi a parlare da solo prima che il timeout ICE lo avvisasse.
+    //
+    // `pagehide` e non `beforeunload`: quest'ultimo non e' affidabile su mobile,
+    // dove la pagina viene scaricata senza passarci. Il teardown non attende
+    // nulla — il saluto e' gia' cifrato e pronto — perche' dopo questo handler
+    // non c'e' piu' un turno di event loop garantito.
+    const salutaEChiudi = () => useCallStore.getState().teardown()
+    window.addEventListener('pagehide', salutaEChiudi)
     client
       .subscribeToCallSignaling(publicKey, (event) => {
         void useCallStore.getState().handleWrap(event)
@@ -1361,6 +1372,7 @@ export function ChatLayout() {
       callSubRef.current?.close()
       window.removeEventListener('pointerdown', sbloccaAudio)
       window.removeEventListener('keydown', sbloccaAudio)
+      window.removeEventListener('pagehide', salutaEChiudi)
       // Chiude anche una chiamata in corso: il client sta per essere distrutto,
       // lasciarla aperta significherebbe una sessione WebRTC viva senza più
       // alcun canale di signaling per chiuderla.

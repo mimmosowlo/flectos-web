@@ -616,7 +616,27 @@ export const useCallStore = create<CallStore>((set, get) => {
 
     teardown: () => {
       silenzia()
-      get().session?.end('hangup-local')
+      const s = get().session
+      if (s) {
+        // Saluta il peer PRIMA di chiudere: `end()` spegne solo le nostre
+        // tracce, e all'altro capo non arriva niente. Senza questo invio resta
+        // fino a ICE_DISCONNECT_GRACE_MS col microfono aperto verso una pagina
+        // che non c'e' piu', senza sapere che la chiamata e' finita.
+        //
+        // Il wrap e' gia' pronto (vedi CallSession.takeArmedHangup): qui non si
+        // attende nulla, si consegna al socket gia' aperto. Non si usa
+        // `hangup()` di proposito — cifrarlo e pubblicarlo adesso richiede due
+        // await, e quando questo teardown arriva da `pagehide` la pagina muore
+        // prima del primo.
+        const saluto = s.takeArmedHangup()
+        const canale = config?.publishSignal
+        if (saluto && canale) {
+          void canale(saluto, s.peerPubkey).catch(() => {
+            // Nessun relay raggiungibile: resta il timeout ICE del peer.
+          })
+        }
+        s.end('hangup-local')
+      }
       if (endedNoticeTimer) clearTimeout(endedNoticeTimer)
       endedNoticeTimer = null
       announcedByUs = null

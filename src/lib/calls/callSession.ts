@@ -47,6 +47,17 @@ export const RING_TIMEOUT_MS = 60_000
 // aspetta prima di dichiarare fallita la chiamata.
 export const ICE_DISCONNECT_GRACE_MS = 10_000
 
+/**
+ * Ogni quanto si rigenera il 25053 tenuto pronto per una chiusura improvvisa.
+ *
+ * Serve perche' l'evento porta un `created_at`: uno preparato all'inizio di una
+ * telefonata di mezz'ora arriverebbe ai relay vecchio di mezz'ora, e chi filtra
+ * per freschezza lo scarterebbe — proprio nel momento in cui e' l'unico modo di
+ * avvisare il peer. Un wrap al minuto e' irrilevante a fianco del traffico di
+ * una chiamata.
+ */
+export const HANGUP_REARM_MS = 60_000
+
 // Da 'connecting', quanto si aspetta prima di concludere che il percorso diretto
 // non arriverà e di passare al relay. NON ci si può affidare al solo stato
 // 'failed' di ICE: per spec un transport resta in 'checking' finché il peer non
@@ -363,6 +374,18 @@ export class CallSession {
 
   private ringTimer: ReturnType<typeof setTimeout> | null = null
   private disconnectTimer: ReturnType<typeof setTimeout> | null = null
+  /**
+   * Un 25053 gia' cifrato e firmato, pronto da spedire senza attendere nulla.
+   *
+   * Chiudere la scheda non lascia tempo per `await`: cifrare il segnale passa
+   * dal crypto worker, pubblicarlo dai relay, e la pagina muore prima. Senza,
+   * il peer resta fino a ICE_DISCONNECT_GRACE_MS a parlare da solo, col proprio
+   * microfono aperto verso una pagina che non esiste piu' e senza alcun segno
+   * che la chiamata sia finita. Preparato in anticipo, l'invio si riduce a una
+   * `send()` sul socket gia' aperto, che il browser svuota anche mentre chiude.
+   */
+  private armedHangup: Event | null = null
+  private armTimer: ReturnType<typeof setInterval> | null = null
   private connectTimer: ReturnType<typeof setTimeout> | null = null
   private connectedAt = 0
   private relayForced = false
@@ -946,6 +969,10 @@ export class CallSession {
       if (this.state !== 'connected') {
         this.connectedAt = this.nowMs()
         this.setState('connected')
+        // Da qui in poi una chiusura brusca ha un costo per l'altro: si tiene
+        // pronto il saluto. Prima non serve — se non c'e' media, il chiamante
+        // ha gia' il timeout di squillo e il chiamato non ha nulla da chiudere.
+        this.startHangupArming()
       }
       // Fuori dal ramo "prima volta": dopo un restart ICE si torna qui con la
       // sessione già connessa, ed è ESATTAMENTE il momento in cui il percorso
@@ -1252,6 +1279,56 @@ export class CallSession {
     this.ringTimer = null
   }
 
+  /**
+   * Prepara subito un 25053 e lo rinfresca a intervalli finche' la chiamata vive.
+   * Fallire non e' un errore: significa solo che una chiusura improvvisa tornera'
+   * a costare al peer l'attesa del timeout ICE, come prima di questo codice.
+   */
+  private startHangupArming(): void {
+    void this.armHangup()
+    if (this.armTimer) return
+    this.armTimer = setInterval(() => void this.armHangup(), HANGUP_REARM_MS)
+  }
+
+  private async armHangup(): Promise<void> {
+    if (this.ended) return
+    try {
+      const wrap = await (this.deps.wrapSignal ?? createEphemeralWrap)(
+        buildHangup({ callId: this.callId, recipientPubkey: this.peerPubkey }),
+        this.peerPubkey,
+        this.deps.loginMethod,
+      )
+      // Ricontrollato DOPO l'await: nel frattempo la chiamata puo' essere finita
+      // per la via normale, e un saluto armato in ritardo verrebbe spedito da
+      // takeArmedHangup a chiamata gia' chiusa.
+      if (!this.ended) this.armedHangup = wrap
+    } catch {
+      // Nessun saluto pronto: si ricade sul comportamento precedente.
+    }
+  }
+
+  private clearHangupArming(): void {
+    if (this.armTimer) clearInterval(this.armTimer)
+    this.armTimer = null
+    // Anche il saluto pronto va buttato. Chiusa la chiamata per la via normale
+    // il peer e' gia' stato avvisato, e lasciarlo qui farebbe spedire un secondo
+    // 25053 al primo teardown — innocuo per l'altro, ma e' traffico che dice
+    // "questa chiamata e' finita" quando lo aveva gia' saputo.
+    this.armedHangup = null
+  }
+
+  /**
+   * Consegna il saluto pronto, una volta sola.
+   *
+   * Chi lo prende si impegna a spedirlo: azzerarlo qui evita che una seconda
+   * chiusura — teardown dopo pagehide, per esempio — lo rimandi.
+   */
+  takeArmedHangup(): Event | null {
+    const wrap = this.armedHangup
+    this.armedHangup = null
+    return wrap
+  }
+
   private clearDisconnectTimer(): void {
     if (this.disconnectTimer) clearTimeout(this.disconnectTimer)
     this.disconnectTimer = null
@@ -1270,6 +1347,7 @@ export class CallSession {
     this.clearDisconnectTimer()
     this.clearConnectTimeout()
     this.clearRelayWatch()
+    this.clearHangupArming()
 
     const answered = this.connectedAt > 0
     const durationSec = answered ? Math.max(0, Math.round((this.nowMs() - this.connectedAt) / 1000)) : 0

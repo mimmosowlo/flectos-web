@@ -98,6 +98,7 @@ const SELF_ALTA = 'f'.repeat(64)
 const CALL_ID = '550e8400-e29b-41d4-a716-446655440000'
 const ALTRO_CALL_ID = '660e8400-e29b-41d4-a716-446655440000'
 
+let pcs: FakePeerConnection[] = []
 let published: { wrap: FakeWrap & { __template?: EventTemplate }; to: string }[] = []
 let versoPropriDevice: (FakeWrap & { __template?: EventTemplate })[] = []
 
@@ -149,9 +150,15 @@ function stubLocalStorage(): void {
 
 beforeEach(() => {
   stubLocalStorage()
+  pcs = []
   vi.stubGlobal(
     'RTCPeerConnection',
-    class extends FakePeerConnection {} as unknown as typeof RTCPeerConnection,
+    class extends FakePeerConnection {
+      constructor(config: RTCConfiguration) {
+        super(config)
+        pcs.push(this)
+      }
+    } as unknown as typeof RTCPeerConnection,
   )
   vi.stubGlobal('navigator', { mediaDevices: { getUserMedia: async () => fakeStream(false) } })
   published = []
@@ -775,5 +782,57 @@ describe('segnali della chiamata in corso contro i filtri in ingresso', () => {
     await useCallStore.getState().handleWrap(offerFrom(SELF_BASSA, ALTRO_CALL_ID) as unknown as Event)
 
     expect(useCallStore.getState().session).toBe(sessione)
+  })
+})
+
+// F-46 — la scheda chiusa lasciava il peer a parlare da solo.
+//
+// `teardown()` gira al cleanup di ChatLayout e su `pagehide`. Chiamava solo
+// `end()`, che spegne le nostre tracce e chiude la PeerConnection senza dire
+// niente a nessuno: all'altro capo la chiamata restava viva fino allo scadere
+// del timeout ICE, col microfono aperto e nessun segno che fosse finita.
+describe('chiusura improvvisa (F-46)', () => {
+  async function chiamataConnessa() {
+    configure(SELF_BASSA)
+    await useCallStore.getState().handleWrap(offerFrom(SELF_BASSA) as unknown as Event)
+    await useCallStore.getState().accept()
+    pcs[0].setIceState('connected')
+    await vi.waitFor(() =>
+      expect(useCallStore.getState().session?.getState()).toBe('connected'),
+    )
+    // Il saluto si cifra in un microtask: si aspetta che sia pronto, altrimenti
+    // il test misurerebbe la corsa invece del comportamento.
+    await vi.waitFor(() => expect(useCallStore.getState().session).not.toBeNull())
+    await Promise.resolve()
+    await Promise.resolve()
+  }
+
+  it('teardown pubblica il 25053 invece di sparire in silenzio', async () => {
+    await chiamataConnessa()
+    published = []
+
+    useCallStore.getState().teardown()
+
+    const saluti = published.filter((p) => p.wrap.__template?.kind === KIND_CALL_HANGUP)
+    expect(saluti).toHaveLength(1)
+    expect(saluti[0].to).toBe(PEER)
+    expect(saluti[0].wrap.__template?.tags).toContainEqual(['call-id', CALL_ID])
+  })
+
+  it('dopo un hangup normale non ne manda un secondo', async () => {
+    await chiamataConnessa()
+    await useCallStore.getState().hangup()
+    published = []
+
+    // Il peer e' gia' stato avvisato: il teardown che segue non deve ripetersi.
+    useCallStore.getState().teardown()
+    expect(published).toHaveLength(0)
+  })
+
+  it('senza chiamata in corso non pubblica niente', async () => {
+    configure(SELF_BASSA)
+    published = []
+    useCallStore.getState().teardown()
+    expect(published).toHaveLength(0)
   })
 })
