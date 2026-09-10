@@ -36,6 +36,39 @@ export function PrivacyPage() {
         quindi i relay vedono solo dati cifrati e non il contenuto. Ogni relay ha una
         propria politica di conservazione, sulla quale Flectos non ha controllo.
       </p>
+      {/* I relay non vedono il CONTENUTO, ma vedono il resto — e il resto, per
+          una app di messaggistica, e' quasi tutto. Dirlo per esteso e' l'unico
+          modo di non far credere che "cifrato" voglia dire "invisibile". */}
+      <p>
+        I relay non possono leggere i tuoi messaggi, ma vedono <strong>a chi</strong>{' '}
+        sono indirizzati e <strong>quando</strong>: l'indirizzamento non e' cifrabile,
+        perche' serve al relay per consegnare. Su un relay a cui il tuo client si
+        autentica — cosa che accade quando il relay lo richiede — quell'informazione
+        e' collegabile alla tua identita'.
+      </p>
+
+      <h2>Chiamate</h2>
+      <p>
+        Audio e video di una chiamata viaggiano <strong>direttamente fra i due
+        dispositivi</strong>, cifrati, e non passano da noi. Quando una connessione
+        diretta non e' possibile — succede spesso dietro certe reti — passano da un
+        server TURN, che inoltra pacchetti cifrati senza poterli leggere ma vede gli
+        indirizzi IP dei due capi.
+      </p>
+      <p>
+        La parte da conoscere e' un'altra: per far squillare il telefono dell'altra
+        persona, il tuo client pubblica sui relay una <strong>raffica di eventi</strong>{' '}
+        cifrati. Il contenuto resta illeggibile, ma la forma no — un relay riconosce
+        che e' una chiamata, verso chi, a che ora e per quanto e' durata. Con i
+        messaggi succede in misura minore, perche' sono radi; una chiamata lascia una
+        firma temporale inconfondibile.
+      </p>
+      <p>
+        Se questo ti riguarda, puoi ridurre il numero di osservatori togliendo dalle
+        impostazioni i relay che non ti servono: la chiamata verra' pubblicata su
+        meno server. Il costo e' che qualche chiamata potrebbe non agganciarsi al
+        primo tentativo.
+      </p>
 
       <h2>Chiave privata</h2>
       <p>
