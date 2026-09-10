@@ -60,15 +60,52 @@ const STORAGE_KEY = 'flectos-nip46'
 // Relay di default per il flusso nostrconnect:// — il signer vi si collega
 // leggendo l'URI generato da noi.
 const NOSTRCONNECT_RELAYS = ['wss://relay.nsec.app']
-// Permessi richiesti al signer: NIP-44 + firma dei kind usati da flectos
-// (1059 gift wrap, 13 seal, 1060 gruppo Tipo B, 10050 relay list, 27235 HTTP
-// auth NIP-96, 22242 AUTH relay NIP-42, 24242 auth upload Blossom media E2EE).
-const PERMS = [
-  'nip44_encrypt', 'nip44_decrypt',
-  'sign_event:1059', 'sign_event:13', 'sign_event:1060',
-  'sign_event:10050', 'sign_event:27235', 'sign_event:22242',
-  'sign_event:24242',
+// Permessi richiesti al signer remoto.
+//
+// Vale per ogni kind che Flectos firma CON LA CHIAVE DELL'UTENTE. Non ci vanno
+// il gift wrap (1059) ne' l'involucro delle chiamate (21059): quelli sono
+// firmati con una chiave effimera monouso generata al momento, e chiedere il
+// permesso per loro sarebbe chiedere piu' del necessario. Non ci vanno nemmeno
+// i rumor (14, 15, 7, 5): non sono firmati affatto, e' il seal a esserlo.
+//
+// Perche' l'elenco conta: i permessi si dichiarano UNA volta sola, al connect.
+// Un kind che manca non produce un errore di permesso comprensibile — produce
+// una firma rifiutata a meta' di un'operazione, e per l'utente e' "una funzione
+// che non va", senza indizi. Mancavano dodici kind su diciotto.
+//
+// Niente `sign_event` in bianco, di proposito: un signer che approva tutto una
+// volta sola non e' piu' un signer. La granularita' e' il motivo per cui questo
+// elenco esiste, ed e' anche il motivo per cui va tenuto aggiornato a mano.
+const KIND_FIRMATI: ReadonlyArray<readonly [number, string]> = [
+  [0, 'profilo (kind:0)'],
+  [13, 'seal NIP-59'],
+  [1060, 'messaggio di gruppo Tipo B'],
+  [10000, 'mute list NIP-51 — sincronizzazione dei blocchi'],
+  [10050, 'relay list per i DM NIP-17'],
+  [22242, 'AUTH relay NIP-42'],
+  [24242, 'auth upload Blossom — media E2EE, Drive, backup'],
+  [25050, 'chiamata: offer'],
+  [25051, 'chiamata: answer'],
+  [25052, 'chiamata: ICE candidate'],
+  [25053, 'chiamata: hangup'],
+  [25054, 'chiamata: reject'],
+  [25055, 'chiamata: rinegoziazione'],
+  [27235, 'HTTP auth NIP-98'],
+  [30000, 'rubrica NIP-51'],
+  [30078, 'NIP-78: puntatori Drive e backup, soprannomi, escrow DB-key'],
+  [39100, 'metadati di gruppo'],
+  [39101, 'elenco membri di gruppo'],
 ]
+
+const PERMS = [
+  'nip44_encrypt',
+  'nip44_decrypt',
+  ...KIND_FIRMATI.map(([k]) => `sign_event:${k}`),
+]
+
+/** Esportati per il test che tiene l'elenco agganciato a cio' che si firma. */
+export const NIP46_PERMS = PERMS
+export const NIP46_KIND_FIRMATI = KIND_FIRMATI
 
 let activeBunker: BunkerSigner | null = null
 
