@@ -20,13 +20,22 @@ interface Props {
   onOpenNip05?: () => void
 }
 
-// npub PUBBLICO dell'account di servizio Flectos (mittente dei reminder di
-// scadenza). Solo questo account vede l'ingresso all'audit dei reminder inviati.
-// TENERE IN SYNC con SERVICE_NPUB in components/nip05/Nip05Page.tsx.
-const SERVICE_NPUB = 'npub192jvran3a7vvsvmzlschugz75hrnup6hhxg503llwaathnaw3w4qrmz4st'
-const SERVICE_PUBKEY_HEX: string = (() => {
+// npub PUBBLICO della chiave AMMINISTRATIVA. Solo questa vede l'ingresso
+// all'audit dei reminder inviati.
+//
+// NON è più lo stesso account che manda i promemoria, e NON va rimessa in sync
+// con SERVICE_NPUB di components/nip05/Nip05Page.tsx: erano la stessa chiave, e
+// il commento qui diceva di tenerle allineate. Sono due poteri diversi —
+// «revoca il nome di chiunque» e «firma i DM del servizio» — e fino al
+// 2026-09-11 stavano su una chiave sola, che era anche l'identità del dominio e
+// viveva come secret su Cloudflare. Un solo secret compromesso valeva tutti e
+// tre. Riallinearle rimetterebbe insieme ciò che è stato separato apposta.
+//
+// Vedi RUNBOOK-compromissione-chiavi.md fuori dal repo.
+const ADMIN_NPUB = 'npub17zgwa7xn204g5jsrtvd2fu9avw0ytslj9ef6w65ymk47j7kxn42qk4k8xd'
+const ADMIN_PUBKEY_HEX: string = (() => {
   try {
-    const d = nip19.decode(SERVICE_NPUB)
+    const d = nip19.decode(ADMIN_NPUB)
     return d.type === 'npub' ? d.data : ''
   } catch {
     return ''
@@ -83,10 +92,10 @@ export function IdentityPanel({ onClose, onOpenNip05 }: Props) {
 
   const npub = publicKey ? nip19.npubEncode(publicKey) : ''
 
-  // Solo l'account di servizio vede l'ingresso all'audit dei reminder. È solo
+  // Solo la chiave amministrativa vede l'ingresso all'audit dei reminder. È solo
   // un gate di VISIBILITÀ (comodità): l'autorizzazione vera è lato server, che
   // richiede la pubkey in ADMIN_PUBKEYS (403 altrimenti).
-  const isServiceAccount = !!publicKey && !!SERVICE_PUBKEY_HEX && publicKey === SERVICE_PUBKEY_HEX
+  const isAdminAccount = !!publicKey && !!ADMIN_PUBKEY_HEX && publicKey === ADMIN_PUBKEY_HEX
 
   // Nome NIP-05 @flectos.com già registrato: lo mostriamo se presente nel
   // profilo e verificato. _@flectos.com (root) non è un nome scegliibile.
@@ -344,7 +353,7 @@ export function IdentityPanel({ onClose, onOpenNip05 }: Props) {
         )}
 
         {/* Audit reminder NIP-05 — solo per l'account di servizio */}
-        {isServiceAccount && (
+        {isAdminAccount && (
           <button
             onClick={() => { onClose(); navigate('/admin/reminders') }}
             className="w-full inline-flex items-center justify-center gap-1.5 py-2.5 border border-purple-200 dark:border-purple-800 rounded-xl text-sm text-purple-600 dark:text-purple-400 hover:bg-purple-50 dark:hover:bg-purple-950/30 transition-colors"
