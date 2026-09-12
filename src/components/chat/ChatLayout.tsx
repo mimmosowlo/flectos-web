@@ -301,9 +301,13 @@ export function ChatLayout() {
   // ma `dmRelayExtras` è locale. Su un nuovo dispositivo va popolato qui, altrimenti
   // l'inbox non compare nella lista relay e il reader non parte finché non si aprono
   // le Impostazioni. Aggiunge/toglie l'inbox dai dmRelayExtras secondo l'entitlement.
+  // `needsPrivateKey` fra le dipendenze: dopo un reload la pagina si riapre con
+  // la pubkey ma senza chiave, e la verifica dell'entitlement e' firmata
+  // (NIP-98) — partire subito significa fallire e non ritentare mai piu'.
   useEffect(() => {
+    if (needsPrivateKey) return
     if (publicKey && loginMethod) void reconcileInboxMembership(publicKey, loginMethod)
-  }, [publicKey, loginMethod])
+  }, [publicKey, loginMethod, needsPrivateKey])
 
   // Se l'inbox è tra i dmRelayExtras (⟺ attivo, popolato dal reconcile), leggi i gift
   // wrap conservati facendo NIP-42 AUTH e passali alla stessa pipeline (onEventStable).
@@ -312,12 +316,19 @@ export function ChatLayout() {
   const dmExtrasKey = useSettingsStore((s) => s.dmRelayExtras.join('|'))
   useEffect(() => {
     if (!publicKey || !loginMethod) return
+    // Non connettersi prima di avere la chiave: l'inbox richiede AUTH NIP-42, e
+    // la sfida arriva UNA volta sola all'apertura della WebSocket. Partendo
+    // pre-sblocco la firma falliva, la connessione restava aperta e muta, e
+    // `needsPrivateKey` non era fra le dipendenze — quindi lo sblocco non la
+    // faceva ripartire. Risultato: dopo ogni reload l'inbox restava gialla e
+    // i gift wrap conservati non venivano mai richiesti.
+    if (needsPrivateKey) return
     if (!useSettingsStore.getState().dmRelayExtras.includes(inboxRelayUrl(publicKey))) return
     const stop = subscribeInbox(publicKey, loginMethod, onEventStable, (event) => {
       void useCallStore.getState().handleWrap(event)
     })
     return () => stop()
-  }, [publicKey, loginMethod, onEventStable, dmExtrasKey])
+  }, [publicKey, loginMethod, onEventStable, dmExtrasKey, needsPrivateKey])
 
   // #7: quando gli avatar esterni passano a ON (o all'avvio se già ON), verifica
   // i NIP-05 dei profili in cache non ancora tentati (il gate in doFetch copre

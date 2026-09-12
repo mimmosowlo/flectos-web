@@ -266,7 +266,20 @@ export function subscribeInbox(
           )
           ws?.send(JSON.stringify(['AUTH', auth]))
         } catch (e) {
-          console.warn('[inbox] AUTH non firmabile', e)
+          // Senza AUTH questa connessione e' inutile: il relay non manda nulla
+          // e noi non possiamo chiedere niente. Lasciarla APERTA era il guasto:
+          // niente `onclose`, quindi nessuna riconnessione e nessun rosso —
+          // lo stato restava `connecting` per sempre. E la sfida NIP-42 arriva
+          // una volta sola, all'apertura, quindi nemmeno sbloccando piu' tardi
+          // succedeva niente: il lettore dell'inbox restava zitto fino al
+          // reload successivo.
+          //
+          // Caso concreto (2026-09-12): dopo un reload la pagina si riapre con
+          // la pubkey ma SENZA chiave, `subscribeInbox` parte subito e la firma
+          // fallisce. Chiudendo, `onclose` programma il riaggancio fra 5s, e
+          // appena la chiave c'e' l'AUTH riesce.
+          console.warn('[inbox] AUTH non firmabile, richiudo per riprovare', e)
+          try { ws?.close() } catch { /* gia' chiusa */ }
         }
       } else if (msg[0] === 'OK' && msg[2] === true && !authed) {
         authed = true // auth riuscita → apri la richiesta dei propri gift wrap
