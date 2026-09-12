@@ -5,7 +5,7 @@
 // completo — AUTH NIP-42, REQ, EVENT, live broadcast — e verifica che ogni pezzo
 // che PRIMA viveva in `this.conns` funzioni ancora.
 import { getPublicKey, finalizeEvent } from 'nostr-tools'
-import { hexToBytes } from '@noble/hashes/utils'
+import { hexToBytes } from '@noble/hashes/utils.js'
 
 const PORTA = process.argv[2] || '8787'
 // Chiave FISSA: il gate dell'entitlement legge il D1, che va popolato prima

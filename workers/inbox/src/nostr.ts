@@ -1,9 +1,19 @@
 // Helper Nostr PURI per il relay inbox (NIP-01): id/verifica evento e matching
 // dei filtri. Nessuna dipendenza da WebSocket/DO → testabili in isolamento.
 
-import { schnorr } from '@noble/curves/secp256k1'
-import { sha256 } from '@noble/hashes/sha256'
-import { bytesToHex } from '@noble/hashes/utils'
+// Specifier con estensione e @noble 2.x, come il resto del progetto: questo
+// Worker vive dentro il repo del sito (bundla anche functions/lib/pay/services)
+// e Cloudflare Workers Builds installa le dipendenze SOLO alla radice, quindi
+// esbuild risolve @noble dal node_modules del progetto padre e non da quello
+// del Worker. Restando sulla 1.x con i vecchi specifier senza estensione il
+// bundle non si costruiva affatto:
+//   ✘ [ERROR] Could not resolve "@noble/curves/secp256k1"
+//   The path "./secp256k1" is not exported by package "@noble/curves"
+// F-23 voleva una sola implementazione di secp256k1 e SHA-256 in tutto il
+// progetto: il Worker era l'ultimo pezzo rimasto indietro.
+import { schnorr } from '@noble/curves/secp256k1.js'
+import { sha256 } from '@noble/hashes/sha2.js'
+import { bytesToHex, hexToBytes } from '@noble/hashes/utils.js'
 
 export interface NostrEvent {
   id: string
@@ -42,7 +52,10 @@ export function verifyEvent(e: unknown): e is NostrEvent {
   if (!Array.isArray(ev.tags) || !ev.tags.every((t) => Array.isArray(t) && t.every((x) => typeof x === 'string'))) return false
   if (ev.id !== getEventId(ev)) return false
   try {
-    return schnorr.verify(ev.sig, ev.id, ev.pubkey)
+    // @noble/curves 2.x vuole byte, non hex: la 1.x accettava le stringhe e le
+    // convertiva da sé. Le tre stringhe sono già validate come hex dai test di
+    // forma qui sopra, quindi hexToBytes non può fallire su input accettati.
+    return schnorr.verify(hexToBytes(ev.sig), hexToBytes(ev.id), hexToBytes(ev.pubkey))
   } catch {
     return false
   }

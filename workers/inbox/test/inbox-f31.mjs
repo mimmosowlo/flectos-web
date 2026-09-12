@@ -9,7 +9,7 @@
 // Se il tetto per-inbox non ci fosse, passerebbero tutti e 160: e' esattamente
 // la moltiplicazione per K che l'audit descrive.
 import { generateSecretKey, getPublicKey, finalizeEvent } from 'nostr-tools'
-import { hexToBytes } from '@noble/hashes/utils'
+import { hexToBytes } from '@noble/hashes/utils.js'
 
 const PORTA = process.argv[2] || '8787'
 const titolare = getPublicKey(hexToBytes('1'.repeat(64)))

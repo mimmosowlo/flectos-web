@@ -12,8 +12,8 @@
     "test:f31": "node test/inbox-f31.mjs"
   },
   "dependencies": {
-    "@noble/curves": "1.9.7",
-    "@noble/hashes": "1.8.0",
+    "@noble/curves": "2.0.1",
+    "@noble/hashes": "2.0.1",
     "nostr-tools": "2.23.5"
   },
   "devDependencies": {
