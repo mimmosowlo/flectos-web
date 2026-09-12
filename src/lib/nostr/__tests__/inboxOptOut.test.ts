@@ -38,8 +38,9 @@ describe('reconcileInboxMembership rispetta lo spegnimento', () => {
     const { useSettingsStore } = await import('../../../store/settingsStore')
     const { reconcileInboxMembership, inboxRelayUrl } = await import('../inbox')
 
-    await reconcileInboxMembership(PUBKEY, 'nsec')
+    const esito = await reconcileInboxMembership(PUBKEY, 'nsec')
 
+    expect(esito.stato?.active).toBe(true)
     expect(useSettingsStore.getState().dmRelayExtras).toContain(inboxRelayUrl(PUBKEY))
   })
 
@@ -79,5 +80,18 @@ describe('reconcileInboxMembership rispetta lo spegnimento', () => {
     await reconcileInboxMembership(PUBKEY, 'nsec')
 
     expect(useSettingsStore.getState().dmRelayExtras).toContain(inboxRelayUrl(PUBKEY))
+  })
+
+  it('senza inboxHost dice che è una configurazione locale, non un guasto di rete', async () => {
+    // Le due cause del giallo sono opposte: qui riprovare non aiuta MAI, e la
+    // UI deve poterlo dire invece di mostrare lo stesso messaggio del caso rete.
+    const { useSettingsStore } = await import('../../../store/settingsStore')
+    const { reconcileInboxMembership } = await import('../inbox')
+
+    useSettingsStore.setState({ inboxHost: '' })
+    const esito = await reconcileInboxMembership(PUBKEY, 'nsec')
+
+    expect(esito.stato).toBeNull()
+    expect(esito.motivo).toBe('host-mancante')
   })
 })

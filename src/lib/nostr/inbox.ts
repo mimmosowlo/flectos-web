@@ -139,7 +139,22 @@ async function hydrateInboxFromOwnDmRelayList(pubkey: string): Promise<boolean> 
  * se non recuperabile → in quel caso NON tocca dmRelayExtras, per non rimuovere
  * l'inbox per un errore di rete transitorio).
  */
-export async function reconcileInboxMembership(pubkey: string, loginMethod: LoginMethod): Promise<EntitlementStatus | null> {
+export interface EsitoRiconciliazione {
+  stato: EntitlementStatus | null
+  /**
+   * Perché non abbiamo lo stato. Esiste perché "non verificabile" copriva due
+   * cause opposte che la UI mostrava identiche, e che richiedono azioni
+   * diverse: `host-mancante` è una configurazione locale rotta e riprovare non
+   * servirà MAI; `verifica-fallita` è la rete o il signer, e riprovare può
+   * bastare. Senza questa distinzione un utente bloccato sul giallo non ha modo
+   * di sapere quale dei due gli sia capitato — e nemmeno noi.
+   */
+  motivo?: 'host-mancante' | 'verifica-fallita'
+  /** Messaggio dell'errore sottostante (status HTTP o eccezione del signer). */
+  dettaglio?: string
+}
+
+export async function reconcileInboxMembership(pubkey: string, loginMethod: LoginMethod): Promise<EsitoRiconciliazione> {
   const store = useSettingsStore.getState()
   const url = inboxRelayUrl(pubkey)
   // FIX correlazione identità: `dmRelayExtras` è nel settingsStore GLOBALE (non
@@ -156,17 +171,25 @@ export async function reconcileInboxMembership(pubkey: string, loginMethod: Logi
       }
     }
   }
-  if (!url) return null
+  if (!url) return { stato: null, motivo: 'host-mancante' }
   let s: EntitlementStatus
   try {
     s = await getEntitlementStatus({ service: 'inbox', loginMethod })
-  } catch {
+  } catch (e) {
     // L'entitlement è la fonte autorevole — sa anche degli abbonamenti scaduti,
     // cosa che il 10050 non può sapere — ma quando non risponde restavamo senza
     // inbox su un dispositivo nuovo, perché `dmRelayExtras` è locale e vuoto.
     // Caso concreto: login NIP-46 con il bunker irraggiungibile all'avvio.
-    await hydrateInboxFromOwnDmRelayList(pubkey).catch(() => false)
-    return null
+    const riserva = await hydrateInboxFromOwnDmRelayList(pubkey).catch(() => false)
+    const st = (e as { status?: number } | null)?.status
+    return {
+      stato: null,
+      motivo: 'verifica-fallita',
+      dettaglio: [
+        st ? `HTTP ${st}` : (e instanceof Error ? e.message : 'errore sconosciuto'),
+        riserva ? 'inbox ripresa dalla tua lista relay pubblicata' : null,
+      ].filter(Boolean).join(' · '),
+    }
   }
   const had = useSettingsStore.getState().dmRelayExtras.includes(url)
   if (s.active) {
@@ -178,7 +201,7 @@ export async function reconcileInboxMembership(pubkey: string, loginMethod: Logi
     // VUOLE: la volontà sta solo in inboxOptOut.
     if (useSettingsStore.getState().inboxOptOut[pubkey]) {
       if (had) store.removeDmRelayExtra(url)
-      return s
+      return { stato: s }
     }
     if (!had) {
       store.addDmRelayExtra(url)
@@ -187,7 +210,7 @@ export async function reconcileInboxMembership(pubkey: string, loginMethod: Logi
   } else if (had) {
     store.removeDmRelayExtra(url)
   }
-  return s
+  return { stato: s }
 }
 
 /**

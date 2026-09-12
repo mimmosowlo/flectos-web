@@ -21,6 +21,10 @@ export function InboxSection() {
   const { loginMethod, publicKey } = useAuthStore()
   const [status, setStatus] = useState<EntitlementStatus | null>(null)
   const [err, setErr] = useState(false)
+  // Perché la verifica non è riuscita, mostrato all'utente. Senza, "non
+  // verificabile" è un vicolo cieco: non si sa se riprovare abbia senso, né
+  // cosa riferire a chi può aiutare.
+  const [perche, setPerche] = useState<string | null>(null)
   const [modal, setModal] = useState(false)
   const [copied, setCopied] = useState(false)
   const optOut = useSettingsStore((st) => (publicKey ? st.inboxOptOut[publicKey] === true : false))
@@ -30,8 +34,19 @@ export function InboxSection() {
     if (!publicKey) return
     // Stessa riconciliazione dell'avvio (dmRelayExtras ⟵ entitlement) + status per la UI.
     reconcileInboxMembership(publicKey, loginMethod)
-      .then((s) => { if (s) setStatus(s); else setErr(true) })
-      .catch(() => setErr(true))
+      .then((esito) => {
+        if (esito.stato) { setStatus(esito.stato); setPerche(null); return }
+        setErr(true)
+        setPerche(
+          esito.motivo === 'host-mancante'
+            ? "L'indirizzo del relay inbox non è configurato su questo dispositivo: riprovare non aiuta, va reimpostato in Rete → Inbox."
+            : `Verifica non riuscita${esito.dettaglio ? ` (${esito.dettaglio})` : ''}. Il piano nel nostro database non è toccato: è la verifica a non essere arrivata.`,
+        )
+      })
+      .catch((e) => {
+        setErr(true)
+        setPerche(e instanceof Error ? e.message : 'errore sconosciuto')
+      })
   }
   useEffect(() => {
     if (publicKey) load()
@@ -75,6 +90,10 @@ export function InboxSection() {
             {unknown ? 'Non verificabile' : active ? 'Attiva' : 'Non attiva'}
           </span>
         </div>
+
+        {unknown && perche && (
+          <p className="text-[11px] text-amber-600 dark:text-amber-400 leading-relaxed">{perche}</p>
+        )}
 
         {err && status !== null && (
           <p className="text-[11px] text-amber-600 dark:text-amber-400">
