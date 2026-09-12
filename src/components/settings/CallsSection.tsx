@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useAuthStore } from '../../store/authStore'
 import { useSettingsStore } from '../../store/settingsStore'
+import { useTurnOverrideStore } from '../../store/turnOverrideStore'
 import { resolveIceServers, clearIceCache, type IceReason } from '../../lib/calls/iceServers'
 import { CallsUpgradeModal } from '../calls/CallsUpgradeModal'
 import { SettingRow, SettingSwitch, SettingGroup } from './SettingControls'
@@ -18,16 +19,12 @@ export function CallsSection() {
     callsAllowFrom,
     callsRelayStrangers,
     callsForceRelay,
-    turnUrl,
-    turnUsername,
-    turnCredential,
+
     setCallsEnabled,
     setVideoCallsEnabled,
     setCallsAllowFrom,
     setCallsRelayStrangers,
     setCallsForceRelay,
-    setTurnOverride,
-    clearTurnOverride,
   } = useSettingsStore()
 
   const [hasRelay, setHasRelay] = useState<boolean | null>(null)
@@ -36,6 +33,8 @@ export function CallsSection() {
   const [upgrade, setUpgrade] = useState(false)
   const [ricarica, setRicarica] = useState(0)
   const [apriTurn, setApriTurn] = useState(false)
+  const { url: turnUrl, username: turnUsername, credential: turnCredential, setOverride, clear } =
+    useTurnOverrideStore()
   const [form, setForm] = useState({ url: turnUrl, user: turnUsername, cred: turnCredential })
   const [salvato, setSalvato] = useState(false)
 
@@ -56,8 +55,8 @@ export function CallsSection() {
   }, [loginMethod, turnUrl, ricarica])
 
   function salvaTurn() {
-    if (form.url.trim()) setTurnOverride(form.url, form.user, form.cred)
-    else clearTurnOverride()
+    if (form.url.trim()) setOverride(form.url, form.user, form.cred)
+    else clear()
     clearIceCache()
     setRicarica((n) => n + 1)
     setSalvato(true)

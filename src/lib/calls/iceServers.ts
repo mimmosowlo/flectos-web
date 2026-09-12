@@ -19,7 +19,7 @@ import { bytesToHex } from '@noble/hashes/utils.js'
 import { sha256 } from '@noble/hashes/sha2.js'
 import { createNip98AuthEvent, createNip98AuthEventNip07 } from '../nostr/nip96'
 import { getSigner, getFreshNip46Signer } from '../nostr/remoteSigner'
-import { useSettingsStore } from '../../store/settingsStore'
+import { useTurnOverrideStore } from '../../store/turnOverrideStore'
 import type { LoginMethod } from '../../store/authStore'
 
 export const TURN_CREDENTIALS_PATH = '/api/turn/credentials'
@@ -208,11 +208,11 @@ async function fetchFlectosTurn(loginMethod: LoginMethod): Promise<IceConfig | n
 }
 
 function overrideConfig(): IceConfig | null {
-  const { turnUrl, turnUsername, turnCredential } = useSettingsStore.getState()
-  if (!turnUrl) return null
-  const server: RTCIceServer = { urls: [turnUrl] }
-  if (turnUsername) server.username = turnUsername
-  if (turnCredential) server.credential = turnCredential
+  const { url, username, credential } = useTurnOverrideStore.getState()
+  if (!url) return null
+  const server: RTCIceServer = { urls: [url] }
+  if (username) server.username = username
+  if (credential) server.credential = credential
   const iceServers = [...DEFAULT_STUN, server]
   return {
     iceServers,

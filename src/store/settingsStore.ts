@@ -95,16 +95,9 @@ interface SettingsState {
   // Costo: latenza più alta e tutto il traffico passa dal TURN. Richiede un TURN
   // disponibile — senza, il toggle non ha effetto e la UI lo mostra disabilitato.
   callsForceRelay: boolean
-  // TURN dell'utente (self-host o servizio terzo), che ha la precedenza su quello
-  // di default. Vuoto = si usa il TURN di Flectos via /api/turn/credentials.
-  // NOTA: queste credenziali stanno in localStorage come il resto dello store, in
-  // chiaro. È lo stesso livello di protezione degli altri endpoint configurabili
-  // (upload/blossom/inbox) e non dà accesso a dati dell'utente — solo a banda TURN.
-  // Chi ha un requisito più stretto usi credenziali a scadenza breve sul proprio
-  // coturn (`use-auth-secret`).
-  turnUrl: string
-  turnUsername: string
-  turnCredential: string
+  // Il TURN dell'utente (url/username/credential) NON sta più qui: è una
+  // credenziale, e questo store persiste in chiaro. Vive in turnOverrideStore,
+  // cifrato at-rest (F-51). Qui restano solo le impostazioni non-segrete.
   setShowExternalAvatars: (v: boolean) => void
   setShowConversationPreview: (v: boolean) => void
   setPushAllAccounts: (v: boolean) => void
@@ -126,8 +119,6 @@ interface SettingsState {
   setCallsAllowFrom: (v: 'contacts' | 'everyone') => void
   setCallsRelayStrangers: (v: boolean) => void
   setCallsForceRelay: (v: boolean) => void
-  setTurnOverride: (url: string, username: string, credential: string) => void
-  clearTurnOverride: () => void
 }
 
 export const useSettingsStore = create<SettingsState>()(
@@ -151,9 +142,6 @@ export const useSettingsStore = create<SettingsState>()(
       callsAllowFrom: 'contacts',
       callsRelayStrangers: true,
       callsForceRelay: false,
-      turnUrl: '',
-      turnUsername: '',
-      turnCredential: '',
       setShowExternalAvatars: (showExternalAvatars) => set({ showExternalAvatars }),
       setShowConversationPreview: (showConversationPreview) => set({ showConversationPreview }),
       setPushAllAccounts: (pushAllAccounts) => set({ pushAllAccounts }),
@@ -187,13 +175,6 @@ export const useSettingsStore = create<SettingsState>()(
       // cose diverse. Spegnendolo, la scelta sugli sconosciuti resta com'era.
       setCallsForceRelay: (callsForceRelay) =>
         set(callsForceRelay ? { callsForceRelay, callsRelayStrangers: true } : { callsForceRelay }),
-      // Stessa difesa degli altri endpoint configurabili: accetta solo lo scheme
-      // atteso. Un `turn:` scritto male (o un http://) sarebbe comunque ignorato
-      // dal browser, ma qui lo si scarta prima, così l'utente vede che il valore
-      // non è stato preso invece di scoprirlo a chiamata fallita.
-      setTurnOverride: (url, username, credential) =>
-        set(/^turns?:/i.test(url.trim()) ? { turnUrl: url.trim(), turnUsername: username, turnCredential: credential } : {}),
-      clearTurnOverride: () => set({ turnUrl: '', turnUsername: '', turnCredential: '' }),
     }),
     { name: 'nostr-settings' }
   )
