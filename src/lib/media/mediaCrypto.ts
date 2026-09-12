@@ -50,6 +50,11 @@ export async function encryptFileForUpload(file: File): Promise<EncryptedUpload>
   const key = await crypto.subtle.importKey('raw', keyBytes, 'AES-GCM', false, ['encrypt'])
   const plain = await file.arrayBuffer()
   const ciphertext = await crypto.subtle.encrypt({ name: 'AES-GCM', iv: nonce }, key, plain)
+  // F-67 (gemello web): l'hex per il meta si estrae PRIMA di azzerare — e si
+  // azzera DOPO l'encrypt, perché l'implementazione di WebCrypto non garantisce
+  // che importKey copi l'array subito (su Node lo tiene vivo fino all'uso).
+  const keyHex = bytesToHex(keyBytes)
+  keyBytes.fill(0)
 
   // Nome/tipo neutri: il nome file originale è un metadato che non deve
   // raggiungere il server di upload.
@@ -60,7 +65,7 @@ export async function encryptFileForUpload(file: File): Promise<EncryptedUpload>
     meta: {
       fileType: file.type || 'application/octet-stream',
       encryptionAlgorithm: 'aes-gcm',
-      decryptionKey: bytesToHex(keyBytes),
+      decryptionKey: keyHex,
       decryptionNonce: bytesToHex(nonce),
       hash: await sha256Hex(ciphertext),
       size: file.size || undefined,
@@ -166,12 +171,15 @@ export async function decryptMediaToBlob(
     }
   }
 
-  const key = await crypto.subtle.importKey('raw', new Uint8Array(hexToBytes(keyHex)), 'AES-GCM', false, ['decrypt'])
+  const keyBytes = new Uint8Array(hexToBytes(keyHex))
+  const key = await crypto.subtle.importKey('raw', keyBytes, 'AES-GCM', false, ['decrypt'])
   const plain = await crypto.subtle.decrypt(
     { name: 'AES-GCM', iv: new Uint8Array(hexToBytes(nonceHex)) },
     key,
     ciphertext
   )
+  // F-67 (gemello web): dopo il decrypt, per lo stesso motivo dell'encrypt.
+  keyBytes.fill(0)
   let safeType = safeBlobMime(mimeType)
   if (safeType.startsWith('image/') && startsAsMarkup(new Uint8Array(plain))) safeType = OCTET
   return new Blob([plain], { type: safeType })
