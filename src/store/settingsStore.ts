@@ -34,6 +34,18 @@ interface SettingsState {
   // ai relay principali. Ci mettiamo l'inbox relay quando è attivo, così i publish
   // standard del 10050 non lo "clobberano". Persistito.
   dmRelayExtras: string[]
+  // L'utente ha spento l'inbox DI PROPOSITO, per pubkey.
+  //
+  // Separato da `dmRelayExtras` perché risponde a un'altra domanda: quello dice
+  // dov'è l'inbox adesso, questo dice che l'utente non la vuole. Senza la
+  // distinzione, spegnerla non serviva a niente — `reconcileInboxMembership`
+  // la rimetteva dentro a ogni avvio vedendo l'entitlement attivo. Un
+  // entitlement attivo dice che l'utente PUÒ usare l'inbox, non che la VUOLE.
+  //
+  // Per pubkey e NON globale: `dmRelayExtras` è globale, e lo era per sbaglio
+  // — ci restavano gli inbox di altre identità, che finivano nel kind:10050
+  // collegandole fra loro (vedi il commento in inbox.ts). Qui non si ripete.
+  inboxOptOut: Record<string, boolean>
   // Sync cross-device della block list via NIP-51 kind:10000 cifrato (opt-in,
   // default OFF): con postura privacy stretta, molti utenti non vogliono nemmeno
   // una lista cifrata dei bloccati sui relay. Vedi lib/nostr/nip51Mute.
@@ -108,6 +120,9 @@ interface SettingsState {
   setInboxHost: (url: string) => void
   addDmRelayExtra: (url: string) => void
   removeDmRelayExtra: (url: string) => void
+  // Da chiamare SOLO da un'azione esplicita dell'utente: mai dalle
+  // riconciliazioni automatiche, che è il motivo per cui questo campo esiste.
+  setInboxOptOut: (pubkey: string, optOut: boolean) => void
   setSyncBlocks: (v: boolean) => void
   setSyncContacts: (v: boolean) => void
   setSyncNicknames: (v: boolean) => void
@@ -131,6 +146,7 @@ export const useSettingsStore = create<SettingsState>()(
       blossomServer: DEFAULT_BLOSSOM_SERVER,
       inboxHost: DEFAULT_INBOX_HOST,
       dmRelayExtras: [],
+      inboxOptOut: {},
       syncBlocks: false,
       syncContacts: false,
       syncNicknames: false,
@@ -155,6 +171,8 @@ export const useSettingsStore = create<SettingsState>()(
       setInboxHost: (inboxHost) => set(/^wss:\/\//i.test(inboxHost) ? { inboxHost } : {}),
       addDmRelayExtra: (url) => set((s) => ({ dmRelayExtras: [...new Set([...s.dmRelayExtras, url])] })),
       removeDmRelayExtra: (url) => set((s) => ({ dmRelayExtras: s.dmRelayExtras.filter((u) => u !== url) })),
+      setInboxOptOut: (pubkey, optOut) =>
+        set((s) => ({ inboxOptOut: { ...s.inboxOptOut, [pubkey]: optOut } })),
       setSyncBlocks: (syncBlocks) => set({ syncBlocks }),
       setSyncContacts: (syncContacts) => set({ syncContacts }),
       setSyncNicknames: (syncNicknames) => set({ syncNicknames }),

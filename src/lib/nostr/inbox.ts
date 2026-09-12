@@ -29,7 +29,11 @@ export function inboxRelayUrl(pubkey: string, host?: string): string {
  * Pubblica la lista DM-relay NIP-17 (kind:10050) includendo il proprio inbox relay,
  * così i mittenti recapitano i gift wrap lì. Best-effort.
  */
-export async function publishInboxDmRelay(pubkey: string, loginMethod: LoginMethod): Promise<void> {
+export async function publishInboxDmRelay(
+  pubkey: string,
+  loginMethod: LoginMethod,
+  includeInbox = true,
+): Promise<void> {
   const relays = useRelayStore.getState().relays
   const inbox = inboxRelayUrl(pubkey)
   if (!inbox || relays.length === 0) return
@@ -40,13 +44,22 @@ export async function publishInboxDmRelay(pubkey: string, loginMethod: LoginMeth
   // senza alcun errore visibile. Senza questa fusione anche sul web, i due client
   // si rimpallerebbero la dichiarazione a ogni pubblicazione.
   const existing = await fetchOwnDmRelayList(pubkey).catch(() => null)
-  const declared = (existing?.tags ?? [])
+  let declared = (existing?.tags ?? [])
     .filter((t) => t[0] === 'relay' && typeof t[1] === 'string' && t[1].startsWith('wss://'))
     .map((t) => t[1])
+  if (!includeInbox) {
+    // Spegnimento: l'inbox va tolta ANCHE da ciò che era già dichiarato.
+    // Senza questa riga la fusione la rimetterebbe dentro leggendola dal
+    // proprio 10050 precedente, e la pubblicazione "senza inbox" ne
+    // produrrebbe una identica a prima — cioè lo spegnimento non arriverebbe
+    // mai ai mittenti.
+    declared = declared.filter((u) => u.toLowerCase() !== inbox.toLowerCase())
+  }
   // L'inbox per prima: così sopravvive al cap, stessa trappola già vista in lettura
   // (pickDmRelays). Il cap evita che l'unione cresca senza limite — ogni relay
   // dichiarato costa una connessione a OGNI mittente, a ogni invio.
-  const urls = [...new Set([inbox, ...relays, ...declared])].slice(0, MAX_PUBLISHED_DM_RELAYS)
+  const urls = [...new Set([...(includeInbox ? [inbox] : []), ...relays, ...declared])]
+    .slice(0, MAX_PUBLISHED_DM_RELAYS)
   const template: EventTemplate = {
     kind: 10050,
     content: '',
@@ -101,6 +114,11 @@ async function hydrateInboxFromOwnDmRelayList(pubkey: string): Promise<boolean> 
   const url = inboxRelayUrl(pubkey)
   if (!url) return false
   if (useSettingsStore.getState().dmRelayExtras.includes(url)) return false
+  // Stessa ragione del controllo in reconcileInboxMembership, e qui è ancora
+  // più insidiosa: subito dopo lo spegnimento il proprio kind:10050 sui relay
+  // elenca ANCORA l'inbox (è replaceable, i relay servono copie stantie), e
+  // dedurne che l'utente la voglia riaccendeva proprio ciò che aveva spento.
+  if (useSettingsStore.getState().inboxOptOut[pubkey]) return false
   const event = await fetchOwnDmRelayList(pubkey)
   if (!event) return false
   const listed = event.tags.some(
@@ -152,6 +170,16 @@ export async function reconcileInboxMembership(pubkey: string, loginMethod: Logi
   }
   const had = useSettingsStore.getState().dmRelayExtras.includes(url)
   if (s.active) {
+    // L'utente l'ha spenta di proposito: non riaccenderla. Questa funzione gira
+    // a ogni avvio (ChatLayout) e a ogni apertura delle impostazioni, quindi
+    // senza questo controllo lo spegnimento non sopravviveva a un reload — i
+    // messaggi continuavano a passare da un relay dell'operatore, e l'utente
+    // credeva di averlo escluso. L'entitlement dice che PUÒ usarla, non che la
+    // VUOLE: la volontà sta solo in inboxOptOut.
+    if (useSettingsStore.getState().inboxOptOut[pubkey]) {
+      if (had) store.removeDmRelayExtra(url)
+      return s
+    }
     if (!had) {
       store.addDmRelayExtra(url)
       void publishInboxDmRelay(pubkey, loginMethod) // assicura l'inbox nel proprio kind:10050

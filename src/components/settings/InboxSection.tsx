@@ -23,6 +23,7 @@ export function InboxSection() {
   const [err, setErr] = useState(false)
   const [modal, setModal] = useState(false)
   const [copied, setCopied] = useState(false)
+  const optOut = useSettingsStore((st) => (publicKey ? st.inboxOptOut[publicKey] === true : false))
 
   function load() {
     setErr(false)
@@ -83,6 +84,46 @@ export function InboxSection() {
         )}
 
         {active && publicKey && (
+          <div className="bg-gray-50 dark:bg-amoled-elevated rounded-xl p-3 flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-sm text-gray-700 dark:text-gray-300">Ricevi su questo relay</p>
+              <p className="text-[11px] text-gray-400 dark:text-gray-600 mt-0.5">
+                Spegnendolo, i messaggi tornano a passare solo dai tuoi relay: non perdi il
+                piano, ma perdi la retention garantita e i messaggi inviati mentre sei offline
+                possono andare persi.
+              </p>
+            </div>
+            <button
+              role="switch"
+              aria-checked={!optOut}
+              aria-label="Ricevi sull'inbox relay"
+              onClick={() => {
+                const spegni = !optOut
+                // La scelta si registra PRIMA della pubblicazione: se la rete non
+                // c'è, la volontà resta comunque salvata e nessuna
+                // riconciliazione la scavalca al prossimo avvio.
+                useSettingsStore.getState().setInboxOptOut(publicKey, spegni)
+                if (spegni) {
+                  useSettingsStore.getState().removeDmRelayExtra(inboxRelayUrl(publicKey))
+                } else {
+                  useSettingsStore.getState().addDmRelayExtra(inboxRelayUrl(publicKey))
+                }
+                void publishInboxDmRelay(publicKey, loginMethod, !spegni)
+              }}
+              className={`shrink-0 mt-0.5 w-10 h-6 rounded-full transition relative ${
+                optOut ? 'bg-gray-300 dark:bg-amoled-border' : 'bg-primary dark:bg-purple-500'
+              }`}
+            >
+              <span
+                className={`absolute top-1 w-4 h-4 rounded-full bg-white transition-all ${
+                  optOut ? 'left-1' : 'left-5'
+                }`}
+              />
+            </button>
+          </div>
+        )}
+
+        {active && publicKey && !optOut && (
           <div className="space-y-1">
             <p className="text-[11px] text-gray-400 dark:text-gray-600">URL del tuo relay (usabile in altri client Nostr con NIP-42):</p>
             <div className="flex items-center gap-2 bg-gray-50 dark:bg-amoled-elevated rounded-xl p-2">
