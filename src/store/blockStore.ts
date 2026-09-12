@@ -21,6 +21,14 @@ import { registerRehydrate } from '../lib/crypto/dbKeyEvents'
 // identità del device (multi-account) — vedi leftGroupsStore per lo stesso pattern.
 interface BlockStore {
   blocked: Record<string, string[]> // ownerPubkey → blockedPubkey[]
+  // F-41: finché lo store cifrato non è stato reidratato la lista è vuota NON
+  // perché non c'è nessuno da bloccare, ma perché non la abbiamo ancora letta.
+  // `isBlocked` deve fallire CHIUSO in quella finestra, come fa Android (dove
+  // il DAO Room è sospeso e quindi aspetta il DB per costruzione). Il costo è
+  // che tutto risulta bloccato per gli istanti fra avvio e reidratazione:
+  // è la direzione sicura, quella opposta lascerebbe passare chi avevi
+  // bloccato finché lo store non caricava.
+  idratato: boolean
   block: (owner: string, target: string) => void
   unblock: (owner: string, target: string) => void
   isBlocked: (owner: string, target: string) => boolean
@@ -34,6 +42,7 @@ export const useBlockStore = create<BlockStore>()(
   persist(
     (set, get) => ({
       blocked: {},
+      idratato: false,
       block: (owner, target) =>
         set((state) => {
           const cur = state.blocked[owner] ?? []
@@ -46,7 +55,8 @@ export const useBlockStore = create<BlockStore>()(
           if (!cur || !cur.includes(target)) return state
           return { blocked: { ...state.blocked, [owner]: cur.filter((p) => p !== target) } }
         }),
-      isBlocked: (owner, target) => (get().blocked[owner] ?? []).includes(target),
+      isBlocked: (owner, target) =>
+        get().idratato ? (get().blocked[owner] ?? []).includes(target) : true,
       listBlocked: (owner) => get().blocked[owner] ?? [],
       setBlocked: (owner, list) =>
         set((state) => {
@@ -60,6 +70,15 @@ export const useBlockStore = create<BlockStore>()(
     {
       name: 'flectos-blocked-users',
       storage: createJSONStorage(createEncryptedStorage),
+      // partialize: `idratato` è stato, non dati — non deve sopravvivere a un
+      // reload come `true` (riaprendo la finestra la lista è di nuovo non letta).
+      partialize: (state) => ({ blocked: state.blocked }),
+      onRehydrateStorage: () => (state) => {
+        // Anche in caso di errore di lettura il flag va alzato: restare
+        // fail-closed per sempre equivarrebbe a un blocco totale silenzioso.
+        useBlockStore.setState({ idratato: true })
+        void state
+      },
     }
   )
 )
