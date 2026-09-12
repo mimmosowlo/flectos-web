@@ -18,6 +18,7 @@
 
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
+import { nip19 } from 'nostr-tools'
 
 /** Prima npub che compare nel file. */
 function npubIn(percorso: string): string {
@@ -29,6 +30,14 @@ function npubIn(percorso: string): string {
 const ADMIN = npubIn('src/components/auth/IdentityPanel.tsx')
 const MITTENTE_PROMEMORIA = npubIn('src/components/nip05/Nip05Page.tsx')
 const DONAZIONI = npubIn('src/lib/config/donation.ts')
+
+/** hex della pubkey che la migration del root assegna a `_`, letta come testo. */
+const ROOT_HEX = (() => {
+  const m = readFileSync('migrations/0014_root_identity_offline.sql', 'utf8')
+    .match(/pubkey_hex = '([0-9a-f]{64})'/)
+  if (!m) throw new Error('nessun pubkey_hex in 0014_root_identity_offline.sql')
+  return m[1]
+})()
 
 describe('separazione delle chiavi di servizio', () => {
   it('la chiave admin NON è quella che manda i promemoria', () => {
@@ -54,5 +63,15 @@ describe('separazione delle chiavi di servizio', () => {
     // (era già online e lo resta), ma non deve tornare ad essere l'admin.
     const VECCHIA_UNICA = 'npub192jvran3a7vvsvmzlschugz75hrnup6hhxg503llwaathnaw3w4qrmz4st'
     expect(ADMIN).not.toBe(VECCHIA_UNICA)
+  })
+
+  it('il root `_@flectos.com` non è la chiave che firma sul server', () => {
+    // Completa la separazione: `_` deve puntare alla chiave A, generata
+    // offline e mai transitata su un server. Se tornasse ad essere il
+    // mittente dei promemoria (che per forza vive online come
+    // FLECTOS_SERVICE_NSEC), un solo secret compromesso varrebbe di
+    // nuovo l'identità del dominio.
+    expect(ROOT_HEX).not.toBe(nip19.decode(MITTENTE_PROMEMORIA).data)
+    expect(ROOT_HEX).not.toBe(nip19.decode(ADMIN).data)
   })
 })
