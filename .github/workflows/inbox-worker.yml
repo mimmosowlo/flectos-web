@@ -89,9 +89,20 @@ jobs:
           # Attesa attiva con tetto: se non risponde entro 90 s è rotto, e
           # aspettare all'infinito significherebbe far scadere il job senza
           # dire perché.
+          #
+          # `curl -s` e NON `curl -sf`: la prontezza qui è "il processo sta in
+          # ascolto e parla HTTP", non "risponde 2xx". Questo Worker è un relay
+          # Nostr e a una GET senza upgrade WebSocket risponde 400 — che per
+          # -f è un fallimento. Con -f il loop non passava MAI: bruciava i 45
+          # tentativi in un secondo (il ramo dello sleep scattava solo a
+          # connessione rifiutata) e dichiarava un timeout di 90 s che non era
+          # mai avvenuto, contro un Worker perfettamente sano.
           for i in $(seq 1 45); do
-            if curl -sf -o /dev/null --max-time 2 http://127.0.0.1:8787/ 2>/dev/null; then exit 0; fi
-            if ! curl -s -o /dev/null --max-time 2 http://127.0.0.1:8787/ 2>/dev/null; then sleep 2; fi
+            if curl -s -o /dev/null --max-time 2 http://127.0.0.1:8787/ 2>/dev/null; then
+              echo "Worker pronto dopo ~$(( (i - 1) * 2 )) s"
+              exit 0
+            fi
+            sleep 2
           done
           echo "::error::il Worker locale non ha risposto entro 90 s"
           cat /tmp/wrangler-dev.log
