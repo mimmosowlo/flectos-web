@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
 import { storeKeyBytes, zeroizeKeyBytes } from '../lib/crypto/keys'
+import { flushDbKeyReady } from '../lib/crypto/dbKeyEvents'
 import { openDbForIdentity, closeDb } from '../lib/db/database'
 import { useAccountsStore } from './accountsStore'
 import { restoreBunkerSession, disconnectBunker } from '../lib/nostr/remoteSigner'
@@ -85,6 +86,16 @@ export const useAuthStore = create<AuthStore>()(
           needsPrivateKey: false,
           hasKey: !!state.privateKey,
         })
+        // Ricarica gli store cifrati ORA che `publicKey` è quella nuova.
+        // `storeKeyBytes` sopra ha già fatto un flush, ma lo ha fatto quando
+        // publicKey era ancora la precedente: encryptedStorage namespacizza le
+        // chiavi di storage per identità (#14), quindi quel primo giro rilegge
+        // lo scope SBAGLIATO. Senza questo secondo flush, al cambio identità
+        // blockStore resta con la lista di chi c'era prima — cioè `isBlocked`
+        // risponde di no per tutti i bloccati della nuova (F-41). Per NIP-07 e
+        // NIP-46 (nessuna privkey locale, quindi nessun storeKeyBytes) questo
+        // è per giunta l'unico flush del login.
+        flushDbKeyReady()
         // Riallinea il push all'identità appena attivata. Senza, la sottoscrizione
         // restava legata alla PRIMA identità: le altre non ricevevano nulla, e
         // arrivavano invece notifiche generiche della prima mentre se ne usava

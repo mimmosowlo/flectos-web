@@ -60,6 +60,29 @@ function scopedName(name: string): string {
   return pk ? `${name}::${pk}` : name
 }
 
+/**
+ * C'è un blob CIFRATO che non siamo ancora in grado di leggere?
+ *
+ * `getItem` restituisce null in due casi che per zustand sono indistinguibili
+ * (entrambi «reidratazione riuscita, nessun errore»): non c'è nulla da leggere,
+ * oppure c'è un blob `enc:` e la DB key non è ancora arrivata. Gli store che
+ * devono fallire CHIUSO finché non hanno letto davvero i propri dati (F-41)
+ * devono distinguerli, e solo lo storage può farlo.
+ *
+ * Un blob cifrato con la chiave PRESENTE non conta come illeggibile: se il
+ * decrypt fallisce è il record di un'altra identità, e lì la risposta giusta è
+ * «store vuoto», non «fail-closed per sempre».
+ */
+export function hasUnreadableBlob(name: string): boolean {
+  if (getDbKey()) return false
+  const scoped = scopedName(name)
+  // Stessa risoluzione di getItem, legacy incluso: altrimenti il blob si
+  // "nasconde" dietro al nome sbagliato e il fail-closed non scatta.
+  let raw = localStorage.getItem(scoped)
+  if (raw == null && scoped !== name) raw = localStorage.getItem(name)
+  return raw != null && raw.startsWith(ENC_PREFIX)
+}
+
 export function createEncryptedStorage(): StateStorage {
   return {
     getItem: async (name) => {

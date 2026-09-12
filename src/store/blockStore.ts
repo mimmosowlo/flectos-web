@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
-import { createEncryptedStorage } from '../lib/crypto/encryptedStorage'
+import { createEncryptedStorage, hasUnreadableBlob } from '../lib/crypto/encryptedStorage'
 import { registerRehydrate } from '../lib/crypto/dbKeyEvents'
 
 // Block list locale — vive SOLO su questo device, mai pubblicata sui relay.
@@ -38,6 +38,8 @@ interface BlockStore {
   setBlocked: (owner: string, list: string[]) => void
 }
 
+const STORAGE_NAME = 'flectos-blocked-users'
+
 export const useBlockStore = create<BlockStore>()(
   persist(
     (set, get) => ({
@@ -68,16 +70,36 @@ export const useBlockStore = create<BlockStore>()(
         }),
     }),
     {
-      name: 'flectos-blocked-users',
+      name: STORAGE_NAME,
       storage: createJSONStorage(createEncryptedStorage),
       // partialize: `idratato` è stato, non dati — non deve sopravvivere a un
       // reload come `true` (riaprendo la finestra la lista è di nuovo non letta).
       partialize: (state) => ({ blocked: state.blocked }),
-      onRehydrateStorage: () => (state) => {
-        // Anche in caso di errore di lettura il flag va alzato: restare
-        // fail-closed per sempre equivarrebbe a un blocco totale silenzioso.
-        useBlockStore.setState({ idratato: true })
-        void state
+      onRehydrateStorage: () => (state, error) => {
+        // Il flag va alzato solo quando i dati sono stati letti DAVVERO.
+        // Senza DB key `getItem` restituisce null anche quando il blob cifrato
+        // c'è: per zustand è una reidratazione riuscita e senza errore, quindi
+        // alzare il flag qui riapriva esattamente la finestra fail-open che
+        // F-41 chiude — verificato il 2026-09-12, `idratato` diventava true al
+        // boot, prima della chiave, e isBlocked rispondeva false per tutti.
+        // Solo lo storage sa distinguere «non c'è niente» da «non riesco a
+        // leggerlo»: glielo chiediamo.
+        //
+        // Su errore di lettura invece il flag va alzato: restare fail-closed
+        // per sempre equivarrebbe a un blocco totale silenzioso.
+        if (error == null && hasUnreadableBlob(STORAGE_NAME)) return
+        // Mutazione in place e NON setState: `api.setState` del middleware
+        // persist riscrive sempre lo storage, e al boot (senza chiave) quel
+        // write finisce in chiaro — oltre a sporcare la suite con
+        // "localStorage is not defined". Nessun consumatore è sottoscritto a
+        // questo store (passano tutti da getState()), quindi non serve
+        // notificare. Stesso schema di authStore.onRehydrateStorage.
+        // Sul percorso d'errore zustand passa `state` undefined: getState()
+        // restituisce comunque l'oggetto vivo, ed è l'unico modo di alzare il
+        // flag SENZA passare da setState — che riscriverebbe lo storage anche
+        // lì, cioè proprio dove la scrittura ha appena fallito.
+        const vivo = state ?? useBlockStore.getState()
+        vivo.idratato = true
       },
     }
   )
