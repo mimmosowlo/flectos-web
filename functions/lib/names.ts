@@ -25,6 +25,8 @@ export const RESERVED_NAMES: ReadonlySet<string> = new Set([
   '_',
   // identità del servizio
   'flectos', 'flecto', 'team', 'official', 'staff', 'owner',
+  // assegnato alla chiave di firma B via migrations/0015_service_name.sql
+  'servizio',
   // ruoli / contatti
   'admin', 'administrator', 'root', 'mod', 'moderator', 'support', 'help',
   'info', 'contact', 'abuse', 'security', 'privacy', 'legal', 'billing',
