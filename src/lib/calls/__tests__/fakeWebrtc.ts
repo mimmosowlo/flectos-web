@@ -7,8 +7,8 @@
 // stessa cosa.
 import { vi } from 'vitest'
 
-export const SDP_OFFER = 'v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\ns=offer\r\n'
-export const SDP_ANSWER = 'v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\ns=answer\r\n'
+export const SDP_OFFER = 'v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\ns=offer\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111 0 8\r\na=rtpmap:111 opus/48000/2\r\n'
+export const SDP_ANSWER = 'v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\ns=answer\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111 0 8\r\na=rtpmap:111 opus/48000/2\r\n'
 
 /** Il sender restituito da addTrack. Registra le sostituzioni: `replaceTrack(null)`
  *  è metà dello spegnimento della fotocamera, e va potuto verificare. */

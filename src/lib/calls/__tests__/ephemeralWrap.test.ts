@@ -54,7 +54,7 @@ const ALICE = getPublicKey(k.alice)
 const BOB = getPublicKey(k.bob)
 
 const CALL_ID = '550e8400-e29b-41d4-a716-446655440000'
-const SDP = 'v=0\r\no=- 4611731400430051336 2 IN IP4 127.0.0.1\r\ns=-\r\n'
+const SDP = 'v=0\r\no=- 4611731400430051336 2 IN IP4 127.0.0.1\r\ns=-\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111 0 8\r\na=rtpmap:111 opus/48000/2\r\n'
 const nowSec = () => Math.floor(Date.now() / 1000)
 
 const offerTemplate = () =>

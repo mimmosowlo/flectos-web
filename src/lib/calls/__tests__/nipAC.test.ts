@@ -15,7 +15,7 @@ import {
   parseSignal,
   isCallSignalKind,
   newCallId,
-  MAX_SDP_BYTES,
+  MAX_SDP_BYTES, MAX_INBAND_CANDIDATES,
   MAX_CANDIDATE_BYTES,
   KIND_CALL_OFFER,
   KIND_CALL_ANSWER,
@@ -31,7 +31,7 @@ const BOB_SK = generateSecretKey()
 const BOB = getPublicKey(BOB_SK)
 
 const CALL_ID = '550e8400-e29b-41d4-a716-446655440000'
-const SDP = 'v=0\r\no=- 4611731400430051336 2 IN IP4 127.0.0.1\r\ns=-\r\n'
+const SDP = 'v=0\r\no=- 4611731400430051336 2 IN IP4 127.0.0.1\r\ns=-\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111 0 8\r\na=rtpmap:111 opus/48000/2\r\n'
 
 // Firma il template come farebbe il mittente reale, così parseSignal riceve un
 // Event completo (con pubkey) e non un template.
@@ -216,6 +216,39 @@ describe('nipAC — parseSignal, casi da rifiutare', () => {
   it('SDP oltre il cap', () => {
     const enorme = 'v=0\r\n' + 'a'.repeat(MAX_SDP_BYTES + 1)
     expectReject(buildOffer({ callId: CALL_ID, recipientPubkey: BOB, sdp: enorme, callType: 'voice' }))
+  })
+
+  // F-47: pinning delle m-line e candidate in-band.
+  it('SDP con m-line non ammessa, duplicata o assente', () => {
+    expectReject(buildOffer({
+      callId: CALL_ID, recipientPubkey: BOB, callType: 'voice',
+      // un data channel non è qualcosa che una chiamata NIP-AC negozia
+      sdp: SDP + 'm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n',
+    }))
+    expectReject(buildOffer({
+      callId: CALL_ID, recipientPubkey: BOB, callType: 'voice',
+      sdp: SDP + 'm=audio 9 UDP/TLS/RTP/SAVPF 111 0 8\r\n',
+    }))
+    expectReject(buildAnswer({ callId: CALL_ID, recipientPubkey: BOB, sdp: 'v=0\r\ns=-\r\n' }))
+  })
+
+  it('candidate in-band: malformato o oltre il cap', () => {
+    expectReject(buildOffer({
+      callId: CALL_ID, recipientPubkey: BOB, callType: 'voice',
+      sdp: SDP + 'a=candidate:garbage non-structurato\r\n',
+    }))
+    const tanti = SDP + Array.from({ length: MAX_INBAND_CANDIDATES + 1 }, (_, i) =>
+      `a=candidate:${i} 1 udp 2130706431 192.168.1.${(i % 250) + 1} ${50000 + i} typ host`).join('\r\n') + '\r\n'
+    expectReject(buildOffer({ callId: CALL_ID, recipientPubkey: BOB, sdp: tanti, callType: 'voice' }))
+    // ...mentre uno legittimamente in-band (ICE vanilla) passa
+    const ok = parseSignal(
+      sign(buildOffer({
+        callId: CALL_ID, recipientPubkey: BOB, callType: 'voice',
+        sdp: SDP + 'a=candidate:1 1 udp 2130706431 192.168.1.4 50000 typ host\r\n',
+      })),
+      BOB,
+    )
+    expect(ok.kind).toBe(KIND_CALL_OFFER)
   })
 
   it('candidate: JSON malformato, non oggetto, o campo candidate mancante', () => {

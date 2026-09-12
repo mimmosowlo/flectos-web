@@ -46,6 +46,9 @@ export type CallType = 'voice' | 'video'
 // con molti candidate in-band; 32 KB è largo il doppio del necessario e taglia
 // comunque i payload assurdi prima che tocchino WebRTC.
 export const MAX_SDP_BYTES = 32 * 1024
+// Tetto sui candidate ICE infilati dentro l'SDP invece che via trickle: un
+// SDP pieno di vanilla-ICE ne ha poche decine; centinaia sono spazzatura.
+export const MAX_INBAND_CANDIDATES = 50
 export const MAX_CANDIDATE_BYTES = 2 * 1024
 
 const CALL_ID_RE = /^[A-Za-z0-9._-]{8,64}$/
@@ -192,6 +195,38 @@ function assertSdp(content: string, kindName: string): string {
   // Ogni SDP valido inizia con la riga di versione "v=0". È un controllo da due
   // soldi che scarta il grosso della spazzatura prima di setRemoteDescription.
   if (!content.startsWith('v=0')) throw new Error(`${kindName}: contenuto non è un SDP`)
+  // F-47: pinning delle m-line e validazione dei candidate in-band. L'SDP è
+  // firmato dal peer autenticato e il fingerprint DTLS viaggia dentro di lui,
+  // quindi il media non si può dirottare: ma un peer ostile può farci
+  // negoziare media che non aspettavamo (m=application, o una terza m-line) o
+  // infilare candidate nell'SDP, dietro il percorso trickle dove vengono
+  // controllati uno per uno. Accettiamo solo audio e al più un video — ciò che
+  // NIP-AC produce — e i candidate in-band (che un client ICE "vanilla" come
+  // un'estensione Nostr diversa può legittimamente usare) passano lo stesso
+  // controllo di forma del trickle, non un bypass silenzioso.
+  const visti = new Set<string>()
+  let inBand = 0
+  for (const line of content.split(/\r?\n/)) {
+    if (line.startsWith('a=candidate:')) {
+      if (++inBand > MAX_INBAND_CANDIDATES) {
+        throw new Error(`${kindName}: troppi candidate in-band`)
+      }
+      // Stessa famiglia di controlli di parseCandidate: forma structurata
+      // (foundation, component, protocol, priority, address, port, typ).
+      if (!/^a=candidate:\S+ \d+ (?:udp|tcp) \d+ \S+ \d+ typ [a-z]+/i.test(line)) {
+        throw new Error(`${kindName}: candidate in-band malformato`)
+      }
+      continue
+    }
+    if (!line.startsWith('m=')) continue
+    const media = line.slice(2).split(' ')[0]
+    if (media !== 'audio' && media !== 'video') {
+      throw new Error(`${kindName}: m-line non ammessa "${media}"`)
+    }
+    if (visti.has(media)) throw new Error(`${kindName}: m-line "${media}" duplicata`)
+    visti.add(media)
+  }
+  if (visti.size === 0) throw new Error(`${kindName}: nessuna m-line nell'SDP`)
   return content
 }
 

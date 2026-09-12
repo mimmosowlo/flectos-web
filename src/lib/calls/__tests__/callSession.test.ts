@@ -196,7 +196,7 @@ describe('chiamata in uscita', () => {
     const s = await CallSession.startOutgoing(h.deps, h.events, ALTA, 'voice')
     await s.handleSignal(forSession(s, { kind: KIND_CALL_ANSWER, sdp: SDP_ANSWER }))
     const primo = h.pcs[0].remoteDescription
-    await s.handleSignal(forSession(s, { kind: KIND_CALL_ANSWER, sdp: 'v=0\r\ns=altro\r\n' }))
+    await s.handleSignal(forSession(s, { kind: KIND_CALL_ANSWER, sdp: 'v=0\r\ns=altro\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111 0 8\r\na=rtpmap:111 opus/48000/2\r\n' }))
     expect(h.pcs[0].remoteDescription).toBe(primo)
   })
 })
