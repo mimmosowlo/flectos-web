@@ -324,6 +324,12 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
                         vista. Lo diciamo esplicitamente invece di farlo in
                         silenzio, così l'utente sa CHI sta accettando di fidarsi. */}
                     <p className="text-xs text-amber-600 dark:text-amber-500 mt-0.5 leading-snug">Accettando, <span className="font-medium">{senderName}</span> diventa l'admin di questo gruppo nella tua vista.</p>
+                    {/* F-44: la lista membri dichiarata nell'invito viene accettata
+                        per intero, ruoli admin compresi — dirlo solo per l'invitante
+                        era una mezza verità. Non elenchiamo i nomi perché l'invito
+                        non li porta in forma verificabile: la dichiarazione onesta
+                        è questa. */}
+                    <p className="text-xs text-amber-600/80 dark:text-amber-500/80 mt-0.5 leading-snug">L'invito dichiara anche gli altri membri, eventuali altri admin inclusi: accettare significa fidarsi di quella lista così com'è.</p>
                   </div>
                   <button
                     onClick={() => onAcceptGroupInvite?.(inv)}
