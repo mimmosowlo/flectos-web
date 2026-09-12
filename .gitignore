@@ -20,3 +20,13 @@ scripts/test-typeb.mjs
 *.jks
 *.p12
 *.keystore
+# Eccezione: il certificato con cui si CIFRANO i backup D1 e' pubblico per
+# costruzione (serve solo a cifrare) e il workflow di backup deve trovarlo nel
+# repo. La chiave privata corrispondente resta offline e non ha eccezioni.
+!ops/backup-cert.pem
+
+# Dump del database: contengono i dati dei clienti paganti. Non entrano MAI nel
+# repo, nemmeno cifrati.
+backup/
+*.sql.cms
+*.manifest.json
