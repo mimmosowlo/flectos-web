@@ -37,6 +37,11 @@ export function LegalLayout({ title, lastUpdated, children }: {
           [&_h2]:text-xl [&_h2]:font-semibold [&_h2]:text-gray-900 dark:[&_h2]:text-gray-100 [&_h2]:mt-8 [&_h2]:mb-2
           [&_a]:text-primary dark:[&_a]:text-purple-400 [&_a]:underline
           [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:space-y-1
+          [&_table]:w-full [&_table]:text-sm [&_table]:border-collapse
+          [&_th]:text-left [&_th]:font-semibold [&_th]:py-2 [&_th]:pr-3
+          [&_th]:border-b [&_th]:border-gray-300 dark:[&_th]:border-amoled-border
+          [&_td]:align-top [&_td]:py-2 [&_td]:pr-3
+          [&_td]:border-b [&_td]:border-gray-200 dark:[&_td]:border-amoled-border
           [&_strong]:text-gray-900 dark:[&_strong]:text-gray-100">
           {children}
         </div>
