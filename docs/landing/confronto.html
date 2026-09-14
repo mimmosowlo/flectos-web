@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<title>Confronto varianti — landing Flectos</title>
+<link rel="stylesheet" href="varianti.css">
+<style>
+  body { background: #e9e5f2; padding: 24px 0 60px; }
+  .cmp-head { max-width: 1400px; margin: 0 auto 28px; padding: 0 24px; }
+  .cmp-head h1 { font-size: 22px; font-weight: 700; }
+  .cmp-head p { color: #4B5563; font-size: 14px; margin-top: 6px; max-width: 70ch; }
+  .cmp-row { max-width: 1400px; margin: 0 auto 40px; padding: 0 24px; }
+  .cmp-label { display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; margin-bottom: 10px; }
+  .cmp-label strong { font-size: 13px; letter-spacing: .08em; color: #6B21A8; }
+  .cmp-label span { font-size: 15px; font-weight: 600; }
+  .cmp-label em { font-style: normal; font-size: 12px; color: #6b6478; margin-left: auto; }
+  .cmp-frames { display: flex; gap: 20px; align-items: flex-start; flex-wrap: wrap; }
+  .frame { background: #fff; border-radius: 14px; overflow: hidden;
+           box-shadow: 0 10px 30px -18px rgba(40,20,70,.45); border: 1px solid #d8d0e6; }
+  .frame.desktop { width: 660px; height: 444px; }
+  .frame.desktop iframe { width: 1280px; height: 860px; border: 0; transform: scale(.5156); transform-origin: top left; }
+  .frame.mobile { width: 300px; height: 585px; }
+  .frame.mobile iframe { width: 390px; height: 760px; border: 0; transform: scale(.7692); transform-origin: top left; }
+</style>
+</head>
+<body>
+  <div class="cmp-head">
+    <h1>Landing Flectos — quattro varianti sull'identità visiva</h1>
+    <p>Ogni variante è un file autonomo e apribile singolarmente (<code>variante-oggi.html</code>, <code>variante-a.html</code>, <code>variante-b.html</code>, <code>variante-c.html</code>).
+       Le leve applicate sono elencate accanto a ciascuna. A sinistra il desktop (1280px), a destra il telefono (390px).</p>
+  </div>
+
+  <div class="cmp-row">
+    <div class="cmp-label"><strong>OGGI</strong><span>La pagina attuale, riprodotta fedelmente</span><em>nessuna leva applicata</em></div>
+    <div class="cmp-frames">
+      <div class="frame desktop"><iframe src="variante-oggi.html" width="1280" height="860" title="OGGI desktop"></iframe></div>
+      <div class="frame mobile"><iframe src="variante-oggi.html" width="390" height="760" title="OGGI mobile"></iframe></div>
+    </div>
+  </div>
+
+  <div class="cmp-row">
+    <div class="cmp-label"><strong>VARIANTE A</strong><span>Gerarchia e contenimento</span><em>leve 1 · 2 · 3 · 5 · 10</em></div>
+    <div class="cmp-frames">
+      <div class="frame desktop"><iframe src="variante-a.html" width="1280" height="860" title="VARIANTE A desktop"></iframe></div>
+      <div class="frame mobile"><iframe src="variante-a.html" width="390" height="760" title="VARIANTE A mobile"></iframe></div>
+    </div>
+  </div>
+
+  <div class="cmp-row">
+    <div class="cmp-label"><strong>VARIANTE B</strong><span>Spina dorsale e respiro</span><em>A + leve 7 · 8</em></div>
+    <div class="cmp-frames">
+      <div class="frame desktop"><iframe src="variante-b.html" width="1280" height="860" title="VARIANTE B desktop"></iframe></div>
+      <div class="frame mobile"><iframe src="variante-b.html" width="390" height="760" title="VARIANTE B mobile"></iframe></div>
+    </div>
+  </div>
+
+  <div class="cmp-row">
+    <div class="cmp-label"><strong>VARIANTE C</strong><span>Tipografia e densità</span><em>A + leve 10 · 12</em></div>
+    <div class="cmp-frames">
+      <div class="frame desktop"><iframe src="variante-c.html" width="1280" height="860" title="VARIANTE C desktop"></iframe></div>
+      <div class="frame mobile"><iframe src="variante-c.html" width="390" height="760" title="VARIANTE C mobile"></iframe></div>
+    </div>
+  </div>
+
+  <div class="cmp-row">
+    <div class="cmp-label"><strong>VARIANTE D</strong><span>La proposta: forma di C + banda di B + anelli, chiaro netto, movimento — e i testi nel registro assertivo</span><em>C + B + leve 6 · 9 · 11 · testi riscritti</em></div>
+    <div class="cmp-frames">
+      <div class="frame desktop"><iframe src="variante-d.html" width="1280" height="860" title="VARIANTE D desktop"></iframe></div>
+      <div class="frame mobile"><iframe src="variante-d.html" width="390" height="760" title="VARIANTE D mobile"></iframe></div>
+    </div>
+  </div>
+</body>
+</html>
