@@ -212,8 +212,14 @@ const FUNZIONI: { icon: CapIcon; title: string; body: string }[] = [
   },
   {
     icon: 'phone',
-    title: 'Chiamate voce e video',
-    body: 'Chiamate fra due persone, cifrate da un dispositivo all’altro. In circa otto casi su dieci la connessione è diretta, senza server in mezzo.',
+    title: 'Chiamate vocali e video',
+    // Descrizione vincolata: le chiamate si raccontano solo così, senza STUN,
+    // TURN, relay, ICE, NAT, indirizzi IP né percentuali di riuscita. Sono
+    // dettagli che non aiutano a decidere e che invecchiano al primo cambio di
+    // configurazione. Il livello a pagamento, se mai si spiegherà, va detto in
+    // termini di servizio ("chiamate senza limiti", "modalità che nasconde il
+    // tuo indirizzo di rete"), mai di infrastruttura.
+    body: 'Tramite WebRTC, cifrate da un capo all’altro.',
   },
   {
     icon: 'download',

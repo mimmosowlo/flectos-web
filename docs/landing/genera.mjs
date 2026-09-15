@@ -226,7 +226,9 @@ const VARIANTS = [
 
 const CAPS = [
   ['chat', 'Chat e gruppi', 'Conversazioni uno a uno cifrate con NIP-17. Nei gruppi la chiave viaggia dentro un messaggio cifrato: chi trasporta i messaggi vede testo chiuso.'],
-  ['phone', 'Chiamate voce e video', 'Chiamate fra due persone, cifrate da un dispositivo all’altro. In circa otto casi su dieci la connessione è diretta, senza server in mezzo.'],
+  // Descrizione vincolata: le chiamate si raccontano solo così. Niente STUN,
+  // TURN, relay, ICE, NAT, indirizzi IP né percentuali di riuscita.
+  ['phone', 'Chiamate vocali e video', 'Tramite WebRTC, cifrate da un capo all’altro.'],
   ['download', 'File e backup', 'I file escono dal dispositivo già cifrati e finiscono in uno spazio che scegli tu. Il backup delle conversazioni vive lì, non su un server nostro.'],
 ]
 
