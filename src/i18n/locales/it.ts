@@ -523,6 +523,7 @@ export const it: Record<TranslationKey, TranslationValue> = {
   'calls.error.mediaNotReady': 'chiamata chiusa prima che i media fossero pronti',
   'calls.error.connectionLost': 'Connessione persa',
   'calls.error.connectionNotEstablished': 'Connessione non stabilita',
+  'calls.error.noPublicPath': 'Rete non compatibile: il server STUN non risponde, quindi non c’è nessun indirizzo pubblico da dare all’altro. Di solito è un blocco della rete o del firewall.',
   'calls.error.recoveryFailed': 'Recupero della connessione fallito: {reason}',
   'calls.error.alreadyInCall': 'C’è già una chiamata in corso.',
   'calls.error.startFailed': 'Impossibile avviare la chiamata: {reason}',

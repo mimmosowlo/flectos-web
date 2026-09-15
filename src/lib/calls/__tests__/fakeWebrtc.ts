@@ -63,7 +63,18 @@ export class FakeTransceiver {
 export class FakePeerConnection {
   localDescription: RTCSessionDescriptionInit | null = null
   remoteDescription: RTCSessionDescriptionInit | null = null
-  signalingState: RTCSignalingState = 'stable'
+  // Privato, perché ogni cambio deve far scattare l'evento: il codice ci appende
+  // il restart ICE rimandato, e un finto che cambia stato in silenzio lo
+  // nasconderebbe.
+  #signalingState: RTCSignalingState = 'stable'
+  get signalingState(): RTCSignalingState {
+    return this.#signalingState
+  }
+  set signalingState(s: RTCSignalingState) {
+    if (this.#signalingState === s) return
+    this.#signalingState = s
+    this.onsignalingstatechange?.()
+  }
   iceConnectionState: RTCIceConnectionState = 'new'
   // `type` c'è davvero su RTCIceCandidate ma non su RTCIceCandidateInit, e
   // serve: distingue un candidate relay da uno che porta il nostro indirizzo.
@@ -73,6 +84,7 @@ export class FakePeerConnection {
   ontrack: ((ev: { streams: MediaStream[]; track: MediaStreamTrack }) => void) | null = null
   oniceconnectionstatechange: (() => void) | null = null
   onnegotiationneeded: (() => void) | null = null
+  onsignalingstatechange: (() => void) | null = null
 
   addedCandidates: RTCIceCandidateInit[] = []
   addedTracks: unknown[] = []

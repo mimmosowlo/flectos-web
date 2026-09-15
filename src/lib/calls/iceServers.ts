@@ -29,10 +29,39 @@ export const TURN_CREDENTIALS_PATH = '/api/turn/credentials'
 // impara il tuo IP, quindi la lista si tiene corta di proposito.
 // Verificato il 2026-09-02: Binding Request → Binding Success (0x0101) sulla 3478.
 export const FALLBACK_STUN = 'stun:stun.cloudflare.com:3478'
-// Porta 53: passa dove la 3478 è filtrata. Stesso host, nessun osservatore in più.
-export const FLECTOS_STUN = 'stun:stun.cloudflare.com:53'
+/**
+ * Porta 53: passa dove la 3478 è filtrata, ed è l'ULTIMA da provare.
+ *
+ * Non è il gradino innocuo che sembrava. Le reti che intercettano il DNS —
+ * router domestici, hotel, quasi tutti gli operatori mobili — dirottano ogni
+ * pacchetto UDP verso la 53 al proprio resolver, guardando solo il numero di
+ * porta. Il browser interroga TUTTI i server STUN dallo stesso socket, quindi
+ * la risposta fasulla del resolver rompe quel socket e fa sparire anche le
+ * risposte degli altri server: da candidate srflx in 65 ms si passa a nessun
+ * candidate srflx, e la chiamata non si aggancia più.
+ *
+ * Misurato il 2026-09-14 su rete reale, riproducibile: `3478+53` non produce
+ * mai un srflx, `3478` da solo sempre, e la `53` accanto a un altro server sano
+ * (stun.framasoft.org, usato solo per la prova) uccide anche quello. Un server
+ * semplicemente morto (buco nero su 192.0.2.1) NON fa danno:
+ * il guaio è specifico di chi risponde al posto tuo sullo stesso socket.
+ *
+ * Quindi va usata da sola, su un gathering tutto suo. Mai in lista con altri.
+ */
+export const FILTERED_NET_STUN = 'stun:stun.cloudflare.com:53'
 
-const DEFAULT_STUN: RTCIceServer[] = [{ urls: [FALLBACK_STUN, FLECTOS_STUN] }]
+/**
+ * I gradini, in ordine. Uno alla volta, MAI insieme: vedi FILTERED_NET_STUN.
+ *
+ * Si sale solo quando il gradino corrente non ha prodotto un indirizzo
+ * pubblico. Sono entrambi Cloudflare di proposito: la lista corta è una scelta
+ * di privacy, e così nessun altro operatore impara l'IP di nessuno. Un terzo
+ * gradino su un altro host sarebbe una riga in più qui, il resto del codice non
+ * cambia.
+ */
+export const STUN_LADDER: readonly string[] = [FALLBACK_STUN, FILTERED_NET_STUN]
+
+const DEFAULT_STUN: RTCIceServer[] = [{ urls: [STUN_LADDER[0]] }]
 
 // Margine di sicurezza sulle credenziali effimere: si rinnovano un minuto prima
 // della scadenza reale, così una chiamata che parte sul filo non nasce con
@@ -102,6 +131,26 @@ export function withoutRelay(config: IceConfig): IceConfig {
     .map((s) => ({ urls: urlsOf(s).filter((u) => !isRelayUrl(u)) }))
     .filter((s) => s.urls.length > 0)
   return { ...config, iceServers, hasRelay: false }
+}
+
+/**
+ * La stessa configurazione con UN SOLO server STUN, quello del gradino chiesto.
+ *
+ * Tiene l'invariante che rende sicuro l'uso della porta 53: in una
+ * configurazione ICE non c'è mai più di uno STUN, quindi un server che risponde
+ * male non può portarsi dietro gli altri. I server TURN non si toccano — hanno
+ * le loro credenziali e fanno anche da STUN per conto loro.
+ *
+ * Oltre l'ultimo gradino restituisce la configurazione senza STUN: non è un
+ * errore, è la constatazione che non ne resta nessuno da provare.
+ */
+export function withStunRung(config: IceConfig, rung: number): IceConfig {
+  const scelto = STUN_LADDER[rung]
+  const iceServers: RTCIceServer[] = config.iceServers
+    .map((s) => ({ ...s, urls: urlsOf(s).filter(isRelayUrl) }))
+    .filter((s) => s.urls.length > 0)
+  if (scelto) iceServers.unshift({ urls: [scelto] })
+  return { ...config, iceServers }
 }
 
 /** Da chiamare al logout, al cambio identità e quando cambia il TURN in Impostazioni. */

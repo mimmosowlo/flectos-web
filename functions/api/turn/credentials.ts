@@ -41,10 +41,16 @@ interface Env extends BaseEnv {
 /** Durata delle credenziali. Il client le rinnova da solo prima della scadenza. */
 const TTL_SEC = 600
 
-// STUN pubblici serviti anche a chi non ha l'entitlement. Cloudflare perché
-// l'app parla già con la sua infrastruttura: nessun osservatore nuovo. Le porte
-// 53/udp e 443/tcp passano dove 3478 è bloccata.
-const PUBLIC_STUN = ['stun:stun.cloudflare.com:3478', 'stun:stun.cloudflare.com:53']
+// STUN pubblico servito anche a chi non ha l'entitlement. Cloudflare perché
+// l'app parla già con la sua infrastruttura: nessun osservatore nuovo.
+//
+// UNO SOLO, di proposito. La 53 stava qui accanto come copertura per le reti
+// che filtrano la 3478, ma due STUN nella stessa configurazione condividono il
+// socket, e sulle reti che intercettano il DNS la 53 fa sparire anche le
+// risposte dell'altro (misurato il 2026-09-14, vedi FILTERED_NET_STUN in
+// src/lib/calls/iceServers.ts). I gradini successivi li mette il client, uno
+// alla volta, solo se questo non ha prodotto un indirizzo pubblico.
+const PUBLIC_STUN = ['stun:stun.cloudflare.com:3478']
 
 function json(body: unknown, status: number): Response {
   return new Response(JSON.stringify(body), {

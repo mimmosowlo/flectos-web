@@ -564,6 +564,7 @@ export const en = {
   'calls.error.mediaNotReady': 'call closed before the media was ready',
   'calls.error.connectionLost': 'Connection lost',
   'calls.error.connectionNotEstablished': 'Connection not established',
+  'calls.error.noPublicPath': 'Incompatible network: the STUN server is not responding, so there is no public address to give the other person. This is usually caused by a network or firewall block.',
   'calls.error.recoveryFailed': 'Connection recovery failed: {reason}',
   'calls.error.alreadyInCall': 'There is already a call in progress.',
   'calls.error.startFailed': 'Could not start the call: {reason}',

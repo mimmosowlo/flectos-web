@@ -23,7 +23,7 @@ import type { Event, EventTemplate } from 'nostr-tools'
 import type { LoginMethod } from '../../store/authStore'
 import { createEphemeralWrap } from './ephemeralWrap'
 import { isRemoteLogin } from '../nostr/remoteSigner'
-import { withoutRelay, type IceConfig } from './iceServers'
+import { withoutRelay, withStunRung, STUN_LADDER, type IceConfig } from './iceServers'
 import {
   buildOffer,
   buildAnswer,
@@ -74,11 +74,45 @@ export const HANGUP_REARM_MS = 60_000
 export const CONNECT_RECOVERY_MS = 8_000
 // Dopo il tentativo col relay, quanto ancora prima di arrendersi.
 export const CONNECT_GIVEUP_MS = 25_000
+// Quando il recupero ha finito di raccogliere e NON è uscito nemmeno un
+// candidate con indirizzo pubblico — niente srflx, niente relay — non c'è più
+// niente da aspettare: il peer non ha un solo posto dove risponderci, a meno che
+// non sia sulla nostra stessa LAN. Non si chiude all'istante proprio per quel
+// caso: i candidate del restart devono ancora fare il giro dei relay Nostr, e
+// una coppia host-host si aggancia subito dopo. Oltre, è solo schermo fermo.
+export const CONNECT_NO_PATH_GIVEUP_MS = 6_000
+/**
+ * Quanto si aspetta un srflx prima di passare al gradino STUN successivo.
+ *
+ * Uno STUN che risponde lo fa in poche decine di millisecondi (misurato: 65 ms
+ * verso Cloudflare da rete domestica); tre secondi sono già una rete pessima.
+ * Uno che NON risponde ci mette 39,5 secondi a dirlo — è la ritrasmissione
+ * completa di RFC 5389 — quindi non si può aspettare la fine della raccolta per
+ * accorgersene: a quel punto la chiamata è morta da un pezzo. Questa è la
+ * scadenza che rende la scala utilizzabile.
+ */
+export const STUN_ESCALATION_MS = 3_000
 // Ogni quanto si ricontrolla che l'indicatore di relay dica ancora il vero.
 // ICE può cambiare la coppia selezionata in qualsiasi momento della chiamata.
 export const RELAY_WATCH_MS = 5_000
 // Fine della raccolta ICE, nella forma prevista dalla spec (candidate vuoto).
 const END_OF_CANDIDATES: RTCIceCandidateInit = { candidate: '', sdpMid: null, sdpMLineIndex: null }
+
+/**
+ * Il tipo di un candidate (host/srflx/prflx/relay), o `null` se non si riesce a
+ * stabilirlo.
+ *
+ * `RTCIceCandidate.type` è la strada buona, ma si legge anche dalla riga SDP:
+ * serve ai browser più vecchi che il campo non lo espongono, e soprattutto
+ * distingue "non è di quel tipo" da "non lo so". La differenza conta: tutto
+ * quello che sta a valle — l'indicatore di indirizzo esposto e la diagnosi di
+ * rete — deve tacere quando non sa, non indovinare.
+ */
+function candidateType(c: RTCIceCandidate | RTCIceCandidateInit): string | null {
+  const dichiarato = (c as RTCIceCandidate).type
+  if (dichiarato) return dichiarato
+  return /\btyp ([a-z]+)/.exec(c.candidate ?? '')?.[1] ?? null
+}
 
 export type CallState = 'idle' | 'offering' | 'incoming' | 'connecting' | 'connected' | 'ended'
 export type CallDirection = 'in' | 'out'
@@ -410,6 +444,29 @@ export class CallSession {
   private relayShown: RelayStatus = { relayed: false, addressExposed: false }
   private relayWatch: ReturnType<typeof setInterval> | null = null
   private iceRestartTried = false
+  /** I tipi di candidate locali raccolti nel giro di gathering corrente. Si
+   *  azzera a ogni ICE restart: quello che conta è cosa offriamo ADESSO. */
+  private localCandidateTypes = new Set<string>()
+  /**
+   * La raccolta è finita e non è uscito nulla che il peer possa raggiungere da
+   * fuori dalla nostra LAN: solo candidate host, nessun srflx, nessun relay.
+   *
+   * Non è una curiosità diagnostica, è la fine della chiamata: il TURN del peer
+   * non ci salva. Per accettare il nostro traffico deve installare una
+   * permission sull'IP da cui arriva, e l'unico IP che conosce è quello nei
+   * nostri candidate — un indirizzo privato, che non combacerà mai con l'IP
+   * pubblico da cui i pacchetti escono davvero. Quindi il relay li scarta, e
+   * nell'altro verso il peer spara verso un indirizzo che non esiste.
+   * Osservato in webrtc-internals il 2026-09-13, con lo STUN che non rispondeva.
+   */
+  private noPublicPath = false
+  /** La configurazione ICE risolta, prima che la scala STUN la riscriva. */
+  private iceBase: IceConfig | null = null
+  /** Il gradino della scala STUN in uso. Vedi STUN_LADDER. */
+  private stunRung = 0
+  private stunTimer: ReturnType<typeof setTimeout> | null = null
+  /** C'è un gradino nuovo in configurazione che aspetta di poter ripartire. */
+  private pendingStunRestart = false
   private ended = false
 
   /** Il sender della nostra traccia video, se esiste. Tenuto per RIUSARLO allo
@@ -906,12 +963,16 @@ export class CallSession {
     const serveRelay = this.direction === 'out' || this.relayForced
     const ice = serveRelay ? risolta : withoutRelay(risolta)
     this.relayInConfig = ice.hasRelay
+    // Si tiene la configurazione risolta perché ogni gradino della scala STUN la
+    // riscrive: withStunRung lascia i TURN dove sono e sostituisce l'unico STUN.
+    this.iceBase = ice
 
     const pc = (this.deps.createPeerConnection ?? ((c) => new RTCPeerConnection(c)))({
-      iceServers: ice.iceServers,
+      iceServers: withStunRung(ice, this.stunRung).iceServers,
       iceTransportPolicy: this.relayForced ? 'relay' : 'all',
     })
     this.pc = pc
+    this.armStunEscalation()
 
     const media = this.deps.getUserMedia ?? ((c) => navigator.mediaDevices.getUserMedia(c))
     let stream: MediaStream
@@ -983,13 +1044,19 @@ export class CallSession {
       const init = ev.candidate
         ? (ev.candidate.toJSON ? ev.candidate.toJSON() : (ev.candidate as RTCIceCandidateInit))
         : END_OF_CANDIDATES
+      const tipo = ev.candidate ? candidateType(ev.candidate) : null
+      if (tipo) this.localCandidateTypes.add(tipo)
+      // Un indirizzo raggiungibile è uscito: lo STUN in uso ha fatto il suo
+      // lavoro e non c'è nessun gradino da salire.
+      if (tipo && tipo !== 'host') this.clearStunEscalation()
       // Un candidate che non sia di tipo relay porta con sé un indirizzo
       // raggiungibile: host quello locale, srflx quello pubblico visto dal
       // NAT. Spedirlo significa consegnarlo al peer, e non si può richiamare
       // indietro. Da qui in poi nessun indicatore può dire "non rivelato".
-      if (ev.candidate && ev.candidate.type && ev.candidate.type !== 'relay') {
+      if (tipo && tipo !== 'relay') {
         this.markAddressExposed()
       }
+      if (!ev.candidate) this.onGatheringComplete()
       if (!this.localDescriptionSent) {
         this.outgoingCandidateQueue.push(init)
         return
@@ -1007,6 +1074,10 @@ export class CallSession {
     }
 
     pc.oniceconnectionstatechange = () => this.onIceStateChange()
+
+    pc.onsignalingstatechange = () => {
+      if (this.pc?.signalingState === 'stable') this.flushPendingStunRestart()
+    }
 
     pc.onnegotiationneeded = () => {
       // Scatta anche subito dopo `addTrack`, PRIMA che la offer iniziale sia
@@ -1057,7 +1128,7 @@ export class CallSession {
         this.attemptRecovery()
         return
       }
-      this.fail(t('calls.error.connectionNotEstablished'))
+      this.fail(this.connectFailureMessage())
     }
   }
 
@@ -1072,6 +1143,11 @@ export class CallSession {
   private attemptRecovery(): void {
     if (this.iceRestartTried) return
     this.iceRestartTried = true
+    // Il restart raccoglie da capo: la diagnosi va rifatta sui candidate nuovi,
+    // che con il TURN appena messo in configurazione possono essere tutt'altri.
+    this.localCandidateTypes = new Set()
+    this.noPublicPath = false
+    this.armStunEscalation()
     // Il restart richiede tempo suo: si riapre la finestra prima di arrendersi.
     if (this.state === 'connecting') this.armConnectTimeout(CONNECT_GIVEUP_MS)
     void (this.relayInConfig ? this.renegotiate({ iceRestart: true }) : this.addRelayAndRestart())
@@ -1087,7 +1163,13 @@ export class CallSession {
     try {
       const ice = await this.deps.resolveIce()
       if (ice.hasRelay) {
-        this.pc.setConfiguration({ iceServers: ice.iceServers, iceTransportPolicy: 'all' })
+        // Il gradino STUN raggiunto finora si tiene: la configurazione nuova
+        // porta il TURN, non riporta indietro gli STUN già scartati.
+        this.iceBase = ice
+        this.pc.setConfiguration({
+          iceServers: withStunRung(ice, this.stunRung).iceServers,
+          iceTransportPolicy: 'all',
+        })
         this.relayInConfig = true
       }
       // Anche senza TURN il restart si fa comunque: la rete può essere cambiata
@@ -1201,6 +1283,96 @@ export class CallSession {
     this.emitRelayStatus({ relayed: adesso })
   }
 
+  /**
+   * Arma l'attesa di un indirizzo pubblico per il gathering appena iniziato.
+   *
+   * Non serve con la policy 'relay': lì di STUN non se ne usa, i candidate sono
+   * solo relay e arrivano dal TURN.
+   */
+  private armStunEscalation(): void {
+    this.clearStunEscalation()
+    if (this.relayForced || this.ended) return
+    if (this.stunRung >= STUN_LADDER.length - 1) return
+    this.stunTimer = setTimeout(() => this.escalateStun(), STUN_ESCALATION_MS)
+  }
+
+  private clearStunEscalation(): void {
+    if (this.stunTimer) clearTimeout(this.stunTimer)
+    this.stunTimer = null
+  }
+
+  /**
+   * Il gradino corrente non ha prodotto un indirizzo pubblico: si passa al
+   * successivo, DA SOLO.
+   *
+   * "Da solo" è il punto: `withStunRung` lascia in configurazione un unico
+   * STUN, perché è la convivenza a fare danno — un server che risponde male
+   * porta con sé le risposte degli altri, che passano tutte dallo stesso socket
+   * (vedi FILTERED_NET_STUN in iceServers.ts). Il socket nuovo arriva
+   * dall'ICE restart.
+   */
+  private escalateStun(): void {
+    this.stunTimer = null
+    if (this.ended || !this.pc || !this.iceBase) return
+    if (this.state === 'connected') return
+    if (this.stunRung >= STUN_LADDER.length - 1) return
+
+    this.stunRung++
+    this.pc.setConfiguration({
+      iceServers: withStunRung(this.iceBase, this.stunRung).iceServers,
+      iceTransportPolicy: this.relayForced ? 'relay' : 'all',
+    })
+    // Il gathering riparte da zero: la diagnosi va rifatta su quello nuovo.
+    this.localCandidateTypes = new Set()
+    this.noPublicPath = false
+
+    // Un ICE restart in mezzo a una offer non ancora risposta non si può fare:
+    // createOffer vuole lo stato 'stable'. Capita spesso, perché lo STUN muto lo
+    // si scopre in tre secondi e il peer può squillare per un minuto. La nuova
+    // configurazione è già applicata; il restart parte appena c'è una risposta.
+    if (this.pc.signalingState !== 'stable') {
+      this.pendingStunRestart = true
+      return
+    }
+    this.armStunEscalation()
+    void this.renegotiate({ iceRestart: true })
+  }
+
+  /** Il restart rimandato perché la sessione non era stabile. */
+  private flushPendingStunRestart(): void {
+    if (!this.pendingStunRestart || this.ended) return
+    this.pendingStunRestart = false
+    this.armStunEscalation()
+    void this.renegotiate({ iceRestart: true })
+  }
+
+  /**
+   * La raccolta ICE è finita: si guarda cosa è uscito davvero.
+   *
+   * Solo candidate host significa che nessuno, fuori dalla nostra LAN, ha un
+   * indirizzo a cui risponderci — vedi `noPublicPath`. Dopo il recupero col
+   * relay non resta niente da tentare, e si accorcia l'attesa invece di far
+   * scadere i 25 secondi buoni davanti a uno schermo fermo su "Connessione…".
+   */
+  private onGatheringComplete(): void {
+    // Nessun candidate di cui si conosca il tipo: non si conclude niente. Una
+    // diagnosi sbagliata è peggio di nessuna diagnosi, e chiuderebbe chiamate
+    // sane su un browser che il campo `type` non lo espone.
+    if (this.localCandidateTypes.size === 0) return
+    const raggiungibile =
+      this.localCandidateTypes.has('srflx') ||
+      this.localCandidateTypes.has('prflx') ||
+      this.localCandidateTypes.has('relay')
+    this.noPublicPath = !raggiungibile
+    if (!this.noPublicPath) return
+    // La raccolta è finita senza indirizzo pubblico: il gradino ha già detto
+    // tutto quello che aveva da dire, non c'è motivo di aspettare la scadenza.
+    if (this.stunRung < STUN_LADDER.length - 1) return this.escalateStun()
+    if (this.state === 'connecting' && this.iceRestartTried) {
+      this.armConnectTimeout(CONNECT_NO_PATH_GIVEUP_MS)
+    }
+  }
+
   /** Segna che il nostro indirizzo è uscito. Non torna mai indietro: un
    *  candidate consegnato al peer non si può richiamare. */
   private markAddressExposed(): void {
@@ -1307,7 +1479,7 @@ export class CallSession {
       if (this.state !== 'connecting') return
       // attemptRecovery riapre da sé la finestra: qui non si riarma nulla.
       if (!this.iceRestartTried) return this.attemptRecovery()
-      this.fail(t('calls.error.connectionNotEstablished'))
+      this.fail(this.connectFailureMessage())
     }, ms)
   }
 
@@ -1545,6 +1717,11 @@ export class CallSession {
     this.micRetryTimer = null
   }
 
+  /** Perché la chiamata non si è agganciata, per quel poco che se ne sa. */
+  private connectFailureMessage(): string {
+    return t(this.noPublicPath ? 'calls.error.noPublicPath' : 'calls.error.connectionNotEstablished')
+  }
+
   private fail(message: string): void {
     this.events.onError?.(message)
     this.end('failed')
@@ -1557,6 +1734,7 @@ export class CallSession {
     this.clearRingTimeout()
     this.clearDisconnectTimer()
     this.clearConnectTimeout()
+    this.clearStunEscalation()
     this.clearRelayWatch()
     this.clearHangupArming()
     // La sorveglianza del microfono muore con la sessione: un listener che

@@ -1,4 +1,5 @@
 import { useLocaleStore } from '../../../store/localeStore'
+import { t } from '../../../i18n'
 // Macchina a stati delle chiamate. Copre gli stessi gruppi di casi dei test
 // vector della spec: stati (S), buffering dei candidate (B), rinegoziazione e
 // glare (R). WebRTC e i media sono iniettati come finti, qui si verifica la
@@ -18,6 +19,8 @@ import {
   RING_TIMEOUT_MS,
   CONNECT_RECOVERY_MS,
   CONNECT_GIVEUP_MS,
+  CONNECT_NO_PATH_GIVEUP_MS,
+  STUN_ESCALATION_MS,
   type CallSessionDeps,
   type CallSessionEvents,
   type CallEndInfo,
@@ -32,7 +35,7 @@ import {
   KIND_CALL_RENEGOTIATE,
   type CallSignal,
 } from '../nipAC'
-import type { IceConfig } from '../iceServers'
+import { STUN_LADDER, type IceConfig } from '../iceServers'
 import { FakePeerConnection, fakeStream, SDP_OFFER, SDP_ANSWER } from './fakeWebrtc'
 
 // Pubkey scelte per il glare: ALTA > BASSA in ordine lessicografico, quindi
@@ -1009,3 +1012,202 @@ describe('saluto pre-armato (F-46)', () => {
 
 // Error-message assertions below intentionally exercise the Italian catalogue.
 beforeEach(() => useLocaleStore.setState({ locale: 'it' }))
+
+// Il 2026-09-13 una chiamata è morta dopo 45 secondi di "Connessione…" perché lo
+// STUN non rispondeva: il chiamante non ha raccolto un solo srflx e ha offerto
+// al peer due indirizzi di LAN. Il TURN dell'altro non poteva salvarla — senza
+// il nostro IP pubblico non esiste permission che accetti i nostri pacchetti.
+//
+// La causa era la lista: due STUN insieme, di cui uno sulla porta 53, che sulle
+// reti con DNS intercettato fa sparire anche le risposte dell'altro. Da qui la
+// scala: un server alla volta, e si sale solo se il precedente non ha prodotto
+// un indirizzo pubblico.
+describe('scala STUN', () => {
+  const HOST = { candidate: 'candidate:1 1 udp 2122260223 192.168.1.190 34823 typ host', type: 'host' } as const
+  const SRFLX = { candidate: 'candidate:2 1 udp 1686052607 203.0.113.43 18445 typ srflx', type: 'srflx' } as const
+
+  const stunUrls = (pc: FakePeerConnection) =>
+    (pc.config.iceServers ?? [])
+      .flatMap((s) => (Array.isArray(s.urls) ? s.urls : [s.urls]))
+      .filter((u) => /^stuns?:/.test(u))
+
+  /** Solo candidate host, e poi la fine della raccolta. */
+  function soloHost(pc: FakePeerConnection) {
+    pc.onicecandidate?.({ candidate: HOST })
+    pc.onicecandidate?.({ candidate: null })
+  }
+
+  it('il gradino successivo entra DA SOLO: è la convivenza a fare danno', async () => {
+    const h = harness()
+    const s = await CallSession.startOutgoing(h.deps, h.events, ALTA, 'voice')
+    expect(stunUrls(h.pcs[0])).toEqual([STUN_LADDER[0]])
+    await s.handleSignal(forSession(s, { kind: KIND_CALL_ANSWER, sdp: SDP_ANSWER }))
+    h.sent.length = 0
+
+    soloHost(h.pcs[0])
+    await vi.waitFor(() => expect(h.pcs[0].reconfigured).toBe(1))
+
+    expect(stunUrls(h.pcs[0])).toEqual([STUN_LADDER[1]])
+    await vi.waitFor(() => expect(h.sent.some((e) => e.kind === KIND_CALL_RENEGOTIATE)).toBe(true))
+    expect(s.getState()).not.toBe('ended')
+  })
+
+  // Lo STUN muto si scopre in tre secondi, ma il peer può squillare per un
+  // minuto: quasi sempre il gradino cambia mentre la offer è ancora in volo, e
+  // lì un ICE restart non si può fare. La configurazione si applica subito, il
+  // restart aspetta la risposta.
+  it('se la offer è ancora in volo il restart aspetta, la configurazione no', async () => {
+    const h = harness()
+    const s = await CallSession.startOutgoing(h.deps, h.events, ALTA, 'voice')
+    h.sent.length = 0
+
+    soloHost(h.pcs[0])
+    await vi.waitFor(() => expect(stunUrls(h.pcs[0])).toEqual([STUN_LADDER[1]]))
+    expect(h.sent.some((e) => e.kind === KIND_CALL_RENEGOTIATE)).toBe(false)
+
+    await s.handleSignal(forSession(s, { kind: KIND_CALL_ANSWER, sdp: SDP_ANSWER }))
+    await vi.waitFor(() => expect(h.sent.some((e) => e.kind === KIND_CALL_RENEGOTIATE)).toBe(true))
+  })
+
+  // Il caso vero: lo STUN non risponde e non lo dice. La raccolta non finisce
+  // mai (39,5s di ritrasmissioni), quindi la salita deve partire a tempo.
+  it('si sale anche quando la raccolta non finisce mai', async () => {
+    vi.useFakeTimers()
+    const h = harness()
+    await CallSession.startOutgoing(h.deps, h.events, ALTA, 'voice')
+    h.pcs[0].onicecandidate?.({ candidate: HOST })
+
+    expect(h.pcs[0].reconfigured).toBe(0)
+    await vi.advanceTimersByTimeAsync(STUN_ESCALATION_MS + 10)
+    expect(stunUrls(h.pcs[0])).toEqual([STUN_LADDER[1]])
+  })
+
+  it('un srflx spegne la scala: il gradino ha funzionato', async () => {
+    vi.useFakeTimers()
+    const h = harness()
+    await CallSession.startOutgoing(h.deps, h.events, ALTA, 'voice')
+    h.pcs[0].onicecandidate?.({ candidate: SRFLX })
+
+    await vi.advanceTimersByTimeAsync(STUN_ESCALATION_MS * 3)
+    expect(h.pcs[0].reconfigured).toBe(0)
+    expect(stunUrls(h.pcs[0])).toEqual([STUN_LADDER[0]])
+  })
+
+  it('i TURN restano in configurazione mentre si sale', async () => {
+    const h = harness({ hasRelay: true })
+    await CallSession.startOutgoing(h.deps, h.events, ALTA, 'voice')
+    const turn = (pc: FakePeerConnection) =>
+      (pc.config.iceServers ?? [])
+        .flatMap((s) => (Array.isArray(s.urls) ? s.urls : [s.urls]))
+        .filter((u) => /^turns?:/.test(u))
+    expect(turn(h.pcs[0])).toHaveLength(1)
+
+    soloHost(h.pcs[0])
+    await vi.waitFor(() => expect(h.pcs[0].reconfigured).toBe(1))
+    expect(turn(h.pcs[0])).toHaveLength(1)
+    expect(stunUrls(h.pcs[0])).toEqual([STUN_LADDER[1]])
+  })
+
+  // Con la policy 'relay' di STUN non se ne usa: i candidate arrivano dal TURN,
+  // e far ripartire l'ICE non servirebbe a niente.
+  it('con "sempre relay" la scala non si arma nemmeno', async () => {
+    vi.useFakeTimers()
+    const h = harness({ hasRelay: true, forceRelay: true })
+    await CallSession.startOutgoing(h.deps, h.events, ALTA, 'voice')
+
+    await vi.advanceTimersByTimeAsync(STUN_ESCALATION_MS * 3)
+    expect(h.pcs[0].reconfigured).toBe(0)
+  })
+
+  it('finita la scala non si risale: si smette di riavviare l\'ICE', async () => {
+    vi.useFakeTimers()
+    const h = harness()
+    await CallSession.startOutgoing(h.deps, h.events, ALTA, 'voice')
+
+    for (let i = 0; i < STUN_LADDER.length + 2; i++) {
+      soloHost(h.pcs[0])
+      await vi.advanceTimersByTimeAsync(STUN_ESCALATION_MS + 10)
+    }
+    expect(h.pcs[0].reconfigured).toBe(STUN_LADDER.length - 1)
+  })
+})
+
+// Esaurita la scala senza un indirizzo pubblico, l'utente deve leggere perché —
+// "Connessione non stabilita" lo lasciava a indovinare — e non deve aspettare i
+// 25 secondi pieni davanti a uno schermo fermo.
+describe('diagnosi: nessun indirizzo pubblico', () => {
+  const HOST = { candidate: 'candidate:1 1 udp 2122260223 192.168.1.190 34823 typ host', type: 'host' } as const
+  const SRFLX = { candidate: 'candidate:2 1 udp 1686052607 203.0.113.43 18445 typ srflx', type: 'srflx' } as const
+
+  /** Una chiamata a 'connecting', col recupero speso e la scala STUN finita. */
+  async function senzaPiuNulla(h: Harness, candidati: readonly (RTCIceCandidateInit & { type?: RTCIceCandidateType })[] = [HOST]) {
+    const s = await CallSession.startOutgoing(h.deps, h.events, ALTA, 'voice')
+    await s.handleSignal(forSession(s, { kind: KIND_CALL_ANSWER, sdp: SDP_ANSWER }))
+    expect(s.getState()).toBe('connecting')
+    h.pcs[0].setIceState('failed')
+    for (let i = 0; i < STUN_LADDER.length; i++) {
+      for (const c of candidati) h.pcs[0].onicecandidate?.({ candidate: c })
+      h.pcs[0].onicecandidate?.({ candidate: null })
+      await vi.advanceTimersByTimeAsync(STUN_ESCALATION_MS + 10)
+    }
+    return s
+  }
+
+  it('esaurita la scala si arrende presto e dice che è lo STUN', async () => {
+    vi.useFakeTimers()
+    const h = harness({ hasRelay: false })
+    await senzaPiuNulla(h)
+
+    await vi.advanceTimersByTimeAsync(CONNECT_NO_PATH_GIVEUP_MS + 10)
+    expect(h.ended[0].reason).toBe('failed')
+    expect(h.errors[h.errors.length - 1]).toBe(t('calls.error.noPublicPath'))
+  })
+
+  it('un srflx cancella la diagnosi: si aspettano i 25 secondi pieni', async () => {
+    vi.useFakeTimers()
+    const h = harness({ hasRelay: false })
+    await senzaPiuNulla(h, [HOST, SRFLX])
+
+    await vi.advanceTimersByTimeAsync(CONNECT_NO_PATH_GIVEUP_MS + 10)
+    expect(h.ended).toHaveLength(0)
+
+    await vi.advanceTimersByTimeAsync(CONNECT_GIVEUP_MS)
+    expect(h.ended[0].reason).toBe('failed')
+    expect(h.errors[h.errors.length - 1]).toBe('Connessione non stabilita')
+  })
+
+  // Il TURN aggiunto dal recupero produce candidate relay: sono raggiungibili,
+  // e non c'entra niente che non ci sia un srflx.
+  it('i soli candidate relay non sono una diagnosi di guasto', async () => {
+    vi.useFakeTimers()
+    const h = harness({ hasRelay: true })
+    await senzaPiuNulla(h, [
+      { candidate: 'candidate:3 1 udp 8331775 198.51.100.151 30509 typ relay', type: 'relay' } as const,
+    ])
+
+    await vi.advanceTimersByTimeAsync(CONNECT_NO_PATH_GIVEUP_MS + 10)
+    expect(h.ended).toHaveLength(0)
+  })
+
+  // Un browser che non espone `type` e un candidate che non si riesce a leggere
+  // non sono una rete rotta: senza informazione non si diagnostica niente.
+  it('candidate di tipo ignoto: nessuna diagnosi e nessuna scorciatoia', async () => {
+    vi.useFakeTimers()
+    const h = harness({ hasRelay: false })
+    await senzaPiuNulla(h, [{ candidate: 'c-illeggibile' }])
+
+    await vi.advanceTimersByTimeAsync(CONNECT_NO_PATH_GIVEUP_MS + 10)
+    expect(h.ended).toHaveLength(0)
+  })
+
+  // Il tipo si legge anche dalla riga SDP: serve ai browser che il campo non lo
+  // espongono, ed è la stessa lettura che alimenta l'indicatore di esposizione.
+  it('il tipo si ricava dalla riga SDP quando il campo manca', async () => {
+    vi.useFakeTimers()
+    const h = harness({ hasRelay: false })
+    await senzaPiuNulla(h, [{ candidate: HOST.candidate }])
+
+    await vi.advanceTimersByTimeAsync(CONNECT_NO_PATH_GIVEUP_MS + 10)
+    expect(h.errors[h.errors.length - 1]).toBe(t('calls.error.noPublicPath'))
+  })
+})

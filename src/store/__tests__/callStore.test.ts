@@ -54,6 +54,10 @@ vi.mock('../../lib/calls/iceServers', () => ({
     expiresAt: Date.now() + 60_000,
   }),
   withoutRelay: (c: { iceServers: unknown[] }) => ({ ...c, iceServers: c.iceServers.slice(0, 1), hasRelay: false }),
+  // La scala STUN qui non si esercita — ha i suoi test in callSession.test.ts —
+  // ma deve esistere: la sessione ci passa a ogni apertura di PeerConnection.
+  STUN_LADDER: ['stun:esempio:3478', 'stun:esempio:53'],
+  withStunRung: (c: unknown) => c,
 }))
 
 // I wrap non si cifrano davvero: il round trip crittografico è coperto da
