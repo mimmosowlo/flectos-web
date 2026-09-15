@@ -13,6 +13,23 @@ const config: Config = {
           own: '#6B21A8',
           other: '#FFFFFF',
         },
+        // Landing pubblica — token dedicati.
+        // Prima questi valori vivevano come esadecimali sparsi nel componente:
+        // promossi a token, così il contrasto si verifica in un punto solo.
+        // `outline` non è decorativo: è il bordo dei pulsanti secondari e sta a
+        // 3,3:1 su `bg`, il minimo che WCAG 1.4.11 chiede per identificare un
+        // componente (il bordo precedente stava a 1,24:1).
+        landing: {
+          bg:      '#faf7ff',   // sfondo chiaro
+          panel:   '#ffffff',   // schede e tabelle
+          alt:     '#f3ebff',   // pannello Sostegno
+          line:    '#e4d9f5',   // bordi e separatori visibili
+          ink:     '#1c1428',   // titoli
+          body:    '#3d3648',   // testo corrente
+          outline: '#A577CB',   // bordo dei pulsanti secondari (3,3:1)
+          ok:      '#15803d',   // stato "disponibile" (4,8:1)
+          muted:   '#6b6478',   // stato neutro (5,4:1)
+        },
         // Palette AMOLED — dark mode ottimizzata per schermi OLED
         amoled: {
           bg:       '#000000',   // sfondo principale — pixel OLED spenti = zero consumo
