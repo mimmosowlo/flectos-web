@@ -81,7 +81,10 @@ const SERVICES: Record<Service, ServiceDef> = {
   },
   // Chiamate voce/video (NIP-AC): sblocca il TURN di Flectos — fallback quando la
   // connessione diretta fallisce, e modalità "sempre relay" che nasconde l'IP al
-  // contatto. Senza, restano i soli STUN: ~80% delle chiamate funziona lo stesso.
+  // contatto. Senza, restano i soli STUN: le chiamate continuano a funzionare, ma
+  // su meno reti. Quante esattamente NON è misurato — il "~80%" che stava qui non
+  // era un dato, ed è stato invalidato dal difetto sulle reti che filtrano il DNS
+  // (2026-09-14). Non rimetterlo senza una misura.
   // Grace 0: scaduto = si torna a solo-STUN, nessun dato coinvolto e niente da
   // perdere. Prezzi e margini in STUDIO-prezzi-turn.md.
   calls: {

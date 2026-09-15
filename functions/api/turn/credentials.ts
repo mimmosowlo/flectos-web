@@ -7,9 +7,13 @@
 // lega la firma all'hash del body, quindi un body c'è comunque.
 //
 // Senza entitlement `calls` la risposta è 200 con i soli STUN e `entitled:false`,
-// NON un 401: le chiamate devono continuare a funzionare (~80% dei casi si
-// aggancia in diretta) e la UI deve poter proporre l'acquisto invece di mostrare
-// un errore. Il TURN è ciò che si paga, non la possibilità di chiamare.
+// NON un 401: le chiamate devono continuare a funzionare anche senza il TURN, e la
+// UI deve poter proporre l'acquisto invece di mostrare un errore. Il TURN è ciò
+// che si paga, non la possibilità di chiamare.
+//
+// Qui c'era "~80% dei casi si aggancia in diretta": non era un dato misurato, ed è
+// stato invalidato dal difetto sulle reti che filtrano il DNS (2026-09-14, vedi
+// PUBLIC_STUN più sotto). Non rimetterlo senza una misura.
 //
 // Il `customIdentifier` di Cloudflare NON viene usato: taggare le credenziali
 // con la pubkey manderebbe l'identità Nostr dell'utente nell'analytics di
