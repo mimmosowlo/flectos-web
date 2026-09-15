@@ -69,6 +69,8 @@ Per un prodotto privacy questo è il rischio peggiore: se un utente tecnico veri
 
 Fix: dire l'esatto e renderlo un vanto. Es. *"I relay consegnano i messaggi senza poterli leggere. Il destinatario resta visibile a chi gestisce il relay: per questo offriamo un inbox personale che lo nasconde."* → link a una pagina "Cosa vedono davvero i relay". La precisione qui **converte**, non indebolisce.
 
+> **Regola per i testi pubblici (imposta dal committente il 15/09).** Le chiamate si descrivono in un modo solo: **«chiamate vocali e video tramite WebRTC, cifrate da un capo all'altro»**. Nessun riferimento a STUN, TURN, relay, server di appoggio, ICE, NAT, indirizzi IP, né a percentuali di riuscita: non aiutano un visitatore a decidere e invecchiano al primo cambio di configurazione. Se il livello a pagamento va spiegato, si spiega in termini di servizio («chiamate senza limiti», «modalità che nasconde il tuo indirizzo di rete»), mai di infrastruttura. Vale per landing, meta description, structured data, mockup, `public/llms.txt` e FAQ.
+
 ### P0-5 · Il modello gratuito/pagato è invisibile — e con esso il suo punto di forza
 > **Correzione del 15/09 dopo il confronto con il committente.** La prima stesura di questo punto era imprecisa: l'ho scritta assumendo un paywall chiuso. Il modello reale, verificato in `functions/lib/pay/services.ts` e in `src/store/settingsStore.ts`, è **interoperabile**: i servizi a pagamento sono opzionali e l'utente può puntare a un server Blossom qualsiasi (anche proprio) dentro Flectos — nessun vendor lock-in. La conclusione resta, ma cambia di segno: non è "dichiarate il paywall per non ingannare", è **"state nascondendo il vostro argomento di vendita migliore"**.
 
@@ -77,7 +79,9 @@ Il prodotto ha servizi a pagamento reali (`entitlements`: `blossom`, `inbox`, `p
 Due conseguenze, in ordine di gravità:
 
 1. **Si perde il differenziatore.** "Puoi usare il tuo server, o quello di chiunque altro: i tuoi file sono tuoi e li porti dove vuoi" è esattamente l'argomento che un pubblico attento alla privacy vuole sentire — e che nessun concorrente centralizzato può replicare. Oggi non c'è.
-2. **Il confine gratuito/pagato va detto con precisione, perché non è banale.** Verificato nel codice: il testo è sempre gratis (non passa da Blossom); il tier Blossom gratuito è simbolico (5 MB / 30 giorni, anti-Sybil); le chiamate funzionano gratis via STUN in circa l'80% dei casi, mentre il **relay TURN** (fallback per reti restrittive, e modalità "sempre relay" che nasconde l'IP) è un servizio a pagamento; push è gratis in bundle con qualsiasi servizio pagante. Scrivere "chiamate sempre gratis" tout court sarebbe **un secondo claim gonfiato**, dello stesso tipo di quelli del P0-4.
+2. **Il confine gratuito/pagato va detto con precisione, perché non è banale.** Verificato nel codice: il testo è sempre gratis (non passa da Blossom); il tier Blossom gratuito è simbolico (5 MB / 30 giorni, anti-Sybil); le chiamate vocali e video tramite WebRTC sono cifrate da un capo all'altro e non si pagano, mentre per le reti in cui i due dispositivi non riescono a collegarsi direttamente l'operatore mette a disposizione un livello opzionale a pagamento; push è gratis in bundle con qualsiasi servizio pagante. Scrivere "chiamate sempre gratis" tout court sarebbe **un secondo claim gonfiato**, dello stesso tipo di quelli del P0-4.
+
+> **Qui c'era un numero, e non c'è più.** La prima stesura diceva che le chiamate senza quel livello funzionano in "circa l'80% dei casi": era dedotto da un commento nel codice, non misurato. Il 14 settembre è stato trovato e corretto un difetto per cui, sulle reti che intercettano il DNS, la raccolta dei candidati ICE non produceva alcun indirizzo pubblico e le chiamate non si agganciavano: **la percentuale reale non è nota**. Non usare quel dato e non sostituirlo con una stima.
 
 Fix: **una fascia prezzi in homepage** + una pagina `/pricing`. Vedi la sezione 6 per il copy proposto, con la formula che copre sia il pubblico ampio sia quello tecnico.
 
@@ -279,7 +283,7 @@ Le prime cinque sono **decisive**: cambiano le raccomandazioni, non solo i detta
 
 **A. Chi è il pubblico primario?** ~~(a) nativo-crypto/Nostr · (b) mainstream attento alla privacy · (c) entrambi~~ **Deciso il 15/09: (c)** — hero sul beneficio, sezione tecnica sotto. La pagina deve parlare a entrambi senza gergo sopra la piega.
 
-**B. ~~Cosa è gratis per sempre e cosa si paga?~~ Risposta ricevuta il 15/09:** messaggi e chiamate gratis; i servizi dell'operatore (Blossom, inbox, push, nome `@flectos.com`) sono a pagamento ma **interoperabili** — l'utente può usare un altro server Blossom, anche proprio, senza vendor lock-in. **Resta una scelta di copy, non una raccomandazione:** le chiamate via relay TURN sono a pagamento (`~80%` funziona gratis con i soli STUN). Le opzioni sono tre — non parlarne, dire "gratis" e basta, oppure dire "gratis" con la condizione tecnica. **Non ho deciso io quale.**
+**B. ~~Cosa è gratis per sempre e cosa si paga?~~ Risposta ricevuta il 15/09:** messaggi e chiamate gratis; i servizi dell'operatore (Blossom, inbox, push, nome `@flectos.com`) sono a pagamento ma **interoperabili** — l'utente può usare un altro server Blossom, anche proprio, senza vendor lock-in. **Resta una scelta di copy, non una raccomandazione.** Le opzioni sono tre: non parlarne affatto, dire "gratis" e basta, oppure dire "gratis" più il livello opzionale descritto **in termini di servizio** («chiamate senza limiti», «modalità che nasconde il tuo indirizzo di rete») e mai di infrastruttura. **Non ho deciso io quale.**
 
 **C. ~~Repo pubblici e APK Android: quando?~~** **Deciso il 15/09:** stato "in arrivo" con raccolta di interesse (niente 404, niente dipendenza dalla pubblicazione dei repo).
 
@@ -312,16 +316,19 @@ Le prime cinque sono **decisive**: cambiano le raccomandazioni, non solo i detta
 
 ### Allegati — schermate
 
-In `audit-landing-2026-09-15/`:
+Le immagini stanno in **`docs/landing/schermate/`**, che è **esclusa da git** (`docs/landing/.gitignore`): pesa ~18 MB e si rigenera, quindi non va versionata.
+
+```bash
+node docs/landing/scherma.mjs                       # i mockup: confronto-*.png, variante-*-*.png, e-*.png
+npx vite --port 5177 &                              # per la landing vera serve il dev server
+node docs/landing/verifica-sito.mjs http://127.0.0.1:5177/
+```
 
 | File | Cosa mostra |
 |---|---|
-| `desktop-light-viewport.png` / `desktop-dark-viewport.png` | hero, 1440×900, entrambi i temi |
-| `mobile-light-viewport.png` | 390×844: la piega cade subito dopo la CTA |
-| `mobile-small-viewport.png` | **320×568: header sovrapposto + CTA 238 px sotto la piega** |
-| `desktop-light-s2-perche.png`, `mobile-light-s2-perche.png` | griglia delle 6 card |
-| `desktop-light-s3-come.png`, `mobile-light-bottom.png` | "Come funziona" + footer |
-| `funnel-login-mobile.png` | schermata di accesso: discontinuità con la landing |
-| `report.json` | dati grezzi: contrasti calcolati, tap target, altezze sezioni |
+| `confronto-{oggi,a,b,c,d}.png` | le varianti di forma, desktop e telefono affiancati |
+| `variante-{oggi,a,b,c,d,e}-{desktop,mobile}[-piena].png` | ogni variante a sé: viewport e pagina intera |
+| `e-{funzioni,sotto-il-cofano,dove-passano,roadmap,faq,come-iniziare,sostegno,footer}[-telefono].png` | le sezioni della pagina completa |
+| `sito-{desktop,telefono}-{chiaro,scuro}.png`, `sito-telefono-piccolo.png` | **la landing applicata al sito**, misurata dal vivo in cinque viste |
 
-*Report grezzo delle misure disponibile in `report.json`; screenshot prodotti con Playwright 1.62.*
+> **Le schermate citate in questo audit** (le cinque viste 1440×900, 390×844 e 320×568 in tema chiaro e scuro) sono state prodotte sul commit `e82eca0`, cioè **prima della riscrittura della landing**, e non sono più conservate: la cartella che le conteneva stava fuori dal repository. Per rifare quelle misure sullo stato attuale usa lo script qui sopra; per rifarle sullo stato di allora, `git checkout e82eca0` e poi lo stesso comando.
