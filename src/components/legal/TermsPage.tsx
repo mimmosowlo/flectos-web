@@ -51,9 +51,9 @@ export function TermsPage() {
 
       <h2>Software libero</h2>
       <p>
-        Flectos è open source, rilasciato sotto licenza <strong>MIT</strong>. Il codice è
-        pubblico e verificabile; puoi consultarlo, controllarlo e contribuire su{' '}
-        <a href="https://github.com/mimmosowlo/flectos-web" target="_blank" rel="noopener noreferrer">GitHub</a>.
+        Flectos è rilasciato sotto licenza <strong>MIT</strong>. Il repository pubblico
+        non è ancora aperto: quando lo sarà, questa pagina indicherà dove consultare il
+        codice, controllarlo e contribuire.
       </p>
 
       <h2>Modifiche ai termini</h2>
