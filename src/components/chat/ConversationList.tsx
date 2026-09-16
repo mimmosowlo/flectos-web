@@ -192,7 +192,7 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
     : visibleConversations
 
   // Risultati della ricerca per contenuto, raggruppati per conversazione. Escludiamo
-  // i DM bloccati e i gruppi non più presenti nella lista (es. abbandonati) — coerente
+  // i DM bloccati e i gruppi non più presenti nella lista (es. abbandonati), coerente
   // con ciò che l'utente può aprire dalla lista.
   const hitGroups = (() => {
     if (!q || msgHits.length === 0) return [] as { key: string; isGroup: boolean; msgs: DecryptedMessage[] }[]
@@ -269,7 +269,7 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
 
   return (
     <>
-      {/* Barra di ricerca — visibile solo con almeno una conversazione */}
+      {/* Barra di ricerca, visibile solo con almeno una conversazione */}
       <div className="px-3 py-2 border-b border-gray-100 dark:border-amoled-border shrink-0">
         <div className="relative">
           <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 dark:text-gray-600 pointer-events-none">
@@ -296,7 +296,7 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
 
       <ul className="overflow-y-auto overflow-x-hidden overscroll-x-none flex-1 min-h-0">
         {/* Inviti ai gruppi in attesa di consenso (group_key da mittente non
-            verificabile per gruppo sconosciuto — vedi groupKeyTrust.ts).
+            verificabile per gruppo sconosciuto, vedi groupKeyTrust.ts).
             Sempre in cima: richiedono una decisione esplicita dell'utente. */}
         {pendingGroupInvites.length > 0 && (
           <>
@@ -319,13 +319,13 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
                     <p className="text-sm font-medium text-gray-900 dark:text-gray-100 truncate">{inviteName}</p>
                     <p className="text-xs text-gray-500 dark:text-gray-400 truncate">Invito da {senderName}</p>
                     {/* TOFU visibile (decisione 28 lug): nei gruppi Tipo A non
-                        esiste un roster centrale — il primo invito È il bootstrap
+                        esiste un roster centrale, il primo invito È il bootstrap
                         di fiducia e l'invitante diventa l'admin nella nostra
                         vista. Lo diciamo esplicitamente invece di farlo in
                         silenzio, così l'utente sa CHI sta accettando di fidarsi. */}
                     <p className="text-xs text-amber-600 dark:text-amber-500 mt-0.5 leading-snug">Accettando, <span className="font-medium">{senderName}</span> diventa l'admin di questo gruppo nella tua vista.</p>
                     {/* F-44: la lista membri dichiarata nell'invito viene accettata
-                        per intero, ruoli admin compresi — dirlo solo per l'invitante
+                        per intero, ruoli admin compresi, dirlo solo per l'invitante
                         era una mezza verità. Non elenchiamo i nomi perché l'invito
                         non li porta in forma verificabile: la dichiarazione onesta
                         è questa. */}
@@ -487,7 +487,7 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
                 </div>
               </button>
 
-              {/* Bottone opzioni — accessibile da tastiera e hover */}
+              {/* Bottone opzioni, accessibile da tastiera e hover */}
               <button
                 onClick={(e) => handleOptionsButton(e, conv.contactPubkey)}
                 className="absolute right-2 top-1/2 -translate-y-1/2 w-6 h-6 rounded-md flex items-center justify-center text-gray-400 dark:text-gray-600 opacity-0 group-hover:opacity-100 focus:opacity-100 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-all"

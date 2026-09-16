@@ -40,7 +40,7 @@ export function BackupSection() {
   const [quotaFull, setQuotaFull] = useState(false)
   // createdAt del puntatore di backup in CLOUD (kind:30078). A differenza di
   // lastBackupAt (store locale, solo i backup fatti su QUESTO device), riflette
-  // l'ultimo backup fatto da qualunque device — incluso Android. null = non
+  // l'ultimo backup fatto da qualunque device, incluso Android. null = non
   // ancora risolto/assente. Così "Ultimo backup" mostra lo stato reale cross-device.
   const [cloudBackupAt, setCloudBackupAt] = useState<number | null>(null)
 

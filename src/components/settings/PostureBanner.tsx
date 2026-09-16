@@ -50,7 +50,7 @@ export function useExposures(): Exposure[] {
  * Riga di postura in cima alle Impostazioni.
  *
  * Risponde alla domanda che oggi richiede di leggere tredici controlli: «sono
- * esposto?». Conta su TUTTE le tab, non solo su Privacy — le opzioni che
+ * esposto?». Conta su TUTTE le tab, non solo su Privacy, le opzioni che
  * espongono stanno anche in Rete (testo nelle notifiche, notifiche
  * multi-identità) e in Spazio (media pubblici su un server di terzi), e un
  * conteggio parziale sarebbe una bugia per omissione.
@@ -66,7 +66,7 @@ export function PostureBanner({ onGoToTab }: { onGoToTab: (tab: PostureTab) => v
   //
   // Deliberato: un "non mostrare più" trasformerebbe un promemoria in qualcosa
   // che si spegne una volta e non si rivede, proprio mentre la configurazione
-  // continua a cambiare. Nascondere costa un tocco, e nulla va perso — le righe
+  // continua a cambiare. Nascondere costa un tocco, e nulla va perso, le righe
   // interessate restano marcate nelle rispettive schede.
   const [nascosto, setNascosto] = useState(false)
 

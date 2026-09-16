@@ -1,4 +1,4 @@
-# Fallback SPA per Cloudflare Pages — PER-ROTTA, niente catch-all.
+# Fallback SPA per Cloudflare Pages, PER-ROTTA, niente catch-all.
 #
 # Perché non `/*  /index.html  200`: il parser di Cloudflare lo rileva come loop
 # (la destinazione /index.html è a sua volta match del source /*) e SCARTA
@@ -7,7 +7,7 @@
 # nessun loop, regole applicate.
 #
 # Perché NON includere /assets/*: un chunk con hash ormai morto (deploy uscito a
-# pagina aperta) DEVE tornare 404, non 200+index.html — quest'ultimo verrebbe
+# pagina aperta) DEVE tornare 404, non 200+index.html, quest'ultimo verrebbe
 # parsato come JS ("SyntaxError: Unexpected EOF") e, peggio, cache-poisoning del
 # service worker su iOS PWA. Vedi src/main.tsx (vite:preloadError → reload) e
 # src/sw.ts. Gli asset ESISTENTI sono serviti direttamente prima di questo file;
@@ -15,12 +15,12 @@
 #
 # Niente splat `*`: CF bolla anche `/s/*  /index.html` come loop e la scarta.
 # Usiamo path ESATTI e, dove serve un parametro, il PLACEHOLDER `:name` (segmento
-# singolo, non splat) — combacia con le route di App.tsx.
+# singolo, non splat), combacia con le route di App.tsx.
 #
 # Nota: "/" (landing/chat) è index.html fisico; le rotte arbitrarie restano 404
 # su cold-load (non sono entry point condivisi). I deep link reali (App.tsx)
 # sono tutti elencati qui.
-# Path esatti PRIMA del placeholder (/s/:sha) — CF li valuta più velocemente.
+# Path esatti PRIMA del placeholder (/s/:sha), CF li valuta più velocemente.
 /login             /index.html   200
 /drive             /index.html   200
 /group/join        /index.html   200

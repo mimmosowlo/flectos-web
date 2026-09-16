@@ -51,12 +51,12 @@ export async function publishInboxDmRelay(
     // Spegnimento: l'inbox va tolta ANCHE da ciò che era già dichiarato.
     // Senza questa riga la fusione la rimetterebbe dentro leggendola dal
     // proprio 10050 precedente, e la pubblicazione "senza inbox" ne
-    // produrrebbe una identica a prima — cioè lo spegnimento non arriverebbe
+    // produrrebbe una identica a prima, cioè lo spegnimento non arriverebbe
     // mai ai mittenti.
     declared = declared.filter((u) => u.toLowerCase() !== inbox.toLowerCase())
   }
   // L'inbox per prima: così sopravvive al cap, stessa trappola già vista in lettura
-  // (pickDmRelays). Il cap evita che l'unione cresca senza limite — ogni relay
+  // (pickDmRelays). Il cap evita che l'unione cresca senza limite, ogni relay
   // dichiarato costa una connessione a OGNI mittente, a ogni invio.
   const urls = [...new Set([...(includeInbox ? [inbox] : []), ...relays, ...declared])]
     .slice(0, MAX_PUBLISHED_DM_RELAYS)
@@ -77,7 +77,7 @@ export async function publishInboxDmRelay(
 
 /**
  * Legge il PROPRIO kind:10050 dai relay. Nessuna firma: è un evento pubblico,
- * quindi funziona anche quando il signer non è disponibile — che è esattamente il
+ * quindi funziona anche quando il signer non è disponibile, che è esattamente il
  * caso in cui serve (bunker NIP-46 irraggiungibile, offline).
  */
 async function fetchOwnDmRelayList(pubkey: string): Promise<Event | null> {
@@ -102,7 +102,7 @@ async function fetchOwnDmRelayList(pubkey: string): Promise<Event | null> {
  *
  * L'asimmetria non è pigrizia, è la lezione di un bug reale sull'app Android: lì la
  * stessa idratazione era autorevole in entrambe le direzioni, e una copia stantia del
- * 10050 servita da un relay — un replaceable, quindi capita — spegneva l'inbox appena
+ * 10050 servita da un relay, un replaceable, quindi capita, spegneva l'inbox appena
  * accesa. I due errori non costano uguale: tenerla accesa a torto lascia un relay
  * inerte in lista (il server rifiuta comunque le scritture di chi non ha il piano),
  * spegnerla a torto rompe in silenzio consegna dei messaggi e push.
@@ -147,7 +147,7 @@ export interface EsitoRiconciliazione {
    * diverse: `host-mancante` è una configurazione locale rotta e riprovare non
    * servirà MAI; `verifica-fallita` è la rete o il signer, e riprovare può
    * bastare. Senza questa distinzione un utente bloccato sul giallo non ha modo
-   * di sapere quale dei due gli sia capitato — e nemmeno noi.
+   * di sapere quale dei due gli sia capitato, e nemmeno noi.
    */
   motivo?: 'host-mancante' | 'verifica-fallita'
   /** Messaggio dell'errore sottostante (status HTTP o eccezione del signer). */
@@ -176,8 +176,8 @@ export async function reconcileInboxMembership(pubkey: string, loginMethod: Logi
   try {
     s = await getEntitlementStatus({ service: 'inbox', loginMethod })
   } catch (e) {
-    // L'entitlement è la fonte autorevole — sa anche degli abbonamenti scaduti,
-    // cosa che il 10050 non può sapere — ma quando non risponde restavamo senza
+    // L'entitlement è la fonte autorevole, sa anche degli abbonamenti scaduti,
+    // cosa che il 10050 non può sapere, ma quando non risponde restavamo senza
     // inbox su un dispositivo nuovo, perché `dmRelayExtras` è locale e vuoto.
     // Caso concreto: login NIP-46 con il bunker irraggiungibile all'avvio.
     const riserva = await hydrateInboxFromOwnDmRelayList(pubkey).catch(() => false)
@@ -195,7 +195,7 @@ export async function reconcileInboxMembership(pubkey: string, loginMethod: Logi
   if (s.active) {
     // L'utente l'ha spenta di proposito: non riaccenderla. Questa funzione gira
     // a ogni avvio (ChatLayout) e a ogni apertura delle impostazioni, quindi
-    // senza questo controllo lo spegnimento non sopravviveva a un reload — i
+    // senza questo controllo lo spegnimento non sopravviveva a un reload, i
     // messaggi continuavano a passare da un relay dell'operatore, e l'utente
     // credeva di averlo escluso. L'entitlement dice che PUÒ usarla, non che la
     // VUOLE: la volontà sta solo in inboxOptOut.
@@ -268,7 +268,7 @@ export function subscribeInbox(
         } catch (e) {
           // Senza AUTH questa connessione e' inutile: il relay non manda nulla
           // e noi non possiamo chiedere niente. Lasciarla APERTA era il guasto:
-          // niente `onclose`, quindi nessuna riconnessione e nessun rosso —
+          // niente `onclose`, quindi nessuna riconnessione e nessun rosso - 
           // lo stato restava `connecting` per sempre. E la sfida NIP-42 arriva
           // una volta sola, all'apertura, quindi nemmeno sbloccando piu' tardi
           // succedeva niente: il lettore dell'inbox restava zitto fino al

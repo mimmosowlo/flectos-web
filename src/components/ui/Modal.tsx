@@ -7,7 +7,7 @@ interface ModalProps {
   /** Titolo nell'header sticky. Se omesso, l'header (e la ✕) non viene mostrato. */
   title?: ReactNode
   children: ReactNode
-  /** Contenuto pinnato in fondo (es. azioni Annulla/Conferma) — non scrolla via. */
+  /** Contenuto pinnato in fondo (es. azioni Annulla/Conferma), non scrolla via. */
   footer?: ReactNode
   /** Classe Tailwind per la larghezza massima su desktop. Default max-w-sm. */
   maxWidth?: string

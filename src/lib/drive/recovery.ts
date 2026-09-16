@@ -32,9 +32,9 @@ async function keyFromCiphertext(ct: string, pubkey: string): Promise<CryptoKey 
 
 /**
  * DB-key candidate per il recupero, auto-decifrate con la privkey della sessione
- * LOCALE corrente: (1) HKDF della sessione locale — un Drive scritto prima della
+ * LOCALE corrente: (1) HKDF della sessione locale, un Drive scritto prima della
  * convergenza da un login locale è cifrato così; (2) blob at-rest in localStorage;
- * (3) l'escrow sui relay (Stadio 1) — così una sessione locale (passkey) recupera
+ * (3) l'escrow sui relay (Stadio 1), così una sessione locale (passkey) recupera
  * un Drive cifrato in una sessione remota (estensione).
  */
 async function candidateDbKeys(pubkey: string, loginMethod: LoginMethod): Promise<CryptoKey[]> {

@@ -1,4 +1,4 @@
-// GET /api/nip05/names — elenco dei nomi posseduti dal CHIAMANTE.
+// GET /api/nip05/names, elenco dei nomi posseduti dal CHIAMANTE.
 // Spec: "PROGETTO-NIP05-FLECTOS.md" §9 (privacy). Usato dalla UI "gestisci i
 // miei nomi" per mostrare stato/scadenza e abilitare rinnovo/revoca.
 //

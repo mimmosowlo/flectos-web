@@ -152,7 +152,7 @@ export function DebugPanel({ onClose }: Props) {
               <p className="text-[10px] text-gray-400 dark:text-gray-600 uppercase mb-1">Log</p>
               {logs.map((l, i) => (
                 <p key={i} className="text-[11px] font-mono text-gray-500 dark:text-gray-400">
-                  {new Date(l.ts * 1000).toLocaleTimeString()} — {l.text}
+                  {new Date(l.ts * 1000).toLocaleTimeString()}, {l.text}
                 </p>
               ))}
             </div>

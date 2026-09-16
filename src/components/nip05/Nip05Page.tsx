@@ -81,7 +81,7 @@ function Frame({
   return <Shell>{children}</Shell>
 }
 
-// Sezione espandibile "Come funziona e termini" — trasparenza sul servizio,
+// Sezione espandibile "Come funziona e termini", trasparenza sul servizio,
 // postura privacy-first, e mittente ufficiale dei reminder. <details> nativo:
 // accessibile da tastiera e screen reader senza stato React.
 function InfoTerms() {

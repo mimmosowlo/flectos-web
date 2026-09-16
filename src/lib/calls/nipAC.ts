@@ -1,4 +1,4 @@
-// NIP-AC — "P2P Voice and Video calls over WebRTC".
+// NIP-AC, "P2P Voice and Video calls over WebRTC".
 // Costruzione e validazione degli eventi di signaling (kind 25050-25055).
 //
 // Spec: PR nostr-protocol/nips#2301 (draft, NON mergiata). Il pin del commit usato
@@ -200,8 +200,8 @@ function assertSdp(content: string, kindName: string): string {
   // quindi il media non si può dirottare: ma un peer ostile può farci
   // negoziare media che non aspettavamo (m=application, o una terza m-line) o
   // infilare candidate nell'SDP, dietro il percorso trickle dove vengono
-  // controllati uno per uno. Accettiamo solo audio e al più un video — ciò che
-  // NIP-AC produce — e i candidate in-band (che un client ICE "vanilla" come
+  // controllati uno per uno. Accettiamo solo audio e al più un video, ciò che
+  // NIP-AC produce, e i candidate in-band (che un client ICE "vanilla" come
   // un'estensione Nostr diversa può legittimamente usare) passano lo stesso
   // controllo di forma del trickle, non un bypass silenzioso.
   const visti = new Set<string>()
@@ -260,7 +260,7 @@ function parseCandidate(content: string): RTCIceCandidateInit {
 /**
  * Valida un evento di signaling già decifrato e con firma verificata, e lo
  * traduce in CallSignal. Lancia su qualsiasi anomalia: il chiamante deve trattare
- * l'eccezione come "evento da ignorare", non come errore da mostrare all'utente —
+ * l'eccezione come "evento da ignorare", non come errore da mostrare all'utente - 
  * chiunque può spedirci spazzatura dentro un wrap.
  *
  * `selfPubkey` è la nostra identità: un evento che non è indirizzato a noi non va

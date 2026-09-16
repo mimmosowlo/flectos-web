@@ -1,4 +1,4 @@
-// POST /api/turn/credentials — credenziali TURN effimere per le chiamate NIP-AC.
+// POST /api/turn/credentials, credenziali TURN effimere per le chiamate NIP-AC.
 //
 // Proxy autenticato verso Cloudflare Realtime TURN. Non genera nulla da sé: le
 // credenziali le firma Cloudflare, noi verifichiamo chi le chiede e le inoltriamo.

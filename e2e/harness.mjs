@@ -21,7 +21,7 @@ let failed = 0
 
 export function ok(name, cond, extra = '') {
   if (cond) { passed++; console.log(`  \x1b[32m✓\x1b[0m ${name}`) }
-  else { failed++; console.log(`  \x1b[31m✗\x1b[0m ${name}${extra ? ' — ' + extra : ''}`) }
+  else { failed++; console.log(`  \x1b[31m✗\x1b[0m ${name}${extra ? ', ' + extra : ''}`) }
   return cond
 }
 
@@ -99,7 +99,7 @@ export async function openSession(browser, identity, opts = {}) {
  * Si passa esplicitamente da /#/login invece di ricaricare in-place: su rotte
  * diverse dalla chat (Drive, Impostazioni) la schermata di rientro cambia, e un
  * reload cieco lasciava il test appeso su un campo che non esisteva.
- * localStorage e IndexedDB sopravvivono comunque — è quello che i test sulla
+ * localStorage e IndexedDB sopravvivono comunque, è quello che i test sulla
  * persistenza devono verificare.
  */
 export async function reloadSession(s) {

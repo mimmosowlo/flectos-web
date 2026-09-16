@@ -22,7 +22,7 @@ export function parsePushSubscription(body: unknown): PushSubscriptionInput | nu
   // L'endpoint e' un URL scelto da chi chiama, e il gateway ci fara' POST sopra
   // a ogni notifica: senza guardia e' una primitiva di richiesta in uscita
   // cieca, puntabile su loopback, reti private o metadata di rete. Lo schema
-  // https da solo non basta — https://127.0.0.1 lo soddisfa.
+  // https da solo non basta, https://127.0.0.1 lo soddisfa.
   //
   // La guardia c'era gia' (scritta per /blossom/mirror) e semplicemente non era
   // cablata qui. Il JWT VAPID e' legato all'`aud`, quindi non sarebbe comunque

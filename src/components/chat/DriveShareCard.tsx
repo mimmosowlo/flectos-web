@@ -2,7 +2,7 @@ import { Icon } from '../ui/Icon'
 
 // Card per un file del Drive condiviso via DM. Rileva il link di share nel testo
 // del messaggio (rendering "bello" lato Flectos); un client Nostr generico mostra
-// invece il link cliccabile — stesso payload, massima interoperabilità.
+// invece il link cliccabile, stesso payload, massima interoperabilità.
 
 const SHARE_RE = /(https?:\/\/\S+?\/#\/s\/[0-9a-f]{64}\?[^\s]+)/i
 
@@ -15,7 +15,7 @@ const SHARE_RE = /(https?:\/\/\S+?\/#\/s\/[0-9a-f]{64}\?[^\s]+)/i
  * condiviso · cifrato E2E" che porta dove vuole lui. La fiducia in quella card
  * è la nostra, e prestarla a un dominio altrui è phishing servito da noi.
  *
- * Fuori dal nostro origin il messaggio resta testo normale — il link si vede
+ * Fuori dal nostro origin il messaggio resta testo normale, il link si vede
  * ancora, ma senza i panni della nostra interfaccia.
  */
 function stessoOrigin(url: string, ownOrigin: string): boolean {

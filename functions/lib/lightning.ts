@@ -7,7 +7,7 @@
 
 import type { Tier } from './db'
 
-// Prezzi dei tier in sats (anti-spam, non monetizzazione — §2/§12). Posture
+// Prezzi dei tier in sats (anti-spam, non monetizzazione, §2/§12). Posture
 // "moderato": 1y accessibile, 5y ~4× (sconto impegno), lifetime ~12× (deterrente
 // squatting). Sopra il dust per le fee inbound di phoenixd. Modificabili a piacere.
 export const TIER_PRICES_SAT: Record<Tier, number> = {

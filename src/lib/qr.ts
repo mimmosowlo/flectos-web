@@ -3,12 +3,12 @@
  *
  * Esiste per una ragione di bundle, non di eleganza. `qrcode` pesa una ventina
  * di kB gzip e serve in cinque schermate di pagamento, nel pannello identità e
- * nel login NIP-46 — mai all'avvio. Ma basta UN import statico in un punto
+ * nel login NIP-46, mai all'avvio. Ma basta UN import statico in un punto
  * qualsiasi del progetto perché finisca in un chunk sempre caricato, e da lì in
  * poi gli import dinamici di tutti gli altri non spostano più niente: il
  * bundler li risolve su quel chunk.
  *
- * È già successo — quattro import statici avevano annullato i tre dinamici, e
+ * È già successo, quattro import statici avevano annullato i tre dinamici, e
  * il build lo segnalava come INEFFECTIVE_DYNAMIC_IMPORT. Passare tutti da qui
  * è l'unico modo per non doverselo ricordare ogni volta.
  */

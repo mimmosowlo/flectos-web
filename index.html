@@ -10,7 +10,7 @@
          same-origin, consentito dalla CSP script-src 'self'. -->
     <script src="/theme-init.js"></script>
 
-    <!-- Fix SEC-3: Content Security Policy — difesa in profondità contro XSS -->
+    <!-- Fix SEC-3: Content Security Policy, difesa in profondità contro XSS -->
     <meta http-equiv="Content-Security-Policy" content="
       default-src 'self';
       script-src 'self';
@@ -27,14 +27,14 @@
     " />
 
     <!-- SEO & descrizione -->
-    <meta name="description" content="FLECTOS — Messaggistica privata cifrata su Nostr. Nessun server centrale, nessuna raccolta dati." />
+    <meta name="description" content="FLECTOS: messaggistica privata cifrata su Nostr. Nessun server centrale, nessuna raccolta dati." />
     <link rel="canonical" href="https://flectos.com/" />
 
     <!-- Open Graph (preview link su WhatsApp, Telegram, social) -->
     <!-- og:title NON è decorativo: in chat è l'unica riga di testo che si legge.
          Finché diceva "FLECTOS" ogni condivisione sprecava l'unico spazio
          disponibile per dire cos'è. La stessa value proposition della landing. -->
-    <meta property="og:title" content="Flectos — Messaggistica privata, senza account e senza numero" />
+    <meta property="og:title" content="Flectos: messaggistica privata, senza account e senza numero" />
     <meta property="og:description" content="Messaggistica privata cifrata su Nostr. Nessun server centrale, nessuna raccolta dati." />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://flectos.com/" />
@@ -42,11 +42,14 @@
     <meta property="og:image" content="https://flectos.com/og-cover.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="FLECTOS — messaggistica privata cifrata su Nostr" />
+    <!-- Stessa regola del title: qui niente "su Nostr". L'alt non si vede
+         finché l'immagine carica; quando non carica (anteprime di testo, client
+         che bloccano le immagini, screen reader) è l'unica cosa che si legge. -->
+    <meta property="og:image:alt" content="Flectos, messaggistica privata e cifrata, senza account né numero" />
 
     <!-- Twitter Card -->
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="Flectos — Messaggistica privata, senza account e senza numero" />
+    <meta name="twitter:title" content="Flectos: messaggistica privata, senza account e senza numero" />
     <meta name="twitter:description" content="Messaggistica privata cifrata su Nostr. Nessun server centrale, nessuna raccolta dati." />
     <meta name="twitter:image" content="https://flectos.com/og-cover.png" />
 
@@ -65,7 +68,7 @@
     <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32x32.png" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
 
-    <!-- Fix SEC-6: font servito localmente (rimosso Google Fonts — nessuna dipendenza CDN esterna) -->
+    <!-- Fix SEC-6: font servito localmente (rimosso Google Fonts, nessuna dipendenza CDN esterna) -->
 
     <!-- Structured data (schema.org): rich result Google. È un data block, non
          JS eseguibile → non è soggetto a CSP script-src 'self'. -->
@@ -87,7 +90,7 @@
     <!-- Il titolo è la prima riga che si legge in un risultato di ricerca e in
          una scheda del browser: "FLECTOS" da solo non diceva niente a chi non
          conosce già il nome. -->
-    <title>Flectos — Messaggistica privata e cifrata, senza account né numero</title>
+    <title>Flectos: messaggistica privata e cifrata, senza account né numero</title>
   </head>
   <body>
     <div id="root">

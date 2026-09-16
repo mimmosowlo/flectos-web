@@ -1,4 +1,4 @@
-// C1 — Sblocco della chiave Nostr con una passkey, via estensione WebAuthn PRF.
+// C1, Sblocco della chiave Nostr con una passkey, via estensione WebAuthn PRF.
 //
 // Idea: una passkey (sbloccata col biometrico, Face/Touch ID o impronta) può produrre
 // tramite l'estensione PRF un segreto deterministico di 32 byte, legato a quella
@@ -38,7 +38,7 @@ const BACKUP_DTAG = 'flectos-passkey-backup-v1'
 interface PasskeyBlob {
   credentialId: string // base64
   iv: string // base64
-  ct: string // base64 — privkey hex cifrata
+  ct: string // base64, privkey hex cifrata
   loginMethod: LoginMethod
 }
 
@@ -274,7 +274,7 @@ async function publishBackup(blob: PasskeyBlob, privkeyHex?: string): Promise<vo
       pool.close(relays)
     }
   } catch {
-    console.warn('[passkey] backup NIP-78 non pubblicato — funziona solo lo sblocco locale')
+    console.warn('[passkey] backup NIP-78 non pubblicato, funziona solo lo sblocco locale')
   }
 }
 
@@ -416,7 +416,7 @@ export async function unlockWithPasskey(): Promise<{
 
   // Blob cifrato: prima locale, poi (nuovo device) dai relay via NIP-78.
   const blob = readBlob(pubkey) ?? (await fetchBackup(pubkey))
-  if (!blob) throw new Error('Backup della chiave non trovato — registra di nuovo la passkey')
+  if (!blob) throw new Error('Backup della chiave non trovato, registra di nuovo la passkey')
 
   const aesKey = await deriveAesKey(got.prf)
   const plain = await crypto.subtle.decrypt(

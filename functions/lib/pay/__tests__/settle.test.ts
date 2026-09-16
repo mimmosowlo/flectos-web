@@ -1,5 +1,5 @@
 // La money-path: dato lo stato della riga + l'importo ricevuto, cosa scriviamo.
-// Blocca le invarianti — underpaid/mismatch ignorati (idempotenza), attivazione
+// Blocca le invarianti, underpaid/mismatch ignorati (idempotenza), attivazione
 // da now, rinnovo che estende dalla scadenza o riparte da now. Funzione pura.
 import { describe, it, expect } from 'vitest'
 import { planEntitlementSettlement } from '../settle'
@@ -30,7 +30,7 @@ function row(over: Partial<EntitlementRow>): EntitlementRow {
   }
 }
 
-describe('planEntitlementSettlement — scarti', () => {
+describe('planEntitlementSettlement, scarti', () => {
   it('tier fuori registry -> unknown', () => {
     expect(planEntitlementSettlement(row({}), null, TIER, 20000, HASH, NOW).result).toBe('unknown')
   })
@@ -50,7 +50,7 @@ describe('planEntitlementSettlement — scarti', () => {
   })
 })
 
-describe('planEntitlementSettlement — attivazione', () => {
+describe('planEntitlementSettlement, attivazione', () => {
   it('pending pagato esatto -> activated, paid_until = now + durata', () => {
     const r = planEntitlementSettlement(row({}), DEF, TIER, 20000, HASH, NOW)
     expect(r.result).toBe('activated')
@@ -61,7 +61,7 @@ describe('planEntitlementSettlement — attivazione', () => {
   })
 })
 
-describe('planEntitlementSettlement — rinnovo', () => {
+describe('planEntitlementSettlement, rinnovo', () => {
   it('active non scaduto: estende DALLA scadenza attuale (no tempo perso)', () => {
     const future = NOW + 100 * 24 * 60 * 60
     const r = planEntitlementSettlement(row({ status: 'active', paid_until: future }), DEF, TIER, 20000, HASH, NOW)

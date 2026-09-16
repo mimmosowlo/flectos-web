@@ -25,7 +25,7 @@ self.onmessage = async (e: MessageEvent) => {
 
       // Cifra la NOSTRA privkey con una AES key fornita (derivata dal PRF della
       // passkey nel main thread) e restituisce SOLO il ciphertext. La privkey non
-      // lascia mai il worker: rimpiazza EXPORT_NSEC (fix #9 — niente estrazione
+      // lascia mai il worker: rimpiazza EXPORT_NSEC (fix #9, niente estrazione
       // della master key da JS same-origin via il worker condiviso).
       case 'WRAP_PRIVKEY': {
         if (!_privkeyBytes) throw new Error('Nessuna chiave in memoria')

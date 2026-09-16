@@ -94,7 +94,7 @@ export function StorageManager({ onClose, onChanged }: { onClose: () => void; on
     <Modal onClose={onClose} title="Libera spazio" maxWidth="max-w-lg">
       <div className="p-4 space-y-3">
         <p className="text-xs text-gray-500 dark:text-gray-400">
-          Elenco dei blob sul tuo Blossom. <b>Backup</b> e <b>Indice Drive</b> correnti sono protetti. Attenzione: “File / allegato” può essere sia un file del Drive sia un media inviato in chat — regolati su dimensione e data (ordina per <b>data</b> per raggruppare un upload Drive).
+          Elenco dei blob sul tuo Blossom. <b>Backup</b> e <b>Indice Drive</b> correnti sono protetti. Attenzione: “File / allegato” può essere sia un file del Drive sia un media inviato in chat, regolati su dimensione e data (ordina per <b>data</b> per raggruppare un upload Drive).
         </p>
 
         {blobs && blobs.length > 0 && (
@@ -130,7 +130,7 @@ export function StorageManager({ onClose, onChanged }: { onClose: () => void; on
                       {typeLabel(b.type)} {isProt && <span className="text-[10px] text-green-600 dark:text-green-400">· in uso</span>}
                     </p>
                     <p className="text-[11px] text-gray-400 dark:text-gray-600 font-mono truncate">
-                      {b.sha256.slice(0, 10)}… · {b.uploaded ? new Date(b.uploaded * 1000).toLocaleString('it-IT') : '—'}
+                      {b.sha256.slice(0, 10)}… · {b.uploaded ? new Date(b.uploaded * 1000).toLocaleString('it-IT') : '-'}
                     </p>
                   </div>
                   <span className="text-xs text-gray-500 dark:text-gray-400 shrink-0">{fmtBytes(b.size)}</span>

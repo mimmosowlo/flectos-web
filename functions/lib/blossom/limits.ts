@@ -1,4 +1,4 @@
-// #21 — freni anti-abuso Blossom: cap globale del free tier (backstop) e
+// #21, freni anti-abuso Blossom: cap globale del free tier (backstop) e
 // rate-limit anti-churn per-pubkey. Complementano il free tier ridotto (5MB) e il
 // trial a pagamento: quelli tolgono l'incentivo economico al Sybil, questi sono i
 // tetti duri. Le soglie arrivano da env (default sensati) → tunabili senza redeploy.

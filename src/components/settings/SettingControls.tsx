@@ -12,7 +12,7 @@ import { useId, useState, type ReactNode } from 'react'
  * Interruttore. La pillola è 44×26 e l'area cliccabile copre l'intera riga:
  * i 40×20 di prima erano sotto il minimo di 44px per il tocco su iOS e Android.
  *
- * Il colore dice SOLO lo stato — grigio spento, viola acceso, sempre. Che
+ * Il colore dice SOLO lo stato, grigio spento, viola acceso, sempre. Che
  * un'impostazione esponga o no si legge dalla riga (vedi `exposes` in
  * SettingRow), mai dall'interruttore: lo stesso colore su due stati opposti non
  * distinguerebbe più niente, e un interruttore ambra da spento si legge come
@@ -62,7 +62,7 @@ export function SettingSwitch({
  *
  * `exposes` marca la riga quando l'impostazione, COM'È ADESSO, espone qualcosa:
  * barra ambra a sinistra e pastiglia. Va passato come condizione sul valore
- * corrente, non come proprietà fissa dell'opzione — "avatar da server esterni"
+ * corrente, non come proprietà fissa dell'opzione, "avatar da server esterni"
  * da spento non toglie privacy a nessuno, e marcarlo comunque insegnerebbe a
  * ignorare il marcatore.
  *

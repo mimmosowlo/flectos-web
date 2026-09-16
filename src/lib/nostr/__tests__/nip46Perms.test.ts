@@ -2,7 +2,7 @@
 // non produce un errore di permesso comprensibile: produce una firma rifiutata a
 // meta' di un'operazione, e per l'utente e' "una funzione che non va".
 // Mancavano dodici kind su diciotto, e ognuno era una funzione muta per chi
-// entra col bunker — profilo, blocchi, rubrica, Drive, backup, gruppi, e tutte
+// entra col bunker, profilo, blocchi, rubrica, Drive, backup, gruppi, e tutte
 // le chiamate.
 //
 // Il test non prova a indovinare i kind leggendo il sorgente: si e' provato, e

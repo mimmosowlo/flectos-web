@@ -9,7 +9,7 @@ import { persist, createJSONStorage } from 'zustand/middleware'
 //
 // Registriamo anche l'autore del delete (deleterPubkey): un kind:5 può eliminare
 // SOLO i messaggi del proprio autore. Alla ricezione del messaggio target lo
-// sopprimiamo solo se `deleterOf(rumorId) === messaggio.senderPubkey` — così un peer
+// sopprimiamo solo se `deleterOf(rumorId) === messaggio.senderPubkey`, così un peer
 // non può far sparire messaggi che non ha scritto lui.
 //
 // Scoping per owner pubkey (storage condiviso tra identità del device). Vedi

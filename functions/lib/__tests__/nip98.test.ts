@@ -44,7 +44,7 @@ async function header(over: {
 const URL_ALICE = 'https://flectos.com/api/nip05/reminders-log?name=alice'
 const URL_BOB = 'https://flectos.com/api/nip05/reminders-log?name=bob'
 
-describe('NIP-98 — richiesta legittima', () => {
+describe('NIP-98, richiesta legittima', () => {
   it('accetta e restituisce la pubkey del firmatario', async () => {
     const r = await verifyNip98(await header(), URL_ALICE, 'GET', '', NOW)
     expect(r.ok).toBe(true)
@@ -63,7 +63,7 @@ describe('NIP-98 — richiesta legittima', () => {
   })
 })
 
-describe('NIP-98 — la query fa parte della firma (F-56)', () => {
+describe('NIP-98, la query fa parte della firma (F-56)', () => {
   it('una firma per ?name=alice NON vale per ?name=bob', async () => {
     // Il cuore del finding: senza questo controllo, un header catturato apriva
     // ogni altro nome per tutta la finestra di freschezza.
@@ -92,7 +92,7 @@ describe('NIP-98 — la query fa parte della firma (F-56)', () => {
   })
 })
 
-describe('NIP-98 — rifiuti', () => {
+describe('NIP-98, rifiuti', () => {
   it('header assente', async () => {
     expect(await verifyNip98(null, URL_ALICE, 'GET', '', NOW)).toMatchObject({ code: 'missing_header' })
   })

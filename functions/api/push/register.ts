@@ -1,4 +1,4 @@
-// POST|DELETE /api/push/register — registra/rimuove una subscription Web Push per
+// POST|DELETE /api/push/register, registra/rimuove una subscription Web Push per
 // il gateway (Fase 3). Firmato NIP-98. In v1 il push è GRATIS per tutti (Web Push
 // non ha costi terzi): nessun gate entitlement. Spec: design interno Fase 3 §3.1.
 
@@ -41,7 +41,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   // appena registrata, e le associazioni precedenti vengono rimosse.
   //
   // È il default perché un endpoint è un dispositivo: legarlo a più pubkey direbbe al
-  // gateway che quelle identità sono la stessa persona — proprio la correlazione che
+  // gateway che quelle identità sono la stessa persona, proprio la correlazione che
   // il multi-account serve a evitare. Chi la accetta in cambio della comodità passa
   // exclusive:false (impostazione esplicita nell'app, con l'avviso).
   //

@@ -6,7 +6,7 @@
 // un'altra dentro l'app. Se cambiano tutti insieme, o cambiano in modo da
 // somigliare a qualcun altro, l'utente non ha modo di accorgersene: la
 // conversazione continua con lo stesso identificatore, e i messaggi restano
-// perfettamente cifrati — verso chi ha preso il posto.
+// perfettamente cifrati, verso chi ha preso il posto.
 //
 // Il numero di sicurezza (safetyNumber.ts) e' il rimedio quando l'utente
 // sospetta. Questo modulo serve a dargli il motivo di sospettare.
@@ -48,7 +48,7 @@ function testo(v: string | undefined): string {
  * L'ultimo punto e' una scelta prudente e non ovvia: "alice" e "Alice" sono
  * visivamente equivalenti e segnalarli sarebbe rumore, ma un attaccante puo'
  * usare caratteri che SEMBRANO uguali senza esserlo. Quelli qui risultano
- * diversi, quindi vengono segnalati — ed e' giusto cosi'.
+ * diversi, quindi vengono segnalati, ed e' giusto cosi'.
  */
 export function rilevaCambioIdentita(
   precedente: { display_name?: string; name?: string; picture?: string; nip05?: string } | null | undefined,
@@ -69,8 +69,8 @@ export function rilevaCambioIdentita(
     out.push({ campo: 'foto', prima: fotoPrima, dopo: fotoDopo })
   }
 
-  // Il NIP-05 e' l'appiglio che sembra piu' autorevole degli altri — ha una
-  // spunta — e proprio per questo un suo cambio va detto.
+  // Il NIP-05 e' l'appiglio che sembra piu' autorevole degli altri, ha una
+  // spunta, e proprio per questo un suo cambio va detto.
   const nip05Prima = testo(precedente.nip05).toLowerCase()
   const nip05Dopo = testo(nuovo.nip05).toLowerCase()
   if (nip05Prima && nip05Dopo && nip05Prima !== nip05Dopo) {

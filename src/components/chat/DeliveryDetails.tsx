@@ -13,8 +13,8 @@ const short = (url: string) => url.replace(/^wss:\/\//, '').replace(/\/$/, '')
  * Dove è passato questo messaggio: su quali relay è stato pubblicato e con che
  * esito, e da quali è arrivato.
  *
- * Risponde a una domanda che altrimenti richiede la console del browser — "è
- * finito sull'inbox del destinatario?" — e che senza risposta rende un push
+ * Risponde a una domanda che altrimenti richiede la console del browser, "è
+ * finito sull'inbox del destinatario?", e che senza risposta rende un push
  * mancante indistinguibile da un relay che ha rifiutato in silenzio.
  */
 export function DeliveryDetails({ messageId, isOwn, onClose }: Props) {
@@ -59,7 +59,7 @@ export function DeliveryDetails({ messageId, isOwn, onClose }: Props) {
               <p className="text-sm text-gray-500 dark:text-gray-400">Nessun dato.</p>
             ) : trace.discovery.relays.length === 0 ? (
               <p className="text-sm text-amber-600">
-                Nessuno trovato — {trace.discovery.source}. Il messaggio è partito solo sui
+                Nessuno trovato, {trace.discovery.source}. Il messaggio è partito solo sui
                 tuoi relay: se il destinatario ha un inbox, non lo riceverà lì.
               </p>
             ) : (
@@ -77,7 +77,7 @@ export function DeliveryDetails({ messageId, isOwn, onClose }: Props) {
         {isOwn && (
           <section className="mb-5">
             <h4 className="text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400 mb-2">
-              Pubblicato su {sent.length > 0 && `— ${accepted}/${sent.length} accettato`}
+              Pubblicato su {sent.length > 0 && `- ${accepted}/${sent.length} accettato`}
             </h4>
             {sent.length === 0 ? (
               <p className="text-sm text-gray-500 dark:text-gray-400">

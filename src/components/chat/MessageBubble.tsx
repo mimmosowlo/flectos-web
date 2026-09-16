@@ -290,7 +290,7 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
         onTouchEnd={handleTouchEnd}
         onTouchMove={handleTouchEnd}
       >
-        {/* Bottone opzioni — lato sinistro per i messaggi propri */}
+        {/* Bottone opzioni, lato sinistro per i messaggi propri */}
         {isOwn && (
           <button
             onClick={handleOptionsButton}
@@ -436,7 +436,7 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
             </a>
           )}
 
-          {/* URL non valido — solo per media legacy in chiaro. Per i media cifrati
+          {/* URL non valido, solo per media legacy in chiaro. Per i media cifrati
               safeMediaUrl è null anche solo perché non ancora decifrato/consentito:
               in quel caso lo stato è già mostrato da consenso/spinner/errore sopra,
               e questo messaggio sarebbe fuorviante. */}
@@ -468,7 +468,7 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
           {/* Orario + stato invio. La spunta singola = "inviato": un messaggio
               proprio presente qui è già stato accettato da almeno un relay
               (publish risolve sull'OK NIP-01, o è tornato via echo del relay).
-              "Consegnato/letto" richiederebbe ricevute applicative — fuori scope. */}
+              "Consegnato/letto" richiederebbe ricevute applicative, fuori scope. */}
           <p className={`text-xs mt-1 text-right flex items-center justify-end gap-1 ${
             isOwn ? 'text-purple-100' : 'text-gray-500 dark:text-gray-400'
           }`}>
@@ -478,7 +478,7 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
                 <button
                   onClick={onRetry}
                   className="inline-flex items-center gap-1 font-medium text-red-200 hover:text-white transition-colors"
-                  title="Invio fallito — tocca per riprovare"
+                  title="Invio fallito, tocca per riprovare"
                   aria-label="Invio fallito, riprova"
                 >
                   <Icon name="alert" className="w-3.5 h-3.5" /> Riprova
@@ -511,7 +511,7 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
           )}
         </div>
 
-        {/* Bottone opzioni — lato destro per i messaggi altrui */}
+        {/* Bottone opzioni, lato destro per i messaggi altrui */}
         {!isOwn && (
           <button
             onClick={handleOptionsButton}
@@ -527,7 +527,7 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
 
       {/* Context menu. Portal su document.body: il container dei messaggi ha
           `contain: layout` (perf digitazione), che lo rende containing block per
-          i discendenti position:fixed — senza portal, menu/modali/lightbox vengono
+          i discendenti position:fixed, senza portal, menu/modali/lightbox vengono
           posizionati rispetto al contenuto scrollato, quindi FUORI schermo (la
           chat è sempre scrollata in fondo). Stessa ragione per DeliveryDetails e
           lightbox qui sotto. Non rimuovere il portal. */}

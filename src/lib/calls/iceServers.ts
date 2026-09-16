@@ -3,13 +3,13 @@
 // Tre sorgenti, in ordine di precedenza:
 //   1. TURN dell'utente, da Impostazioni (self-host o servizio terzo)
 //   2. TURN di Flectos, credenziali effimere da /api/turn/credentials (NIP-98)
-//   3. solo STUN — funziona, ma ~20% delle coppie di peer non si aggancia e la
+//   3. solo STUN, funziona, ma ~20% delle coppie di peer non si aggancia e la
 //      modalità "sempre relay" non è disponibile
 //
 // Perché il TURN non è un optional di comodo: un ICE candidate contiene indirizzo
 // IP e porta, e NIP-AC non prevede alcuna offuscazione (niente mDNS, niente
 // filtraggio degli host candidate). Senza un TURN utilizzabile non esiste modo di
-// nascondere il proprio IP al peer — vedi callSession.ts, che è il posto in cui
+// nascondere il proprio IP al peer, vedi callSession.ts, che è il posto in cui
 // `iceTransportPolicy: 'relay'` viene effettivamente applicato.
 //
 // Il TURN vede metadati (chi parla con chi, quanto a lungo, quanti byte) ma mai il
@@ -25,7 +25,7 @@ import type { LoginMethod } from '../../store/authStore'
 export const TURN_CREDENTIALS_PATH = '/api/turn/credentials'
 
 // STUN di Cloudflare: è l'infrastruttura che serve anche il TURN, e l'app le
-// parla già (Pages, Worker inbox) — nessun osservatore nuovo. Ogni server STUN
+// parla già (Pages, Worker inbox), nessun osservatore nuovo. Ogni server STUN
 // impara il tuo IP, quindi la lista si tiene corta di proposito.
 // Verificato il 2026-09-02: Binding Request → Binding Success (0x0101) sulla 3478.
 export const FALLBACK_STUN = 'stun:stun.cloudflare.com:3478'
@@ -62,8 +62,8 @@ let cache: IceConfig | null = null
 
 // Chi mostra "il tuo indirizzo è protetto" deve leggere UNA sola verità. Senza
 // questa notifica la riga di postura e la tab Chiamate tengono due copie
-// indipendenti della stessa risposta, e dopo un acquisto del piano — che azzera
-// la cache — la tab si aggiorna mentre il riepilogo in cima continua a dire
+// indipendenti della stessa risposta, e dopo un acquisto del piano, che azzera
+// la cache, la tab si aggiorna mentre il riepilogo in cima continua a dire
 // "indirizzo visibile" finché non si riapre il pannello.
 let cacheVersion = 0
 const cacheListeners = new Set<() => void>()
@@ -88,7 +88,7 @@ export function subscribeIceCache(listener: () => void): () => void {
  * Serve a chi RISPONDE: se non ha bisogno di nascondere il proprio indirizzo
  * (niente "sempre relay"), non deve allocare un relay. Un candidate relay che
  * non serve costa un'allocazione sul TURN, e soprattutto rende impossibile
- * prevedere di chi sia il relay che finirà nel percorso — quando entrambi i peer
+ * prevedere di chi sia il relay che finirà nel percorso, quando entrambi i peer
  * ne offrono uno, sceglie ICE. Lasciando il relay al solo chiamante, il consumo
  * è attribuibile a chi ha iniziato la chiamata.
  *

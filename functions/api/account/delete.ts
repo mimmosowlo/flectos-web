@@ -1,4 +1,4 @@
-// POST /api/account/delete — rimuove tutto ciò che l'operatore conserva sulla
+// POST /api/account/delete, rimuove tutto ciò che l'operatore conserva sulla
 // pubkey firmante.
 //
 // GDPR Art. 17 (cancellazione). Finora l'unica strada era scrivere a una casella
@@ -10,7 +10,7 @@
 // L'operazione è IRREVERSIBILE e fa perdere servizi pagati. Per questo il body
 // deve contenere una conferma esplicita: la firma NIP-98 prova CHI sta
 // chiedendo, non che abbia capito cosa succede. E siccome la firma è legata
-// all'hash del body, la conferma è dentro ciò che è stato firmato — non si può
+// all'hash del body, la conferma è dentro ciò che è stato firmato, non si può
 // aggiungere dopo.
 
 import { consumeAuthEvent, nowSec, type Env } from '../../lib/db'
@@ -47,7 +47,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
         message: `Per procedere il body deve contenere {"conferma":"${CONFERMA}"}.`,
         avvertenza:
           'L\'operazione è irreversibile: i nomi NIP-05 vengono revocati e gli abbonamenti attivi ' +
-          'rimossi senza rimborso. I messaggi non sono coinvolti — non sono mai stati sui nostri server.',
+          'rimossi senza rimborso. I messaggi non sono coinvolti, non sono mai stati sui nostri server.',
       },
       400,
     )
@@ -55,7 +55,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
 
   // Il dedup dell'event.id sta DOPO il controllo della conferma: altrimenti una
   // richiesta rifiutata per conferma mancante brucerebbe l'evento di auth, e il
-  // secondo tentativo — quello giusto — fallirebbe con "già utilizzato".
+  // secondo tentativo, quello giusto, fallirebbe con "già utilizzato".
   const fresh = await consumeAuthEvent(env.DB, auth.event.id, now)
   if (!fresh) return json({ error: 'auth_replay', message: 'Evento di auth già utilizzato.' }, 401)
 

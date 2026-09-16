@@ -1,5 +1,5 @@
 // Registry dei servizi a pagamento: unica fonte di verità per tier, prezzi,
-// durate e quota. Parametrico su `service` — il rail di pagamento (invoice,
+// durate e quota. Parametrico su `service`, il rail di pagamento (invoice,
 // settle, maintenance, reminder) legge SOLO da qui, non ha valori hardcoded.
 // Spec: design interno Fase 0 (payment rail generico) §4.
 //
@@ -79,10 +79,10 @@ const SERVICES: Record<Service, ServiceDef> = {
       plus_1y: { priceSat: 25000, durationSec: YEAR,  quota: { retentionSec: YEAR },     reminderDaysBefore: [30, 7, 1] },
     },
   },
-  // Chiamate voce/video (NIP-AC): sblocca il TURN di Flectos — fallback quando la
+  // Chiamate voce/video (NIP-AC): sblocca il TURN di Flectos, fallback quando la
   // connessione diretta fallisce, e modalità "sempre relay" che nasconde l'IP al
   // contatto. Senza, restano i soli STUN: le chiamate continuano a funzionare, ma
-  // su meno reti. Quante esattamente NON è misurato — il "~80%" che stava qui non
+  // su meno reti. Quante esattamente NON è misurato, il "~80%" che stava qui non
   // era un dato, ed è stato invalidato dal difetto sulle reti che filtrano il DNS
   // (2026-09-14). Non rimetterlo senza una misura.
   // Grace 0: scaduto = si torna a solo-STUN, nessun dato coinvolto e niente da

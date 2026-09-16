@@ -79,7 +79,7 @@ export async function countOwners(db: D1Database, sha256: string): Promise<numbe
 /**
  * Quota Blossom (byte) valida ADESSO per la pubkey. Se ha un entitlement attivo
  * (pagante o free già creato) usa la sua quota. Altrimenti applica il FREE tier
- * come pavimento, creando lazy una riga free — ma NON sovrascrive un tier a
+ * come pavimento, creando lazy una riga free, ma NON sovrascrive un tier a
  * pagamento scaduto (preserva lo storico per il rinnovo).
  */
 export async function resolveBlossomQuota(

@@ -205,7 +205,7 @@ const PATHS: Record<IconName, React.ReactNode> = {
       <circle cx="18" cy="16" r="3" />
     </>
   ),
-  // Cornetta classica: il microfono qui non c'è mai stato bene — quella è
+  // Cornetta classica: il microfono qui non c'è mai stato bene, quella è
   // l'icona del "registra nota vocale", che nella stessa schermata c'è davvero.
   phone: (
     <>

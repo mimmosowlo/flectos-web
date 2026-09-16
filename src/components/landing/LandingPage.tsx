@@ -39,12 +39,12 @@ import logoSvg from '../../assets/logo.svg'
 
 // Il repository è ancora privato: un link qui darebbe 404. Fino a quando non è
 // pubblico, la distribuzione è indicata come "in arrivo" in "A che punto
-// siamo" — un link morto su una pagina che chiede fiducia costa più di un
+// siamo", un link morto su una pagina che chiede fiducia costa più di un
 // pulsante mancante.
 // const ANDROID_APK_URL = 'https://github.com/mimmosowlo/flectos-android/releases/latest'
 
 // Pulsanti condivisi (pillole).
-// Primario: gradiente chiuso su `primary` — con la coda chiara di prima il
+// Primario: gradiente chiuso su `primary`, con la coda chiara di prima il
 // testo bianco scendeva a 3,96:1, sotto la soglia AA di 4,5:1.
 const BTN_PRIMARY =
   'inline-flex items-center justify-center gap-2 rounded-full font-medium transition ' +
@@ -301,7 +301,7 @@ const DOMANDE: { q: string; a: string }[] = [
   },
   {
     q: 'Come faccio a fidarmi di quello che dite?',
-    a: 'Non fidarti: controlla. Flectos non carica niente da domini esterni — apri la scheda Rete del browser e verifica. I messaggi vengono cifrati sul tuo dispositivo, e con il codice pubblico potrai leggere come.',
+    a: 'Non fidarti: controlla. Flectos non carica niente da domini esterni, apri la scheda Rete del browser e verifica. I messaggi vengono cifrati sul tuo dispositivo, e con il codice pubblico potrai leggere come.',
   },
   {
     q: 'Serve installare qualcosa?',
@@ -321,18 +321,18 @@ export function LandingPage() {
         Vai al contenuto
       </a>
 
-      {/* Header — tre elementi, non quattro: le donazioni escono da qui su
+      {/* Header, tre elementi, non quattro: le donazioni escono da qui su
           schermo stretto (con "Inizia gratis" al posto di "Accedi" non ci
           stavano più in 390px) e vivono nella sezione Sostegno e nel footer. */}
       <header className="sticky top-0 z-30 backdrop-blur bg-landing-bg/90 dark:bg-amoled-bg/90 border-b border-landing-line dark:border-amoled-border">
         <nav className="max-w-5xl mx-auto px-5 h-16 flex items-center justify-between" aria-label="Principale">
           {/* Sotto i 360px il wordmark sparisce: logo (108px) + toggle (44) +
               "Inizia gratis" (~110) + padding lasciavano 0px di distanza fra il
-              marchio e il primo controllo — sembravano sovrapposti. Resta il
+              marchio e il primo controllo, sembravano sovrapposti. Resta il
               simbolo, che è già il marchio. */}
           {/* aria-label sul link, non alt sull'immagine: sotto i 360px il
               wordmark è nascosto, quindi il nome accessibile deve stare sul
-              link — altrimenti resterebbe un link senza etichetta. */}
+              link, altrimenti resterebbe un link senza etichetta. */}
           <Link
             to="/"
             aria-label="Flectos"
@@ -421,7 +421,7 @@ export function LandingPage() {
           </section>
         </Reveal>
 
-        {/* ── Come iniziare — banda scura a piena larghezza ────────────────── */}
+        {/* ── Come iniziare, banda scura a piena larghezza ────────────────── */}
         <Reveal id="come-iniziare">
           <section className="relative overflow-hidden bg-[#050505] text-gray-50" aria-labelledby="come-iniziare-titolo">
             <OrbitBackdrop className="opacity-40" />

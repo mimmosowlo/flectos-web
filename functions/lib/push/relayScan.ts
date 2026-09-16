@@ -1,5 +1,5 @@
 // Scan dei gift wrap (kind:1059) p-taggati per una pubkey, dai relay, DAL WORKER
-// (WebSocket via fetch Upgrade + response.webSocket — i Workers non hanno
+// (WebSocket via fetch Upgrade + response.webSocket, i Workers non hanno
 // `new WebSocket()`). Riusa il pattern di relayQuery.ts. Ritorna solo gli event
 // ID (per il dedup del push): il contenuto è opaco e non ci serve.
 // Spec: design interno Fase 3 (push gateway) §3.3.

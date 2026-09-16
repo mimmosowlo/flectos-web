@@ -113,7 +113,7 @@ export async function reserveEntitlement(params: {
 }
 
 /**
- * Rinnova/estende un entitlement attivo o in grace — anche cambiando tier
+ * Rinnova/estende un entitlement attivo o in grace, anche cambiando tier
  * (upgrade free->pagante). Usato quando reserve dà 409 already_active.
  */
 export async function renewEntitlement(params: {

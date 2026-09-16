@@ -34,7 +34,7 @@ function QrCanvas({ data, ariaLabel }: { data: string; ariaLabel: string }) {
     const isDark = theme === 'dark'
     // Nessuna guardia di annullamento: il canvas è catturato qui, e se la
     // finestra si chiude durante il caricamento del modulo si disegna su un
-    // elemento staccato dal documento — invisibile e innocuo.
+    // elemento staccato dal documento, invisibile e innocuo.
     void qrToCanvas(ref.current, data, {
       width: 200,
       margin: 2,

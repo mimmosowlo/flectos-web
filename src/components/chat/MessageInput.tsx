@@ -27,7 +27,7 @@ interface Props {
   onSendMedia?: (url: string, mediaType: 'image' | 'audio' | 'video' | 'file', meta?: FileMeta) => void
   /** true (DM): il file viene cifrato AES-GCM PRIMA dell'upload NIP-96;
    *  il server vede solo ciphertext. false/assente (gruppi legacy): upload in
-   *  chiaro come prima — i destinatari di gruppo non ricevono la chiave. */
+   *  chiaro come prima, i destinatari di gruppo non ricevono la chiave. */
   encryptMedia?: boolean
   /** Invio posizione: content = etichetta + geo: URI (già troncato alla precisione). */
   onSendLocation?: (content: string) => void
@@ -61,7 +61,7 @@ export function MessageInput({ onSend, onSendMedia, onSendLocation, disabled, st
     }
   }, [storageKey])
 
-  // Persist draft on change — sessionStorage: dura solo la sessione del tab,
+  // Persist draft on change, sessionStorage: dura solo la sessione del tab,
   // non sopravvive alla chiusura del browser (nessuna bozza in chiaro persistente).
   //
   // Scrittura DIFFERITA: sessionStorage.setItem e' sincrono e bloccava il thread a
@@ -107,7 +107,7 @@ export function MessageInput({ onSend, onSendMedia, onSendLocation, disabled, st
    * Adatta l'altezza del campo al contenuto, SENZA bloccare la digitazione.
    *
    * `height = 'auto'` invalida il layout e la lettura successiva di `scrollHeight`
-   * ne forza il ricalcolo SINCRONO — e in una chat il documento contiene l'intera
+   * ne forza il ricalcolo SINCRONO, e in una chat il documento contiene l'intera
    * lista messaggi, quindi il costo cresce con la conversazione. Farlo dentro il
    * gestore del tasto significa far aspettare ogni carattere: su iOS era percepito
    * come tastiera lenta.

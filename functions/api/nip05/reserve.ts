@@ -1,4 +1,4 @@
-// POST /api/nip05/reserve — prenotazione a tempo di un nome NIP-05.
+// POST /api/nip05/reserve, prenotazione a tempo di un nome NIP-05.
 // Spec: "PROGETTO-NIP05-FLECTOS.md" §5, §7.2, §8.
 //
 // Flusso: verifica NIP-98 (firma del titolare) -> valida nome/charset/riservati

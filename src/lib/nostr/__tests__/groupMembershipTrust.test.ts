@@ -49,8 +49,8 @@ describe('evaluateGroupSender', () => {
 describe('initialMembersForInvite', () => {
   const declared = [member(ADMIN, 'admin'), member(MEMBER), member(STRANGER)]
 
-  // Il fix F3 (fidarsi solo di {invitante, sé}) e' stato RIMOSSO: non proteggeva —
-  // bastava un secondo group_invite per far applicare la lista fabbricata — e
+  // Il fix F3 (fidarsi solo di {invitante, sé}) e' stato RIMOSSO: non proteggeva - 
+  // bastava un secondo group_invite per far applicare la lista fabbricata, e
   // rompeva ogni gruppo nuovo, perche' il gate scartava i messaggi di tutti i
   // membri veri tranne l'invitante.
   it('gruppo nuovo: la lista dichiarata viene accettata intera', () => {
@@ -162,9 +162,9 @@ describe('groupReplaceableKey (timeline unica per gruppo)', () => {
 })
 
 // Integrazione del gate kind:39101 (ramo onEvent di ChatLayout): compone le
-// funzioni pure ESATTAMENTE nell'ordine del codice — isFromAdmin → shouldApply
+// funzioni pure ESATTAMENTE nell'ordine del codice, isFromAdmin → shouldApply
 // (anti-rollback, chiave unica per gruppo) → replaceGroupMembers (replace-style)
-// → markApplied — e asserisce lo STATO membri risultante, non solo la decisione
+// → markApplied, e asserisce lo STATO membri risultante, non solo la decisione
 // booleana. Una regressione che riapplica una lista stale (chiavi per-autore) o
 // che bypassa l'anti-rollback fallisce qui sul set membri finale, non passa
 // inosservata come è successo con 6cbb581.
@@ -192,7 +192,7 @@ function applyMemberListEvent(
   return 'applied'
 }
 
-describe('gate kind:39101 — stato risultante (anti-rollback + replace-style)', () => {
+describe('gate kind:39101, stato risultante (anti-rollback + replace-style)', () => {
   const M = 'e'.repeat(64) // membro poi rimosso
   const N = 'f'.repeat(64) // nuovo membro aggiunto più tardi
   const rec = (pubkey: string, role: GroupMember['role'], addedAt = 1): MemberRec => ({ pubkey, role, addedAt })

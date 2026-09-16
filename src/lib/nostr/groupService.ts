@@ -44,7 +44,7 @@ export async function createGroup(params: {
     unreadCount: 0
   }
 
-  // GroupRecord = Omit<Group, 'members'> — la tabella groupMembers è separata
+  // GroupRecord = Omit<Group, 'members'>, la tabella groupMembers è separata
   const { members: _m, ...groupRecord } = group
   await upsertGroup(groupRecord)
   await upsertGroupMembers(
@@ -138,17 +138,17 @@ export async function addMember(params: {
   await upsertGroupMembers([{ groupId: group.groupId, pubkey: newPubkey, role: 'member', addedAt: now }])
   if (!nostrClient) return
 
-  // F-14 — confine dello storico all'ingresso.
+  // F-14, confine dello storico all'ingresso.
   //
   // Consegnare la chiave CORRENTE a chi entra gli dà, in un colpo solo, tutto
   // ciò che è stato scritto dall'ultima rotazione in poi: i kind:1060 stanno sui
   // relay pubblici e la sottoscrizione parte da `since: 0`. Con l'uscita che ora
-  // ruota (F-07), questo era il lato opposto rimasto scoperto — e nessuno lo
+  // ruota (F-07), questo era il lato opposto rimasto scoperto, e nessuno lo
   // diceva né a chi entra né a chi c'era già.
   //
   // Rimedio: si RUOTA, così il nuovo arrivato riceve una chiave che non ha mai
-  // cifrato nulla. Non è un filtro lato client — quello sarebbe cosmetico, visto
-  // che con la chiave in mano chiunque può interrogare i relay da sé — è un
+  // cifrato nulla. Non è un filtro lato client, quello sarebbe cosmetico, visto
+  // che con la chiave in mano chiunque può interrogare i relay da sé, è un
   // confine crittografico.
   //
   // MA SOLO PER I GRUPPI CHIUSI. In un gruppo aperto l'adesione è automatica
@@ -261,7 +261,7 @@ async function _notifyRemoved(
  * Comunica agli admin che stiamo uscendo dal gruppo.
  *
  * Perché serve: uscire era un'operazione puramente LOCALE. Nessuno veniva
- * informato e, in un gruppo Tipo B, la chiave non veniva ruotata — quindi chi se
+ * informato e, in un gruppo Tipo B, la chiave non veniva ruotata, quindi chi se
  * ne andava continuava a decifrare ogni messaggio successivo per sempre, solo
  * ascoltando i kind:1060 che sono pubblici sui relay. Ai membri rimasti non
  * arrivava alcun segnale. Il meccanismo di rotazione esisteva già, ma era
@@ -312,7 +312,7 @@ export async function removeMember(params: {
   // I ricevitori aggiornati applicano la lista replace-style (vedi
   // database.replaceGroupMembers) e smettono di wrappare i messaggi per
   // l'ex-membro; in ricezione scartano i suoi rumor (gate membership in
-  // ChatLayout). Compatibilità: i client vecchi degradano in silenzio — continuano
+  // ChatLayout). Compatibilità: i client vecchi degradano in silenzio, continuano
   // a inviare al rimosso finché non aggiornano, perché applicano la lista in
   // modalità add-only.
   const remaining = await getMembersForGroup(group.groupId)
@@ -400,7 +400,7 @@ async function _rotateKey(params: {
   // nello store in memoria e non su Dexie: dopo un reload tornava al valore
   // persistito, e la rotazione successiva rigenerava una versione GIÀ ESISTENTE.
   // A quel punto `evaluateIncomingGroupKey` la rifiuta come `duplicate-version`
-  // — correttamente — e la rotazione non arriva a nessuno, in silenzio.
+  //, correttamente, e la rotazione non arriva a nessuno, in silenzio.
   //
   // `getAllGroupKeys` è la stessa fonte che il RICEVENTE usa per decidere se una
   // versione è nuova: derivare da lì significa che le due parti non possono più

@@ -1,7 +1,7 @@
 // L'alias è la parte non ovvia: in chat il messaggio inviato è salvato con l'id
 // della copia per sé, ma la consegna che interessa è quella dell'evento diretto al
 // destinatario. E la traccia arriva DOPO che l'alias è stato registrato, perché
-// dipende dalla risposta dei relay — per questo è un puntatore e non una copia.
+// dipende dalla risposta dei relay, per questo è un puntatore e non una copia.
 import { describe, it, expect, beforeEach } from 'vitest'
 import { useDeliveryTraceStore } from '../deliveryTraceStore'
 
@@ -71,7 +71,7 @@ describe('deliveryTraceStore', () => {
     // Il caso che ha nascosto il bug: per un messaggio inviato esiste anche la
     // traccia della copia per se', salvata proprio con l'id mostrato in chat.
     // Cercando prima l'id diretto si mostravano i propri relay invece di quelli
-    // del destinatario — e sembrava solo che mancassero i dati.
+    // del destinatario, e sembrava solo che mancassero i dati.
     const s = useDeliveryTraceStore.getState()
     s.recordSent(SELF, [{ relay: 'wss://miei-relay.example', ok: true }])
     s.alias({ displayed: SELF, published: RECIPIENT })

@@ -25,7 +25,7 @@ function authHeader(opts: {
   return `Nostr ${btoa(JSON.stringify(ev))}`
 }
 
-describe('verifyBlossomAuth — successo', () => {
+describe('verifyBlossomAuth, successo', () => {
   it('upload valido: firma + expiration + x → ok, pubkey corretta', () => {
     const sk = generateSecretKey()
     const r = verifyBlossomAuth(authHeader({ sk, verb: 'upload', x: XHASH }), { verb: 'upload', now: NOW, blobHash: XHASH })
@@ -42,7 +42,7 @@ describe('verifyBlossomAuth — successo', () => {
   })
 })
 
-describe('verifyBlossomAuth — rifiuti', () => {
+describe('verifyBlossomAuth, rifiuti', () => {
   it('header assente', () => {
     expect(verifyBlossomAuth(null, { verb: 'upload', now: NOW }).ok).toBe(false)
   })

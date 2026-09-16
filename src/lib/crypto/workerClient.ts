@@ -9,7 +9,7 @@ class CryptoWorkerClient {
   private counter = 0
   // Un Worker che non si carica emette `error` una volta sola, e in genere PRIMA
   // che qualcuno gli parli: senza ricordarlo, ogni messaggio successivo entra in
-  // `pending` e non ne esce più. La promise non fallisce, resta appesa — che per
+  // `pending` e non ne esce più. La promise non fallisce, resta appesa, che per
   // chi guarda lo schermo è indistinguibile dall'aver premuto un pulsante morto.
   // È il modo in cui un chunk andato perso (HTML in cache che punta a un hash
   // morto) diventava un accesso che non finiva mai.
@@ -101,7 +101,7 @@ class CryptoWorkerClient {
   }
 }
 
-// Singleton — il Worker è condiviso per tutta l'app
+// Singleton, il Worker è condiviso per tutta l'app
 let _instance: CryptoWorkerClient | null = null
 
 export function getCryptoWorker(): CryptoWorkerClient {

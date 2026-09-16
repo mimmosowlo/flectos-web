@@ -1,4 +1,4 @@
-// Media E2EE (NIP-17 kind:15) — cifratura del file PRIMA dell'upload NIP-96.
+// Media E2EE (NIP-17 kind:15), cifratura del file PRIMA dell'upload NIP-96.
 //
 // Flusso invio:  file → AES-GCM-256 (chiave+nonce casuali) → upload del SOLO
 //                ciphertext → chiave/nonce/hash viaggiano nei tag del rumor
@@ -50,7 +50,7 @@ export async function encryptFileForUpload(file: File): Promise<EncryptedUpload>
   const key = await crypto.subtle.importKey('raw', keyBytes, 'AES-GCM', false, ['encrypt'])
   const plain = await file.arrayBuffer()
   const ciphertext = await crypto.subtle.encrypt({ name: 'AES-GCM', iv: nonce }, key, plain)
-  // F-67 (gemello web): l'hex per il meta si estrae PRIMA di azzerare — e si
+  // F-67 (gemello web): l'hex per il meta si estrae PRIMA di azzerare, e si
   // azzera DOPO l'encrypt, perché l'implementazione di WebCrypto non garantisce
   // che importKey copi l'array subito (su Node lo tiene vivo fino all'uso).
   const keyHex = bytesToHex(keyBytes)
@@ -112,7 +112,7 @@ export function revokeAllDecryptedMedia(): void {
 // aperto come documento top-level esegue script con l'origine Flectos (stored
 // XSS: potrebbe leggere DB-key/nsec). Difesa alla sorgente: il Blob riceve solo
 // un MIME da allowlist; tutto il resto (svg, html, xml, js…) diventa
-// application/octet-stream — inerte, il browser lo scarica invece di renderizzarlo.
+// application/octet-stream, inerte, il browser lo scarica invece di renderizzarlo.
 const RASTER_IMAGE = new Set(['png', 'jpeg', 'webp', 'gif', 'avif', 'bmp'])
 const SAFE_AUDIO = new Set(['mpeg', 'mp4', 'ogg', 'webm', 'wav', 'x-wav', 'aac', 'flac', '3gpp', 'x-m4a'])
 const SAFE_VIDEO = new Set(['mp4', 'webm', 'ogg', 'quicktime', '3gpp', 'x-matroska'])
@@ -135,7 +135,7 @@ export function safeBlobMime(declared: string): string {
 }
 
 // Sniff difesa-in-profondità: se il MIME sanitizzato dice "immagine" ma il
-// plaintext inizia come markup ('<', dopo BOM/whitespace), NON è un raster — è
+// plaintext inizia come markup ('<', dopo BOM/whitespace), NON è un raster, è
 // un potenziale documento attivo mascherato (es. dichiarato image/png con corpo
 // <svg>/<html>). Declassa a octet-stream così non finisce mai in un <img>.
 function startsAsMarkup(bytes: Uint8Array): boolean {

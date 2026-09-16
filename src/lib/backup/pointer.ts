@@ -1,5 +1,5 @@
 // Puntatore di backup: evento NIP-78 (kind:30078) addressable con d-tag
-// "flectos/backup" — replaceable per (pubkey, d), quindi l'ultimo backup
+// "flectos/backup", replaceable per (pubkey, d), quindi l'ultimo backup
 // sostituisce il vecchio. Il content è NIP-44 self-encrypted (nasconde ai relay
 // "questo utente ha un backup di X byte al tempo T"). Riusa il routing di firma/
 // cifratura di nip51Mute. Spec: design interno Fase 2 (backup & sync) §3.

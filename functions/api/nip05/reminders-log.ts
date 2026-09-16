@@ -1,4 +1,4 @@
-// GET /api/nip05/reminders-log — audit degli avvisi di scadenza inviati.
+// GET /api/nip05/reminders-log, audit degli avvisi di scadenza inviati.
 // Vista OPERATORE: elenca cosa è partito (a quale nome/pubkey, quando, a quale
 // soglia, con che esito), cosa è FALLITO e cosa è IN RITARDO/non ancora
 // consegnato. Necessario perché i reminder li manda il cron come DM NIP-17 senza

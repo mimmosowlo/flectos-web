@@ -5,13 +5,13 @@ import { getSigner, isRemoteLogin, type NostrSigner } from './remoteSigner'
 import type { LoginMethod } from '../../store/authStore'
 
 // NIP-98 richiede base64 STANDARD (non base64url).
-// L'evento ha solo campi hex/numeri/ASCII — btoa() non ha problemi di charset.
+// L'evento ha solo campi hex/numeri/ASCII, btoa() non ha problemi di charset.
 function toBase64(obj: object): string {
   return btoa(JSON.stringify(obj))
 }
 
 // Fix SEC-5: calcola SHA-256 del contenuto file per il tag "payload" NIP-98.
-// Lega crittograficamente l'auth token al file specifico — previene sostituzione MITM.
+// Lega crittograficamente l'auth token al file specifico, previene sostituzione MITM.
 async function filePayloadHash(file: File): Promise<string> {
   const buf = await file.arrayBuffer()
   return bytesToHex(sha256(new Uint8Array(buf)))
@@ -75,7 +75,7 @@ export async function uploadFileAny(
   return uploadFile(file, serverUrl)
 }
 
-// Verifica che l'URL restituito dal server NIP-96 sia HTTPS/HTTP — blocca
+// Verifica che l'URL restituito dal server NIP-96 sia HTTPS/HTTP, blocca
 // javascript:, data: e altri schemi arbitrari che potrebbero causare XSS.
 function isValidFileUrl(url: unknown): url is string {
   if (typeof url !== 'string') return false
@@ -99,7 +99,7 @@ async function _doUpload(file: File, serverUrl: string, authEvent: object): Prom
 
   if (!res.ok) {
     const body = await res.text().catch(() => '')
-    throw new Error(`Upload fallito: ${res.status} — ${body.slice(0, 200)}`)
+    throw new Error(`Upload fallito: ${res.status} - ${body.slice(0, 200)}`)
   }
 
   const data = await res.json()

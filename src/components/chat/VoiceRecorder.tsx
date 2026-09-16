@@ -51,7 +51,7 @@ export function VoiceRecorder({ onRecordingComplete, onError }: Props) {
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: true })
 
-      // Rilevamento progressivo mimeType — Safari non supporta webm
+      // Rilevamento progressivo mimeType, Safari non supporta webm
       const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
         ? 'audio/webm;codecs=opus'
         : MediaRecorder.isTypeSupported('audio/mp4')

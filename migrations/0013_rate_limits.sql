@@ -1,11 +1,11 @@
 -- Rate-limit generico a finestra scorrevole, condiviso fra endpoint.
 --
 -- Nasce da tre buchi che avevano la stessa forma e tre non-soluzioni diverse:
---   * /api/turn/credentials  — nessun limite, e ogni chiamata proxya verso
+--   * /api/turn/credentials, nessun limite, e ogni chiamata proxya verso
 --     l'API a consumo di Cloudflare Realtime;
---   * /api/nip05/reserve     — nessun tetto alle prenotazioni `pending`, quindi
+--   * /api/nip05/reserve, nessun tetto alle prenotazioni `pending`, quindi
 --     un nome resta bloccato 15 min per tutti e il blocco è ri-armabile;
---   * /api/lnurlp/callback   — non autenticato, e ogni hit crea una invoice
+--   * /api/lnurlp/callback, non autenticato, e ogni hit crea una invoice
 --     vera su phoenixd.
 --
 -- `blossom_upload_log` fa già questo lavoro ma solo per Blossom e solo

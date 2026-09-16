@@ -56,7 +56,7 @@ export function InboxSection() {
   const active = status?.active === true
   // `reconcileInboxMembership` restituisce null SOLO se la verifica non è riuscita:
   // chi non ha il piano riceve `active: false`. Quindi err senza dati precedenti
-  // significa "non lo so", non "non attiva" — e proporre l'acquisto in quello stato
+  // significa "non lo so", non "non attiva", e proporre l'acquisto in quello stato
   // rivende il piano a chi l'ha già pagato (successo su Android col bug R8).
   const unknown = err && status === null
 

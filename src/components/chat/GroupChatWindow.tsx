@@ -254,7 +254,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
 
   /**
    * Inoltro a un ALTRO gruppo. Il testo riparte da zero come messaggio nuovo di
-   * quel gruppo: niente citazione, niente riferimento all'origine. E' voluto —
+   * quel gruppo: niente citazione, niente riferimento all'origine. E' voluto - 
    * portarsi dietro il gruppo di provenienza direbbe al destinatario dove
    * eravamo, ed e' un metadato che non gli spetta.
    */
@@ -316,7 +316,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
     //
     // Si nascondono ENTRAMBI gli id, e serve davvero: i PROPRI messaggi di gruppo
     // vengono salvati all'invio con id = rumorId, mentre l'eco che torna dai relay
-    // sarebbe salvata con l'id del gift wrap. Due id per lo stesso messaggio —
+    // sarebbe salvata con l'id del gift wrap. Due id per lo stesso messaggio - 
     // nascondendone uno solo, il proprio messaggio riappariva al reload mentre
     // quello altrui (che ha un id solo) restava nascosto.
     if (publicKey) {
@@ -430,7 +430,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
         setOptimisticText(null)
         // Publish in background: il messaggio è già salvato e mostrato. publish()
         // attende TUTTI i relay (Promise.allSettled) e il kind:1060 non standard
-        // può essere lento — non blocchiamo la UI su questo.
+        // può essere lento, non blocchiamo la UI su questo.
         nostrClient?.publishGroupEvent(event as any)?.catch(err => { // eslint-disable-line
           console.warn('[GroupChatWindow] publish kind:1060 fallita:', err)
           setSendError('Invio ai relay non riuscito, riprova')
@@ -654,7 +654,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
 
       {group?.removed ? (
         // Prende il POSTO dell'input invece di limitarsi a disabilitarlo: un campo
-        // grigio non spiega niente, ed era proprio l'ambiguità da togliere — prima il
+        // grigio non spiega niente, ed era proprio l'ambiguità da togliere, prima il
         // messaggio partiva, gli altri lo scartavano in silenzio e qui non compariva
         // alcun errore. Lo storico resta: sono anche messaggi nostri.
         <div className="px-4 py-3.5 bg-gray-50 dark:bg-amoled-elevated border-t border-gray-100 dark:border-amoled-border shrink-0 flex items-center gap-2.5">

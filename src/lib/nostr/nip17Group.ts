@@ -11,12 +11,12 @@ export type LoginMethod = 'generated' | 'nsec' | 'nip07' | 'nip46'
 // ── Tipo A: piccoli gruppi (NIP-17 multi-recipient) ───────────────────────────
 
 /**
- * Crea N gift wrap — uno per ogni membro in memberPubkeys (incluso il mittente).
+ * Crea N gift wrap, uno per ogni membro in memberPubkeys (incluso il mittente).
  * Il rumor kind:14 (testo) o kind:15 (file cifrato) ha tag ["g", groupId] +
  * ["p", pubkey] per ogni membro. Media E2EE: come nei DM, il file è cifrato
  * AES-GCM e la chiave/nonce/hash viaggiano nei tag del rumor (cifrato per ogni
  * membro), mai in chiaro. Il ciphertext su NIP-96 è unico e condiviso.
- * Usa gli helper di singolo gift wrap di nip17.ts — nessun nuovo primitivo.
+ * Usa gli helper di singolo gift wrap di nip17.ts, nessun nuovo primitivo.
  */
 export async function createGroupGiftWraps(
   content: string,
@@ -213,7 +213,7 @@ export function decryptGroupEvent(event: Event, groupKeyHex: string): string {
   return decryptGroupMessage(event.content, groupKeyHex)
 }
 
-// ── Firma generica — usata da groupService per kind:39100/39101 ───────────────
+// ── Firma generica, usata da groupService per kind:39100/39101 ───────────────
 
 export async function signEventTemplate(
   template: EventTemplate,

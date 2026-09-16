@@ -319,7 +319,7 @@ export function LoginScreen() {
     }
   }
 
-  // NIP-46 — flusso bunker:// (incolla l'URI/NIP-05 del signer).
+  // NIP-46, flusso bunker:// (incolla l'URI/NIP-05 del signer).
   const handleConnectBunker = async () => {
     setIsLoading(true)
     setError('')
@@ -341,7 +341,7 @@ export function LoginScreen() {
     setTimeout(() => setCopiedUri(false), 2000)
   }
 
-  // NIP-46 — flusso nostrconnect:// (flectos genera l'URI, il signer si collega).
+  // NIP-46, flusso nostrconnect:// (flectos genera l'URI, il signer si collega).
   const handleNostrConnect = async () => {
     setError('')
     setNip46Waiting(true)
@@ -375,14 +375,14 @@ export function LoginScreen() {
     >
       <OrbitBackdrop />
 
-      {/* Toggle tema — accessibile pre-login. top include l'inset per non finire sotto il notch. */}
+      {/* Toggle tema, accessibile pre-login. top include l'inset per non finire sotto il notch. */}
       <div className="absolute right-4 z-10" style={{ top: 'calc(1rem + env(safe-area-inset-top))' }}>
         <ThemeToggle />
       </div>
 
       <div className="relative z-[1] min-h-full flex items-center justify-center gap-10 p-4">
 
-      {/* Pannello brand — solo desktop (≥md): riempie lo spazio vuoto e rinforza il
+      {/* Pannello brand, solo desktop (≥md): riempie lo spazio vuoto e rinforza il
           value-prop al momento dell'accesso. Su mobile resta solo la card. */}
       <aside className="hidden md:flex flex-col gap-7 w-72 shrink-0">
         <div className="flex items-center gap-2.5">
@@ -408,7 +408,7 @@ export function LoginScreen() {
         </ul>
       </aside>
 
-      {/* Schermata backup nsec — appare dopo "Genera nuova identità" */}
+      {/* Schermata backup nsec, appare dopo "Genera nuova identità" */}
       {pendingAuth ? (
         <BackupScreen
           publicKey={pendingAuth.publicKey}
@@ -432,7 +432,7 @@ export function LoginScreen() {
                 La tua identità è una <strong>chiave crittografica</strong> che vive sul tuo
                 dispositivo. La chiave <em>pubblica</em> (npub) è come il tuo indirizzo, da
                 condividere; la chiave <em>privata</em> (nsec) è la password segreta che apre
-                il tuo account — non condividerla con nessuno.
+                il tuo account, non condividerla con nessuno.
               </p>
               <p>
                 Se è la prima volta scegli <strong>Nuova</strong> e generi le chiavi in un
@@ -441,7 +441,7 @@ export function LoginScreen() {
             </HelpDisclosure>
           </div>
 
-          {/* Sblocco biometrico — solo se c'è almeno una passkey registrata su questo device */}
+          {/* Sblocco biometrico, solo se c'è almeno una passkey registrata su questo device */}
           {canBiometric && (
             <div className="mb-6 space-y-3">
               <button
@@ -490,7 +490,7 @@ export function LoginScreen() {
           {tab === 'new' && (
             <div className="space-y-4">
               <p className="text-sm text-gray-600 dark:text-gray-400">
-                Genera una nuova coppia di chiavi. Prima di entrare dovrai salvare la chiave privata (nsec) — <strong>non è recuperabile</strong>.
+                Genera una nuova coppia di chiavi. Prima di entrare dovrai salvare la chiave privata (nsec), <strong>non è recuperabile</strong>.
               </p>
               <HelpDisclosure summary="Cosa significa “coppia di chiavi”?">
                 <p>

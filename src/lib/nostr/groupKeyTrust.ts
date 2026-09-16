@@ -1,6 +1,6 @@
 // Valutazione di fiducia per i payload `group_key` (gruppi Tipo B) ricevuti via
 // DM NIP-17. Un group_key è un JSON { type:'group_key', groupId, keyHex,
-// keyVersion } dentro un gift wrap kind:1059 — inviabile da CHIUNQUE a chiunque,
+// keyVersion } dentro un gift wrap kind:1059, inviabile da CHIUNQUE a chiunque,
 // e i groupId NON sono segreti (tag ["g"] pubblico su kind:1060/39100/39101).
 //
 // Prima di questo modulo il ricevente persisteva la chiave senza alcuna
@@ -56,7 +56,7 @@ export function evaluateIncomingGroupKey(
   // Gruppo sconosciuto in locale: niente creazione silenziosa con mittente=admin.
   // Unica eccezione la self-copy (senderPubkey === nostra pubkey): il seal NIP-17
   // è firmato dalla nostra stessa chiave, quindi il payload l'ha emesso un nostro
-  // altro dispositivo (creazione gruppo / addMember fatti altrove) — fiducia
+  // altro dispositivo (creazione gruppo / addMember fatti altrove), fiducia
   // equivalente a noi stessi, come già per le self-copy dei messaggi.
   if (!localState.groupExists) {
     return senderPubkey === localState.myPubkey ? { outcome: 'accept' } : { outcome: 'pending-invite' }
@@ -76,7 +76,7 @@ export function evaluateIncomingGroupKey(
   // Catch-up consentito solo in avanti: la versione deve superare il massimo noto
   // (chi si è perso una rotazione recupera, ma un replay di chiavi vecchie dai
   // relay non può regredire la chiave corrente né riempire versioni intermedie
-  // sotto il massimo — una rotazione distribuisce sempre l'ultima versione).
+  // sotto il massimo, una rotazione distribuisce sempre l'ultima versione).
   const maxKnown = Math.max(0, ...localState.knownKeyVersions)
   if (payload.keyVersion <= maxKnown) return { outcome: 'reject', reason: 'downgrade' }
 

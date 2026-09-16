@@ -7,7 +7,7 @@
 // scadono e le righe hanno un TTL, ma un test che gira a ogni deploy lascerebbe
 // spazzatura su infrastruttura reale. Qui si verifica tutto CIO' CHE SI PUO'
 // verificare senza comprare: stato per un'identita' nuova, catalogo dei prezzi,
-// e gli stati d'errore — simulati intercettando le richieste, non provocandoli.
+// e gli stati d'errore, simulati intercettando le richieste, non provocandoli.
 //
 // Uso: node e2e/piani.mjs [inbox|errore|catalogo]
 
@@ -25,7 +25,7 @@ async function apriRete(page) {
 // ─────────────────────────────────────────────────────────────────────────────
 
 async function testInboxNonAttiva(browser) {
-  console.log('\n\x1b[1mINBOX — identità senza piano\x1b[0m')
+  console.log('\n\x1b[1mINBOX, identità senza piano\x1b[0m')
   const s = await openSession(browser, newIdentity('I'))
   await apriRete(s.page)
   const t = await s.page.locator('body').innerText()
@@ -54,7 +54,7 @@ async function testInboxNonAttiva(browser) {
  * ramo che in produzione non si raggiunge a comando.
  */
 async function testVerificaFallita(browser) {
-  console.log('\n\x1b[1mINBOX — quando la verifica del piano non riesce\x1b[0m')
+  console.log('\n\x1b[1mINBOX, quando la verifica del piano non riesce\x1b[0m')
   const s = await openSession(browser, newIdentity('E'))
 
   await s.page.route('**/api/entitlement/status', (route) => route.abort('failed'))
@@ -74,7 +74,7 @@ async function testVerificaFallita(browser) {
 
 /**
  * Il catalogo dei prezzi arriva dal server: nessun prezzo è cablato nel client.
- * Si apre il modale d'acquisto e si verifica che le opzioni si popolino — senza
+ * Si apre il modale d'acquisto e si verifica che le opzioni si popolino, senza
  * cliccare nulla che prenoti.
  */
 async function testCatalogo(browser) {

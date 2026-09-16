@@ -1,6 +1,6 @@
 // Reminder di scadenza degli entitlement via NIP-17, dall'account di servizio
 // Flectos. Parametrico su service: le soglie (giorni prima) vengono dal registry
-// per-tier — un tier mensile NON usa 30/7/1. Riusa l'infra NIP-17 esistente
+// per-tier, un tier mensile NON usa 30/7/1. Riusa l'infra NIP-17 esistente
 // (gift wrap, DM relay lookup, publish) del modulo NIP-05.
 // Spec: design interno Fase 0 (payment rail generico) §5, nota [Backend].
 

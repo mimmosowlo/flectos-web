@@ -1,4 +1,4 @@
-// POST /api/entitlement/reserve — prenota un servizio a pagamento (generico).
+// POST /api/entitlement/reserve, prenota un servizio a pagamento (generico).
 // Body { service, tier }, firmato NIP-98 dalla pubkey. Rispecchia nip05/reserve
 // ma senza layer nomi: la chiave è (pubkey, service).
 // Spec: design interno Fase 0 (payment rail generico) §7.

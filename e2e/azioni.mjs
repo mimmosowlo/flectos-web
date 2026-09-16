@@ -107,7 +107,7 @@ export function vede(page, testo, timeout = 60000) {
  *
  * `conta` confronta il testo ESATTO, di proposito. Va benissimo per le bolle dei
  * messaggi, di cui si conosce il contenuto per intero, ma non per le righe che
- * ne contengono una parte variabile — una riga di chiamata è "Chiamata in uscita
+ * ne contengono una parte variabile, una riga di chiamata è "Chiamata in uscita
  * · 0:04", e cercare `'Chiamata'` in modo esatto non trova mai niente. Sono
  * fallimenti che sembrano difetti del prodotto e non lo sono.
  */
@@ -121,7 +121,7 @@ export function vedeMotivo(page, regex, timeout = 60000) {
  * Si risale dal nodo di testo al primo antenato che contiene UN SOLO pulsante
  * "Opzioni messaggio". Serve precisione: in una chat 1:1 i messaggi consecutivi
  * dello stesso mittente stanno in un contenitore comune, e prendere un antenato
- * troppo alto apriva il menu del messaggio sbagliato — cancellandone un altro.
+ * troppo alto apriva il menu del messaggio sbagliato, cancellandone un altro.
  */
 export async function menuDi(page, testo) {
   const marcato = await page.evaluate((txt) => {
@@ -199,7 +199,7 @@ export async function destinazioniInoltro(page, testo) {
  * Clicca una destinazione DENTRO il modale d'inoltro.
  *
  * Lo scoping al dialog non e' pignoleria: il nome del gruppo compare anche nella
- * lista laterale, che pero' e' coperta dall'overlay — un click non scopato finiva
+ * lista laterale, che pero' e' coperta dall'overlay, un click non scopato finiva
  * sull'elemento sbagliato e restava appeso.
  */
 export async function scegliDestinazione(page, nomeDestinazione) {

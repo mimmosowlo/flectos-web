@@ -11,7 +11,7 @@
 //
 // FORMATO: canonico v2 (lib/backup/canonical.ts), platform-neutral. Il restore
 // riconosce anche il v1 legacy del web (stessa piattaforma) e RIFIUTA in modo
-// pulito il v1 dell'altra piattaforma — mai un errore criptico, mai un wipe.
+// pulito il v1 dell'altra piattaforma, mai un errore criptico, mai un wipe.
 
 import { sha256 } from '@noble/hashes/sha2.js'
 import { bytesToHex } from '@noble/hashes/utils.js'
@@ -164,7 +164,7 @@ export async function doRestore(): Promise<RestoreResult> {
   // Integrità: l'hash deve combaciare col puntatore (il server lo garantisce già).
   if (bytesToHex(sha256(bytes)) !== pointer.sha256) return { restored: false, reason: 'hash_mismatch' }
 
-  // Candidate key: PRIMA la canonica (Drive, escrow-first — quella dei backup
+  // Candidate key: PRIMA la canonica (Drive, escrow-first, quella dei backup
   // interop), POI la chiave di sessione (backup v1/pre-convergenza). Ordine e
   // fallback sono il meccanismo di recovery dei backup cifrati con chiavi legacy.
   const canonicalKey = await resolveDriveDbKey()
@@ -217,7 +217,7 @@ export async function doRestore(): Promise<RestoreResult> {
 
     if (shape === 'legacy-web-v1') {
       // v1 del web (stessa piattaforma): righe AS-IS come salvate (campi at-rest
-      // "enc:" inclusi) — il percorso storico, invariato.
+      // "enc:" inclusi), il percorso storico, invariato.
       const v = validateSnapshot(obj, publicKey)
       if (!v.ok) return { restored: false, reason: v.reason }
       await restoreTables(v.snapshot.tables)

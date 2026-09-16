@@ -4,7 +4,7 @@
 // decide di non riceverli lì sta facendo una scelta di privacy, e fino al
 // 2026-09-12 quella scelta non sopravviveva a un reload: `reconcileInboxMembership`
 // gira a ogni avvio e a ogni apertura delle impostazioni, vedeva l'entitlement
-// attivo e rimetteva dentro l'inbox — ripubblicando pure il kind:10050, così i
+// attivo e rimetteva dentro l'inbox, ripubblicando pure il kind:10050, così i
 // mittenti riprendevano a recapitare lì. Sul web non c'era nemmeno un comando per
 // spegnerla; su Android lo switch c'era e tornava indietro da solo.
 //

@@ -3,7 +3,7 @@
 //
 // Il report segnalava che di nip17.ts era testata solo `clampRumorCreatedAt`:
 // creazione, unwrap, `verifySealSchnorr` e il controllo `rumor.pubkey ≠
-// seal.pubkey` — cioe' tutto cio' che decide DA CHI arriva un messaggio — non
+// seal.pubkey`, cioe' tutto cio' che decide DA CHI arriva un messaggio, non
 // avevano copertura. Sono i controlli che impediscono a un relay di attribuire
 // un messaggio a qualcun altro.
 //
@@ -62,7 +62,7 @@ function rumorDi(pubkey: string, extra: Record<string, unknown> = {}) {
   return { kind: 14, pubkey, created_at: Math.floor(Date.now() / 1000), tags: [['p', pkB]], content: 'ciao', ...extra }
 }
 
-describe('gift wrap — giro completo', () => {
+describe('gift wrap, giro completo', () => {
   it('il destinatario legge il messaggio e il mittente giusto', async () => {
     const { toRecipient, rumorId } = await createGiftWrapsNip07('ciao B', pkA, pkB, A)
     const m = await unwrapGiftWrapNip07(toRecipient, B)
@@ -101,7 +101,7 @@ describe('gift wrap — giro completo', () => {
   })
 })
 
-describe('gift wrap — attribuzione del mittente', () => {
+describe('gift wrap, attribuzione del mittente', () => {
   it('rifiuta un rumor che dichiara una pubkey diversa dal seal', async () => {
     // L'attacco: C sigilla col PROPRIO seal un rumor che dice "sono A". Senza
     // questo controllo il messaggio comparirebbe a B come scritto da A.
@@ -129,7 +129,7 @@ describe('gift wrap — attribuzione del mittente', () => {
   })
 })
 
-describe('gift wrap — validazione del rumor', () => {
+describe('gift wrap, validazione del rumor', () => {
   it('rifiuta un kind non previsto', async () => {
     const wrap = sigillaEIncarta(rumorDi(pkA, { kind: 1 }), skA, pkB)
     await expect(unwrapGiftWrapNip07(wrap, B)).rejects.toThrow('Rumor kind non valido')
@@ -158,7 +158,7 @@ describe('gift wrap — validazione del rumor', () => {
   })
 })
 
-describe('gift wrap — allegati (kind:15)', () => {
+describe('gift wrap, allegati (kind:15)', () => {
   it('i metadati del file sopravvivono al giro', async () => {
     const file = {
       fileType: 'image/png',

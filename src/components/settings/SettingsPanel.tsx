@@ -38,7 +38,7 @@ interface SettingsPanelProps {
 
 // ToggleRow è stato rimosso: era un <label> attorno a dei <div> con onClick,
 // senza alcun <input>. Non raggiungibile da tastiera, senza role="switch" né
-// aria-checked, e con un <label> che non etichettava nulla — per tutto il
+// aria-checked, e con un <label> che non etichettava nulla, per tutto il
 // pannello. Sostituito da SettingSwitch/SettingRow in SettingControls.tsx, che
 // disegnano la pillola sopra un checkbox nativo.
 
@@ -100,7 +100,7 @@ function Nip46LogPanel() {
       <div className="max-h-52 overflow-y-auto bg-gray-50 dark:bg-amoled-elevated rounded-xl p-2 space-y-0.5">
         {nip46Logs.length === 0 ? (
           <p className="text-xs text-gray-400 dark:text-gray-600 text-center py-3">
-            Nessun log — invia un messaggio per catturare la traccia NIP-46
+            Nessun log, invia un messaggio per catturare la traccia NIP-46
           </p>
         ) : (
           nip46Logs.map((l, i) => (
@@ -125,7 +125,7 @@ function Nip46LogPanel() {
 }
 
 // Elenco degli utenti bloccati localmente, con sblocco. Il block è locale a
-// questo device (mai pubblicato sui relay) — vedi blockStore.
+// questo device (mai pubblicato sui relay), vedi blockStore.
 function BlockedUsersSection() {
   const publicKey = useAuthStore((s) => s.publicKey)
   const loginMethod = useAuthStore((s) => s.loginMethod)
@@ -219,7 +219,7 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
         {/* Cinque tab su uno schermo da 360px non ci stanno comprimendole: le
             etichette diventerebbero illeggibili. Meglio lasciarle leggibili e
             farle scorrere. `min-h-[36px]` con il padding porta il bersaglio di
-            tocco sopra i 44px richiesti da iOS e Android — prima era ~30px. */}
+            tocco sopra i 44px richiesti da iOS e Android, prima era ~30px. */}
         <div
           role="tablist"
           className="flex gap-1 p-1 rounded-xl bg-[#f3eeff] dark:bg-amoled-elevated text-[13px] font-medium overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
@@ -532,8 +532,8 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
               )}
 
               {/* I due precedenti riguardano il DISPOSITIVO. Questi riguardano
-                  ciò che tiene l'OPERATORE — registro NIP-05, abbonamenti con i
-                  riferimenti di pagamento, dispositivi push — che l'utente non
+                  ciò che tiene l'OPERATORE, registro NIP-05, abbonamenti con i
+                  riferimenti di pagamento, dispositivi push, che l'utente non
                   poteva né vedere né togliere: c'era solo un indirizzo email.
                   Sono GDPR Art. 20 e Art. 17. */}
               <SettingRow
@@ -607,7 +607,7 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
           )}
 
           {/* Le chiamate hanno una tab propria: non sono un'impostazione di
-              privacy, sono una funzione CHE HA impostazioni di privacy — come
+              privacy, sono una funzione CHE HA impostazioni di privacy, come
               l'inbox sta in Rete. In Privacy erano cinque controlli più un form
               e un banner d'acquisto, l'unico elemento commerciale in una pagina
               fatta di protezioni. */}
@@ -622,7 +622,7 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
             {/* È l'unico posto dell'app dove qualcosa esce NON cifrato, e finora
                 non era segnalato in alcun modo. Marcato solo quando il server è
                 di terzi: chi se lo self-hosta carica comunque in chiaro, ma verso
-                una macchina sua — chiamarla esposizione verso estranei sarebbe
+                una macchina sua, chiamarla esposizione verso estranei sarebbe
                 falso, e un marcatore che grida sempre smette di essere letto. */}
             <div className={`space-y-2 ${
               isThirdPartyUpload(uploadServer, typeof window !== 'undefined' ? window.location.origin : '')
@@ -772,7 +772,7 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
                 title="Chiave pubblica"
                 description={
                   <span className="font-mono break-all">
-                    {publicKey ? nip19.npubEncode(publicKey) : '—'}
+                    {publicKey ? nip19.npubEncode(publicKey) : '-'}
                   </span>
                 }
                 control={

@@ -3,7 +3,7 @@
 // PERCHÉ ESISTE
 //
 // Non c'era alcun limite: un contatto poteva richiamare all'infinito, ogni
-// volta con un `callId` nuovo — e ogni chiamata fa partire suoneria, vibrazione
+// volta con un `callId` nuovo, e ogni chiamata fa partire suoneria, vibrazione
 // e (su Android) una notifica a schermo intero con priorità alta. Il filtro
 // `callsAllowFrom: 'contacts'` non aiuta: chi molesta di solito è già in
 // rubrica. Questo non è un problema di sicurezza crittografica, è molestia, e
@@ -16,8 +16,8 @@
 // nulla per la durata del silenzio.
 //
 // Il silenzio RADDOPPIA a ogni esaurimento consecutivo (con un tetto): chi
-// insiste smette di essere efficace in fretta, mentre chi ha davvero bisogno —
-// tre o quattro tentativi e poi si ferma — non incontra mai il limite.
+// insiste smette di essere efficace in fretta, mentre chi ha davvero bisogno - 
+// tre o quattro tentativi e poi si ferma, non incontra mai il limite.
 // Rispondere azzera tutto: se la chiamata era legittima, il budget non deve
 // portarsi dietro nulla.
 //
@@ -25,13 +25,13 @@
 //
 // Si ignora in SILENZIO: niente squillo, niente notifica e soprattutto nessun
 // 25054 di rifiuto. Un rifiuto direbbe a chi chiama "c'è qualcuno, e il suo
-// telefono è acceso" — cioè trasformerebbe il limite anti-molestia in un
+// telefono è acceso", cioè trasformerebbe il limite anti-molestia in un
 // oracolo di presenza. È la stessa scelta già presa per le chiamate disattivate.
 //
 // PERSISTENZA
 //
 // In localStorage: un budget che si azzera al reload sarebbe aggirabile
-// chiedendo alla vittima di ricaricare — o semplicemente aspettando che lo
+// chiedendo alla vittima di ricaricare, o semplicemente aspettando che lo
 // faccia da sé.
 
 const CHIAVE = 'flectos-ring-budget'
@@ -61,7 +61,7 @@ type Stato = Record<string, StatoMittente>
 // Lo stato vive IN MEMORIA ed è specchiato su localStorage.
 //
 // Non è un dettaglio implementativo: leggendo solo da localStorage, dove non
-// c'è — navigazione privata, storage pieno, iframe con storage partizionato —
+// c'è, navigazione privata, storage pieno, iframe con storage partizionato - 
 // ogni lettura tornava vuota e il budget si comportava come "sempre
 // consentito". Cioè il limite anti-molestia spariva proprio nei contesti più
 // ristretti, in silenzio. La memoria copre la sessione, localStorage copre il
@@ -120,7 +120,7 @@ export function consumaSquillo(pubkey: string, ora: number = Date.now()): boolea
   if (recenti.length >= MAX_SQUILLI) {
     // Budget esaurito: si entra in silenzio, e la durata cresce se è già
     // successo. `squilli` si azzera perché la finestra riparte alla fine del
-    // silenzio — tenerli renderebbe il silenzio di fatto permanente.
+    // silenzio, tenerli renderebbe il silenzio di fatto permanente.
     const esaurimenti = v.esaurimenti + 1
     const durata = Math.min(SILENZIO_BASE_MS * 2 ** (esaurimenti - 1), SILENZIO_MAX_MS)
     stato[pubkey] = { squilli: [], silenzioFinoA: ora + durata, esaurimenti }

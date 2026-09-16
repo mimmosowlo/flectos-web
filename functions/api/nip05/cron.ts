@@ -1,4 +1,4 @@
-// POST|GET /api/nip05/cron — ALIAS DEPRECATO di /api/cron.
+// POST|GET /api/nip05/cron, ALIAS DEPRECATO di /api/cron.
 //
 // Storicamente la manutenzione delle scadenze viveva qui (solo NIP-05). Ora il
 // cron è unificato (names + entitlements generici) e la logica è in lib/cron.ts.

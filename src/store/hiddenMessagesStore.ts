@@ -4,14 +4,14 @@ import { persist, createJSONStorage } from 'zustand/middleware'
 // Tombstone dei messaggi eliminati SOLO PER SÉ ("Elimina", non "Elimina per tutti").
 //
 // Serve perché eliminare in locale toglieva la riga da Dexie e dallo store, e basta:
-// il gift wrap resta sui relay e alla prima ri-consegna — al reload, o anche subito
-// se una subscription si riapre — il messaggio veniva risalvato. Niente diceva "questo
+// il gift wrap resta sui relay e alla prima ri-consegna, al reload, o anche subito
+// se una subscription si riapre, il messaggio veniva risalvato. Niente diceva "questo
 // l'avevo nascosto", quindi riappariva. Verificato su produzione il 2026-08-27.
 //
 // Deliberatamente SEPARATO da deletedMessagesStore, che ha semantica diversa: quello
 // registra un kind:5 ricevuto e serve a validare che a cancellare sia stato l'autore
 // del messaggio. Qui non c'è nessun evento sui relay e nessuna autorizzazione da
-// verificare — è una scelta locale di questo dispositivo, che non deve propagarsi né
+// verificare, è una scelta locale di questo dispositivo, che non deve propagarsi né
 // dare a nessun altro il potere di nascondere qualcosa.
 //
 // Chiave: l'`id` con cui il messaggio è salvato (id dell'evento ricevuto). È stabile

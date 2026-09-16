@@ -1,4 +1,4 @@
-# Flectos — Wire format (interoperabilità web ↔ Android)
+# Flectos, Wire format (interoperabilità web ↔ Android)
 
 Questo documento fissa il formato **a livello di rumor NIP-17** delle feature che
 web e Android devono interpretare allo stesso modo. Il web fa da apripista; Android
@@ -19,7 +19,7 @@ Convenzioni:
 
 ---
 
-## 1. Reazioni — rumor `kind:7` (NIP-25)
+## 1. Reazioni, rumor `kind:7` (NIP-25)
 
 Reazione emoji a un messaggio. Rumor:
 
@@ -46,7 +46,7 @@ Regole client:
 
 ---
 
-## 2. Elimina per tutti (best-effort) — rumor `kind:5` (NIP-09)
+## 2. Elimina per tutti (best-effort), rumor `kind:5` (NIP-09)
 
 Richiesta di eliminazione di un proprio messaggio. Rumor:
 
@@ -79,7 +79,7 @@ Regole client:
 
 ---
 
-## 3. Messaggi effimeri / a scadenza — NIP-40
+## 3. Messaggi effimeri / a scadenza: NIP-40
 
 L'`expiration` va sul **gift wrap esterno** (`kind:1059`), non nel rumor: i relay
 vedono solo il wrap e solo lì possono applicare NIP-40.
@@ -122,7 +122,7 @@ conversazione. Questi rumor non vengono mostrati come messaggi.
 
 ---
 
-## 5. Reazioni / elimina-per-tutti nei gruppi Tipo B — controllo `kind:1060`
+## 5. Reazioni / elimina-per-tutti nei gruppi Tipo B, controllo `kind:1060`
 
 I gruppi Tipo B (grandi) **non** usano gift wrap NIP-59 ma `kind:1060` cifrati con
 la group key simmetrica. Reazioni ed elimina-per-tutti del Tipo A (kind:7/5 wrappati)
@@ -137,14 +137,14 @@ la group key, come i normali messaggi Tipo B) è un envelope di controllo JSON:
 ```
 
 - `target` è l'**id del messaggio `kind:1060` bersaglio** (i messaggi Tipo B si
-  salvano con `id = event.id`, senza rumorId — a differenza del Tipo A che usa il
+  salvano con `id = event.id`, senza rumorId, a differenza del Tipo A che usa il
   rumorId).
 - In ricezione il client decifra il content e, se riconosce `__flectosCtrl`, lo
   intercetta **prima** di trattarlo come messaggio (non viene mai mostrato in chat).
 - `reaction`: applica l'emoji per autore (`event.pubkey`) sul target, ordinando per
   `created_at` reale dell'evento (arrivi fuori ordine). Reazione vuota/nuova sostituisce.
 - `delete`: applicato **solo se** l'autore del controllo (`event.pubkey`) coincide con
-  l'autore del messaggio target — nessuno può eliminare i messaggi altrui. Registra un
+  l'autore del messaggio target, nessuno può eliminare i messaggi altrui. Registra un
   tombstone su `target` per sopprimere l'eventuale ri-consegna del messaggio dai relay.
 - L'envelope di controllo **non** porta il tag `expiration` (non è effimero) e si
   distingue dall'envelope media (`__flectosFile`) per il marker `__flectosCtrl`.

@@ -4,7 +4,8 @@
 > (NIP-17/NIP-44), nessun account, nessun tracciamento. La chiave privata resta
 > sotto il controllo dell'utente e l'operatore non può leggere i messaggi.
 
-Flectos è una PWA (web app installabile) open source, rilasciata sotto licenza MIT.
+Flectos è una PWA (web app installabile), rilasciata sotto licenza MIT. Il codice
+non è pubblicato: il repository è privato.
 I messaggi sono cifrati sul dispositivo e distribuiti su relay Nostr indipendenti.
 L'accesso avviene con una chiave Nostr, un'estensione del browser (NIP-07), un
 signer remoto (NIP-46) o la biometria (passkey).
@@ -14,7 +15,7 @@ signer remoto (NIP-46) o la biometria (passkey).
 I relay vedono SOLO ciphertext, ma non "nessun metadato": un gift wrap NIP-59
 porta il destinatario in un tag `p` in chiaro, più orario e dimensione. Il
 mittente è nascosto dietro una chiave effimera monouso, e solo verso chi legge
-gli eventi passivamente — il relay a cui il client si autentica (NIP-42) sa
+gli eventi passivamente, il relay a cui il client si autentica (NIP-42) sa
 comunque quale connessione ha pubblicato. L'inbox opzionale di Flectos serve
 esattamente a togliere il metadato del destinatario dai relay di terzi.
 
@@ -32,7 +33,7 @@ esiste alcuna primitiva di decifratura. Dettagli e conservazione: vedi Privacy.
 - [Home](https://flectos.com/): cos'è Flectos e come funziona
 - [Privacy](https://flectos.com/#/privacy): trattamento dei dati (minimizzazione, GDPR)
 - [Termini](https://flectos.com/#/terms): condizioni d'uso e licenza MIT
-- [Codice sorgente](https://github.com/mimmosowlo/flectos-web): repository pubblico
+- [Sicurezza](https://flectos.com/#/security): come segnalare una vulnerabilità
 
 ## Note
 

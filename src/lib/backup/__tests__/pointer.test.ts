@@ -22,7 +22,7 @@ describe('serialize/parse roundtrip', () => {
   })
 })
 
-describe('parsePointer — rifiuti', () => {
+describe('parsePointer, rifiuti', () => {
   it('JSON non valido -> null', () => {
     expect(parsePointer('{non json')).toBeNull()
   })

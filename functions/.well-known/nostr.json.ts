@@ -1,4 +1,4 @@
-// GET /.well-known/nostr.json?name=<local-part> — lookup pubblico NIP-05.
+// GET /.well-known/nostr.json?name=<local-part>, lookup pubblico NIP-05.
 // Spec: NIP-05 + "PROGETTO-NIP05-FLECTOS.md" §3, §7.1.
 //
 // Function DINAMICA (non file statico): Cloudflare Pages ignora le cartelle che

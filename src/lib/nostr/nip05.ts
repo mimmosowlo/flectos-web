@@ -153,13 +153,13 @@ export async function resolvePubkeyInput(input: string): Promise<ResolvePubkeyRe
  *          false se il server ha RISPOSTO e la mappatura non regge (esito
  *          definitivo: 4xx, JSON malformato, name assente, pubkey diversa);
  *          null se non è stato possibile verificare ORA (rete, DNS, timeout,
- *          CORS, 5xx, 429) — che non è un fallimento della verifica.
+ *          CORS, 5xx, 429), che non è un fallimento della verifica.
  *
  * Perché 5xx e 429 sono `null` e non `false`: un server momentaneamente
  * sovraccarico o rate-limited non sta dicendo che il name NON è di quel
  * pubkey. Il vecchio comportamento (return false) marciava un contatto
  * legittimo come "non verificato" per 24h (TTL della cache profilo) dopo un
- * singolo picco di carico — finestra esattamente della durata sbagliata per
+ * singolo picco di carico, finestra esattamente della durata sbagliata per
  * recuperare. Con `null` lo stato `nip05Verified` resta `undefined`, e il
  * backfill di `verifyPendingNip05` lo riprova alla prossima occasione.
  */
@@ -176,7 +176,7 @@ export async function verifyNip05(nip05: string, pubkey: string): Promise<boolea
     const res = await fetch(url, {
       signal: controller.signal,
       // No-cors non funziona qui (vogliamo leggere il body): il server NIP-05 deve
-      // servire i CORS headers giusti (Access-Control-Allow-Origin: *) — è
+      // servire i CORS headers giusti (Access-Control-Allow-Origin: *), è
       // raccomandazione esplicita della spec.
       headers: { Accept: 'application/json' },
       redirect: 'error' // NIP-05 vieta esplicitamente i redirect
@@ -184,7 +184,7 @@ export async function verifyNip05(nip05: string, pubkey: string): Promise<boolea
     // Distinguiamo "il server ha parlato e ha detto no" (false) da
     // "il server è temporaneamente incapace di parlare" (null). Solo i 5xx e
     // 429 sono il secondo caso: il resto dei 4xx (404, 403, 400, 410) è un
-    // verdetto — il name non c'è, o la richiesta è malformata, e riprovare
+    // verdetto, il name non c'è, o la richiesta è malformata, e riprovare
     // non cambierà la risposta.
     if (!res.ok) {
       if (res.status === 429 || res.status >= 500) return null
@@ -204,7 +204,7 @@ export async function verifyNip05(nip05: string, pubkey: string): Promise<boolea
     return claimed.toLowerCase() === pubkey.toLowerCase()
   } catch {
     // Rete assente, DNS giù, timeout, CORS non concesso: il server non ha detto
-    // nulla, quindi non sappiamo. `null` — non `false` — così il chiamante non
+    // nulla, quindi non sappiamo. `null`, non `false`, così il chiamante non
     // incide una spunta negativa che poi resta in cache (i profili sono
     // persistiti) e fa apparire non verificato un contatto legittimo fino al
     // refresh successivo. Stesso fix applicato sull'app Android (Nip05Verifier).

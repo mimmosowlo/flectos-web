@@ -5,7 +5,7 @@ import { LegalLayout } from './LegalLayout'
 //
 // BOZZA da rivedere prima della pubblicazione: è un impegno PUBBLICO, e i tempi
 // dichiarati qui vanno scelti da chi poi deve rispettarli. Sono stati tenuti
-// volutamente prudenti — "entro" e non "in", nessun premio promesso — perché una
+// volutamente prudenti, "entro" e non "in", nessun premio promesso, perché una
 // scadenza mancata su questa pagina vale più di una non scritta.
 export function SecurityPage() {
   return (
@@ -33,7 +33,7 @@ export function SecurityPage() {
       <ul>
         <li>Una conferma di ricezione entro <strong>5 giorni lavorativi</strong>.</li>
         <li>
-          Una prima valutazione — se lo consideriamo un problema, e quanto grave — entro{' '}
+          Una prima valutazione (se lo consideriamo un problema, e quanto grave) entro{' '}
           <strong>15 giorni</strong> dalla conferma.
         </li>
         <li>
@@ -54,7 +54,7 @@ export function SecurityPage() {
       <h2>Divulgazione</h2>
       <p>
         Ti chiediamo di darci un margine ragionevole per correggere prima di rendere
-        pubblico il dettaglio — indicativamente <strong>90 giorni</strong>, meno se il
+        pubblico il dettaglio, indicativamente <strong>90 giorni</strong>, meno se il
         problema è già sfruttato o se la correzione esce prima. Se non ti rispondiamo
         entro i tempi scritti sopra, considerati libero di pubblicare: il silenzio è un
         nostro problema, non un vincolo per te.
@@ -87,7 +87,7 @@ export function SecurityPage() {
       <h2>Cosa rientra</h2>
       <p>
         Il client web (<a href="https://flectos.com">flectos.com</a>), l'app Android, e
-        i servizi che gestiamo noi sotto <code>flectos.com</code> — identificatori
+        i servizi che gestiamo noi sotto <code>flectos.com</code>, identificatori
         NIP-05, storage Blossom, inbox relay, gateway delle notifiche.
       </p>
 

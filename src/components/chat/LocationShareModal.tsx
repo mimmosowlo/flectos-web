@@ -118,7 +118,7 @@ export function LocationShareModal({ onClose, onConfirm }: Props) {
               </div>
               <p className="text-xs text-gray-400 dark:text-gray-500 mt-2">
                 Area condivisa: <span className="font-medium">{formatRadius(preview.uncertainty!)}</span>
-                {precision !== 'exact' && ' — la posizione precisa non viene inviata.'}
+                {precision !== 'exact' && ', la posizione precisa non viene inviata.'}
               </p>
             </div>
 

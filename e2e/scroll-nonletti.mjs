@@ -62,7 +62,7 @@ async function isInFondo(page) {
 // ─────────────────────────────────────────────────────────────────────────────
 
 async function testWatermarkNoto(browser) {
-  console.log('\n\x1b[1mLANDING — WATERMARK NOTO\x1b[0m')
+  console.log('\n\x1b[1mLANDING, WATERMARK NOTO\x1b[0m')
   const A = newIdentity('A'), B = newIdentity('B')
   const sA = await openSession(browser, A)
   const sB = await openSession(browser, B)
@@ -137,7 +137,7 @@ async function testWatermarkNoto(browser) {
 }
 
 async function testNienteNonLetti(browser) {
-  console.log('\n\x1b[1mLANDING — NIENTE NON LETTI (ULTIMO INVIATO È L\'ULTIMO)\x1b[0m')
+  console.log('\n\x1b[1mLANDING, NIENTE NON LETTI (ULTIMO INVIATO È L\'ULTIMO)\x1b[0m')
   const A = newIdentity('A'), B = newIdentity('B')
   const sA = await openSession(browser, A)
   const sB = await openSession(browser, B)
@@ -183,7 +183,7 @@ async function testNienteNonLetti(browser) {
 }
 
 async function testAsyncLoad(browser) {
-  console.log('\n\x1b[1mLANDING — ASYNC LOAD (MESSAGGI IN BLOCCHI)\x1b[0m')
+  console.log('\n\x1b[1mLANDING, ASYNC LOAD (MESSAGGI IN BLOCCHI)\x1b[0m')
   const A = newIdentity('A'), B = newIdentity('B')
   const sA = await openSession(browser, A)
   const sB = await openSession(browser, B)

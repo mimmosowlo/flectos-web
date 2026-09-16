@@ -66,7 +66,7 @@ export default defineConfig(() => ({
       // di ricaricare di nascosto perdendo il contesto di una conversazione.
       // L'attivazione parte da updateSW(true) → messaggio SKIP_WAITING al SW.
       registerType: 'prompt',
-      // Usiamo public/manifest.json statico — più controllo, zero duplicazione
+      // Usiamo public/manifest.json statico, più controllo, zero duplicazione
       manifest: false,
       // injectManifest: il SW è scritto da noi in src/sw.ts e ha controllo totale
       // del lifecycle (skipWaiting, clientsClaim, routing). generateSW forzava
@@ -79,6 +79,14 @@ export default defineConfig(() => ({
       injectManifest: {
         // Stessa lista di generateSW: pre-cача shell + tutti gli asset statici
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
+        // `og-cover.png` fuori dal precache: è l'anteprima del link condiviso, la
+        // leggono WhatsApp, Telegram e i crawler dall'esterno. L'app non la mostra
+        // mai, quindi nel precache era 82 KiB scaricati da ogni installazione e
+        // mai usati. Misurato il 16/09/2026: 2046,29 KiB con la vecchia cover,
+        // 2164,41 KiB con quella nuova (1200×630, 200 KiB) senza questa riga,
+        // 1962 KiB con essa. Toglierla non rompe nulla offline: nessun percorso
+        // dell'app la richiede, e resta raggiungibile via rete quando serve.
+        globIgnores: ['og-cover.png'],
         // Non chiamiamo cleanupOutdatedCaches nel SW: le cache delle versioni precedenti
         // sopravvivono deliberatamente. Il route /assets/ le interroga con caches.match()
         // per servire chunk vecchi a pagine vecchie appena reclamate da clientsClaim().

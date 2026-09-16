@@ -1,6 +1,6 @@
 // Formato di wire NIP-AC (kind 25050-25055): costruzione e validazione.
-// La validazione è la superficie esposta a un peer arbitrario — chiunque conosca
-// la nostra pubkey può spedirci un wrap — quindi i casi negativi contano quanto
+// La validazione è la superficie esposta a un peer arbitrario, chiunque conosca
+// la nostra pubkey può spedirci un wrap, quindi i casi negativi contano quanto
 // il round trip. Vedi nipAC.ts.
 import { describe, it, expect } from 'vitest'
 import { finalizeEvent, generateSecretKey, getPublicKey } from 'nostr-tools'
@@ -40,7 +40,7 @@ const sign = (t: EventTemplate): Event => finalizeEvent(t, ALICE_SK)
 const tag = (e: EventTemplate | Event, name: string) =>
   e.tags.find((x) => x[0] === name)?.[1]
 
-describe('nipAC — costruzione', () => {
+describe('nipAC, costruzione', () => {
   it('offer porta call-id, p, alt e call-type, con l\'SDP nel content', () => {
     const t = buildOffer({ callId: CALL_ID, recipientPubkey: BOB, sdp: SDP, callType: 'video' })
     expect(t.kind).toBe(KIND_CALL_OFFER)
@@ -115,7 +115,7 @@ describe('nipAC — costruzione', () => {
   })
 })
 
-describe('nipAC — parseSignal, casi validi', () => {
+describe('nipAC, parseSignal, casi validi', () => {
   it('offer: round trip completo', () => {
     const s = parseSignal(
       sign(buildOffer({ callId: CALL_ID, recipientPubkey: BOB, sdp: SDP, callType: 'video' })),
@@ -177,7 +177,7 @@ describe('nipAC — parseSignal, casi validi', () => {
   })
 })
 
-describe('nipAC — parseSignal, casi da rifiutare', () => {
+describe('nipAC, parseSignal, casi da rifiutare', () => {
   const expectReject = (t: EventTemplate, self = BOB) =>
     expect(() => parseSignal(sign(t), self)).toThrow()
 

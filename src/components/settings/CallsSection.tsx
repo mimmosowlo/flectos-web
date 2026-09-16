@@ -8,8 +8,8 @@ import { SettingRow, SettingSwitch, SettingGroup } from './SettingControls'
 
 // Tab "Chiamate": ricezione, esposizione dell'indirizzo di rete, relay.
 //
-// I gruppi separano due domande diverse — «chi può raggiungermi» e «cosa scopre
-// di me chi ci riesce» — che prima stavano in un elenco unico.
+// I gruppi separano due domande diverse, «chi può raggiungermi» e «cosa scopre
+// di me chi ci riesce», che prima stavano in un elenco unico.
 
 export function CallsSection() {
   const { loginMethod } = useAuthStore()
@@ -146,7 +146,7 @@ export function CallsSection() {
 
       <SettingGroup
         title="Il tuo indirizzo di rete"
-        subtitle="Chiamare qualcuno gli rivela dove sei — anche l'indirizzo nella tua rete locale — a meno che la chiamata non passi da un relay."
+        subtitle="Chiamare qualcuno gli rivela dove sei, anche l'indirizzo nella tua rete locale, a meno che la chiamata non passi da un relay."
       >
         <SettingRow
           title="Nascondilo a chi non è in rubrica"
@@ -220,7 +220,7 @@ export function CallsSection() {
                 ? 'Il tuo server TURN.'
                 : source === 'flectos'
                 ? 'Relay Flectos.'
-                : 'Nessuno — solo STUN.'
+                : 'Nessuno, solo STUN.'
             }
           />
         )}
@@ -229,7 +229,7 @@ export function CallsSection() {
             per tutti. Chi ha un TURN proprio non paga il piano. */}
         <SettingRow
           title="Server TURN personale"
-          description={turnUrl || 'Nessuno — si usa il relay di Flectos.'}
+          description={turnUrl || 'Nessuno, si usa il relay di Flectos.'}
           onClick={() => setApriTurn((v) => !v)}
         />
 

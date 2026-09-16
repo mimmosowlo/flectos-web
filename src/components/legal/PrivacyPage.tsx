@@ -13,7 +13,7 @@ export function PrivacyPage() {
       <p>
         Flectos è un client di messaggistica per il protocollo Nostr, progettato per
         raccogliere <strong>il minor numero di dati possibile</strong>. Questa pagina
-        spiega cosa succede ai tuoi dati quando usi l'applicazione — inclusi i casi
+        spiega cosa succede ai tuoi dati quando usi l'applicazione, inclusi i casi
         in cui <strong>alcuni tuoi dati arrivano su server nostri</strong>: succede
         se compri un nome NIP-05, usi lo spazio blob, le notifiche push o l'inbox
         relay. Sono servizi opzionali: senza, dai ai nostri server solo il traffico
@@ -49,14 +49,14 @@ export function PrivacyPage() {
         quindi i relay vedono solo dati cifrati e non il contenuto. Ogni relay ha una
         propria politica di conservazione, sulla quale Flectos non ha controllo.
       </p>
-      {/* I relay non vedono il CONTENUTO, ma vedono il resto — e il resto, per
+      {/* I relay non vedono il CONTENUTO, ma vedono il resto, e il resto, per
           una app di messaggistica, e' quasi tutto. Dirlo per esteso e' l'unico
           modo di non far credere che "cifrato" voglia dire "invisibile". */}
       <p>
         I relay non possono leggere i tuoi messaggi, ma vedono <strong>a chi</strong>{' '}
         sono indirizzati e <strong>quando</strong>: l'indirizzamento non e' cifrabile,
         perche' serve al relay per consegnare. Su un relay a cui il tuo client si
-        autentica — cosa che accade quando il relay lo richiede — quell'informazione
+        autentica, cosa che accade quando il relay lo richiede, quell'informazione
         e' collegabile alla tua identita'.
       </p>
 
@@ -64,14 +64,14 @@ export function PrivacyPage() {
       <p>
         Audio e video di una chiamata viaggiano <strong>direttamente fra i due
         dispositivi</strong>, cifrati, e non passano da noi. Quando una connessione
-        diretta non e' possibile — succede spesso dietro certe reti — passano da un
+        diretta non e' possibile, e succede spesso dietro certe reti, passano da un
         server TURN, che inoltra pacchetti cifrati senza poterli leggere ma vede gli
         indirizzi IP dei due capi.
       </p>
       <p>
         La parte da conoscere e' un'altra: per far squillare il telefono dell'altra
         persona, il tuo client pubblica sui relay una <strong>raffica di eventi</strong>{' '}
-        cifrati. Il contenuto resta illeggibile, ma la forma no — un relay riconosce
+        cifrati. Il contenuto resta illeggibile, ma la forma no: un relay riconosce
         che e' una chiamata, verso chi, a che ora e per quanto e' durata. Con i
         messaggi succede in misura minore, perche' sono radi; una chiamata lascia una
         firma temporale inconfondibile.
@@ -96,7 +96,7 @@ export function PrivacyPage() {
         <strong> cifrata</strong> viene pubblicata sui relay che hai configurato: è ciò che
         ti permette di entrare da un dispositivo nuovo con la sola passkey. Senza il tuo
         biometrico quella copia è inutilizzabile, e nessuno all'infuori di te può
-        decifrarla — Flectos compresa. Disattivando lo sblocco biometrico ne chiediamo la
+        decifrarla, Flectos compresa. Disattivando lo sblocco biometrico ne chiediamo la
         cancellazione, ma i relay sono servizi indipendenti e non sono tenuti a onorarla.
       </p>
 
@@ -212,22 +212,22 @@ export function PrivacyPage() {
       <h2>Chi lavora per noi (responsabili del trattamento)</h2>
       <ul>
         <li>
-          <strong>Cloudflare</strong> — hosting dell'app, database D1, storage dei
+          <strong>Cloudflare</strong>, hosting dell'app, database D1, storage dei
           blob cifrati, inbox (Durable Objects), server TURN per le chiamate. Vede
           gli indirizzi IP nelle richieste web e i dati sopracitati come nostro
           processore.
         </li>
         <li>
-          <strong>ACINQ (phoenixd)</strong> — nodo Lightning che incassa i pagamenti
+          <strong>ACINQ (phoenixd)</strong>, nodo Lightning che incassa i pagamenti
           e tiene il proprio registro delle transazioni.
         </li>
         <li>
           <strong>Servizi push del produttore del browser</strong> (Google, Mozilla,
-          Apple) — consegnano il segnale di notifica. Il contenuto è vuoto, vedono
+          Apple), consegnano il segnale di notifica. Il contenuto è vuoto, vedono
           solo che il tuo browser ha ricevuto una sveglia da noi.
         </li>
         <li>
-          <strong>Gestori dei relay Nostr</strong> — non sono nostri responsabili:
+          <strong>Gestori dei relay Nostr</strong>, non sono nostri responsabili:
           sono terzi indipendenti, ognuno con la propria informativa.
         </li>
       </ul>
@@ -243,7 +243,7 @@ export function PrivacyPage() {
       </p>
       <p>
         Attenzione: la cancellazione è irreversibile e fa perdere i servizi già
-        pagati, senza rimborso. I messaggi non sono coinvolti — non sono mai stati
+        pagati, senza rimborso. I messaggi non sono coinvolti, non sono mai stati
         sui nostri server. Per i dati presenti sui relay valgono le politiche dei
         rispettivi gestori.
       </p>

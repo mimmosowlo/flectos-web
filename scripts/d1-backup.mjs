@@ -1,4 +1,4 @@
-// Export del database NIP-05 (D1) — la copia che sopravvive a Cloudflare.
+// Export del database NIP-05 (D1), la copia che sopravvive a Cloudflare.
 //
 // Perché non basta Time Travel. D1 tiene 30 giorni di storia point-in-time
 // gratis, ed è la difesa giusta contro il guasto più probabile: una migrazione
@@ -12,7 +12,7 @@
 //
 // Il dump contiene dati personali dei clienti paganti: local-part NIP-05,
 // pubkey, endpoint delle push subscription, riferimenti di pagamento. Non va
-// lasciato in chiaro da nessuna parte — vedi --cifra e il RUNBOOK.
+// lasciato in chiaro da nessuna parte, vedi --cifra e il RUNBOOK.
 //
 // Uso:
 //   node scripts/d1-backup.mjs --out backup/                  (in chiaro, solo per uso locale immediato)
@@ -141,8 +141,8 @@ const manifest = {
 // ── Cifratura ───────────────────────────────────────────────────────────────
 // CMS con un certificato pubblico: chi fa il backup può SCRIVERLO ma non
 // rileggerlo. La chiave privata sta offline con l'operatore, come la chiave A
-// del root (vedi RUNBOOK-compromissione-chiavi.md). Così un archivio rubato —
-// o una CI compromessa — non è una fuga di dati dei clienti.
+// del root (vedi RUNBOOK-compromissione-chiavi.md). Così un archivio rubato - 
+// o una CI compromessa, non è una fuga di dati dei clienti.
 if (certificato) {
   const cifrato = `${dump}.cms`
   try {

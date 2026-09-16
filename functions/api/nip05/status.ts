@@ -1,4 +1,4 @@
-// GET /api/nip05/status?name=<local-part> — stato di una prenotazione.
+// GET /api/nip05/status?name=<local-part>, stato di una prenotazione.
 // Usato dalla pagina web per fare polling dopo aver mostrato l'invoice:
 // pending -> (pagamento) -> active. Non espone nulla di più del lookup pubblico.
 
@@ -23,7 +23,7 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
   // Il commento in testa dice "non espone nulla di più del lookup pubblico", ma
   // non era vero: `.well-known/nostr.json` serve deliberatamente SOLO i nomi
   // `active`, mentre qui uscivano anche `pending`, `grace` e `revoked` con i
-  // timestamp esatti di scadenza — per qualsiasi nome, senza autenticazione.
+  // timestamp esatti di scadenza, per qualsiasi nome, senza autenticazione.
   // Basta a cronometrare uno snipe nell'istante in cui una finestra di grazia
   // si chiude, cioè a soffiare il nome a un cliente che ha tardato il rinnovo.
   //

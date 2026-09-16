@@ -1,4 +1,4 @@
-// POST /api/nip05/renew — rinnovo di un nome (firmato NIP-98).
+// POST /api/nip05/renew, rinnovo di un nome (firmato NIP-98).
 // Spec: "PROGETTO-NIP05-FLECTOS.md" §5, §7.4.
 //
 // Solo il titolare può rinnovare. Valido per entry `active` o `grace` (durante

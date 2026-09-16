@@ -80,7 +80,7 @@ describe('signVapidJwt', () => {
 // Gli header dell'invio non erano coperti da test, ed è così che `Urgency` è
 // rimasto fuori: il push partiva, FCM rispondeva 201, ma su Android in Doze la
 // notifica restava in coda fino all'apertura della PWA. Difetto invisibile sia
-// nei test sia nei log lato server — solo il device lo mostrava.
+// nei test sia nei log lato server, solo il device lo mostrava.
 describe('sendEmptyWebPush', () => {
   afterEach(() => vi.unstubAllGlobals())
 
@@ -96,7 +96,7 @@ describe('sendEmptyWebPush', () => {
     return captured
   }
 
-  it('manda Urgency: high — senza, FCM non sveglia Android in Doze', async () => {
+  it('manda Urgency: high, senza, FCM non sveglia Android in Doze', async () => {
     const { init } = await captureRequest()
     expect((init.headers as Record<string, string>).Urgency).toBe('high')
   })

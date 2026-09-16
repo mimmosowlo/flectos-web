@@ -48,7 +48,7 @@ export function GroupJoinPage() {
   // più né emessa né ACCETTATA: installare una chiave simmetrica scelta da chi
   // ha scritto il link, senza passare da evaluateIncomingGroupKey e senza un
   // consenso esplicito, significa che chiunque può iscriverti a un "gruppo"
-  // di cui possiede la chiave — e legge in chiaro tutto ciò che ci scrivi.
+  // di cui possiede la chiave, e legge in chiaro tutto ciò che ci scrivi.
   // Il flusso sostitutivo esiste già ed è quello sotto: join_request → l'admin
   // approva → la chiave arriva dentro un gift wrap.
   const legacyKeyLink = searchParams.get('key') !== null

@@ -10,7 +10,7 @@ import { useRelayAvailability } from '../../lib/calls/useRelayAvailability'
 // Squillo di una chiamata in arrivo.
 //
 // NON usa Modal: quella shell si chiude col tap sul backdrop e con Esc, e qui
-// non esiste una "chiusura neutra" — o si accetta o si rifiuta, e il rifiuto
+// non esiste una "chiusura neutra", o si accetta o si rifiuta, e il rifiuto
 // manda un evento al chiamante. Un tap distratto sul fondo non deve poter
 // rivelare che siamo online.
 //
@@ -54,7 +54,7 @@ export function IncomingCallModal() {
         <p className="text-[11px] text-center text-gray-400 dark:text-gray-600 leading-relaxed">
           {relayDisponibile && forceRelay
             ? 'Rispondendo, la chiamata passa dal relay: il tuo indirizzo di rete non viene rivelato al contatto.'
-            : 'Rispondendo, il tuo indirizzo di rete diventa visibile al contatto — compreso quello della tua rete locale. Lasciando squillare, no.'}
+            : 'Rispondendo, il tuo indirizzo di rete diventa visibile al contatto, compreso quello della tua rete locale. Lasciando squillare, no.'}
         </p>
 
         <div className="flex gap-3 w-full">

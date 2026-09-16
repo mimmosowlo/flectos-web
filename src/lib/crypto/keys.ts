@@ -4,14 +4,14 @@ import { getCryptoWorker } from './workerClient'
 import { flushDbKeyReady } from './dbKeyEvents'
 
 // Chiave AES-GCM-256 derivata dalla privkey tramite HKDF nel Worker.
-// Non estraibile (extractable: false) — il browser la tiene in KeyStore nativo.
+// Non estraibile (extractable: false), il browser la tiene in KeyStore nativo.
 let _dbKey: CryptoKey | null = null
 
 export async function storeKeyBytes(privkeyHex: string): Promise<void> {
   await getCryptoWorker().storeKey(privkeyHex)
   _dbKey = await getCryptoWorker().deriveDbKey()
   // La DB key è ora disponibile: ricarica gli store cifrati at-rest (che all'import
-  // non potevano decifrarsi) — vedi encryptedStorage.
+  // non potevano decifrarsi), vedi encryptedStorage.
   flushDbKeyReady()
 }
 

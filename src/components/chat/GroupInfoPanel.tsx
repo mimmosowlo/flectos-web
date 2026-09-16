@@ -59,7 +59,7 @@ export function GroupInfoPanel({ groupId, onClose, nostrClient }: Props) {
   const handleLeave = async () => {
     // Avvisa gli admin PRIMA della cancellazione locale: dopo non sapremmo più
     // né chi sono né che il gruppo esisteva. Loro tolgono la nostra pubkey dalla
-    // lista e, nel Tipo B, ruotano la chiave — senza, continueremmo a decifrare
+    // lista e, nel Tipo B, ruotano la chiave, senza, continueremmo a decifrare
     // ogni messaggio successivo del gruppo per sempre.
     if (publicKey) {
       await notifyLeaving({
@@ -422,7 +422,7 @@ export function GroupInfoPanel({ groupId, onClose, nostrClient }: Props) {
               {addError && <p className="text-xs text-red-500 mt-1">{addError}</p>}
 
               {/* F-14: l'audit segnalava "nessuna disclosure". Chi aggiunge deve
-                  sapere cosa sta concedendo — sono due comportamenti opposti a
+                  sapere cosa sta concedendo, sono due comportamenti opposti a
                   seconda del tipo di gruppo, e prima non lo diceva nulla. */}
               {group.groupType === 'large' && (
                 <p className="text-[11px] leading-snug text-gray-400 dark:text-gray-600 mt-2">

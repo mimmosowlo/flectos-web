@@ -89,7 +89,7 @@ describe('esportaAccount', () => {
     }
   })
 
-  it('non usa SELECT * — le colonne sono scelte', async () => {
+  it('non usa SELECT *, le colonne sono scelte', async () => {
     const { db, eseguite } = fakeDb({})
     await esportaAccount(db, PUBKEY, 1000)
     expect(eseguite.some(s => s.includes('SELECT *'))).toBe(false)

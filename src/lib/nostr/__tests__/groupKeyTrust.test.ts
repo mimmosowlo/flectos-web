@@ -26,7 +26,7 @@ const knownGroup = (over: Partial<GroupKeyLocalState> = {}): GroupKeyLocalState 
   ...over,
 })
 
-describe('groupKeyTrust — gruppo esistente in locale', () => {
+describe('groupKeyTrust, gruppo esistente in locale', () => {
   it('accetta una rotazione da admin con versione strettamente maggiore', () => {
     const v = evaluateIncomingGroupKey(payload({ keyVersion: 3 }), ADMIN, knownGroup())
     expect(v).toEqual({ outcome: 'accept' })
@@ -79,7 +79,7 @@ describe('groupKeyTrust — gruppo esistente in locale', () => {
   })
 })
 
-describe('groupKeyTrust — gruppo sconosciuto in locale', () => {
+describe('groupKeyTrust, gruppo sconosciuto in locale', () => {
   const unknownGroup = (over: Partial<GroupKeyLocalState> = {}): GroupKeyLocalState => ({
     groupExists: false,
     senderIsAdmin: false,

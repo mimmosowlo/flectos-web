@@ -1,4 +1,4 @@
-// /blossom/upload — preflight (HEAD, BUD-06) e upload (PUT, BUD-02).
+// /blossom/upload, preflight (HEAD, BUD-06) e upload (PUT, BUD-02).
 //
 // HEAD: il client chiede "posso caricare N byte con hash X?" PRIMA di mandare il
 // body. Il server controlla cap per-blob e quota (gating Fase 0) e risponde 200

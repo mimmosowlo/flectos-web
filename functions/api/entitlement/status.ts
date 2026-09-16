@@ -1,11 +1,11 @@
-// POST /api/entitlement/status — stato dell'entitlement della pubkey firmante.
+// POST /api/entitlement/status, stato dell'entitlement della pubkey firmante.
 // Body { service }, firmato NIP-98. Read-only: NON consuma l'auth event, così il
 // client può fare polling (pending -> active) riusando la firma entro la finestra
 // di freschezza (~60s). Solo il titolare vede il proprio stato (pubkey dalla firma).
 // Spec: design interno Fase 0 (payment rail generico) §7.
 //
 // Nota: è POST (non GET come nel primo schema) perché verifyNip98 lega la firma
-// all'hash del body — un body { service } è il match naturale.
+// all'hash del body, un body { service } è il match naturale.
 
 import { nowSec, type Env } from '../../lib/db'
 import { verifyNip98 } from '../../lib/nip98'

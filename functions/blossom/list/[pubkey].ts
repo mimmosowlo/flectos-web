@@ -1,6 +1,6 @@
-// GET /blossom/list/<pubkey> — elenco dei blob di una pubkey (BUD-02).
+// GET /blossom/list/<pubkey>, elenco dei blob di una pubkey (BUD-02).
 //
-// SCELTA PRIVACY: richiede auth (verb list) ed è OWNER-ONLY — la pubkey firmante
+// SCELTA PRIVACY: richiede auth (verb list) ed è OWNER-ONLY, la pubkey firmante
 // deve combaciare con quella nell'URL. Elencare i blob altrui senza auth
 // esporrebbe metadata (quanti blob, dimensioni, timestamp), contro l'invariante.
 // Deviazione consapevole dal BUD-02 (che ammette /list pubblico).

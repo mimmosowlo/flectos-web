@@ -1,4 +1,4 @@
-// GET /api/entitlement/tiers?service=blossom — catalogo pubblico dei tier
+// GET /api/entitlement/tiers?service=blossom, catalogo pubblico dei tier
 // (prezzi/durate/quota) per la UI di acquisto. Pubblico: i prezzi non sono
 // segreti e il client li mostra prima di riservare. Fonte unica: il registry
 // pay/services.ts (niente prezzi duplicati lato client).

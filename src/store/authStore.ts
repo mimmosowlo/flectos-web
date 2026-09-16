@@ -29,7 +29,7 @@ interface AuthStore extends AuthState {
 
 // Un accesso attraversa due risorse che possono cedere per conto loro: il Worker
 // crypto (che custodisce la privkey) e IndexedDB. Quando cedono, l'utente deve
-// sapere QUALE — "non riesco ad accedere" lo manda a ricontrollare all'infinito
+// sapere QUALE, "non riesco ad accedere" lo manda a ricontrollare all'infinito
 // una nsec che è giusta.
 async function step<T>(what: string, run: () => Promise<T>): Promise<T> {
   try {
@@ -41,7 +41,7 @@ async function step<T>(what: string, run: () => Promise<T>): Promise<T> {
 
 // Apertura di IndexedDB con guardia sul tempo. Un upgrade di schema bloccato da
 // un'altra connessione non produce un errore: la open resta appesa e basta, e su
-// WebKit succede più che altrove. Senza guardia il login non fallisce — non
+// WebKit succede più che altrove. Senza guardia il login non fallisce, non
 // finisce, che dall'esterno è indistinguibile dal non aver premuto il pulsante.
 const DB_OPEN_TIMEOUT_MS = 15_000
 
@@ -91,7 +91,7 @@ export const useAuthStore = create<AuthStore>()(
         // publicKey era ancora la precedente: encryptedStorage namespacizza le
         // chiavi di storage per identità (#14), quindi quel primo giro rilegge
         // lo scope SBAGLIATO. Senza questo secondo flush, al cambio identità
-        // blockStore resta con la lista di chi c'era prima — cioè `isBlocked`
+        // blockStore resta con la lista di chi c'era prima, cioè `isBlocked`
         // risponde di no per tutti i bloccati della nuova (F-41). Per NIP-07 e
         // NIP-46 (nessuna privkey locale, quindi nessun storeKeyBytes) questo
         // è per giunta l'unico flush del login.
@@ -121,13 +121,13 @@ export const useAuthStore = create<AuthStore>()(
         // Revoca i blob dei media decifrati in sessione: sono plaintext in memoria,
         // non devono sopravvivere al cambio identità.
         revokeAllDecryptedMedia()
-        // Bozze messaggi (#15): plaintext in sessionStorage — svuotale al logout
+        // Bozze messaggi (#15): plaintext in sessionStorage, svuotale al logout
         // così non restano leggibili su un tab riaperto/condiviso.
         for (const k of Object.keys(sessionStorage)) {
           if (k.startsWith('draft:')) sessionStorage.removeItem(k)
         }
         // Cancella i retry profilo schedulati: dopo il logout il loro effetto
-        // (aggiornare il profileStore) non ha più senso — l'utente potrebbe
+        // (aggiornare il profileStore) non ha più senso, l'utente potrebbe
         // loggarsi con un'altra identità e il vecchio retry riempirebbe
         // silenziosamente lo store con dati di un altro account.
         cancelBackgroundProfileRetries()
@@ -154,7 +154,7 @@ export const useAuthStore = create<AuthStore>()(
       partialize: (state) => ({
         publicKey: state.publicKey,
         loginMethod: state.loginMethod,
-        // privateKey ESCLUSA intenzionalmente — hasKey non persiste (viene ricaricato al login)
+        // privateKey ESCLUSA intenzionalmente, hasKey non persiste (viene ricaricato al login)
       }),
       onRehydrateStorage: () => (state) => {
         if (!state || !state.publicKey) return

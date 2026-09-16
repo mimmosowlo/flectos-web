@@ -13,7 +13,7 @@ const config: Config = {
           own: '#6B21A8',
           other: '#FFFFFF',
         },
-        // Landing pubblica — token dedicati.
+        // Landing pubblica, token dedicati.
         // Prima questi valori vivevano come esadecimali sparsi nel componente:
         // promossi a token, così il contrasto si verifica in un punto solo.
         // `outline` non è decorativo: è il bordo dei pulsanti secondari e sta a
@@ -30,9 +30,9 @@ const config: Config = {
           ok:      '#15803d',   // stato "disponibile" (4,8:1)
           muted:   '#6b6478',   // stato neutro (5,4:1)
         },
-        // Palette AMOLED — dark mode ottimizzata per schermi OLED
+        // Palette AMOLED, dark mode ottimizzata per schermi OLED
         amoled: {
-          bg:       '#000000',   // sfondo principale — pixel OLED spenti = zero consumo
+          bg:       '#000000',   // sfondo principale, pixel OLED spenti = zero consumo
           surface:  '#0a0a0a',   // sidebar, card
           elevated: '#111111',   // input, bubble received, hover state
           border:   '#1f1f1f',   // bordi sottili

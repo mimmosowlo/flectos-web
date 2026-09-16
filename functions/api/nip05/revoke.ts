@@ -1,4 +1,4 @@
-// POST /api/nip05/revoke — revoca di un nome (firmata NIP-98).
+// POST /api/nip05/revoke, revoca di un nome (firmata NIP-98).
 // Spec: "PROGETTO-NIP05-FLECTOS.md" §5, §7.5.
 //
 // Autorizzazione: il TITOLARE (pubkey che possiede il nome) o un admin

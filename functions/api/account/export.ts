@@ -1,9 +1,9 @@
-// POST /api/account/export — tutto ciò che l'operatore conserva sulla pubkey
+// POST /api/account/export, tutto ciò che l'operatore conserva sulla pubkey
 // firmante, in JSON.
 //
 // GDPR Art. 20 (portabilità). Il backup che l'app già offre esporta i dati
 // LOCALI dell'utente, che sono un'altra cosa: qui ci sono i dati che stanno sui
-// nostri server e che l'utente non può vedere da nessun'altra parte — registro
+// nostri server e che l'utente non può vedere da nessun'altra parte, registro
 // dei nomi, abbonamenti con i riferimenti di pagamento, dispositivi push.
 //
 // È POST e non GET per la stessa ragione di /api/entitlement/status: verifyNip98

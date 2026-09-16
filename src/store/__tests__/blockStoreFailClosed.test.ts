@@ -3,7 +3,7 @@
 // L'audit del 07/09 chiedeva la parità con Android, dove il DAO Room è sospeso
 // e quindi aspetta il DB per costruzione. Sul web lo store è persistito con
 // zustand: fra il boot e l'arrivo della DB key i dati cifrati non sono
-// leggibili, e in quella finestra `isBlocked` deve rispondere di SÌ — la
+// leggibili, e in quella finestra `isBlocked` deve rispondere di SÌ, la
 // direzione opposta lascerebbe passare i messaggi di chi avevi bloccato.
 //
 // Il primo tentativo di fix (commit 1e882d4) alzava il flag dentro
@@ -42,7 +42,7 @@ async function storeFresco() {
 
 beforeEach(() => { mem.clear() })
 
-describe('F-41 — finestra fra il boot e la DB key', () => {
+describe('F-41, finestra fra il boot e la DB key', () => {
   it('con un blob cifrato illeggibile isBlocked fallisce CHIUSO', async () => {
     mem.set(NOME, 'enc:blob-che-non-possiamo-decifrare')
     const store = await storeFresco()

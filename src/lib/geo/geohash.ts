@@ -1,8 +1,8 @@
-// Geohash + geo: URI (RFC 5870) — utility self-contained per la condivisione
+// Geohash + geo: URI (RFC 5870), utility self-contained per la condivisione
 // posizione. Niente dipendenze esterne: l'algoritmo geohash è breve e standard.
 //
 // Privacy by-design: la condivisione approssimata/città NON invia le coordinate
-// precise con un semplice "hint" — le TRONCA davvero. `truncate()` fa encode alla
+// precise con un semplice "hint", le TRONCA davvero. `truncate()` fa encode alla
 // lunghezza scelta e poi decode al centro cella, così il dato preciso non entra mai
 // nel messaggio. Il destinatario (anche malevolo) non può recuperare più della cella.
 

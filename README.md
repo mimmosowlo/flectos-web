@@ -1,7 +1,7 @@
 # Flectos
 
-> Private, encrypted messaging — built on Nostr.  
-> Messaggistica privata e cifrata — costruita su Nostr.
+> Private, encrypted messaging, built on Nostr.  
+> Messaggistica privata e cifrata, costruita su Nostr.
 
 [![Status](https://img.shields.io/badge/status-beta-orange)](https://flectos.com)
 [![Web app](https://img.shields.io/badge/web-flectos.com-brightgreen)](https://flectos.com)
@@ -23,7 +23,7 @@ messaggi e i relay che scegli tu.
 ## Features / Funzionalità
 
 **End-to-end encrypted DMs**  
-Private messages are sealed with NIP-17 — only you and the recipient can
+Private messages are sealed with NIP-17, only you and the recipient can
 read them. Not even the relay operators can.
 
 **Cryptographic identity**  
@@ -51,7 +51,7 @@ Every line of code is public. Trust the math, not the company.
 **English**
 
 1. Open [flectos.com](https://flectos.com) or self-host it (see below).
-2. Generate a new key pair — or import your existing Nostr keys (`nsec...`).
+2. Generate a new key pair, or import your existing Nostr keys (`nsec...`).
 3. Pick your relays (the defaults work out of the box).
 4. Start messaging.
 
@@ -59,7 +59,7 @@ Every line of code is public. Trust the math, not the company.
 
 1. Apri [flectos.com](https://flectos.com) oppure fai il self-hosting (vedi
    sotto).
-2. Genera una nuova coppia di chiavi — o importa le chiavi Nostr che hai già
+2. Genera una nuova coppia di chiavi, o importa le chiavi Nostr che hai già
    (`nsec...`).
 3. Scegli i tuoi relay (i default funzionano subito).
 4. Inizia a scrivere.
@@ -76,7 +76,7 @@ npm run dev        # development server at http://localhost:5173
 npm run build      # production build → dist/
 ```
 
-The output in `dist/` is a static site — serve it with any web server
+The output in `dist/` is a static site, serve it with any web server
 (Nginx, Caddy, GitHub Pages, Vercel, etc.).
 
 ---
@@ -89,7 +89,7 @@ Flectos implements the following Nostr Improvement Proposals:
 |--------|------------------------------------------------------|
 | NIP-01 | Base protocol, profiles, event kinds                 |
 | NIP-17 | Sealed-sender private direct messages                |
-| NIP-17 | kind:15 — end-to-end encrypted file messages (media) |
+| NIP-17 | kind:15, end-to-end encrypted file messages (media) |
 | NIP-05 | DNS-based identity verification                      |
 
 ---
@@ -106,7 +106,7 @@ Flectos implements the following Nostr Improvement Proposals:
 
 ## Contributing / Contribuire
 
-All contributions are welcome — bug reports, feature suggestions,
+All contributions are welcome, bug reports, feature suggestions,
 translations, and code.
 
 Ogni contributo è benvenuto: segnalazioni di bug, idee, traduzioni e codice.
@@ -129,4 +129,4 @@ issue pubblica.
 
 ## License / Licenza
 
-[MIT](LICENSE) — free to use, fork, and build upon.
+[MIT](LICENSE), free to use, fork, and build upon.

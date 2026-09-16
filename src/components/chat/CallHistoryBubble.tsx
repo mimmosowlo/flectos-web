@@ -34,7 +34,7 @@ function label(call: CallRecord): string {
  * che l'indirizzo sia rimasto nascosto: con politica `all` i candidate diretti
  * partono comunque durante la negoziazione, e se poi ICE sceglie la coppia relay
  * il traffico è instradato ma l'indirizzo è uscito da un pezzo. Questo tooltip
- * affermava il contrario in tutti i casi — l'ultima copia rimasta di una bugia
+ * affermava il contrario in tutti i casi, l'ultima copia rimasta di una bugia
  * già tolta dal resto della UI.
  */
 function titoloRelay(call: CallRecord): string {

@@ -2,7 +2,7 @@
 //
 // È la fonte unica sia per la riga di postura in cima alle Impostazioni sia per
 // la marcatura delle singole righe. Tenerle separate significherebbe che prima o
-// poi la riga dice "3" mentre le righe marcate sono 2 — e in una schermata che
+// poi la riga dice "3" mentre le righe marcate sono 2, e in una schermata che
 // esiste per rispondere a «sono esposto?», un conteggio che non torna è peggio
 // del non averlo.
 //
@@ -10,7 +10,7 @@
 // Così è testabile e non c'è modo di dimenticare un caso.
 //
 // REGOLA per aggiungere una voce: deve essere una condizione REVERSIBILE
-// dall'utente. Una cosa che espone e non si può cambiare non va qui — andrebbe
+// dall'utente. Una cosa che espone e non si può cambiare non va qui, andrebbe
 // solo a tenere il contatore perennemente rosso, e un allarme che non si spegne
 // mai smette di essere letto.
 
@@ -60,7 +60,7 @@ export interface ExposureInput {
    *
    * Senza, le due opzioni di relay non hanno alcun effetto: l'indirizzo esce
    * comunque. Ignorarlo qui significherebbe dire "sei protetto" proprio a chi ha
-   * acceso un interruttore per non esserlo — la bugia peggiore dell'elenco,
+   * acceso un interruttore per non esserlo, la bugia peggiore dell'elenco,
    * perché arriva a chi si è preso la briga di configurarsi.
    */
   callsRelayAvailable: boolean | null
@@ -132,7 +132,7 @@ export function listExposures(s: ExposureInput): Exposure[] {
       out.push({ id: 'chiamate-chiunque', tab: 'chiamate', label: 'Chiunque può farti squillare' })
     }
     // L'indirizzo di rete resta scoperto se NESSUNA delle due protezioni è
-    // attiva ("sempre relay" comprende gli sconosciuti) — oppure se sono attive
+    // attiva ("sempre relay" comprende gli sconosciuti), oppure se sono attive
     // ma non c'è nessun relay che possa applicarle.
     //
     // `null` significa "non ancora saputo" e conta come disponibile: segnalare

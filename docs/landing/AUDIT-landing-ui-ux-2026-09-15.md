@@ -1,4 +1,4 @@
-# Audit UI/UX — Homepage pubblica di Flectos
+# Audit UI/UX, Homepage pubblica di Flectos
 
 **Data:** 15 settembre 2026
 **Ambito:** pagina pubblica servita su `/` ai visitatori non autenticati
@@ -11,18 +11,18 @@
 
 | Misura | Valore rilevato | Riferimento |
 |---|---|---|
-| Peso del primo caricamento (critical path) | **718 KiB** — di cui **463 KiB di font** e 241 KiB di JS | target sano < 300 KiB |
+| Peso del primo caricamento (critical path) | **718 KiB**, di cui **463 KiB di font** e 241 KiB di JS | target sano < 300 KiB |
 | Precaching del service worker al primo accesso | **~2,0 MB / 45 file** → costo primo accesso ≈ **2,7 MB** | un visitatore che rimbalza paga 2,7 MB |
 | First Contentful Paint (1,6 Mbps, CPU 4×) | **1,83 s** | buono < 1,8 s, da migliorare |
 | Tap target nell'header | **36×36 px** (toggle tema), 78×36 (Accedi) | Apple HIG: 44×44 pt |
 | Contrasto bordo del pulsante secondario | **1,24:1** (chiaro) / 1,27:1 (scuro) | WCAG 1.4.11 richiede ≥ 3:1 |
-| Link in pagina che oggi rispondono **404** | **2** (APK Android, Codice sorgente) | — |
+| Link in pagina che oggi rispondono **404** | **2** (APK Android, Codice sorgente) |, |
 
 **Giudizio sintetico.** L'estetica è già buona e la scelta "zero terze parti, CSP stretta, font self-hosted" è coerente col posizionamento privacy in modo raro e prezioso. Il problema non è il *look*: è che la pagina (a) non regge la promessa su mobile, (b) racconta un quinto del prodotto, (c) non offre nessuna prova e non risponde a nessuna obiezione, (d) parte con 2,7 MB e 460 KiB di font per dire quattro frasi. Come vetrina di acquisizione, oggi converte molto meno di quello che potrebbe.
 
 ---
 
-## 1. Cosa funziona — da non toccare
+## 1. Cosa funziona, da non toccare
 
 1. **Impianto visivo coerente** chiaro/scuro con due mood distinti (chiaro "umano", scuro "orbitale") e un solo linguaggio di componenti. Il restyle di `60f9dbb` ha pagato.
 2. **Privacy nell'infrastruttura, non solo nella copy:** nessun asset/font/script di terze parti, CSP stretta, font self-hosted, nessun analytics o cookie (verificato: zero occorrenze di gtag/plausible/umami/document.cookie nel codice). È un argomento di vendita **verificabile** che la pagina però non usa.
@@ -33,7 +33,7 @@
 
 ---
 
-## 2. P0 — Da sistemare prima di qualunque promozione
+## 2. P0, Da sistemare prima di qualunque promozione
 
 ### P0-1 · Due link in pagina sono morti (404 verificati oggi)
 `ANDROID_APK_URL` e `REPO_URL` puntano a repository **privati**: oggi `https://github.com/mimmosowlo/flectos-android/releases/latest` e `.../flectos-web` rispondono **404** (verificato con richiesta diretta). Il CTA testuale "scarica l'app per Android" è dentro una delle 6 card: è il punto in cui il visitatore più motivato clicca e trova un errore GitHub.
@@ -48,11 +48,11 @@ Il commento nel codice (`"questi link daranno 404 fino a quel momento (scelta co
 `index.html` riga finale: `<title>FLECTOS</title>`. Su Google e nelle anteprime di link (WhatsApp, Telegram, X) il risultato è il solo nome del brand. La description è buona ma non sostituisce il titolo. Fix immediato (10 minuti):
 
 ```html
-<title>Flectos — Messaggistica privata e cifrata, senza account né numero</title>
-<meta property="og:title" content="Flectos — Messaggistica privata, senza account e senza numero" />
+<title>Flectos: messaggistica privata e cifrata, senza account né numero</title>
+<meta property="og:title" content="Flectos: messaggistica privata, senza account e senza numero" />
 <meta property="og:locale" content="it_IT" />
 ```
-Nota: `og:title` oggi è **"FLECTOS"**, quindi ogni condivisione del link in chat — il canale di crescita naturale di un'app di messaggistica — spreca l'unica riga di testo disponibile.
+Nota: `og:title` oggi è **"FLECTOS"**, quindi ogni condivisione del link in chat, il canale di crescita naturale di un'app di messaggistica, spreca l'unica riga di testo disponibile.
 
 ### P0-3 · A 320 px l'header si rompe
 Misurato a 320 px: il logo `FLECTOS` termina a **x=128**, il toggle tema inizia a **x=128**: gap 0. Il risultato visivo (schermata `mobile-small-viewport.png`) è l'icona luna che si sovrappone alla "S" del wordmark. Causa: il gruppo di destra (toggle 36 + gap 8 + Sostieni 42 + gap 8 + Accedi 78 = 172 px) + logo (108) + padding (40) = esattamente 320, senza respiro.
@@ -71,14 +71,14 @@ Fix: dire l'esatto e renderlo un vanto. Es. *"I relay consegnano i messaggi senz
 
 > **Regola per i testi pubblici (imposta dal committente il 15/09).** Le chiamate si descrivono in un modo solo: **«chiamate vocali e video tramite WebRTC, cifrate da un capo all'altro»**. Nessun riferimento a STUN, TURN, relay, server di appoggio, ICE, NAT, indirizzi IP, né a percentuali di riuscita: non aiutano un visitatore a decidere e invecchiano al primo cambio di configurazione. Se il livello a pagamento va spiegato, si spiega in termini di servizio («chiamate senza limiti», «modalità che nasconde il tuo indirizzo di rete»), mai di infrastruttura. Vale per landing, meta description, structured data, mockup, `public/llms.txt` e FAQ.
 
-### P0-5 · Il modello gratuito/pagato è invisibile — e con esso il suo punto di forza
-> **Correzione del 15/09 dopo il confronto con il committente.** La prima stesura di questo punto era imprecisa: l'ho scritta assumendo un paywall chiuso. Il modello reale, verificato in `functions/lib/pay/services.ts` e in `src/store/settingsStore.ts`, è **interoperabile**: i servizi a pagamento sono opzionali e l'utente può puntare a un server Blossom qualsiasi (anche proprio) dentro Flectos — nessun vendor lock-in. La conclusione resta, ma cambia di segno: non è "dichiarate il paywall per non ingannare", è **"state nascondendo il vostro argomento di vendita migliore"**.
+### P0-5 · Il modello gratuito/pagato è invisibile, e con esso il suo punto di forza
+> **Correzione del 15/09 dopo il confronto con il committente.** La prima stesura di questo punto era imprecisa: l'ho scritta assumendo un paywall chiuso. Il modello reale, verificato in `functions/lib/pay/services.ts` e in `src/store/settingsStore.ts`, è **interoperabile**: i servizi a pagamento sono opzionali e l'utente può puntare a un server Blossom qualsiasi (anche proprio) dentro Flectos, nessun vendor lock-in. La conclusione resta, ma cambia di segno: non è "dichiarate il paywall per non ingannare", è **"state nascondendo il vostro argomento di vendita migliore"**.
 
 Il prodotto ha servizi a pagamento reali (`entitlements`: `blossom`, `inbox`, `push`, `calls`, più i nomi NIP-05 su tabella separata) e un modale di upgrade globale. La landing non ne parla: lo structured data dichiara `"isAccessibleForFree": true` senza spiegare il confine.
 
 Due conseguenze, in ordine di gravità:
 
-1. **Si perde il differenziatore.** "Puoi usare il tuo server, o quello di chiunque altro: i tuoi file sono tuoi e li porti dove vuoi" è esattamente l'argomento che un pubblico attento alla privacy vuole sentire — e che nessun concorrente centralizzato può replicare. Oggi non c'è.
+1. **Si perde il differenziatore.** "Puoi usare il tuo server, o quello di chiunque altro: i tuoi file sono tuoi e li porti dove vuoi" è esattamente l'argomento che un pubblico attento alla privacy vuole sentire, e che nessun concorrente centralizzato può replicare. Oggi non c'è.
 2. **Il confine gratuito/pagato va detto con precisione, perché non è banale.** Verificato nel codice: il testo è sempre gratis (non passa da Blossom); il tier Blossom gratuito è simbolico (5 MB / 30 giorni, anti-Sybil); le chiamate vocali e video tramite WebRTC sono cifrate da un capo all'altro e non si pagano, mentre per le reti in cui i due dispositivi non riescono a collegarsi direttamente l'operatore mette a disposizione un livello opzionale a pagamento; push è gratis in bundle con qualsiasi servizio pagante. Scrivere "chiamate sempre gratis" tout court sarebbe **un secondo claim gonfiato**, dello stesso tipo di quelli del P0-4.
 
 > **Qui c'era un numero, e non c'è più.** La prima stesura diceva che le chiamate senza quel livello funzionano in "circa l'80% dei casi": era dedotto da un commento nel codice, non misurato. Il 14 settembre è stato trovato e corretto un difetto per cui, sulle reti che intercettano il DNS, la raccolta dei candidati ICE non produceva alcun indirizzo pubblico e le chiamate non si agganciavano: **la percentuale reale non è nota**. Non usare quel dato e non sostituirlo con una stima.
@@ -87,7 +87,7 @@ Fix: **una fascia prezzi in homepage** + una pagina `/pricing`. Vedi la sezione 
 
 ---
 
-## 3. P1 — Alto impatto sulla conversione
+## 3. P1, Alto impatto sulla conversione
 
 ### P1-1 · Su mobile la prima schermata è un'illustrazione, non la promessa
 Il layout usa `flex-col-reverse`: su mobile il mock del telefono viene **prima** di badge, titolo e CTA. Misure:
@@ -111,7 +111,7 @@ Le 6 card coprono: cifratura, decentralizzazione, no-dati, chiavi, piattaforme, 
 - nomi `@flectos.com` (NIP-05)
 - notifiche push, inbox relay, ricerca
 
-Il visitatore legge "l'ennesimo messenger privato" invece di "**l'alternativa completa a WhatsApp che non chiede il numero di telefono**". Fix: ribilanciare — 3 card di *capacità* + 3 di *garanzie*, oppure una fascia "tutto quello che ti serve" con screenshot reali.
+Il visitatore legge "l'ennesimo messenger privato" invece di "**l'alternativa completa a WhatsApp che non chiede il numero di telefono**". Fix: ribilanciare, 3 card di *capacità* + 3 di *garanzie*, oppure una fascia "tutto quello che ti serve" con screenshot reali.
 
 ### P1-3 · Nessuna prova, nessuna obiezione affrontata
 Zero social proof (utenti, recensioni, stampa, stelle GitHub, audit). Zero FAQ. Le obiezioni reali di chi arriva sono cinque, e la pagina non ne tocca nessuna:
@@ -130,7 +130,7 @@ In questa nicchia il contenuto che converte di più è una tabella di confronto 
 ### P1-5 · Tre etichette diverse per la stessa identica azione
 `Accedi` (header) → `Inizia ora` (hero) → `Crea la tua identità` (chiusura). Tutte e tre portano a `/login`. In più **"Accedi" è gergo sbagliato** per un prodotto che non ha account: accedi *a cosa*, con *quale* credenziale?
 
-Fix: una sola etichetta primaria — **"Crea la tua identità"** — ripetuta in hero e in chiusura; nel header, secondaria e contestuale: *"Hai già una chiave? Entra"*.
+Fix: una sola etichetta primaria, **"Crea la tua identità"**, ripetuta in hero e in chiusura; nel header, secondaria e contestuale: *"Hai già una chiave? Entra"*.
 
 ### P1-6 · Discontinuità landing → login
 La landing promette "Crea la tua identità" / "Inizia ora"; lo schermo successivo (`funnel-login-mobile.png`) ha come CTA primaria **"Entra con passkey"** e relega **"Genera nuova identità"** in fondo, sotto un selettore a 4 tab (Nuova / Chiave / Estensione / Remoto) e due accordion. Il visitatore deve *ritrovare* l'azione che aveva appena scelto.
@@ -140,7 +140,7 @@ Fix: passare l'intenzione (es. `/login?intent=new`), aprire direttamente il tab 
 ### P1-7 · Il gergo arriva prima del beneficio
 In ordine di apparizione, prima ancora del titolo: *"Messaggistica cifrata su **Nostr**"*. Poi: *"rete di **relay** aperti"*, *"**NIP-17/NIP-44**"*, *"**npub**"*, *"**nsec**"*. Chi non è già nel giro non capisce **perché** dovrebbe usarla; chi è nel giro apprezza i dettagli ma non è il mercato di crescita.
 
-Fix: beneficio in testa, tecnologia dopo. Badge → *"Le tue conversazioni, solo tue"*; il nome "Nostr" e i NIP in una sezione "sotto il cofano" (che è anche ottima SEO tecnica e ottimo contenuto per il pubblico crypto, che resta un segmento da servire — vedi domanda A).
+Fix: beneficio in testa, tecnologia dopo. Badge → *"Le tue conversazioni, solo tue"*; il nome "Nostr" e i NIP in una sezione "sotto il cofano" (che è anche ottima SEO tecnica e ottimo contenuto per il pubblico crypto, che resta un segmento da servire, vedi domanda A).
 
 ### P1-8 · Si chiede una donazione prima di aver dato valore
 "⚡ Sostieni" è la **seconda voce del header**, accanto a "Accedi", e su mobile diventa un fulmine senza etichetta (`sr-only`) accanto al titolo: per un nuovo arrivato è un simbolo indecifrabile. Chiedere soldi prima che l'utente abbia capito cosa ottiene è un classico anti-pattern di conversione.
@@ -154,7 +154,7 @@ Fix pragmatico (Playwright è già una devDependency): **prerender statico della
 
 ---
 
-## 4. P2 — UI e accessibilità, con numeri
+## 4. P2, UI e accessibilità, con numeri
 
 ### P2-1 · Il pulsante secondario non ha un confine percepibile (WCAG 1.4.11)
 `BTN_GHOST` usa `border-[#e6dcf7]` su sfondo `#faf7ff` → **1,24:1** (in dark, `#1f1f1f` su nero → 1,27:1). La norma chiede **3:1** per identificare il confine di un componente. Il pulsante "Come funziona" oggi si distingue dallo sfondo quasi solo per il testo.
@@ -180,9 +180,9 @@ Corpo delle card a 14 px (`text-sm`), sottotitolo hero a 18 px: manca il 16. Su 
 In chiaro: viola → bianco su viola. In scuro: `purple-500 → purple-400` con **testo nero** (7,95:1, leggibile). Il contrasto regge, ma il peso visivo del bottone cambia completamente tra i due temi. Da uniformare (es. in dark: gradiente scuro + testo bianco) se si vuole un'identità stabile.
 
 ### P2-8 · Micro-copy
-- *"Nessun account, nessun numero di telefono, nessuna raccolta dati"* — tripla negazione di fila + contraddizione con "Accedi" e con lo "schermo di login".
-- *"Parla libero, resta invisibile"* — "invisibile" **a chi?** Il beneficio è vs aziende/relay, ma un lettore distratto può leggerlo come "invisibile ai tuoi contatti", che è l'opposto del desiderio.
-- *"Flectos cifra le tue conversazioni end-to-end e le distribuisce su una rete di relay aperti"* — 3 righe e due concetti tecnici prima del primo beneficio.
+- *"Nessun account, nessun numero di telefono, nessuna raccolta dati"*, tripla negazione di fila + contraddizione con "Accedi" e con lo "schermo di login".
+- *"Parla libero, resta invisibile"*, "invisibile" **a chi?** Il beneficio è vs aziende/relay, ma un lettore distratto può leggerlo come "invisibile ai tuoi contatti", che è l'opposto del desiderio.
+- *"Flectos cifra le tue conversazioni end-to-end e le distribuisce su una rete di relay aperti"*, 3 righe e due concetti tecnici prima del primo beneficio.
 
 ### P2-9 · Dettagli minori
 - Scrollbar personalizzata solo in dark (`dark ::-webkit-scrollbar`): incoerenza tra i temi.
@@ -192,7 +192,7 @@ In chiaro: viola → bianco su viola. In scuro: `purple-500 → purple-400` con 
 
 ---
 
-## 5. Performance — impatto diretto sul rimbalzo mobile
+## 5. Performance, impatto diretto sul rimbalzo mobile
 
 Misure reali sul build di produzione, visitatore anonimo su `/`, rete 1,6 Mbps + CPU 4×:
 
@@ -216,7 +216,7 @@ Un visitatore che vuole leggere quattro paragrafi scarica react-markdown, Dexie 
 Fix: `lazy()` su `GroupJoinPage` e `Nip05Page`; spostare il controllo di autenticazione dentro un componente lazy; verificare che `vendor-markdown` esca dal grafo statico dell'entry. Obiettivo: **< 150 KiB** totali sul primo paint.
 
 ### P2-12 · Il service worker precacha 2,0 MB al primo accesso
-`registerSW` gira incondizionatamente in `main.tsx` (riga 25), anche sulla landing, e il manifest precacha 45 file per **2033 KiB** — incluso `ChatLayout` (336 KiB) e `DrivePage`, che il visitatore anonimo non userà mai. Sommato al critical path, il primo accesso costa **~2,7 MB**.
+`registerSW` gira incondizionatamente in `main.tsx` (riga 25), anche sulla landing, e il manifest precacha 45 file per **2033 KiB**, incluso `ChatLayout` (336 KiB) e `DrivePage`, che il visitatore anonimo non userà mai. Sommato al critical path, il primo accesso costa **~2,7 MB**.
 
 Trade-off onesto: il precache rende istantanee le visite successive (e serve per l'uso offline, che è una feature). Ma applicarlo a chi sta solo *valutando* l'app è sbagliato. Fix: registrare il SW dopo il login (o dopo la prima interazione) oppure precache ridotto per la superficie pubblica.
 
@@ -251,7 +251,7 @@ Obiettivo dichiarato: far capire in 5 secondi *cosa ottiene l'utente*, dargli un
 > **[Crea la tua identità]** [Come funziona]
 > *Gratis. Niente pubblicità. Niente da installare: funziona nel browser.*
 
-**Variante "nicchia" (se il target resta crypto/Nostr-native):** tenere "su Nostr" nel badge e aggiungere sopra la piega la prova che quel pubblico cerca (chiavi tue, NIP-17/44/59, relay indipendenti, codice MIT). Sono due pagine diverse: scegliere, o servire entrambe con un toggle di posizionamento — vedi domanda A.
+**Variante "nicchia" (se il target resta crypto/Nostr-native):** tenere "su Nostr" nel badge e aggiungere sopra la piega la prova che quel pubblico cerca (chiavi tue, NIP-17/44/59, relay indipendenti, codice MIT). Sono due pagine diverse: scegliere, o servire entrambe con un toggle di posizionamento, vedi domanda A.
 
 ---
 
@@ -281,9 +281,9 @@ Obiettivo dichiarato: far capire in 5 secondi *cosa ottiene l'utente*, dargli un
 
 Le prime cinque sono **decisive**: cambiano le raccomandazioni, non solo i dettagli. Le altre sono di contorno.
 
-**A. Chi è il pubblico primario?** ~~(a) nativo-crypto/Nostr · (b) mainstream attento alla privacy · (c) entrambi~~ **Deciso il 15/09: (c)** — hero sul beneficio, sezione tecnica sotto. La pagina deve parlare a entrambi senza gergo sopra la piega.
+**A. Chi è il pubblico primario?** ~~(a) nativo-crypto/Nostr · (b) mainstream attento alla privacy · (c) entrambi~~ **Deciso il 15/09: (c)**, hero sul beneficio, sezione tecnica sotto. La pagina deve parlare a entrambi senza gergo sopra la piega.
 
-**B. ~~Cosa è gratis per sempre e cosa si paga?~~ Risposta ricevuta il 15/09:** messaggi e chiamate gratis; i servizi dell'operatore (Blossom, inbox, push, nome `@flectos.com`) sono a pagamento ma **interoperabili** — l'utente può usare un altro server Blossom, anche proprio, senza vendor lock-in. **Resta una scelta di copy, non una raccomandazione.** Le opzioni sono tre: non parlarne affatto, dire "gratis" e basta, oppure dire "gratis" più il livello opzionale descritto **in termini di servizio** («chiamate senza limiti», «modalità che nasconde il tuo indirizzo di rete») e mai di infrastruttura. **Non ho deciso io quale.**
+**B. ~~Cosa è gratis per sempre e cosa si paga?~~ Risposta ricevuta il 15/09:** messaggi e chiamate gratis; i servizi dell'operatore (Blossom, inbox, push, nome `@flectos.com`) sono a pagamento ma **interoperabili**, l'utente può usare un altro server Blossom, anche proprio, senza vendor lock-in. **Resta una scelta di copy, non una raccomandazione.** Le opzioni sono tre: non parlarne affatto, dire "gratis" e basta, oppure dire "gratis" più il livello opzionale descritto **in termini di servizio** («chiamate senza limiti», «modalità che nasconde il tuo indirizzo di rete») e mai di infrastruttura. **Non ho deciso io quale.**
 
 **C. ~~Repo pubblici e APK Android: quando?~~** **Deciso il 15/09:** stato "in arrivo" con raccolta di interesse (niente 404, niente dipendenza dalla pubblicazione dei repo).
 
@@ -314,7 +314,7 @@ Le prime cinque sono **decisive**: cambiano le raccomandazioni, non solo i detta
 
 ---
 
-### Allegati — schermate
+### Allegati, schermate
 
 Le immagini stanno in **`docs/landing/schermate/`**, che è **esclusa da git** (`docs/landing/.gitignore`): pesa ~18 MB e si rigenera, quindi non va versionata.
 

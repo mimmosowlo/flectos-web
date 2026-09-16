@@ -1,4 +1,4 @@
-// GET /.well-known/lnurlp/<name> — prima risposta LNURL-pay (LUD-16 Lightning
+// GET /.well-known/lnurlp/<name>, prima risposta LNURL-pay (LUD-16 Lightning
 // Address + LUD-06). Serve l'indirizzo delle donazioni: <name>@<host>.
 // Con FLECTOS_SERVICE_NSEC configurata dichiara anche il supporto agli zap
 // NIP-57 (allowsNostr + nostrPubkey).

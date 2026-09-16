@@ -1,11 +1,11 @@
 import { describe, it, expect } from 'vitest'
 import { rilevaCambioIdentita, descriviCambio } from '../profileChange'
 
-// F-19 (seconda meta') — l'audit la chiama la mitigazione durevole per F-01.
+// F-19 (seconda meta'), l'audit la chiama la mitigazione durevole per F-01.
 // Nome, avatar e NIP-05 vengono da un kind:0 che un relay puo' sostituire, e
 // sono gli unici appigli con cui una persona ne riconosce un'altra. Se cambiano
 // senza che nessuno lo dica, la conversazione prosegue con lo stesso
-// identificatore e i messaggi restano perfettamente cifrati — verso chi ha preso
+// identificatore e i messaggi restano perfettamente cifrati, verso chi ha preso
 // il posto.
 
 const ALICE = { display_name: 'Alice', picture: 'https://x/a.png', nip05: 'alice@flectos.com' }

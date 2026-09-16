@@ -17,7 +17,7 @@ describe('safeBlobMime (server)', () => {
     expect(safeBlobMime('image/gif')).toBe('image/gif')
   })
 
-  it('declassa i tipi documento-attivo — il cuore di F-02', () => {
+  it('declassa i tipi documento-attivo, il cuore di F-02', () => {
     expect(safeBlobMime('text/html')).toBe(OCTET)
     expect(safeBlobMime('text/javascript')).toBe(OCTET)
     expect(safeBlobMime('application/javascript')).toBe(OCTET)

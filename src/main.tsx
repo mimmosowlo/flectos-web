@@ -63,7 +63,7 @@ if (effectiveDark) {
 }
 
 function renderErrorScreen(title: string, detail: string): void {
-  // textContent al posto di innerHTML — nessun rischio di XSS da messaggi
+  // textContent al posto di innerHTML, nessun rischio di XSS da messaggi
   // di errore che contengono accidentalmente markup HTML.
   document.body.replaceChildren()
   const wrapper = document.createElement('div')
@@ -78,8 +78,8 @@ function renderErrorScreen(title: string, detail: string): void {
 }
 
 // Recupero da "SyntaxError: Unexpected EOF" su un chunk JS. Due cause possibili,
-// entrambe gestite qui dalla PAGINA (l'entry chunk gira sempre — sta eseguendo
-// questo handler — quindi può ripararsi anche se un chunk SUCCESSIVO è rotto):
+// entrambe gestite qui dalla PAGINA (l'entry chunk gira sempre, sta eseguendo
+// questo handler, quindi può ripararsi anche se un chunk SUCCESSIVO è rotto):
 //
 //  1) Chunk TRONCATO in transito (stream Brotli/HTTP-2 interrotto su rete
 //     mobile): transitorio, un reload ri-scarica il chunk integro.
@@ -163,7 +163,7 @@ window.addEventListener('error', (e) => {
   if (looksLikeTruncatedChunk && tryRecoverFromChunkError()) return
 
   const where = isSafariDocUrlBug
-    ? `(Safari riporta URL documento — la fonte reale potrebbe essere un bundle JS)\n${e.filename} : ${e.lineno}:${e.colno}`
+    ? `(Safari riporta URL documento, la fonte reale potrebbe essere un bundle JS)\n${e.filename} : ${e.lineno}:${e.colno}`
     : `${e.filename} : ${e.lineno}:${e.colno}`
   renderErrorScreen(
     'Errore globale',
@@ -210,7 +210,7 @@ window.addEventListener('unhandledrejection', (e) => {
 })
 
 // Vite preload errors (chunk lazy-load fallito): tipicamente accade quando un
-// deploy esce mentre la pagina è aperta — l'HTML in memoria punta a chunk con
+// deploy esce mentre la pagina è aperta, l'HTML in memoria punta a chunk con
 // hash ormai morti (il server risponde 404 grazie a public/_redirects, non più
 // 200+HTML → niente "SyntaxError: Unexpected EOF"). Preveniamo il throw globale
 // e ricarichiamo UNA volta: la navigation rivalida l'index.html (Cache-Control:
@@ -252,7 +252,7 @@ class ErrorBoundary extends React.Component<
 
 // Un link in forma di PATH (`/privacy`) invece che di HASH (`/#/privacy`)
 // arrivava fin qui e non falliva: `_redirects` serve index.html con 200, e
-// HashRouter — che guarda solo `location.hash` — trovandolo vuoto rendeva la
+// HashRouter, che guarda solo `location.hash`, trovandolo vuoto rendeva la
 // home. Risultato: `https://flectos.com/privacy` rispondeva 200 e mostrava la
 // chat, non l'informativa. Un regolatore, una scheda di uno store o una mail
 // che usa la forma con path finisce sulla schermata sbagliata mentre tutto

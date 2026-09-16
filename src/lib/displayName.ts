@@ -2,7 +2,7 @@ import { nip19 } from 'nostr-tools'
 
 /**
  * Ordine UNICO di visualizzazione dei nomi in TUTTA la UI (allineato all'app
- * Android — DisplayNameResolver):
+ * Android, DisplayNameResolver):
  *
  *   nickname/etichetta locale → display_name (NIP-01) → name (NIP-01)
  *   → nip05 (SOLO se verificato, anti-spoofing) → npub abbreviata.

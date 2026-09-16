@@ -5,8 +5,8 @@ import { getSigner, isRemoteLogin } from './remoteSigner'
 import type { LoginMethod } from '../../store/authStore'
 
 // Blossom (BUD-01/02): upload di blob OPACHI indirizzati per SHA-256. A differenza
-// dei server NIP-96 — che processano/validano i media e rifiutano l'octet-stream
-// (nostr.build 500, nostrcheck.me 400 "mime not allowed") — Blossom memorizza
+// dei server NIP-96, che processano/validano i media e rifiutano l'octet-stream
+// (nostr.build 500, nostrcheck.me 400 "mime not allowed"), Blossom memorizza
 // qualunque byte. È quindi la destinazione corretta per i media E2EE, che sono
 // ciphertext application/octet-stream. Autenticazione: evento kind:24242.
 
@@ -69,7 +69,7 @@ export async function uploadBlobBlossom(
 
   if (!res.ok) {
     const body = await res.text().catch(() => '')
-    throw new Error(`Upload Blossom fallito: ${res.status} — ${body.slice(0, 200)}`)
+    throw new Error(`Upload Blossom fallito: ${res.status} - ${body.slice(0, 200)}`)
   }
 
   // BUD-02: la risposta è un "blob descriptor" { url, sha256, size, type, ... }.
@@ -95,7 +95,7 @@ export async function deleteBlobBlossom(
   const res = await fetch(endpoint, { method: 'DELETE', headers: { Authorization: authHeader } })
   if (!res.ok && res.status !== 404) {
     const body = await res.text().catch(() => '')
-    throw new Error(`Delete Blossom fallito: ${res.status} — ${body.slice(0, 200)}`)
+    throw new Error(`Delete Blossom fallito: ${res.status} - ${body.slice(0, 200)}`)
   }
 }
 
@@ -113,7 +113,7 @@ export async function listBlobsBlossom(server: string, pubkey: string, loginMeth
   const res = await fetch(endpoint, { headers: { Authorization: authHeader } })
   if (!res.ok) {
     const body = await res.text().catch(() => '')
-    throw new Error(`List Blossom fallito: ${res.status} — ${body.slice(0, 200)}`)
+    throw new Error(`List Blossom fallito: ${res.status} - ${body.slice(0, 200)}`)
   }
   const data = await res.json().catch(() => null)
   if (!Array.isArray(data)) return []

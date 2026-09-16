@@ -1,4 +1,4 @@
-// POST /api/nip05/ln-webhook — notifica di pagamento da phoenixd.
+// POST /api/nip05/ln-webhook, notifica di pagamento da phoenixd.
 // Spec: "PROGETTO-NIP05-FLECTOS.md" §7.3, §11.
 //
 // Il webhook è solo un TRIGGER: estrae il paymentHash e delega a

@@ -16,7 +16,7 @@ function formatRadius(m?: number): string | null {
 /**
  * Card per un messaggio di posizione (geo: URI nel content).
  *
- * PRIVACY: NON scarica tile da nessun server — disegna localmente in SVG un cerchio
+ * PRIVACY: NON scarica tile da nessun server, disegna localmente in SVG un cerchio
  * d'incertezza attorno al pin. La mappa vera si apre solo al tap esplicito
  * ("Apri in mappe"), su OpenStreetMap. Così l'anteprima non fa da canale di leak
  * verso un tile-server, che vanificherebbe la cifratura E2E del DM.

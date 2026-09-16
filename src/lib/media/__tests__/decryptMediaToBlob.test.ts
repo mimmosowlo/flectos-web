@@ -61,7 +61,7 @@ describe('decryptMediaToBlob', () => {
   })
 
   // Difesa XSS #2: il MIME dichiarato dal mittente non deve mai produrre un Blob
-  // di tipo documento-attivo (svg/html/xml) — verrebbe eseguito se aperto.
+  // di tipo documento-attivo (svg/html/xml), verrebbe eseguito se aperto.
   it('un MIME image/svg+xml dichiarato viene neutralizzato a octet-stream', async () => {
     const plain = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>')
     const ct = await makeCiphertext(plain)

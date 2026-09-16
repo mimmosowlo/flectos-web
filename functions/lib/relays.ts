@@ -3,7 +3,7 @@
 //
 // Tenuti allineati ai DEFAULT_RELAYS del client (src/store/relayStore.ts):
 // selezionati per non richiedere AUTH e per buona copertura NIP-17 (kind:1059).
-// Quale set esatto pubblicare è un nodo aperto (§12) — questa è la baseline.
+// Quale set esatto pubblicare è un nodo aperto (§12), questa è la baseline.
 export const DEFAULT_FLECTOS_RELAYS: readonly string[] = [
   'wss://nos.lol',
   'wss://relay.primal.net',

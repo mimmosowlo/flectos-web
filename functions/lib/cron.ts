@@ -73,7 +73,7 @@ export async function handleCron(request: Request, env: Env): Promise<Response> 
       }
     }
 
-    // entitlements (rail generico) — settleGeneric instrada e verifica su phoenixd.
+    // entitlements (rail generico), settleGeneric instrada e verifica su phoenixd.
     const entRows = await env.DB.prepare(
       "SELECT invoice_id FROM entitlements WHERE invoice_id IS NOT NULL AND invoice_id NOT LIKE 'stub_%' " +
         "AND status IN ('pending','active','grace') LIMIT 50",

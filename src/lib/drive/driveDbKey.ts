@@ -1,4 +1,4 @@
-// DB-key CANONICA del Drive — convergenza tra tutti i metodi di login.
+// DB-key CANONICA del Drive, convergenza tra tutti i metodi di login.
 //
 // Prima della convergenza la DB-key (AES-GCM del manifest) dipendeva dal login:
 // - login locali (nsec/passkey): HKDF deterministica dalla privkey;
@@ -7,7 +7,7 @@
 // Conseguenza: un Drive scritto con un metodo era illeggibile per l'altro, e la
 // scrittura sovrascriveva il puntatore (replaceable) → il Drive "spariva" tra metodi.
 //
-// REGOLA DI CONVERGENZA — IDENTICA su web e Android (DriveRepository.driveDbKey),
+// REGOLA DI CONVERGENZA, IDENTICA su web e Android (DriveRepository.driveDbKey),
 // deve restare allineata:
 // 1. L'ESCROW è la chiave canonica: se presente, OGNI login la adotta in lettura
 //    e scrittura (tutti i login sanno fare NIP-44 self: locali con la privkey,
@@ -20,7 +20,7 @@
 //      (HKDF di una sessione locale) → generare ombreggerebbe quella chiave.
 //      Abort, non generare.
 // 3. Escrow IRRAGGIUNGIBILE (nessun EOSE): NON pubblicare mai (si ombreggerebbe
-//    un escrow reale non ancora visto — stesso invariante del vecchio
+//    un escrow reale non ancora visto, stesso invariante del vecchio
 //    resolveRemoteDbKey su Timeout). Fallback in sola lettura alla chiave di
 //    sessione, senza cacharla: la prossima operazione riprova la convergenza.
 // 4. CONFLITTO (escrow presente ma il manifest corrente non si decifra con essa,
@@ -29,7 +29,7 @@
 //    at-rest, escrow) sul blob del manifest corrente; la vincente viene ADOTTATA
 //    (cache) e ripubblicata come escrow, così ogni login converge sulla stessa
 //    chiave. Se nessuna candidata decifra il manifest corrente, quel manifest è
-//    irrecuperabile per chiunque (chiavi perse) — ma questa logica non
+//    irrecuperabile per chiunque (chiavi perse), ma questa logica non
 //    SOVRASCRIVE mai il puntatore: nessuna perdita aggiuntiva.
 
 import { hexToBytes, bytesToHex } from '@noble/hashes/utils.js'

@@ -34,7 +34,7 @@ async function testRelay(browser) {
 }
 
 async function testGruppoPiccolo(browser) {
-  console.log('\n\x1b[1mGRUPPO PICCOLO — A, B, C\x1b[0m')
+  console.log('\n\x1b[1mGRUPPO PICCOLO, A, B, C\x1b[0m')
   const A = newIdentity('A'), B = newIdentity('B'), C = newIdentity('C')
   const sA = await openSession(browser, A)
   const sB = await openSession(browser, B)
@@ -88,12 +88,12 @@ async function testGruppoPiccolo(browser) {
   ok('sparisce dalla vista di A', (await UI.conta(sA.page, `da-A-${nome}`)) === 0)
   ok('resta visibile a B', (await UI.conta(sB.page, `da-A-${nome}`)) > 0)
   await reloadSession(sA); await UI.attendiEApri(sA.page, nome)
-  ok('DOPO IL RELOAD resta sparito — messaggio PROPRIO',
+  ok('DOPO IL RELOAD resta sparito, messaggio PROPRIO',
     (await UI.conta(sA.page, `da-A-${nome}`)) === 0)
 
   await UI.eliminaPerMe(sA.page, `da-C-${nome}`)
   await reloadSession(sA); await UI.attendiEApri(sA.page, nome)
-  ok('DOPO IL RELOAD resta sparito — messaggio ALTRUI',
+  ok('DOPO IL RELOAD resta sparito, messaggio ALTRUI',
     (await UI.conta(sA.page, `da-C-${nome}`)) === 0)
 
   await UI.invia(sA.page, `tutti-${nome}`)
@@ -135,7 +135,7 @@ async function testChatPrivata(browser) {
   ok('resta visibile a B', (await UI.conta(sB.page, `dm-A-${t}`)) > 0)
   await reloadSession(sA)
   await UI.apriChatPrivata(sA.page, B.npub)
-  ok('DOPO IL RELOAD resta sparito — messaggio PROPRIO',
+  ok('DOPO IL RELOAD resta sparito, messaggio PROPRIO',
     (await UI.conta(sA.page, `dm-A-${t}`)) === 0)
   ok('gli ALTRI messaggi non sono spariti', (await UI.conta(sA.page, `dm-B-${t}`)) > 0)
 

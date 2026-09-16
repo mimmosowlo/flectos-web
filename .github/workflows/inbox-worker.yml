@@ -9,7 +9,7 @@
 # `test` gira SEMPRE che si tocchi il Worker, PR comprese. Fa partire un Worker
 # vero (wrangler dev --local, che non ha bisogno di credenziali Cloudflare) e ci
 # parla con un client WebSocket: sfida NIP-42, autenticazione, sottoscrizioni,
-# broadcast, rate-limit. Sono cose che il typecheck non vede — e da quando il
+# broadcast, rate-limit. Sono cose che il typecheck non vede, e da quando il
 # Durable Object usa l'hibernation, lo stato per-connessione vive
 # nell'attachment della socket, dove un errore non si manifesta finché un utente
 # non perde le sottoscrizioni.
@@ -61,7 +61,7 @@ jobs:
       # `npm ci` e non `npm install`: rispetta il lockfile alla lettera. Il
       # lockfile è arrivato tardi (il sotto-progetto si appoggiava al
       # node_modules del repo padre) e senza di esso le dipendenze transitive
-      # di nostr-tools — la crittografia che verifica le firme in questo relay —
+      # di nostr-tools, la crittografia che verifica le firme in questo relay - 
       # si risolvevano a caso a ogni install.
       - name: Install
         run: npm ci
@@ -92,7 +92,7 @@ jobs:
           #
           # `curl -s` e NON `curl -sf`: la prontezza qui è "il processo sta in
           # ascolto e parla HTTP", non "risponde 2xx". Questo Worker è un relay
-          # Nostr e a una GET senza upgrade WebSocket risponde 400 — che per
+          # Nostr e a una GET senza upgrade WebSocket risponde 400, che per
           # -f è un fallimento. Con -f il loop non passava MAI: bruciava i 45
           # tentativi in un secondo (il ramo dello sleep scattava solo a
           # connessione rifiutata) e dichiarava un timeout di 90 s che non era
@@ -127,7 +127,7 @@ jobs:
     needs: test
     # SPENTO finché non si imposta la variabile di repository. Un deploy
     # automatico senza il gate dei test manderebbe in produzione codice che
-    # nessuno ha provato — ed è come il relay è finito giù.
+    # nessuno ha provato, ed è come il relay è finito giù.
     if: >-
       github.ref == 'refs/heads/main' &&
       github.event_name == 'push' &&

@@ -1,4 +1,4 @@
-// PUT /blossom/mirror — copia un blob da un URL remoto (BUD-04). È il pezzo che
+// PUT /blossom/mirror, copia un blob da un URL remoto (BUD-04). È il pezzo che
 // vende resilienza ONESTA della Classe A: l'utente tiene Flectos come uno-di-N.
 // Il server fetcha, e R2 verifica lo SHA-256 contro il tag `x` firmato: se non
 // torna → 409, nessun blob spurio entra. SSRF guard obbligatoria sull'URL e sui
@@ -77,7 +77,7 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
   if (!res.body) return json({ error: 'upstream_empty' }, 502)
 
   // #19: il tetto di byte va applicato allo STREAM, non al solo Content-Length
-  // dichiarato — un upstream senza Content-Length (o che mente) riempirebbe
+  // dichiarato, un upstream senza Content-Length (o che mente) riempirebbe
   // altrimenti R2 e bypasserebbe la quota. Tetto = MAX_BLOB_BYTES e, per un blob
   // nuovo, la quota residua della pubkey.
   const declaredLen = Number(res.headers.get('Content-Length'))

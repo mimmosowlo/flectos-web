@@ -1,6 +1,6 @@
 // Macchina a stati delle chiamate. Copre gli stessi gruppi di casi dei test
 // vector della spec: stati (S), buffering dei candidate (B), rinegoziazione e
-// glare (R). WebRTC e i media sono iniettati come finti — qui si verifica la
+// glare (R). WebRTC e i media sono iniettati come finti, qui si verifica la
 // logica, non il browser.
 //
 // Il test più importante del file è "non crea PeerConnection prima dell'accept":
@@ -123,7 +123,7 @@ const forSession = (s: CallSession, over: Partial<CallSignal> & Pick<CallSignal,
 beforeEach(() => resetGlobalCandidateBuffer())
 afterEach(() => vi.useRealTimers())
 
-describe('glare — confronto di pubkey', () => {
+describe('glare, confronto di pubkey', () => {
   it('cede chi ha la pubkey più bassa (vince la più alta, come da spec)', () => {
     expect(losesGlare(BASSA, ALTA)).toBe(true)
     expect(losesGlare(ALTA, BASSA)).toBe(false)
@@ -201,7 +201,7 @@ describe('chiamata in uscita', () => {
   })
 })
 
-describe('chiamata entrante — nessuna traccia prima dell\'accept', () => {
+describe('chiamata entrante, nessuna traccia prima dell\'accept', () => {
   it('NON crea PeerConnection e NON chiede i permessi mentre squilla', () => {
     const h = harness()
     const s = CallSession.fromIncomingOffer(h.deps, h.events, incomingOffer())
@@ -464,7 +464,7 @@ describe('timeout dello squillo', () => {
     await vi.waitFor(() => expect(h.sent.map((e) => e.kind)).toEqual([KIND_CALL_HANGUP]))
   })
 
-  it('in entrata: chiude SENZA mandare nulla — un hangup direbbe al chiamante che eravamo online', () => {
+  it('in entrata: chiude SENZA mandare nulla, un hangup direbbe al chiamante che eravamo online', () => {
     vi.useFakeTimers()
     const h = harness()
     CallSession.fromIncomingOffer(h.deps, h.events, incomingOffer())
@@ -685,7 +685,7 @@ describe('glare di rinegoziazione', () => {
   })
 })
 
-describe('accept — niente media orfani', () => {
+describe('accept, niente media orfani', () => {
   /** getUserMedia che si blocca finché il test non lo sblocca: è la finestra in
    *  cui il permesso è sullo schermo e tutto il resto può succedere. */
   function mediaSospeso(h: ReturnType<typeof harness>) {
@@ -954,13 +954,13 @@ describe('switch voce ⇄ video', () => {
   })
 })
 
-// F-46 — chiudere la scheda non lasciava tempo di salutare.
+// F-46, chiudere la scheda non lasciava tempo di salutare.
 //
 // `end()` spegne le nostre tracce ma non manda niente: il peer restava fino a
 // ICE_DISCONNECT_GRACE_MS col microfono aperto verso una pagina che non c'era
 // piu', senza alcun segno che la chiamata fosse finita. Cifrare e pubblicare il
-// 25053 in quel momento non e' possibile — sono due await, e la pagina muore
-// prima del primo — quindi il saluto si prepara mentre la chiamata e' viva.
+// 25053 in quel momento non e' possibile, sono due await, e la pagina muore
+// prima del primo, quindi il saluto si prepara mentre la chiamata e' viva.
 describe('saluto pre-armato (F-46)', () => {
   it('prima della connessione non c\'e\' niente di pronto', async () => {
     const h = harness()

@@ -1,4 +1,4 @@
-// POST /api/nip05/restore — ripristino di un nome REVOCATO (firmato NIP-98).
+// POST /api/nip05/restore, ripristino di un nome REVOCATO (firmato NIP-98).
 // Spec: "PROGETTO-NIP05-FLECTOS.md" §5, §7.5.
 //
 // Solo il TITOLARE originale, e solo DENTRO la finestra di reclaim (grace_until

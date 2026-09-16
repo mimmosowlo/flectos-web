@@ -18,7 +18,7 @@ import { getConversationKey, encrypt } from 'nostr-tools/nip44'
 // src/lib/nostr/nip17.ts). Math.random() non e' materiale di chiave, ma
 // xorshift128+ si ricostruisce da poche uscite: chi osserva i wrap del servizio
 // puo' predire lo stato del generatore e togliere l'offuscamento, cioe' risalire
-// all'orario di invio reale — l'unica cosa che questa funzione doveva nascondere.
+// all'orario di invio reale, l'unica cosa che questa funzione doveva nascondere.
 // Il modulo 2^32 su 172800 non e' esatto: si scarta la coda oltre il multiplo
 // piu' alto invece di introdurre un bias verso i valori bassi.
 const JITTER_SEC = 2 * 24 * 60 * 60
@@ -43,7 +43,7 @@ export function buildGiftWrap(params: {
 }): Event {
   const { serviceSk, servicePk, recipientHex, message } = params
 
-  // Rumor kind:14 — non firmato (la prova di autenticità è la firma del seal).
+  // Rumor kind:14, non firmato (la prova di autenticità è la firma del seal).
   const rumor = {
     kind: 14,
     pubkey: servicePk,
@@ -53,11 +53,11 @@ export function buildGiftWrap(params: {
   }
   const rumorWithId = { ...rumor, id: getEventHash(rumor) }
 
-  // Seal kind:13 — cifrato per il destinatario e firmato dal servizio.
+  // Seal kind:13, cifrato per il destinatario e firmato dal servizio.
   const sealContent = encrypt(JSON.stringify(rumorWithId), getConversationKey(serviceSk, recipientHex))
   const seal = finalizeEvent({ kind: 13, content: sealContent, created_at: randomTimestamp(), tags: [] }, serviceSk)
 
-  // Gift wrap kind:1059 — chiave effimera (non è l'identità del servizio).
+  // Gift wrap kind:1059, chiave effimera (non è l'identità del servizio).
   const ephemeral = generateSecretKey()
   const wrapContent = encrypt(JSON.stringify(seal), getConversationKey(ephemeral, recipientHex))
   return finalizeEvent(

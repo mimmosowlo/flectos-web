@@ -25,8 +25,8 @@ interface Props {
 //
 // NON è più lo stesso account che manda i promemoria, e NON va rimessa in sync
 // con SERVICE_NPUB di components/nip05/Nip05Page.tsx: erano la stessa chiave, e
-// il commento qui diceva di tenerle allineate. Sono due poteri diversi —
-// «revoca il nome di chiunque» e «firma i DM del servizio» — e fino al
+// il commento qui diceva di tenerle allineate. Sono due poteri diversi - 
+// «revoca il nome di chiunque» e «firma i DM del servizio», e fino al
 // 2026-09-11 stavano su una chiave sola, che era anche l'identità del dominio e
 // viveva come secret su Cloudflare. Un solo secret compromesso valeva tutti e
 // tre. Riallinearle rimetterebbe insieme ciò che è stato separato apposta.
@@ -126,7 +126,7 @@ export function IdentityPanel({ onClose, onOpenNip05 }: Props) {
     // qrcode caricato on-demand: fuori dal chunk eager, generato solo
     // all'apertura del pannello (#12). Nessuna guardia di annullamento: il
     // canvas è catturato qui, e se il pannello si chiude nel frattempo si
-    // disegna su un elemento staccato dal documento — invisibile e innocuo.
+    // disegna su un elemento staccato dal documento, invisibile e innocuo.
     void qrToCanvas(canvasRef.current, `nostr:${npub}`, {
       width: 200,
       margin: 2,
@@ -222,7 +222,7 @@ export function IdentityPanel({ onClose, onOpenNip05 }: Props) {
           </div>
         )}
 
-        {/* npub — da condividere */}
+        {/* npub, da condividere */}
         <div className="space-y-1">
           <label className="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wide">
             Chiave pubblica (npub)
@@ -274,11 +274,11 @@ export function IdentityPanel({ onClose, onOpenNip05 }: Props) {
           )}
         </div>
 
-        {/* nsec — solo se disponibile */}
+        {/* nsec, solo se disponibile */}
         {hasKey && (
           <div className="space-y-1">
             <label className="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wide">
-              Chiave privata (nsec) — non condividere mai
+              Chiave privata (nsec), non condividere mai
             </label>
             <div className="flex gap-2">
               <code className="flex-1 bg-red-50 dark:bg-red-950/20 border border-red-200 dark:border-red-900/40 rounded-lg px-3 py-2 text-xs break-all text-red-800 dark:text-red-300">
@@ -305,7 +305,7 @@ export function IdentityPanel({ onClose, onOpenNip05 }: Props) {
           </div>
         )}
 
-        {/* Sblocco biometrico (passkey / WebAuthn PRF) — solo chiavi locali */}
+        {/* Sblocco biometrico (passkey / WebAuthn PRF), solo chiavi locali */}
         {canUsePasskey && (
           <div className="space-y-2">
             <label className="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wide">
@@ -313,7 +313,7 @@ export function IdentityPanel({ onClose, onOpenNip05 }: Props) {
             </label>
             {passkeyOn ? (
               <div className="flex items-center justify-between gap-2 rounded-lg border border-green-200 dark:border-green-900/40 bg-green-50 dark:bg-green-950/20 px-3 py-2">
-                <span className="text-xs text-green-700 dark:text-green-400 flex items-center gap-1.5"><Icon name="check" className="w-3.5 h-3.5 shrink-0" /> Attivo — sblocchi con Face ID / impronta</span>
+                <span className="text-xs text-green-700 dark:text-green-400 flex items-center gap-1.5"><Icon name="check" className="w-3.5 h-3.5 shrink-0" /> Attivo, sblocchi con Face ID / impronta</span>
                 <button
                   onClick={disablePasskey}
                   disabled={pkBusy}
@@ -332,14 +332,14 @@ export function IdentityPanel({ onClose, onOpenNip05 }: Props) {
               </button>
             )}
             <p className="text-xs text-gray-500 dark:text-gray-400">
-              Cifra la chiave e la sblocca col biometrico — niente più reinserimento della nsec ad ogni apertura. La chiave resta esportabile.
+              Cifra la chiave e la sblocca col biometrico, niente più reinserimento della nsec ad ogni apertura. La chiave resta esportabile.
             </p>
             {/* Il testo diceva "su questo dispositivo", e non era tutta la
                 verità: per poter entrare da un telefono nuovo con la sola
                 passkey, la stessa chiave cifrata viene pubblicata sui tuoi
                 relay come kind:30078. È inerte senza il biometrico, ma è un
                 dato che esce dal dispositivo e che nessuno può garantire di
-                ritirare — i relay non sono tenuti a onorare la richiesta di
+                ritirare, i relay non sono tenuti a onorare la richiesta di
                 cancellazione NIP-09. Chi sceglie fra comodità e superficie
                 esposta ha diritto di sapere che sta scegliendo. */}
             <p className="text-xs text-gray-500 dark:text-gray-400">
@@ -352,7 +352,7 @@ export function IdentityPanel({ onClose, onOpenNip05 }: Props) {
           </div>
         )}
 
-        {/* Audit reminder NIP-05 — solo per l'account di servizio */}
+        {/* Audit reminder NIP-05, solo per l'account di servizio */}
         {isAdminAccount && (
           <button
             onClick={() => { onClose(); navigate('/admin/reminders') }}

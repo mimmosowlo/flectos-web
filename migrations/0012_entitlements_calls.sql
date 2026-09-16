@@ -1,10 +1,10 @@
 -- Aggiunge 'calls' ai service ammessi in `entitlements` (chiamate voce/video
--- NIP-AC: sblocca il TURN Cloudflare — fallback e modalità "instrada sempre via
+-- NIP-AC: sblocca il TURN Cloudflare, fallback e modalità "instrada sempre via
 -- relay"). Registry: functions/lib/pay/services.ts.
 --
 -- SQLite non sa modificare un CHECK: va ricreata la tabella e ricopiati i dati.
 -- Senza questa migrazione ogni reserve/renew su `calls` fallirebbe a runtime con
--- una violazione di CHECK, e il guasto si vedrebbe solo al primo acquisto —
+-- una violazione di CHECK, e il guasto si vedrebbe solo al primo acquisto - 
 -- cioè al primo utente pagante.
 --
 -- Niente BEGIN/COMMIT espliciti: D1 applica ogni migrazione nella propria

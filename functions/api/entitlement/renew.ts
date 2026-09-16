@@ -1,4 +1,4 @@
-// POST /api/entitlement/renew — rinnova/estende un servizio attivo (generico).
+// POST /api/entitlement/renew, rinnova/estende un servizio attivo (generico).
 // Body { service, tier }, firmato NIP-98. Valido per entitlement active o grace.
 // L'estensione di paid_until la applica settle al pagamento confermato.
 // Spec: design interno Fase 0 (payment rail generico) §7.

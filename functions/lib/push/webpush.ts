@@ -95,7 +95,7 @@ export async function sendEmptyWebPush(
       // normal FCM NON sveglia un device Android in Doze: accoda il push e lo
       // consegna solo quando il device esce da Doze o l'utente apre la PWA. Col TTL
       // di 24h il messaggio non viene scartato, quindi il sintomo è "la notifica
-      // arriva solo quando apro l'app" — verificato dal vivo su Chrome Android.
+      // arriva solo quando apro l'app", verificato dal vivo su Chrome Android.
       // `high` è la classe delle notifiche time-sensitive, che è ciò che è un DM.
       Urgency: 'high',
       // RFC 8030 §5.4: i push non ancora consegnati con lo stesso Topic si

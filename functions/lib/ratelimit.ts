@@ -28,7 +28,7 @@ export interface RateLimit {
  *
  * Fail-OPEN se il DB non è raggiungibile: questo è un freno anti-abuso, non un
  * controllo di autorizzazione. Far cadere le chiamate di tutti perché D1 ha un
- * singhiozzo sarebbe un danno maggiore dell'abuso che previene — e chi *deve*
+ * singhiozzo sarebbe un danno maggiore dell'abuso che previene, e chi *deve*
  * essere fermato (auth, entitlement, quota) è fermato altrove, fail-closed.
  */
 export async function checkAndRecordRate(db: D1Database, limit: RateLimit, now: number): Promise<boolean> {

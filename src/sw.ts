@@ -9,7 +9,7 @@ declare const self: ServiceWorkerGlobalScope & {
 }
 
 // Use our own PrecacheController instance (not the workbox default singleton)
-// so we can register install but NOT activate — workbox's activate deletes old
+// so we can register install but NOT activate, workbox's activate deletes old
 // cache entries, which is the root cause of "HTML served as JS → SyntaxError"
 // on iOS 18.7 PWA when new SW claims old pages still referencing old-hash URLs.
 const controller = new PrecacheController()
@@ -81,7 +81,7 @@ registerRoute(
   // `sameOrigin` non era nel match: la regola valeva anche per un
   // `https://qualunque.host/assets/x.js`, che sarebbe stato risolto da
   // `caches.match()` prima della rete. Nessuna cache contiene voci
-  // cross-origin, quindi non era sfruttabile — ma una regola che copre origini
+  // cross-origin, quindi non era sfruttabile, ma una regola che copre origini
   // che non ci riguardano e' superficie che non serve a niente.
   ({ url, sameOrigin }: { url: URL; sameOrigin: boolean }) =>
     sameOrigin && url.pathname.startsWith('/assets/'),
@@ -89,7 +89,7 @@ registerRoute(
     const cached = await caches.match(request)
     // Guard anti-veleno: una voce in cache con content-type HTML è spazzatura
     // dell'era pre-fix (URL di asset che un tempo rispondeva 200+index.html).
-    // Non va MAI servita come script — darebbe "SyntaxError: Unexpected EOF".
+    // Non va MAI servita come script, darebbe "SyntaxError: Unexpected EOF".
     // La ignoriamo e andiamo in rete (che ora restituisce 404 sui chunk morti).
     if (cached && !(cached.headers.get('content-type') ?? '').includes('text/html')) {
       return cached
@@ -115,12 +115,12 @@ registerRoute(
   controller.strategy
 )
 
-// Nostr relay WebSockets — never cache
+// Nostr relay WebSockets, never cache
 registerRoute(/^wss?:\/\/.*/i, new NetworkOnly(), 'GET')
 
 // RIMOSSA: cache dei profili Nostr, `/^https:\/\/.*\/profile/`.
 //
-// Non ha mai intercettato nulla — i profili sono kind:0 che arrivano dai relay
+// Non ha mai intercettato nulla, i profili sono kind:0 che arrivano dai relay
 // via WebSocket, non c'e' un solo GET verso un percorso `/profile` in tutto il
 // progetto. Intanto pero' la regola copriva QUALSIASI origine: bastava che il
 // percorso contenesse `/profile` perche' la risposta di un host di terzi
@@ -187,7 +187,7 @@ self.addEventListener('notificationclick', (event: NotificationEvent) => {
       // App chiusa, oppure una scheda che non ha ancora un ascoltatore (appena
       // riesumata, o in fase di avvio): il postMessage andrebbe nel vuoto. Si
       // tiene da parte la conversazione e la pagina viene a chiederla quando è
-      // pronta — vedi il messaggio 'pending-conversation'.
+      // pronta, vedi il messaggio 'pending-conversation'.
       conversazionePendente = conversationId ?? null
       await self.clients.openWindow('/')
     })()

@@ -3,7 +3,7 @@
 // POST /api/nip05/reserve (prenotazione firmata NIP-98).
 //
 // La firma riusa i builder NIP-98 già presenti per gli upload NIP-96
-// (createNip98AuthEvent / createNip98AuthEventNip07) — kind:27235, tag u/method/
+// (createNip98AuthEvent / createNip98AuthEventNip07): kind:27235, tag u/method/
 // payload, base64 standard via btoa, lato server verificati con verifyEvent.
 
 import { bytesToHex } from '@noble/hashes/utils.js'
@@ -76,7 +76,7 @@ export type EntryStatus = 'free' | 'pending' | 'active' | 'grace' | 'revoked'
  *
  * Volutamente più povera di [EntryStatus]: l'endpoint distingue solo `free`,
  * `active` e `taken`. Prima esponeva anche pending/grace/revoked con i
- * timestamp esatti, per qualsiasi nome — abbastanza per cronometrare uno snipe
+ * timestamp esatti, per qualsiasi nome, abbastanza per cronometrare uno snipe
  * nell'istante in cui la finestra di grazia di qualcun altro si chiude.
  * Lo stato di dettaglio dei PROPRI nomi arriva da /api/nip05/names, firmato.
  */
@@ -123,7 +123,7 @@ export function validateNameClient(name: string): string | null {
 /**
  * Verifica se un nome risulta già ATTIVO (registrato) interrogando l'endpoint
  * pubblico NIP-05. Best-effort: una prenotazione `pending` altrui non compare
- * qui (solo le entry active) — la verità definitiva la dà reserveName (409).
+ * qui (solo le entry active), la verità definitiva la dà reserveName (409).
  * Ritorna la pubkey hex se attivo, null se libero.
  */
 export async function lookupActiveName(name: string): Promise<string | null> {

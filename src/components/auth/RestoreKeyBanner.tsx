@@ -114,7 +114,7 @@ export function RestoreKeyBanner() {
             <h2 id="restore-key-title" className="font-semibold text-gray-900 dark:text-gray-100">Reinserisci la chiave privata</h2>
             <p id="restore-key-desc" className="text-sm text-gray-500 dark:text-gray-400 mt-1">
               Per ricevere i messaggi è necessaria la tua chiave privata.
-              Non viene mai salvata su disco — va reinserita ad ogni apertura.
+              Non viene mai salvata su disco, va reinserita ad ogni apertura.
             </p>
           </div>
         </div>

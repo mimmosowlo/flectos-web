@@ -1,6 +1,6 @@
 // F-39: l'invariant che tiene a bada GHSA-wrjc-x8rr-h8h6 / CVE-2025-68470
 // (open redirect di React Router 6.x) è che OGNI destinazione di navigazione
-// sia una stringa letterale — mai qualcosa che arrivi da un URL, da un evento
+// sia una stringa letterale, mai qualcosa che arrivi da un URL, da un evento
 // Nostr o da un input. Fino all'audit del 07/09 era «verificato a mano» e
 // custodito da un commento in App.tsx, che ammetteva: «quel presupposto si può
 // rompere in silenzio». Questo test è ciò che lo rompe ad alta voce.
@@ -39,7 +39,7 @@ const NAVIGATE_DYNAMIC = /navigate\(\s*[^'"`)]/
 const TERNARIO_DI_LETTERALI = /\w+\s*\?\s*'[^']*'\s*:\s*'[^']*'/
 /** Template literal CON interpolazione: la destinazione è COSTRUITA, non
  * letterale, e va trattata come dinamica. Va normalizzata prima del template
- * letterale, altrimenti sparisce dentro la stessa sostituzione — è il buco che
+ * letterale, altrimenti sparisce dentro la stessa sostituzione, è il buco che
  * aveva la prima versione di questo test (2026-09-12): `navigate(`/x/${v}`)`
  * diventava `navigate("")` e passava indisturbato. */
 const TEMPLATE_INTERPOLATO = /`[^`]*\$\{[^`]*`/g

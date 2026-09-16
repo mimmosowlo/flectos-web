@@ -1,6 +1,6 @@
 // Invariante anti-data-loss #13: planDbKeySource decide dove prendere la DB-key
 // at-rest per i login remoti. La regola critica è che una chiave NUOVA si genera
-// SOLO quando è provato che non ne esiste già una — altrimenti sovrascrivere quella
+// SOLO quando è provato che non ne esiste già una, altrimenti sovrascrivere quella
 // buona rende i dati cifrati at-rest illeggibili per sempre. Questo test blocca la
 // regressione (era il bug originale: un fallimento transitorio di signer/escrow
 // veniva scambiato per "utente nuovo" e la chiave veniva rigenerata).

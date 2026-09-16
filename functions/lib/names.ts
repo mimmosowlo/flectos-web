@@ -10,7 +10,7 @@
 export const NAME_MIN_LENGTH = 2
 export const NAME_MAX_LENGTH = 30
 
-// Charset consentito. NB: nessuna maiuscola — i nomi sono normalizzati a
+// Charset consentito. NB: nessuna maiuscola, i nomi sono normalizzati a
 // lowercase per evitare squatting tra varianti case (mario vs Mario).
 const NAME_CHARSET_REGEX = /^[a-z0-9_-]+$/
 
@@ -41,7 +41,7 @@ export type NameValidation =
   | { ok: false; code: 'empty' | 'too_short' | 'too_long' | 'charset' | 'reserved'; message: string }
 
 /**
- * Normalizza una local-part: trim + lowercase. Non valida — usare insieme a
+ * Normalizza una local-part: trim + lowercase. Non valida, usare insieme a
  * validateName(). Separata così il chiamante può normalizzare prima del lookup.
  */
 export function normalizeName(raw: string): string {
@@ -50,7 +50,7 @@ export function normalizeName(raw: string): string {
 
 /**
  * Valida una local-part secondo la policy del servizio. Assume input già
- * normalizzato (lowercase/trim) — chiama normalizeName() a monte.
+ * normalizzato (lowercase/trim), chiama normalizeName() a monte.
  *
  * Ritorna { ok: true, name } oppure { ok: false, code, message } con un codice
  * stabile (mappabile su status HTTP/i18n) e un messaggio leggibile.

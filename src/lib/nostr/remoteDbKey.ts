@@ -1,4 +1,4 @@
-// Cifratura at-rest per login con signer esterno (NIP-07/NIP-46) — #12.
+// Cifratura at-rest per login con signer esterno (NIP-07/NIP-46), #12.
 //
 // Con signer remoto la privkey non tocca l'app, quindi non si può derivare la DB key
 // come per nsec/generated. Qui la DB key è casuale (256 bit) e custodita cifrata verso
@@ -6,7 +6,7 @@
 // inutile senza il signer. All'avvio si chiede al signer di ri-decifrarla.
 //
 // SICUREZZA/AFFIDABILITÀ: lo sblocco richiede un'op col signer (possibile popup su
-// NIP-07, round-trip col bunker su NIP-46 — che può essere lento/fragile). Perciò è
+// NIP-07, round-trip col bunker su NIP-46, che può essere lento/fragile). Perciò è
 // avvolto in un TIMEOUT: se non completa, si DEGRADA in chiaro (come oggi) senza mai
 // bloccare il caricamento dei messaggi. Default ON, opt-out da Impostazioni.
 
@@ -36,7 +36,7 @@ async function signerFor(loginMethod: 'nip07' | 'nip46') {
 
 // Decisione PURA su dove prendere la DB-key, isolata per i test: è l'invariante
 // anti-data-loss di #13. Regola d'oro: si GENERA una chiave nuova solo quando non
-// c'è NESSUNA prova che ne esista già una — blob locale assente E escrow che ha
+// c'è NESSUNA prova che ne esista già una, blob locale assente E escrow che ha
 // PROVATO l'assenza (relay raggiunti). Qualsiasi incertezza (escrow irraggiungibile,
 // o blob locale presente ma non decifrato adesso) → 'abort', mai generare.
 export type DbKeyPlan = 'use-local' | 'recover-escrow' | 'generate' | 'abort'
@@ -59,7 +59,7 @@ async function doSetup(pubkey: string, loginMethod: 'nip07' | 'nip46'): Promise<
 
   // 1) localStorage (veloce, offline). Se il signer fallisce (timeout NIP-46,
   //    popup NIP-07 chiuso) il decrypt lancia: NON scartiamo il blob e NON
-  //    genereremo mai una chiave nuova finché `localCt` esiste (vedi sotto) —
+  //    genereremo mai una chiave nuova finché `localCt` esiste (vedi sotto) - 
   //    sarebbe un fallimento TRANSITORIO, sovrascrivere = perdita dati (#13).
   if (localCt) {
     try {
@@ -132,8 +132,8 @@ export async function ensureRemoteDbKeyReady(pubkey: string, loginMethod: LoginM
     await Promise.race([doSetup(pubkey, loginMethod), timeout])
     useAtRestStore.getState().segnalaAttiva()
   } catch (e) {
-    // Il degrado in chiaro resta la scelta giusta — bloccare l'app perché un
-    // relay non risponde sarebbe peggio — ma finora l'unica traccia era questo
+    // Il degrado in chiaro resta la scelta giusta, bloccare l'app perché un
+    // relay non risponde sarebbe peggio, ma finora l'unica traccia era questo
     // console.warn. L'utente ha l'opzione ACCESA e i suoi messaggi finiscono in
     // chiaro: deve poterlo sapere, quindi lo stato va nella postura privacy.
     console.warn('[remoteDbKey] sblocco at-rest fallito/timeout, resto in chiaro:', e)

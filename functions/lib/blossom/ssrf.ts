@@ -4,7 +4,7 @@
 // Spec: design interno Fase 1 (Blossom server) §4.1 (D4, non negoziabile).
 //
 // Nota onesta: il WHATWG URL normalizza gli IPv4 offuscati (decimale/hex/ottale)
-// in forma puntata per gli schemi http(s) — quindi ci basta controllare la forma
+// in forma puntata per gli schemi http(s), quindi ci basta controllare la forma
 // normalizzata. Per gli HOSTNAME DNS non si può prevenire del tutto il rebinding
 // da dentro un Worker (non si risolve+pinna); mitigazione: CF edge non raggiunge
 // comunque le RFC1918 di reti arbitrarie, e i Worker non hanno un metadata
@@ -88,7 +88,7 @@ export function checkUrlSsrf(raw: string): SsrfResult {
  *
  * Serve perché la guardia sopra accetta solo http(s), mentre relayQuery e
  * relayPublish fanno `fetch()` verso URL di relay presi dal kind:10050 di un
- * utente — cioè input non fidato, sullo stesso identico percorso per cui la
+ * utente, cioè input non fidato, sullo stesso identico percorso per cui la
  * guardia era stata scritta, ma senza mai chiamarla. Il traffico è comunque
  * un `fetch` in uscita dal Worker: stessa primitiva, stesso rischio.
  *

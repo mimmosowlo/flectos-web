@@ -3,7 +3,7 @@
 // Fino al 2026-09-11 una sola chiave era tre cose insieme: l'identità Nostr del
 // dominio (`_@flectos.com`), il mittente dei promemoria di scadenza, e
 // l'amministratore che può revocare il nome di chiunque. La sua nsec viveva
-// come secret su Cloudflare, perché serviva a firmare quei promemoria — quindi
+// come secret su Cloudflare, perché serviva a firmare quei promemoria, quindi
 // un solo secret compromesso valeva tutti e tre i poteri: parlare come
 // flectos.com, mandare DM che l'app mostra come provenienti da Flectos, e
 // revocare i nomi dei clienti.
@@ -54,7 +54,7 @@ describe('separazione delle chiavi di servizio', () => {
   it('mittente promemoria e donazioni sono invece la STESSA chiave', () => {
     // Questo accoppiamento è voluto: sono due facce dello stesso ruolo, «il
     // servizio Flectos che parla agli utenti». Se un giorno si separassero
-    // anche loro, questo test va aggiornato di proposito — non aggirato.
+    // anche loro, questo test va aggiornato di proposito, non aggirato.
     expect(MITTENTE_PROMEMORIA).toBe(DONAZIONI)
   })
 

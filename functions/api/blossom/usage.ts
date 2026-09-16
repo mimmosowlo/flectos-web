@@ -1,4 +1,4 @@
-// POST /api/blossom/usage — uso storage della pubkey firmante (per la UI "Spazio").
+// POST /api/blossom/usage, uso storage della pubkey firmante (per la UI "Spazio").
 // Firmato NIP-98. Ritorna byte usati + quota + tier corrente. Spec: sezione Spazio.
 
 import { nowSec, type Env } from '../../lib/db'

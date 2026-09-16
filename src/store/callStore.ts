@@ -76,8 +76,8 @@ function inRubrica(selfPubkey: string, peerPubkey: string): boolean {
  * Traccia della segnalazione, in console.
  *
  * Una chiamata che non aggancia lasciava dietro di sé esattamente nulla: ogni
- * scarto qui dentro è silenzioso di proposito — chiunque può spedirci wrap, e
- * un errore in UI per ognuno sarebbe rumore — ma il risultato era che "non è
+ * scarto qui dentro è silenzioso di proposito, chiunque può spedirci wrap, e
+ * un errore in UI per ognuno sarebbe rumore, ma il risultato era che "non è
  * mai arrivato" e "è arrivato e l'ho buttato" avevano lo stesso aspetto: la
  * ruota che gira. Mai contenuti, solo kind e identificatori troncati.
  */
@@ -110,11 +110,11 @@ interface CallConfig {
   /**
    * Scalda la cache dei DM-relay del peer. Fire-and-forget: non si aspetta.
    *
-   * publishCallSignal usa SOLO la cache, di proposito — una chiamata è viva, e
+   * publishCallSignal usa SOLO la cache, di proposito, una chiamata è viva, e
    * una scoperta che blocca l'invio la ucciderebbe. Ma quella cache la
    * riempiva soltanto l'invio di un DM, quindi chiamando qualcuno a cui non si
    * era ancora scritto restava vuota e il segnale partiva solo sui relay
-   * generici. Fra quei relay c'era anche l'inbox del destinatario — che è
+   * generici. Fra quei relay c'era anche l'inbox del destinatario, che è
    * l'unico su cui è sempre in ascolto, e che tiene i 21059 per 75 secondi
    * apposta per far squillare un device che si sveglia dopo un push.
    *
@@ -186,8 +186,8 @@ let announcedByUs: string | null = null
  * Call-id conclusi di recente, con la loro scadenza.
  *
  * La deduplica dei wrap è sull'id dell'EVENTO, non sulla chiamata: lo stesso
- * offer ripubblicato — da un relay lento, da un peer che ritenta, o da chi lo
- * ha catturato — è un evento nuovo e passava tutti i controlli. Risultato: una
+ * offer ripubblicato, da un relay lento, da un peer che ritenta, o da chi lo
+ * ha catturato, è un evento nuovo e passava tutti i controlli. Risultato: una
  * chiamata appena rifiutata tornava a squillare, e l'utente doveva rifiutarla
  * di nuovo.
  *
@@ -260,7 +260,7 @@ export const useCallStore = create<CallStore>((set, get) => {
    *
    * È un 25053 con lo stesso call-id indirizzato alla nostra stessa pubkey.
    * Convenzione nostra, non della spec: NIP-AC descrive solo il dialogo con il
-   * peer. Non aggiunge metadati per nessuno — il wrap parte da una chiave
+   * peer. Non aggiunge metadati per nessuno, il wrap parte da una chiave
    * effimera monouso, quindi il relay vede una busta anonima diretta a noi,
    * esattamente come le altre.
    */
@@ -310,7 +310,7 @@ export const useCallStore = create<CallStore>((set, get) => {
       onLocalStream: (localStream: MediaStream) => set({ localStream }),
       // La decisione vera arriva dalla sessione, che sa anche se un TURN esiste.
       // Dedurla dalle impostazioni direbbe "indirizzo non rivelato" a un utente
-      // senza relay disponibile — una promessa di privacy falsa.
+      // senza relay disponibile, una promessa di privacy falsa.
       onRelayDecided: (s: RelayStatus) => set({ relayActive: s.relayed, addressExposed: s.addressExposed }),
       // Anche questo viene dalla sessione e non dalle impostazioni: il video è
       // unilaterale, e l'unico posto che sa chi sta mandando davvero è il
@@ -323,7 +323,7 @@ export const useCallStore = create<CallStore>((set, get) => {
         segnaConclusa(info.callId)
         if (info.reason === 'handled-elsewhere') {
           // Ha risposto un altro nostro dispositivo: qui non è successo niente.
-          // Niente banner d'esito, niente notifica di persa, niente storico —
+          // Niente banner d'esito, niente notifica di persa, niente storico - 
           // la chiamata la registra il device che l'ha presa davvero.
           set({ ...IDLE, relayActive: false, addressExposed: false })
           return
@@ -389,7 +389,7 @@ export const useCallStore = create<CallStore>((set, get) => {
     startCall: async (peerPubkey, requestedType) => {
       // Questi due casi uscivano in silenzio, e il silenzio era il guasto: il
       // pulsante di chiamata compare guardando solo `callsEnabled`, mentre
-      // partire richiede anche che lo store sia stato configurato — cosa che
+      // partire richiede anche che lo store sia stato configurato, cosa che
       // accade in un effetto che può uscire prima (chiave privata non ancora
       // pronta). Risultato: pulsante visibile, clic senza alcun effetto e
       // nessuna spiegazione, né per l'utente né nei log.
@@ -491,7 +491,7 @@ export const useCallStore = create<CallStore>((set, get) => {
       // Lo stato NON si scrive qui: lo emette la sessione via
       // onVideoStateChange, e solo quando la fotocamera si è aperta davvero.
       // Scriverlo in anticipo mostrerebbe "video attivo" anche con il permesso
-      // negato — la stessa specie di bugia dell'indicatore di relay.
+      // negato, la stessa specie di bugia dell'indicatore di relay.
       set({ videoBusy: true })
       try {
         await session.setLocalVideo(!localVideo)
@@ -509,7 +509,7 @@ export const useCallStore = create<CallStore>((set, get) => {
         return
       }
 
-      // Chiamate spente: si ignora e basta. NON si manda un reject — un 25054
+      // Chiamate spente: si ignora e basta. NON si manda un reject, un 25054
       // confermerebbe al mittente che siamo online, che è proprio l'informazione
       // che spegnere le chiamate deve negare.
       if (!useSettingsStore.getState().callsEnabled) {
@@ -533,7 +533,7 @@ export const useCallStore = create<CallStore>((set, get) => {
 
       // Segnale firmato da NOI: è l'avviso "ho risposto da un altro dispositivo".
       // Va prima dei filtri su chi può chiamarci, perché nella nostra rubrica non
-      // ci siamo — "solo contatti" lo scarterebbe.
+      // ci siamo, "solo contatti" lo scarterebbe.
       if (signal.senderPubkey === config.selfPubkey) {
         handleOwnDeviceSignal(signal)
         return
@@ -548,7 +548,7 @@ export const useCallStore = create<CallStore>((set, get) => {
       // dei bloccati decidono se accettare una chiamata da uno SCONOSCIUTO:
       // rispondono alla domanda "questa persona può farmi squillare il
       // telefono?". Applicarli anche ai segnali di una chiamata che esiste già
-      // rispondeva a una domanda diversa e sbagliata — e la risposta era no.
+      // rispondeva a una domanda diversa e sbagliata, e la risposta era no.
       //
       // Chiamavamo qualcuno fuori dalla nostra rubrica (che è il DEFAULT: le
       // chiamate nascono su "solo contatti"), l'altro rispondeva, e il suo 25051
@@ -598,7 +598,7 @@ export const useCallStore = create<CallStore>((set, get) => {
       if (signal.kind === KIND_CALL_CANDIDATE) bufferCandidateGlobally(signal)
 
       // Chiusura ORFANA: un hangup o un reject per una chiamata che qui non
-      // esiste ancora. Non è spazzatura, è una corsa — la decifratura è
+      // esiste ancora. Non è spazzatura, è una corsa, la decifratura è
       // asincrona, e se l'annullamento finisce di decifrarsi PRIMA dell'offer
       // che lo precede trova `session` ancora null. Scartarlo lasciava l'offer,
       // in arrivo un istante dopo, a creare una sessione che nessuno avrebbe
@@ -625,7 +625,7 @@ export const useCallStore = create<CallStore>((set, get) => {
         //
         // Il wrap e' gia' pronto (vedi CallSession.takeArmedHangup): qui non si
         // attende nulla, si consegna al socket gia' aperto. Non si usa
-        // `hangup()` di proposito — cifrarlo e pubblicarlo adesso richiede due
+        // `hangup()` di proposito, cifrarlo e pubblicarlo adesso richiede due
         // await, e quando questo teardown arriva da `pagehide` la pagina muore
         // prima del primo.
         const saluto = s.takeArmedHangup()
@@ -669,12 +669,12 @@ export const useCallStore = create<CallStore>((set, get) => {
   /** Offer che non appartiene alla sessione corrente: nuova chiamata, occupato, o glare. */
   async function handleForeignOffer(signal: CallSignal, current: CallSession | null): Promise<void> {
     // Offer di una chiamata già conclusa: si ignora in silenzio. Non è un
-    // rifiuto — chi l'ha mandata la prima volta ha già avuto la sua risposta,
+    // rifiuto, chi l'ha mandata la prima volta ha già avuto la sua risposta,
     // e un secondo 25054 direbbe solo che siamo ancora qui.
     if (giaConclusa(signal.callId)) return
 
     if (!current) {
-      // F-20 — budget di squilli per chiamante.
+      // F-20, budget di squilli per chiamante.
       //
       // Non c'era alcun limite: bastava richiamare con un callId nuovo per far
       // ripartire suoneria e notifica, all'infinito. `callsAllowFrom: 'contacts'`
@@ -682,7 +682,7 @@ export const useCallStore = create<CallStore>((set, get) => {
       //
       // Oltre il budget si ignora in SILENZIO: niente squillo, niente notifica e
       // soprattutto nessun 25054 di rifiuto, che direbbe a chi chiama "il suo
-      // telefono e' acceso" — trasformando il limite in un oracolo di presenza.
+      // telefono e' acceso", trasformando il limite in un oracolo di presenza.
       if (!consumaSquillo(signal.senderPubkey)) {
         console.debug('[calls] squillo soppresso: budget esaurito per', signal.senderPubkey.slice(0, 8))
         return
@@ -724,7 +724,7 @@ export const useCallStore = create<CallStore>((set, get) => {
     // Offer incrociate con lo STESSO peer mentre stavamo chiamando lui: è il
     // glare. Vince la pubkey più alta. Perdendo, la nostra chiamata si chiude e
     // si accetta la sua come entrante; vincendo, la sua si rifiuta e la nostra
-    // prosegue — sarà lui a fare lo stesso ragionamento al contrario.
+    // prosegue, sarà lui a fare lo stesso ragionamento al contrario.
     const stessoPeer = signal.senderPubkey === current.peerPubkey
     const stavamoChiamando = current.getState() === 'offering'
     if (stessoPeer && stavamoChiamando && losesGlare(config!.selfPubkey, signal.senderPubkey)) {
@@ -733,7 +733,7 @@ export const useCallStore = create<CallStore>((set, get) => {
       return
     }
 
-    // Occupato con un'altra chiamata: rifiuto esplicito. Qui il 25054 è corretto —
+    // Occupato con un'altra chiamata: rifiuto esplicito. Qui il 25054 è corretto - 
     // l'utente ha già una chiamata in corso, quindi il fatto di essere online non
     // è un'informazione che stiamo proteggendo.
     await rejectWithoutSession(signal.senderPubkey, signal.callId)

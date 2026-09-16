@@ -3,7 +3,7 @@ import { persist, createJSONStorage } from 'zustand/middleware'
 import { createEncryptedStorage, hasUnreadableBlob } from '../lib/crypto/encryptedStorage'
 import { registerRehydrate } from '../lib/crypto/dbKeyEvents'
 
-// Block list locale — vive SOLO su questo device, mai pubblicata sui relay.
+// Block list locale, vive SOLO su questo device, mai pubblicata sui relay.
 //
 // La postura privacy stretta esclude di pubblicare chi hai bloccato: una mute
 // list NIP-51 (kind:10000) con tag `p` pubblici rivelerebbe al mondo le tue
@@ -18,7 +18,7 @@ import { registerRehydrate } from '../lib/crypto/dbKeyEvents'
 // Nessun dato viene cancellato: sbloccare ripristina cronologia e conversazione.
 //
 // Scoping per owner pubkey perché localStorage/IndexedDB sono condivisi tra le
-// identità del device (multi-account) — vedi leftGroupsStore per lo stesso pattern.
+// identità del device (multi-account), vedi leftGroupsStore per lo stesso pattern.
 interface BlockStore {
   blocked: Record<string, string[]> // ownerPubkey → blockedPubkey[]
   // F-41: finché lo store cifrato non è stato reidratato la lista è vuota NON
@@ -33,7 +33,7 @@ interface BlockStore {
   unblock: (owner: string, target: string) => void
   isBlocked: (owner: string, target: string) => boolean
   listBlocked: (owner: string) => string[]
-  // Rimpiazza l'intera lista di un'identità — usato dal pull della mute list
+  // Rimpiazza l'intera lista di un'identità, usato dal pull della mute list
   // remota (NIP-51) come sorgente di verità replaceable, vedi nip51Mute.
   setBlocked: (owner: string, list: string[]) => void
 }
@@ -72,7 +72,7 @@ export const useBlockStore = create<BlockStore>()(
     {
       name: STORAGE_NAME,
       storage: createJSONStorage(createEncryptedStorage),
-      // partialize: `idratato` è stato, non dati — non deve sopravvivere a un
+      // partialize: `idratato` è stato, non dati, non deve sopravvivere a un
       // reload come `true` (riaprendo la finestra la lista è di nuovo non letta).
       partialize: (state) => ({ blocked: state.blocked }),
       onRehydrateStorage: () => (state, error) => {
@@ -80,7 +80,7 @@ export const useBlockStore = create<BlockStore>()(
         // Senza DB key `getItem` restituisce null anche quando il blob cifrato
         // c'è: per zustand è una reidratazione riuscita e senza errore, quindi
         // alzare il flag qui riapriva esattamente la finestra fail-open che
-        // F-41 chiude — verificato il 2026-09-12, `idratato` diventava true al
+        // F-41 chiude, verificato il 2026-09-12, `idratato` diventava true al
         // boot, prima della chiave, e isBlocked rispondeva false per tutti.
         // Solo lo storage sa distinguere «non c'è niente» da «non riesco a
         // leggerlo»: glielo chiediamo.
@@ -90,13 +90,13 @@ export const useBlockStore = create<BlockStore>()(
         if (error == null && hasUnreadableBlob(STORAGE_NAME)) return
         // Mutazione in place e NON setState: `api.setState` del middleware
         // persist riscrive sempre lo storage, e al boot (senza chiave) quel
-        // write finisce in chiaro — oltre a sporcare la suite con
+        // write finisce in chiaro, oltre a sporcare la suite con
         // "localStorage is not defined". Nessun consumatore è sottoscritto a
         // questo store (passano tutti da getState()), quindi non serve
         // notificare. Stesso schema di authStore.onRehydrateStorage.
         // Sul percorso d'errore zustand passa `state` undefined: getState()
         // restituisce comunque l'oggetto vivo, ed è l'unico modo di alzare il
-        // flag SENZA passare da setState — che riscriverebbe lo storage anche
+        // flag SENZA passare da setState, che riscriverebbe lo storage anche
         // lì, cioè proprio dove la scrittura ha appena fallito.
         const vivo = state ?? useBlockStore.getState()
         vivo.idratato = true

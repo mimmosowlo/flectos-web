@@ -54,7 +54,7 @@ export class NostrDB extends Dexie {
     // v5: storico chiamate (NIP-AC). Chiave primaria callId, indice su
     // conversationId per la lista in chat e su startedAt per l'ordinamento.
     // Tabella LOCALE: fuori dal backup di proposito (il formato canonico v2 è
-    // condiviso con Android, che le chiamate non ce l'ha ancora — vedi
+    // condiviso con Android, che le chiamate non ce l'ha ancora, vedi
     // lib/calls/callHistory.ts). Le tabelle nel dump sono elencate a mano, quindi
     // non ci finisce da sola.
     this.version(5).stores({
@@ -314,7 +314,7 @@ export async function searchMessages(query: string): Promise<DecryptedMessage[]>
   // Il contenuto è AES-GCM cifrato: impossibile filtrare prima del decrypt.
   // Processiamo in batch da 200 con yield tra ogni batch per non bloccare il
   // main thread. AES-GCM WebCrypto è hw-accelerato (~0.1ms/msg), quindi
-  // 5000 messaggi ≈ 300-600ms — accettabile con lo spinner già presente.
+  // 5000 messaggi ≈ 300-600ms, accettabile con lo spinner già presente.
   // NB: scansione per primary key (toArray) + sort in memoria, NON orderBy('createdAt').
   // Un indice IndexedDB non contiene i record il cui keyPath è undefined/null/NaN:
   // orderBy('createdAt') li SALTA silenziosamente → quei messaggi comparivano in chat
@@ -560,7 +560,7 @@ function _validCanonicalKey(r: unknown): r is CanonicalGroupKey {
 /**
  * Ripristina righe CANONICHE (plaintext) nelle 4 tabelle Dexie. Semantica
  * MERGE identica ad Android (INSERT OR IGNORE su messaggi/gruppi/membri/chiavi):
- * una riga con PK già presente localmente NON viene sovrascritta — il locale
+ * una riga con PK già presente localmente NON viene sovrascritta, il locale
  * vince, mai un downgrade (es. una chiave di gruppo vecchia non sostituisce la
  * nuova). I campi sensibili vengono RI-CIFRATI at-rest con la chiave corrente
  * prima della scrittura. Righe malformate: scartate, il restore prosegue.
@@ -623,11 +623,11 @@ export async function restoreCanonicalTables(t: CanonicalDbDump): Promise<void> 
 
 // Cancella TUTTI i dati locali dell'identità (messaggi + gruppi + membri + chiavi
 // + storico chiamate) in un'unica transazione. Usato al logout: l'IndexedDB è
-// condiviso tra le identità del device, e finora si svuotavano solo i messaggi —
+// condiviso tra le identità del device, e finora si svuotavano solo i messaggi - 
 // le tabelle di gruppo restavano e comparivano nella sidebar della nuova identità.
 // I dati si ricostruiscono dai relay al re-login (gift wrap kind:1059), come già
 // per i messaggi. `calls` fa eccezione: è solo locale e non si ricostruisce da
-// nessuna parte, ma proprio per questo NON deve sopravvivere al logout — sarebbe
+// nessuna parte, ma proprio per questo NON deve sopravvivere al logout, sarebbe
 // l'elenco di con chi ha parlato l'identità precedente, visibile alla successiva.
 export async function deleteAllData(): Promise<void> {
   await db.transaction('rw', [db.messages, db.groups, db.groupMembers, db.groupKeys, db.pendingGroupInvites, db.calls], async () => {
@@ -789,7 +789,7 @@ async function _maybeDecryptGroup(rec: GroupRecord | undefined): Promise<GroupRe
   if (!rec) return undefined
   const key = getDbKey()
   if (!key) {
-    // Chiave assente ma name cifrato: non mostrare "enc:…" — scarta finché rehydrate.
+    // Chiave assente ma name cifrato: non mostrare "enc:…", scarta finché rehydrate.
     if (typeof rec.name === 'string' && rec.name.startsWith(ENC_PREFIX)) return undefined
     return rec
   }

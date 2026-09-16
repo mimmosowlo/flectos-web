@@ -1,13 +1,13 @@
-// Dove Cloudflare Pages cerca `_routes.json` — e dove NON lo cerca.
+// Dove Cloudflare Pages cerca `_routes.json`, e dove NON lo cerca.
 //
 // Pages legge `_routes.json` dalla CARTELLA DI OUTPUT della build (`dist/`).
-// Nel repo ci si arriva mettendolo in `public/`, che Vite copia in `dist/` —
+// Nel repo ci si arriva mettendolo in `public/`, che Vite copia in `dist/` - 
 // ed è esattamente ciò che fanno `_headers` e `_redirects`. Un file in
 // `functions/` NON viene copiato da nessuna parte: è inerte.
 //
 // Perché questo test esiste. Il repo aveva `functions/_routes.json` con un
 // elenco di path, e /api/turn/* non era fra quelli. Sembrava la prova che
-// l'endpoint TURN non venisse mai eseguito in produzione — un audit l'ha
+// l'endpoint TURN non venisse mai eseguito in produzione, un audit l'ha
 // concluso, e ci si è messo mano. Verificato contro la produzione: quel file
 // non lo legge nessuno, Pages genera le rotte da sé a partire dall'albero
 // `functions/`, e l'endpoint era raggiungibile da sempre.
@@ -53,7 +53,7 @@ function copre(pattern: string, path: string): boolean {
 
 describe('_routes.json', () => {
   it('NON deve stare in functions/, dove Pages non lo legge', () => {
-    // Se qualcuno lo rimette lì, non ha alcun effetto — e la prossima persona
+    // Se qualcuno lo rimette lì, non ha alcun effetto, e la prossima persona
     // che lo legge ne trarrà conclusioni sbagliate, come è già successo.
     expect(
       existsSync(join(functionsDir, '_routes.json')),
@@ -84,7 +84,7 @@ describe('_routes.json', () => {
 // Il guasto che questo test previene non da' nessun segnale in sviluppo: `vite
 // dev` serve index.html per qualunque path, quindi una rotta nuova funziona
 // perfettamente in locale. In produzione, senza la sua riga qui, la stessa rotta
-// torna 404 a freddo — cioe' esattamente quando qualcuno ci arriva da un link
+// torna 404 a freddo, cioe' esattamente quando qualcuno ci arriva da un link
 // condiviso o ricarica la pagina.
 //
 // E' successo aggiungendo /security: la rotta c'era, il link nel footer pure, e
@@ -144,7 +144,7 @@ describe('_redirects', () => {
 // `tsconfig.json` include soltanto `src`: per tutta la vita del repo
 // `npm run build` non ha mai controllato una riga di `functions/`.
 // `tsconfig.functions.json` esisteva, con le istruzioni per eseguirlo scritte
-// in un campo `//` — e non lo eseguiva nessuno, ne' lo script di build ne' la
+// in un campo `//`, e non lo eseguiva nessuno, ne' lo script di build ne' la
 // CI. Un file di configurazione che non configura niente: esattamente il caso
 // che ha fatto nascere questo file di test.
 //

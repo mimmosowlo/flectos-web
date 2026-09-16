@@ -51,7 +51,7 @@ function scheduleBackgroundRetry(
   backgroundRetries.set(pubkey, timer)
 }
 
-// Cancella i retry pendenti — chiamato al logout/switch identità per non
+// Cancella i retry pendenti, chiamato al logout/switch identità per non
 // aggiornare lo store con un profilo "di un altro" dopo che l'utente è uscito.
 export function cancelBackgroundProfileRetries(): void {
   for (const t of backgroundRetries.values()) clearTimeout(t)
@@ -158,7 +158,7 @@ function applyProfileEvent(
   const store = useProfileStore.getState()
   try {
     const meta = JSON.parse(event.content)
-    // Fix SEC-4: accetta solo URL HTTPS per le immagini profilo — previene
+    // Fix SEC-4: accetta solo URL HTTPS per le immagini profilo, previene
     // tracking pixel e l'uso di schemi arbitrari (javascript:, data:, ecc.)
     const pictureUrl = typeof meta.picture === 'string' && /^https:\/\/.+/.test(meta.picture)
       ? meta.picture
@@ -172,7 +172,7 @@ function applyProfileEvent(
     // `profilePool.get` interroga piu' relay e tiene il created_at maggiore fra
     // CHI HA RISPOSTO in tempo. Un relay lento o assente in un giro e presente
     // nel successivo fa quindi vincere una versione diversa: senza questo
-    // controllo il profilo oscillerebbe fra due copie entrambe legittime — e
+    // controllo il profilo oscillerebbe fra due copie entrambe legittime, e
     // l'avviso di cambio identita' scatterebbe a ogni oscillazione, che e' il
     // modo piu' rapido di insegnare a ignorarlo.
     //

@@ -1,4 +1,4 @@
-// GET /api/push/vapid-public — chiave pubblica VAPID per il client (Web Push).
+// GET /api/push/vapid-public, chiave pubblica VAPID per il client (Web Push).
 // Pubblica per costruzione (è l'applicationServerKey inviato al browser). null se
 // il push non è configurato. Spec: design interno Fase 3 (push gateway) §3.2.
 

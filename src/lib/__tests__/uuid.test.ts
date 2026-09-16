@@ -1,5 +1,5 @@
 // randomUUID: usa crypto.randomUUID se c'è, altrimenti fallback da getRandomValues
-// (browser dove crypto.randomUUID manca — Safari < 15.4, alcuni WebView).
+// (browser dove crypto.randomUUID manca, Safari < 15.4, alcuni WebView).
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { randomUUID } from '../uuid'
 

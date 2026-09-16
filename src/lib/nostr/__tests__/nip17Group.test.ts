@@ -15,7 +15,7 @@ const meta: FileMeta = {
   dim: '640x480',
 }
 
-describe('nip17Group — envelope media Tipo B', () => {
+describe('nip17Group, envelope media Tipo B', () => {
   it('roundtrip encode → parse ricostruisce url e file', () => {
     const encoded = encodeGroupFileContent('https://cdn.example/file.bin', meta)
     const parsed = parseGroupContent(encoded)

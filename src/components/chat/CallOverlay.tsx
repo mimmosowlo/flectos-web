@@ -21,7 +21,7 @@ const AVVISO_VIDEO_MS = 4000
  *
  * Serve perché il video è unilaterale: lui accende, noi riceviamo, e senza un
  * avviso il layout cambierebbe da solo senza che nessuno abbia detto perché.
- * La NOSTRA fotocamera resta spenta — non c'è niente da autorizzare, solo da
+ * La NOSTRA fotocamera resta spenta, non c'è niente da autorizzare, solo da
  * sapere.
  */
 function useAvvisoVideoPeer(remoteVideo: boolean, nome: string): string | null {
@@ -80,7 +80,7 @@ function Video({ stream, muted, className, sinkId }: { stream: MediaStream | nul
 /**
  * Riproduzione dell'audio remoto nelle chiamate VOCALI, dove non esiste alcun
  * <video> a farlo. Senza questo elemento la chiamata si connette e non si sente
- * nulla — guasto silenzioso e difficile da attribuire.
+ * nulla, guasto silenzioso e difficile da attribuire.
  */
 function RemoteAudio({ stream, sinkId }: { stream: MediaStream | null; sinkId?: string }) {
   const ref = useRef<HTMLAudioElement>(null)
@@ -104,7 +104,7 @@ function RemoteAudio({ stream, sinkId }: { stream: MediaStream | null; sinkId?: 
  *
  * SPARISCE dove non è supportato, invece di mostrarsi disabilitato: un pulsante
  * inerte prometterebbe qualcosa che non manteniamo. E compare solo con più di
- * un'uscita — con una sola non c'è niente da scegliere.
+ * un'uscita, con una sola non c'è niente da scegliere.
  */
 function AudioOutputPicker({ uscita }: { uscita: ReturnType<typeof useAudioOutput> }) {
   const [aperto, setAperto] = useState(false)
@@ -189,8 +189,8 @@ export function CallOverlay() {
   // NATE video: chi accende la fotocamera a metà lo aggirava. L'impostazione
   // spegne la funzione, non solo il pulsante.
   //
-  // Il media continua ad arrivare — rifiutarlo davvero vorrebbe dire portare il
-  // nostro transceiver a inactive — ma non finisce sullo schermo, e senza
+  // Il media continua ad arrivare, rifiutarlo davvero vorrebbe dire portare il
+  // nostro transceiver a inactive, ma non finisce sullo schermo, e senza
   // nemmeno l'avviso: annunciare una fotocamera accesa che poi non si vede
   // sarebbe indicare qualcosa di invisibile.
   const remoteVideo = remoteVideoInArrivo && videoCallsEnabled
@@ -210,7 +210,7 @@ export function CallOverlay() {
       <div className="relative flex-1 min-h-0 flex items-center justify-center">
         {/* Il grande è il video DEL PEER: si mostra se sta mandando lui, non se
             stiamo mandando noi. Con la nostra fotocamera accesa e la sua spenta
-            resta l'avatar, ed è giusto — non c'è niente di suo da guardare. */}
+            resta l'avatar, ed è giusto, non c'è niente di suo da guardare. */}
         {remoteVideo && remoteStream ? (
           <Video stream={remoteStream} className="w-full h-full object-cover" sinkId={uscita.selected} />
         ) : (
@@ -252,10 +252,10 @@ export function CallOverlay() {
           <p className="text-[11px] text-white/60 inline-flex items-center gap-1">
             <Icon name="shield" className="w-3 h-3" />
             {!addressExposed && relayActive
-              ? 'Instradata via relay — indirizzo di rete non rivelato'
+              ? 'Instradata via relay, indirizzo di rete non rivelato'
               : relayActive
-              ? 'Instradata via relay — il tuo indirizzo era però già stato condiviso'
-              : 'Connessione diretta — il tuo indirizzo di rete è visibile al contatto'}
+              ? 'Instradata via relay, il tuo indirizzo era però già stato condiviso'
+              : 'Connessione diretta, il tuo indirizzo di rete è visibile al contatto'}
           </p>
         </div>
       </div>

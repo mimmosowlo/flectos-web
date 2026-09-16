@@ -19,7 +19,7 @@ const NIP11 = {
   // quando compare nel kind:10050. NON annunciamo 40: la scadenza è la nostra
   // retention SLA, non il tag `expiration` del client.
   supported_nips: [1, 17, 42, 59],
-  // NIP-11 limitation. NB: NIENTE auth_required — le SCRITTURE sono aperte (chiunque
+  // NIP-11 limitation. NB: NIENTE auth_required, le SCRITTURE sono aperte (chiunque
   // deposita un gift wrap per il titolare senza autenticarsi); è solo la LETTURA a
   // richiedere AUTH (gestita col CLOSED 'auth-required'). Annunciare auth_required
   // farebbe rifiutare l'invio dei DM ai mittenti. restricted_writes segnala che non
@@ -45,7 +45,7 @@ export default {
           headers: { 'Content-Type': 'application/nostr+json', 'Access-Control-Allow-Origin': '*' },
         })
       }
-      return new Response('Flectos inbox relay — connettersi via WebSocket a wss://<host>/<pubkey>.', { status: 426 })
+      return new Response('Flectos inbox relay, connettersi via WebSocket a wss://<host>/<pubkey>.', { status: 426 })
     }
 
     // Instrada verso il DO dedicato a questo pubkey.

@@ -1,4 +1,4 @@
-// /blossom/<sha256> — retrieval (GET/HEAD, BUD-01) e delete (DELETE, BUD-02).
+// /blossom/<sha256>, retrieval (GET/HEAD, BUD-01) e delete (DELETE, BUD-02).
 // GET/HEAD pubblici, no auth: i blob sono ciphertext E2EE, la confidenzialità è
 // dell'utente (§0 D5). Supporta range, ETag (= lo SHA-256, validatore forte
 // content-addressed), 304, CORS. DELETE è firmato (verb delete, tag x = hash).
@@ -93,7 +93,7 @@ export const onRequest: PagesFunction<Env> = async ({ request, params, env }) =>
 
 // --- DELETE /blossom/<sha256> (BUD-02) ---------------------------------------
 // Firmato (verb delete, tag x = hash). Rimuove SOLO la proprietà del chiamante;
-// l'oggetto R2 si cancella (GC) solo quando sparisce l'ultimo owner — così non
+// l'oggetto R2 si cancella (GC) solo quando sparisce l'ultimo owner, così non
 // tolgo un blob ancora posseduto da altri.
 function json(body: unknown, status: number): Response {
   return corsResponse(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })

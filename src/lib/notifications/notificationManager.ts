@@ -31,7 +31,7 @@ export function canNotify(): boolean {
 //
 // Chrome su Android non ha MAI supportato `new Notification()` dentro una
 // pagina: lancia `TypeError: Illegal constructor` e rimanda a
-// ServiceWorkerRegistration.showNotification(). Non è un permesso mancante —
+// ServiceWorkerRegistration.showNotification(). Non è un permesso mancante - 
 // canNotify() risponde "granted" e la costruzione fallisce lo stesso, quindi il
 // controllo del permesso non protegge da questo.
 //
@@ -44,7 +44,7 @@ export function canNotify(): boolean {
 async function registrazioneAttiva(): Promise<ServiceWorkerRegistration | null> {
   if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return null
   // getRegistration() e NON ready: `ready` non si risolve mai finché un service
-  // worker non viene registrato, e in sviluppo non c'è — l'attesa resterebbe
+  // worker non viene registrato, e in sviluppo non c'è, l'attesa resterebbe
   // appesa per sempre invece di ripiegare sul costruttore.
   const reg = await navigator.serviceWorker.getRegistration().catch(() => null)
   return reg?.active ? reg : null
@@ -66,11 +66,11 @@ const dirette = new Map<string, Notification>()
  *
  * Serve a chiudere davvero: mostrare e chiudere sono entrambe asincrone, e una
  * chiusura che parte prima che l'apertura sia completata non trova nulla da
- * chiudere. Succede sul serio — chi risponde al primo squillo fa scattare
+ * chiudere. Succede sul serio, chi risponde al primo squillo fa scattare
  * `closeCallNotification()` a pochi millisecondi dalla `showNotification()`.
  *
  * Per tag e non una variabile sola: con una sola, la chiusura di una notifica
- * finisce ad aspettare l'apertura di un'ALTRA — un messaggio in arrivo che
+ * finisce ad aspettare l'apertura di un'ALTRA, un messaggio in arrivo che
  * ritarda la chiusura dello squillo, o viceversa. Aspettare la cosa sbagliata
  * è un modo silenzioso di non aspettare niente.
  */
@@ -138,7 +138,7 @@ if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
       new CustomEvent('nostr:open-conversation', { detail: { conversationId: data.conversationId } }),
     )
   })
-  // Il click può essere avvenuto quando qui non c'era nessuno ad ascoltare —
+  // Il click può essere avvenuto quando qui non c'era nessuno ad ascoltare - 
   // app chiusa, o scheda appena riesumata. Il service worker se l'è tenuto da
   // parte: adesso che siamo pronti, glielo si chiede.
   void navigator.serviceWorker.ready
@@ -157,7 +157,7 @@ export function showMessageNotification(payload: NotificationPayload): void {
   const { senderPubkey, displayName, messagePreview, conversationId } = payload
 
   // Fix SEC-9: rispetta la preferenza utente sulla visibilità del contenuto.
-  // Se showPreview è false, mostra solo "Nuovo messaggio" — il testo non appare
+  // Se showPreview è false, mostra solo "Nuovo messaggio", il testo non appare
   // nella schermata di blocco, nel centro notifiche o nei log di sistema.
   const showPreview = useNotificationStore.getState().showPreview
   const body = showPreview
@@ -198,8 +198,8 @@ const CALL_TAG = 'flectos-call'
 /**
  * Notifica di chiamata in arrivo.
  *
- * Non è un di più rispetto alla suoneria: con la tab in secondo piano — che è la
- * situazione normale — il modale si apre in una scheda che l'utente non sta
+ * Non è un di più rispetto alla suoneria: con la tab in secondo piano, che è la
+ * situazione normale, il modale si apre in una scheda che l'utente non sta
  * guardando, e l'AudioContext può essere sospeso dalle policy autoplay. Questa
  * notifica è l'unico canale che funziona comunque.
  *
@@ -213,7 +213,7 @@ export function showIncomingCallNotification(displayName: string, video: boolean
   if (!canNotify()) return
   // NIENTE closeCallNotification() qui: il tag garantisce già una sola notifica
   // di chiamata: il sistema sostituisce la precedente. Chiudere prima apriva
-  // invece una corsa contro noi stessi — la chiusura, asincrona, poteva
+  // invece una corsa contro noi stessi, la chiusura, asincrona, poteva
   // arrivare DOPO la nuova showNotification e spegnere proprio lo squillo
   // appena mostrato.
   const options: NotificationOptions & { renotify?: boolean } = {

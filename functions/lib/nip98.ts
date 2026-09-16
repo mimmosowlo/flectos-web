@@ -1,7 +1,7 @@
 // Verifica NIP-98 (HTTP Auth, kind:27235) lato server per autenticare le
 // operazioni firmate del servizio NIP-05 (reserve/renew/revoke).
 // Spec NIP-98: https://github.com/nostr-protocol/nips/blob/master/98.md
-// Decisione di design: vedi nota dell'Architect — NIP-98 invece di un kind
+// Decisione di design: vedi nota dell'Architect: NIP-98 invece di un kind
 // custom, così il client riusa i signer esistenti (NIP-07/46/passkey) e la
 // firma è legata a URL + metodo + hash del body (anti-replay/anti-sostituzione).
 
@@ -43,7 +43,7 @@ export async function sha256Hex(input: string): Promise<string> {
 /**
  * Confronta due URL: host, pathname (senza slash finale) E query.
  *
- * La query faceva parte del confronto solo per omissione — veniva ignorata, e
+ * La query faceva parte del confronto solo per omissione, veniva ignorata, e
  * l'effetto era che una firma catturata restava spendibile, per tutta la
  * finestra di freschezza, su QUALUNQUE parametro dello stesso percorso. Su
  * `/api/nip05/reminders-log`, che filtra per `name`, quello significa leggere

@@ -1,4 +1,4 @@
-// Sync cross-device dei soprannomi (nickname per-contatto) — CIFRATO verso sé.
+// Sync cross-device dei soprannomi (nickname per-contatto), CIFRATO verso sé.
 //
 // I nickname sono petname privati (come li vedi TU quel contatto): non devono
 // finire in chiaro sui relay. Li mettiamo in una mappa { <pubkey_hex>: <nome> }
@@ -82,7 +82,7 @@ export async function fetchNicknames(
       '#d': [NICKNAMES_D],
     })
     if (!ev) return null
-    // Anti-rollback (fix F4): come la mute list — un relay può ri-servire una
+    // Anti-rollback (fix F4): come la mute list, un relay può ri-servire una
     // vecchia versione firmata del replaceable. Solo versioni strettamente nuove.
     const syncKey = `${pubkey}:${NICKNAMES_KIND}:${NICKNAMES_D}`
     const sync = useReplaceableSyncStore.getState()
@@ -92,7 +92,7 @@ export async function fetchNicknames(
       return {}
     }
     if (ev.content.includes('?iv=')) {
-      console.debug('[nip51] nickname in NIP-04 legacy — ignorati (solo NIP-44)')
+      console.debug('[nip51] nickname in NIP-04 legacy, ignorati (solo NIP-44)')
       return null
     }
     const plaintext = await decryptSelf(ev.content, pubkey, loginMethod)

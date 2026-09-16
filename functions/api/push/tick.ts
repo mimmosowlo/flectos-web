@@ -1,4 +1,4 @@
-// POST /api/push/tick — esegue SOLO il push tick (#22): scan relay + web push per
+// POST /api/push/tick, esegue SOLO il push tick (#22): scan relay + web push per
 // gli account SENZA inbox. Separato da /api/cron (manutenzione NIP-05/entitlement,
 // oraria via GitHub Action): questo è chiamato di frequente dal Cron Trigger del
 // worker inbox, così le notifiche dei non-inbox arrivano con bassa latenza senza

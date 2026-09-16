@@ -223,7 +223,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
   // blocchi, quindi il confine "primo non letto" (= primo dopo l'ultimo INVIATO)
   // si stabilizza solo col tempo. Ri-ancoriamo a ogni cambio di `convMessages`
   // FINCHE' lo stream non si calma; il blocco (`landedRef`) lo mette l'effetto
-  // "settle" qui sotto dopo 300ms di quiete — allineato al comportamento Android
+  // "settle" qui sotto dopo 300ms di quiete, allineato al comportamento Android
   // (ChatScreen: delay(300) prima di fissare initialScrollDone). Senza settle il
   // vecchio "atterra una volta al primo loading=false" fissava la vista su una
   // history parziale e poi restava bloccato "dove capita".
@@ -316,7 +316,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
       : undefined
     let wraps: Awaited<ReturnType<typeof createGiftWrapsAny>> | undefined
     try {
-      // Fase 1 — crea i Gift Wrap (include la firma NIP-07 se necessario).
+      // Fase 1, crea i Gift Wrap (include la firma NIP-07 se necessario).
       // A questo punto abbiamo già il rumorId: lo settiamo PRIMA di pubblicare,
       // così il controllo di visibilità della bolla ottimistica è attivo nel
       // momento esatto in cui il relay potrebbe echeggiare l'evento.
@@ -326,12 +326,12 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
       )
       setOptimisticRumorId(wraps.rumorId)
 
-      // Fase 2 — pubblica. Se il relay echeggia toSelf durante questa await,
+      // Fase 2, pubblica. Se il relay echeggia toSelf durante questa await,
       // onEvent → addMessage → convMessages contiene già rumorId → la bolla
       // ottimistica si nasconde automaticamente tramite il check nel JSX.
       await nostrClient.publishDmPair(wraps.toRecipient, wraps.toSelf, contactPubkey)
 
-      // Fase 3 — persiste e aggiunge allo store (se l'echo non l'ha già fatto).
+      // Fase 3, persiste e aggiunge allo store (se l'echo non l'ha già fatto).
       await persistAndDispatch({
         id: wraps.toSelf.id,
         conversationId: contactPubkey,
@@ -483,7 +483,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
   }
 
   // Invio posizione: il content è già l'etichetta + geo: URI (troncato alla
-  // precisione scelta nel modale). Viaggia come un NORMALE messaggio DM — niente tag
+  // precisione scelta nel modale). Viaggia come un NORMALE messaggio DM, niente tag
   // ["g", ...]: su Flectos quel tag instrada i messaggi di GRUPPO (unwrapGiftWrap lo
   // legge come groupId), quindi il destinatario scambierebbe la posizione per un
   // messaggio di gruppo e non comparirebbe nella conversazione. Il rilevamento lato
@@ -516,7 +516,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
 
   const handleDeleteMessage = async (id: string) => {
     // Tombstone PRIMA della cancellazione: vedi hiddenMessagesStore. Valeva anche
-    // qui, da prima dei gruppi — il messaggio tornava al reload. Si nasconde anche
+    // qui, da prima dei gruppi, il messaggio tornava al reload. Si nasconde anche
     // il rumorId: nella 1:1 oggi coincide col percorso per id, ma l'invariante e'
     // "nascondi tutti gli id sotto cui questo messaggio puo' essere risalvato".
     if (publicKey) {
@@ -601,7 +601,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
 
   /**
    * Inoltro verso un GRUPPO. Il testo riparte da zero come messaggio nuovo di quel
-   * gruppo: niente citazione, niente riferimento a chi ce l'aveva mandato — dire ai
+   * gruppo: niente citazione, niente riferimento a chi ce l'aveva mandato, dire ai
    * membri da quale chat privata arriva e' un metadato che non gli spetta. Stessa
    * regola dell'inoltro verso un contatto, che manda solo il testo.
    */
@@ -720,7 +720,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
 
   // Storico chiamate della conversazione. Si ricarica quando una chiamata si
   // chiude: `endedNotice` cambia esattamente in quel momento ed è l'unico
-  // segnale che serve — le righe non arrivano dai relay, le scriviamo noi.
+  // segnale che serve, le righe non arrivano dai relay, le scriviamo noi.
   const [calls, setCalls] = useState<CallRecord[]>([])
   const callEndedNotice = useCallStore((s) => s.endedNotice)
   useEffect(() => {
@@ -884,7 +884,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
                 <button
                   type="button"
                   onClick={() => setProfilePubkey(contactPubkey)}
-                  title="Il profilo di questo contatto è cambiato — tocca per vedere cosa"
+                  title="Il profilo di questo contatto è cambiato, tocca per vedere cosa"
                   aria-label="Il profilo di questo contatto è cambiato"
                   className="shrink-0 inline-flex items-center justify-center w-5 h-5 rounded-full
                     bg-amber-100 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400 text-[11px] font-bold"
@@ -932,7 +932,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
         </div>
         {/* Nell'header restano le azioni FREQUENTI: chiamare e videochiamare.
             Rubrica, soprannome e messaggi effimeri sono occasionali e stanno nel
-            menu. Prima erano sei bersagli in fila accanto ad avatar e nome — su
+            menu. Prima erano sei bersagli in fila accanto ad avatar e nome, su
             un telefono, troppi per centrarne uno al primo tentativo. */}
         <CallButtons peerPubkey={contactPubkey} />
         <div ref={timerMenuRef} className="relative shrink-0">
@@ -1015,7 +1015,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
         </div>
       </div>
 
-      {/* Area messaggi — wrapper relativo per posizionare il bottone scroll-in-fondo */}
+      {/* Area messaggi, wrapper relativo per posizionare il bottone scroll-in-fondo */}
       <div className="relative flex-1 min-h-0">
         <div
           onScroll={handleScroll}
@@ -1053,7 +1053,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
             messageNodes
           )}
           {/* Bolla ottimistica: nascosta appena convMessages contiene il rumorId
-              atteso — sia che arrivi via echo relay sia via persistAndDispatch. */}
+              atteso, sia che arrivi via echo relay sia via persistAndDispatch. */}
           {optimisticText && (
             optimisticRumorId == null ||
             !convMessages.some(m => m.rumorId === optimisticRumorId)
@@ -1068,7 +1068,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
           <div ref={bottomRef} />
         </div>
 
-        {/* Bottone scroll-in-fondo — assoluto sopra l'area scrollabile */}
+        {/* Bottone scroll-in-fondo, assoluto sopra l'area scrollabile */}
         {!isAtBottom && (
           <button
             onClick={() => bottomRef.current?.scrollIntoView({ behavior: 'smooth' })}
@@ -1109,7 +1109,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
 
       {/* Errori delle chiamate. Lo store li scriveva da sempre e nessun
           componente li leggeva: microfono negato, chiamata non partita,
-          segnale non pubblicato — tutti finivano in un campo che non
+          segnale non pubblicato, tutti finivano in un campo che non
           compariva da nessuna parte. Dal lato utente era un pulsante che
           non fa niente, che e' il modo peggiore di fallire. */}
       {callError && (

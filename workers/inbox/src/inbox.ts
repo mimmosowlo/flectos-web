@@ -6,7 +6,7 @@
 
 import { verifyEvent, matchFilters, authedPubkey, isAcceptable, isReplaceable, isAddressable, CALL_SIGNAL_KIND, type NostrEvent, type Filter } from './nostr'
 // Fonte di verità della retention: il registry dei tier (services.ts). Evita il
-// drift di valori cablati — la retention dichiarata dal tier è quella applicata.
+// drift di valori cablati, la retention dichiarata dal tier è quella applicata.
 import { getTierDef } from '../../../functions/lib/pay/services'
 
 export interface Env {
@@ -39,7 +39,7 @@ const INBOX_QUOTA_BYTES = 200 * 1024 * 1024
 // Tetto di scrittura PER-INBOX, condiviso da tutte le connessioni (F-31).
 // Il rate-limit per-connessione da solo non basta: apri K connessioni e il
 // limite diventa K volte piu' alto. Questo invece vive nel Durable Object, che
-// e' uno solo per pubkey — quindi K non conta.
+// e' uno solo per pubkey, quindi K non conta.
 //
 // 120/minuto e' larghissimo per una casella vera (chi riceve piu' di due DM al
 // secondo, di continuo, non esiste) e stretto per chi vuole riempire 200 MB:
@@ -71,7 +71,7 @@ const CALL_SIGNAL_RETENTION_SEC = 75
 const CALL_RATE_WINDOW_SEC = 10
 const CALL_RATE_MAX = 90
 // Un solo push per chiamata: il call-id sta DENTRO il ciphertext, quindi qui non
-// e' leggibile e non si puo' deduplicare per chiamata. Si strozza sul tempo —
+// e' leggibile e non si puo' deduplicare per chiamata. Si strozza sul tempo - 
 // una finestra piu' lunga della raffica di candidate di un singolo handshake.
 const CALL_PUSH_THROTTLE_SEC = 25
 
@@ -87,7 +87,7 @@ const CALL_PUSH_THROTTLE_SEC = 25
  *
  * Le finestre del rate-limit stanno QUI e non in memoria per un motivo di
  * sicurezza: se si azzerassero a ogni sospensione, basterebbe aspettare che il
- * DO si addormenti per ricominciare da capo — cioe' il limite non sarebbe un
+ * DO si addormenti per ricominciare da capo, cioe' il limite non sarebbe un
  * limite.
  */
 interface Conn {
@@ -201,7 +201,7 @@ export class Inbox {
 
   /**
    * Scrive lo stato nell'attachment. Se supera il tetto di 2 KB la scrittura
-   * fallirebbe e la connessione resterebbe con lo stato VECCHIO — cioe' un
+   * fallirebbe e la connessione resterebbe con lo stato VECCHIO, cioe' un
    * rate-limit che non avanza. Meglio accorgersene qui: si sfoltiscono le
    * sottoscrizioni (le piu' vecchie) finche' non rientra.
    */
@@ -227,7 +227,7 @@ export class Inbox {
 
   async webSocketClose(ws: WebSocket, code: number, _reason: string, _wasClean: boolean) {
     // Niente da ripulire: lo stato viveva nell'attachment e se ne va con la
-    // socket. Si richiude solo il lato server, con un codice valido — 1005 e
+    // socket. Si richiude solo il lato server, con un codice valido, 1005 e
     // 1006 non si possono rimandare indietro.
     try { ws.close(code >= 1000 && code < 5000 && code !== 1005 && code !== 1006 ? code : 1000) } catch { /* gia' chiusa */ }
   }
@@ -332,7 +332,7 @@ export class Inbox {
       return
     }
     // Anti-abuso: tetto di scrittura PER-INBOX (F-31). Il limite per-connessione
-    // piu' sopra si aggira aprendo piu' connessioni — lo dice l'audit e ha
+    // piu' sopra si aggira aprendo piu' connessioni, lo dice l'audit e ha
     // ragione. Questo sta nel Durable Object, che e' uno solo per pubkey.
     //
     // Stesse esclusioni della quota: non tocca il titolare (le sue self-copy) ne'
@@ -421,7 +421,7 @@ export class Inbox {
     const dTag = e.tags.find((t) => t[0] === 'd')?.[1] ?? ''
     const persistent = isReplaceable(e.kind) || isAddressable(e.kind)
     if (persistent) {
-      // NIP-01: sostituzione — elimina le versioni non più recenti dello stesso indirizzo.
+      // NIP-01: sostituzione, elimina le versioni non più recenti dello stesso indirizzo.
       this.sql.exec(
         `DELETE FROM events WHERE pubkey = ? AND kind = ? AND d_tag = ? AND created_at <= ?`,
         e.pubkey, e.kind, dTag, e.created_at,
@@ -446,7 +446,7 @@ export class Inbox {
     }
     // Tetto alle sottoscrizioni contemporanee: l'attachment ha 2 KB, e senza un
     // limite un client potrebbe riempirlo finche' le scritture non falliscono
-    // — portandosi dietro il rate-limit, che vive nello stesso posto.
+    //, portandosi dietro il rate-limit, che vive nello stesso posto.
     const altre = conn.subs.filter(([id]) => id !== subId)
     if (altre.length >= MAX_SUBS) {
       this.send(ws, ['CLOSED', subId, `too-many-subscriptions: massimo ${MAX_SUBS}`])
@@ -527,7 +527,7 @@ export class Inbox {
     // la quota per-inbox) NON scende dopo la cancellazione degli scaduti → un
     // riempimento passato terrebbe l'inbox "piena" a vita. best-effort: se il DO
     // SQLite non supporta VACUUM lo spazio si recupera comunque ai write futuri.
-    // NB: una quota PER-MITTENTE non è applicabile qui — i gift wrap NIP-59 sono
+    // NB: una quota PER-MITTENTE non è applicabile qui, i gift wrap NIP-59 sono
     // firmati con una pubkey usa-e-getta random per wrap, quindi event.pubkey non
     // identifica il mittente. Difese: quota globale + rate-limit per-connessione.
     try { this.sql.exec('VACUUM') } catch { /* VACUUM non disponibile su questo runtime */ }
@@ -538,7 +538,7 @@ export class Inbox {
   private send(ws: WebSocket, msg: unknown) {
     try {
       // Backpressure #12: se il client non consuma (buffer oltre soglia), non
-      // accodare altro — evita crescita illimitata della RAM del DO.
+      // accodare altro, evita crescita illimitata della RAM del DO.
       const buffered = (ws as unknown as { bufferedAmount?: number }).bufferedAmount
       if (typeof buffered === 'number' && buffered > MAX_WS_BUFFER_BYTES) return
       ws.send(JSON.stringify(msg))

@@ -1,4 +1,4 @@
-// FORMATO CANONICO del backup (v2) — condiviso byte-per-byte col web e con
+// FORMATO CANONICO del backup (v2), condiviso byte-per-byte col web e con
 // l'app Android (BackupSnapshot.kt / BackupRepository.kt). Regola IDENTICA sui
 // due client: qualunque modifica qui DEVE essere specchiata su Android.
 //
@@ -20,7 +20,7 @@
 //
 // Le righe sono PLAINTEXT (il web decifra i campi at-rest PRIMA di esportare e
 // ri-cifra al restore; Android vive già in chiaro dentro SQLCipher): il blob è
-// l'unico strato cifrato (AES-GCM, chiave canonica del Drive — vedi report).
+// l'unico strato cifrato (AES-GCM, chiave canonica del Drive, vedi report).
 // I nomi campo delle righe sono camelCase, identici sui due client.
 
 export const CANONICAL_FORMAT = 'flectos/backup'

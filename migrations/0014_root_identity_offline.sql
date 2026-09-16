@@ -7,7 +7,7 @@
 -- generata offline e mai transitata su un server.
 --
 -- La A non firma nulla e non pubblica nulla: `_` è solo l'identificatore del
--- dominio in NIP-05. Per questo può stare offline — ruotarla però costa
+-- dominio in NIP-05. Per questo può stare offline, ruotarla però costa
 -- comunicazione (ogni client che ha risolto la vecchia pubkey va ricondotto
 -- alla nuova), quindi è la chiave meno rimpiazzabile delle tre.
 --

@@ -4,7 +4,7 @@
 //
 // Contesti d'uso:
 //  - Tipo B (kind:1060): decifrare con la group key prova solo il POSSESSO di una
-//    chiave — un ex-membro che l'ha conservata potrebbe scrivere nel gruppo per
+//    chiave, un ex-membro che l'ha conservata potrebbe scrivere nel gruppo per
 //    sempre (spam, impersonificazione) senza questo controllo.
 //  - Tipo A (rumor kind:1059 con tag ["g"]): un ex-membro rimosso non riceve più
 //    i wrap dagli client aggiornati, ma può ancora scrivere direttamente a noi.

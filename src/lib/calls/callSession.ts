@@ -53,7 +53,7 @@ export const ICE_DISCONNECT_GRACE_MS = 10_000
  *
  * Serve perche' l'evento porta un `created_at`: uno preparato all'inizio di una
  * telefonata di mezz'ora arriverebbe ai relay vecchio di mezz'ora, e chi filtra
- * per freschezza lo scarterebbe — proprio nel momento in cui e' l'unico modo di
+ * per freschezza lo scarterebbe, proprio nel momento in cui e' l'unico modo di
  * avvisare il peer. Un wrap al minuto e' irrilevante a fianco del traffico di
  * una chiamata.
  */
@@ -62,14 +62,14 @@ export const HANGUP_REARM_MS = 60_000
 // Da 'connecting', quanto si aspetta prima di concludere che il percorso diretto
 // non arriverà e di passare al relay. NON ci si può affidare al solo stato
 // 'failed' di ICE: per spec un transport resta in 'checking' finché il peer non
-// ha segnalato la fine dei candidate, quindi un segnale perso per strada — o un
-// peer con un client più vecchio — lascerebbe la chiamata appesa a "connessione"
+// ha segnalato la fine dei candidate, quindi un segnale perso per strada, o un
+// peer con un client più vecchio, lascerebbe la chiamata appesa a "connessione"
 // senza nessuna scadenza. Era esattamente il sintomo osservato.
 // 8s: una coppia che si aggancia in diretta ci mette 1-3s, quindi a 8 il
 // percorso diretto è quasi certamente morto e aspettare oltre è solo schermo
 // nero. Il prezzo è che un ICE restart butta via i controlli in corso, quindi
 // una rete molto lenta che ce l'avrebbe fatta al decimo secondo viene
-// interrotta — ma quel caso finisce comunque col relay, non con un fallimento.
+// interrotta, ma quel caso finisce comunque col relay, non con un fallimento.
 export const CONNECT_RECOVERY_MS = 8_000
 // Dopo il tentativo col relay, quanto ancora prima di arrendersi.
 export const CONNECT_GIVEUP_MS = 25_000
@@ -90,7 +90,7 @@ export type CallDirection = 'in' | 'out'
  * browser raccoglie candidate host e srflx e noi li spediamo TUTTI al peer: da
  * quel momento il peer conosce il nostro indirizzo, qualunque coppia ICE
  * finisca poi per trasportare il media. Se dopo un fallimento si ripiega sul
- * relay, il media passa di lì — ma l'indirizzo è uscito da un pezzo.
+ * relay, il media passa di lì, ma l'indirizzo è uscito da un pezzo.
  *
  * Quindi "instradata via relay" NON implica "indirizzo non rivelato". L'unico
  * caso in cui la seconda è vera è la policy `'relay'` fin dall'inizio, dove
@@ -107,8 +107,8 @@ export interface RelayStatus {
  * Chi sta mandando video, in questo momento.
  *
  * DUE fatti separati, per la stessa ragione di [RelayStatus]: il video è
- * unilaterale. La spec NIP-AC non ha modo di chiedere «passiamo al video» —
- * `call-type` sta solo sul 25050 — quindi chi accende la fotocamera accende
+ * unilaterale. La spec NIP-AC non ha modo di chiedere «passiamo al video» - 
+ * `call-type` sta solo sul 25050, quindi chi accende la fotocamera accende
  * SOLO la propria, e il peer riceve senza che nulla di suo si attivi. Fondere
  * i due fatti in un `callType` solo significherebbe non poter distinguere «sto
  * mandando» da «sto ricevendo», che è esattamente la differenza da cui dipende
@@ -130,7 +130,7 @@ export type CallEndReason =
   | 'failed'
   | 'glare-lost'
   /** Un nostro altro dispositivo ha già risposto o rifiutato: qui non è successo
-   *  niente da raccontare. Non è una persa, e non va nello storico — la chiamata
+   *  niente da raccontare. Non è una persa, e non va nello storico, la chiamata
    *  la sta registrando il device che l'ha presa. */
   | 'handled-elsewhere'
 
@@ -161,7 +161,7 @@ export interface CallEndInfo {
    *
    * Non è `callType`: quello dice come la chiamata è COMINCIATA, ed è il valore
    * che va nel tag `call-type` del 25050. Lo storico deve invece descrivere
-   * cosa è successo — dire "Chiamata" per una sessione passata in
+   * cosa è successo, dire "Chiamata" per una sessione passata in
    * videochiamata sarebbe la stessa specie di errore dell'indicatore di relay
    * che affermava il falso.
    */
@@ -180,7 +180,7 @@ export interface CallSessionEvents {
   onRelayDecided?: (status: RelayStatus) => void
   /**
    * Chi manda video è cambiato: la fotocamera si è accesa o spenta, di qua o di
-   * là. Da qui dipendono il layout e — su Android — l'uscita audio.
+   * là. Da qui dipendono il layout e, su Android, l'uscita audio.
    */
   onVideoStateChange?: (state: VideoState) => void
   /** Guasti locali (permessi negati, TURN irraggiungibile, SDP rifiutato). */
@@ -208,7 +208,7 @@ export interface CallSessionDeps {
 // ── Buffer globale dei candidate ─────────────────────────────────────────────
 //
 // Riceve i 25052 che arrivano quando per quel mittente non esiste ancora una
-// PeerConnection — cioè per tutta la durata dello squillo, che è la norma e non
+// PeerConnection, cioè per tutta la durata dello squillo, che è la norma e non
 // un caso limite. Cap e TTL non sono cosmetici: chiunque conosca la nostra pubkey
 // può spedirci candidate senza che ci sia alcuna chiamata, e un buffer illimitato
 // sarebbe un modo gratuito di farci crescere la memoria.
@@ -220,8 +220,8 @@ const GLOBAL_BUFFER_TTL_MS = 90_000
  *
  * Il tetto per-chiamata da solo non bastava: era per chiave
  * `mittente:call-id`, e il call-id lo sceglie chi manda. Bastava variarlo a
- * ogni evento per creare chiavi nuove all'infinito — 64 candidate ciascuna,
- * tenute 90 secondi — e la memoria cresceva quanto il ritmo degli invii.
+ * ogni evento per creare chiavi nuove all'infinito, 64 candidate ciascuna,
+ * tenute 90 secondi, e la memoria cresceva quanto il ritmo degli invii.
  *
  * Sedici squilli contemporanei da mittenti diversi non esistono nell'uso
  * reale; oltre, si scartano i più vecchi. Tenere basso questo numero rende
@@ -316,7 +316,7 @@ export function losesGlare(selfPubkey: string, peerPubkey: string): boolean {
  *
  * Il nome dell'eccezione è standardizzato, il testo no: si guarda quello.
  * `a` e `il` nominano i dispositivi coinvolti ("al microfono" / "il
- * microfono"), `rimedio` chiude il caso del permesso negato — e non è lo
+ * microfono"), `rimedio` chiude il caso del permesso negato, e non è lo
  * stesso per tutti i chiamanti: all'avvio si può dire "ricarica la pagina",
  * a chiamata in corso quel consiglio la butterebbe giù.
  *
@@ -452,7 +452,7 @@ export class CallSession {
     )
     // `sendSignal` NON rilancia: su un fallimento critico chiude la sessione e
     // basta. Senza questo controllo `startOutgoing` restituirebbe una sessione
-    // GIÀ MORTA, che il chiamante metterebbe nello store — e da lì il guard
+    // GIÀ MORTA, che il chiamante metterebbe nello store, e da lì il guard
     // "una chiamata alla volta" bloccherebbe ogni chiamata futura fino al
     // reload, con la suoneria che nessuno ferma più e un 25053 fantasma dopo
     // sessanta secondi. Bastava un relay irraggiungibile.
@@ -466,7 +466,7 @@ export class CallSession {
 
   /**
    * Registra un offer entrante e mette la sessione in stato "incoming". Non tocca
-   * media né rete: finché l'utente non accetta, al chiamante non trapela nulla —
+   * media né rete: finché l'utente non accetta, al chiamante non trapela nulla - 
    * né che siamo online né dove siamo.
    */
   static fromIncomingOffer(
@@ -493,7 +493,7 @@ export class CallSession {
 
   /** Accetta la chiamata entrante: da qui in poi il nostro IP diventa visibile al peer. */
   async accept(): Promise<void> {
-    // `state` resta 'incoming' per TUTTA la durata di openMedia — che aspetta
+    // `state` resta 'incoming' per TUTTA la durata di openMedia, che aspetta
     // le credenziali ICE dalla rete e poi il dialogo del permesso microfono,
     // cioè secondi. Senza questo flag due tocchi su "Rispondi" passavano
     // entrambi il guard, aprivano due PeerConnection e due getUserMedia, e la
@@ -532,7 +532,7 @@ export class CallSession {
   /**
    * Rifiuta esplicitamente. Il 25054 dice al chiamante che siamo online: è una
    * conseguenza voluta di un'azione dell'utente. Chi non vuole rivelarlo lascia
-   * scadere lo squillo, oppure spegne del tutto le chiamate in Impostazioni — in
+   * scadere lo squillo, oppure spegne del tutto le chiamate in Impostazioni, in
    * quel caso l'offer non arriva nemmeno a creare una sessione.
    */
   async reject(): Promise<void> {
@@ -557,11 +557,11 @@ export class CallSession {
    * Sostituisce il vecchio `setCameraEnabled`, che si limitava a mettere
    * `enabled = false` sulla traccia: la fotocamera restava aperta (spia
    * compresa), la m-line video restava viva e al peer arrivavano fotogrammi
-   * neri — indistinguibili, da lui, da un video assente.
+   * neri, indistinguibili, da lui, da un video assente.
    *
    * INTEROPERABILITÀ: il cambio di tipo viaggia SOLO dentro l'SDP di un 25055,
    * a cui il peer risponde con un 25051 sullo stesso call-id. Nessun kind
-   * nuovo, nessun tag nuovo, `call-type` resta dov'era — sul 25050 — a dire
+   * nuovo, nessun tag nuovo, `call-type` resta dov'era, sul 25050, a dire
    * come la chiamata è cominciata. Un client che di questa funzione non sa
    * nulla vede una rinegoziazione ordinaria.
    */
@@ -585,7 +585,7 @@ export class CallSession {
    * Accende la fotocamera. Il 25055 NON parte da qui: aggiungere la traccia (o
    * riportare a 'sendrecv' un transceiver che era 'recvonly') fa scattare
    * `onnegotiationneeded`, che chiama `renegotiate()`. Farlo anche a mano
-   * manderebbe due offer — lo stesso difetto già visto e corretto sull'avvio.
+   * manderebbe due offer, lo stesso difetto già visto e corretto sull'avvio.
    */
   private async addLocalVideo(): Promise<void> {
     const media = this.deps.getUserMedia ?? ((c) => navigator.mediaDevices.getUserMedia(c))
@@ -639,7 +639,7 @@ export class CallSession {
    *
    * `replaceTrack(null)` da solo non cambierebbe l'SDP, quindi non ci sarebbe
    * nessuna rinegoziazione e il peer resterebbe con l'ultimo fotogramma
-   * congelato — il difetto di prima con un altro nome. È il passaggio a
+   * congelato, il difetto di prima con un altro nome. È il passaggio a
    * `recvonly` a produrre `a=recvonly` (RFC 3264, che libwebrtc gestisce) e a
    * far scattare `onnegotiationneeded`.
    *
@@ -829,11 +829,11 @@ export class CallSession {
     // "Sempre relay" si può applicare solo se un TURN esiste davvero: con
     // iceTransportPolicy 'relay' e nessun server TURN, ICE non genera alcun
     // candidate e la chiamata non parte. Meglio una chiamata diretta di una
-    // chiamata che non squilla — la UI segnala che la modalità non è attiva.
+    // chiamata che non squilla, la UI segnala che la modalità non è attiva.
     this.relayForced = this.deps.forceRelay() && risolta.hasRelay
 
     // Il relay lo mette CHI CHIAMA. Chi risponde parte senza TURN, a meno che non
-    // abbia scelto "sempre relay" — in quel caso il relay gli serve per nascondere
+    // abbia scelto "sempre relay", in quel caso il relay gli serve per nascondere
     // il proprio indirizzo e glielo si dà comunque.
     //
     // Non è un risparmio contabile fine a sé stesso: quando entrambi i peer
@@ -843,7 +843,7 @@ export class CallSession {
     //
     // La connettività non ci rimette: un solo TURN nella coppia basta anche col
     // NAT simmetrico dall'altra parte (le permission TURN sono per indirizzo IP,
-    // la porta è ignorata — RFC 5766), e se comunque ICE fallisce interviene
+    // la porta è ignorata, RFC 5766), e se comunque ICE fallisce interviene
     // addRelayAndRestart.
     // Con la policy 'relay' non vengono generati candidate host o srflx: non
     // c'è nessun indirizzo da esporre, ed è l'unico caso in cui si può
@@ -879,7 +879,7 @@ export class CallSession {
       })
       // Qui l'errore ABBATTE la chiamata, ed è giusto: una chiamata senza
       // microfono non è una chiamata. All'accensione della fotocamera a
-      // sessione viva vale l'opposto — vedi setLocalVideo.
+      // sessione viva vale l'opposto, vedi setLocalVideo.
       if (messaggio) throw new Error(messaggio)
       throw e
     }
@@ -887,7 +887,7 @@ export class CallSession {
     // La sessione può essere finita mentre il permesso era sullo schermo: un
     // hangup remoto chiude tutto, ma `end()` non può fermare tracce che in quel
     // momento non esistevano ancora. Senza questa pulizia il microfono restava
-    // acceso a chiamata conclusa — proprio il buco che l'invariante 1 esiste
+    // acceso a chiamata conclusa, proprio il buco che l'invariante 1 esiste
     // per chiudere.
     if (this.ended || this.pc !== pc) {
       for (const t of stream.getTracks()) t.stop()
@@ -914,7 +914,7 @@ export class CallSession {
 
     pc.onicecandidate = (ev) => {
       // `null` significa "raccolta finita", e va SPEDITO. Senza, l'ICE agent del
-      // peer non sa che non arriveranno altri candidate e — per spec — non passa
+      // peer non sa che non arriveranno altri candidate e, per spec, non passa
       // mai a 'failed': resta in 'checking'. Tutto il recupero col relay è
       // appeso a quello stato, quindi scartare questo evento significava che una
       // chiamata senza percorso diretto restava "connessione…" per sempre.
@@ -948,8 +948,8 @@ export class CallSession {
 
     pc.onnegotiationneeded = () => {
       // Scatta anche subito dopo `addTrack`, PRIMA che la offer iniziale sia
-      // partita: assecondarlo lì manderebbe un 25055 al posto — o peggio in
-      // mezzo — del 25050. La rinegoziazione serve ai cambi a chiamata già
+      // partita: assecondarlo lì manderebbe un 25055 al posto, o peggio in
+      // mezzo, del 25050. La rinegoziazione serve ai cambi a chiamata già
       // stabilita (fotocamera accesa, rete cambiata).
       //
       // Il guard dentro renegotiate() non bastava: controlla signalingState
@@ -971,7 +971,7 @@ export class CallSession {
         this.connectedAt = this.nowMs()
         this.setState('connected')
         // Da qui in poi una chiusura brusca ha un costo per l'altro: si tiene
-        // pronto il saluto. Prima non serve — se non c'e' media, il chiamante
+        // pronto il saluto. Prima non serve, se non c'e' media, il chiamante
         // ha gia' il timeout di squillo e il chiamato non ha nulla da chiudere.
         this.startHangupArming()
       }
@@ -1133,7 +1133,7 @@ export class CallSession {
     if (this.ended) return
     // Non lo sappiamo: si lascia quello che c'è invece di inventare un cambio.
     if (adesso === null) return
-    // Per lo storico la domanda è diversa — «è mai passata dal relay» — quindi
+    // Per lo storico la domanda è diversa, «è mai passata dal relay», quindi
     // qui il vero resta appiccicato.
     if (adesso) this.relayDetected = true
     this.emitRelayStatus({ relayed: adesso })
@@ -1156,7 +1156,7 @@ export class CallSession {
   private startRelayWatch(): void {
     if (this.relayWatch) return
     // Sondaggio periodico invece che a eventi: `selectedcandidatepairchange`
-    // vive su RTCIceTransport, che Safari non espone in modo affidabile — e iOS
+    // vive su RTCIceTransport, che Safari non espone in modo affidabile, e iOS
     // è proprio dove queste chiamate girano di più.
     this.relayWatch = setInterval(() => void this.refreshRelayIndicator(), RELAY_WATCH_MS)
   }
@@ -1294,13 +1294,13 @@ export class CallSession {
     // coda con i segnali veri della chiamata. Un'estensione puo' chiedere
     // conferma a ogni firma, e un bunker vuole un round trip di rete. Rifirmare
     // un saluto ogni minuto, su una chiamata che magari e' silenziosa da un
-    // quarto d'ora, sarebbe rumore nuovo che l'utente vede — e potrebbe
+    // quarto d'ora, sarebbe rumore nuovo che l'utente vede, e potrebbe
     // ritardare un candidate o una rinegoziazione, che invece contano.
     //
     // Il saluto viene comunque armato UNA volta alla connessione anche per
     // loro: li' la chiamata sta gia' firmando offer, answer e i candidate, e
     // una firma in piu' non si nota. Su una chiamata molto lunga quel saluto
-    // invecchia, e se un relay lo scarta si ricade sul timeout ICE del peer —
+    // invecchia, e se un relay lo scarta si ricade sul timeout ICE del peer - 
     // cioe' esattamente il comportamento che c'era prima di questo codice.
     if (isRemoteLogin(this.deps.loginMethod)) return
     this.armTimer = setInterval(() => void this.armHangup(), HANGUP_REARM_MS)
@@ -1328,7 +1328,7 @@ export class CallSession {
     this.armTimer = null
     // Anche il saluto pronto va buttato. Chiusa la chiamata per la via normale
     // il peer e' gia' stato avvisato, e lasciarlo qui farebbe spedire un secondo
-    // 25053 al primo teardown — innocuo per l'altro, ma e' traffico che dice
+    // 25053 al primo teardown, innocuo per l'altro, ma e' traffico che dice
     // "questa chiamata e' finita" quando lo aveva gia' saputo.
     this.armedHangup = null
   }
@@ -1337,7 +1337,7 @@ export class CallSession {
    * Consegna il saluto pronto, una volta sola.
    *
    * Chi lo prende si impegna a spedirlo: azzerarlo qui evita che una seconda
-   * chiusura — teardown dopo pagehide, per esempio — lo rimandi.
+   * chiusura, teardown dopo pagehide, per esempio, lo rimandi.
    */
   takeArmedHangup(): Event | null {
     const wrap = this.armedHangup
