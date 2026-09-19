@@ -1,5 +1,5 @@
 import { LegalLayout } from './LegalLayout'
-import { TITOLARE } from '../../lib/legal/titolare'
+import { recapitoDi, TITOLARE } from '../../lib/legal/titolare'
 import { Trans } from '../../i18n/Trans'
 import { useTranslation } from '../../i18n'
 import type { ReactNode } from 'react'
@@ -169,7 +169,7 @@ export function PrivacyPage() {
           <p>
             <Trans
               k="privacy.controller.body"
-              vars={{ name: TITOLARE.nome, address: TITOLARE.indirizzo }}
+              vars={{ name: TITOLARE.nome, contact: recapitoDi(TITOLARE) }}
               code={Forte}
             />
           </p>

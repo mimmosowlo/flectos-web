@@ -838,7 +838,7 @@ export const en = {
     '[[Biometric unlock]] works differently in the two clients, and the difference concerns your data. [[On the web]], an [[encrypted]] copy of the key is published to the relays you have configured: this is what lets you sign in from a new device with the passkey alone. Without your biometrics that copy is unusable, and nobody other than you can decrypt it, Flectos included. When you turn it off we request its deletion, but relays are independent services and are not bound to honor it. [[On the Android app]] nothing leaves the phone: the key stays in the system’s encrypted storage, protected by the Android Keystore, and is never published anywhere.',
   'privacy.controller.title': 'Data controller',
   'privacy.controller.body':
-    'The controller of the data described on this page is [[{name}]], {address}. For requests about your rights, the contact at the bottom of this page remains the one to use.',
+    'The controller of the data described on this page is [[{name}]]. Contact: {contact}. For requests about your rights, the address at the bottom of this page also remains valid.',
   'privacy.cookies.title': 'Cookies and tracking',
   'privacy.cookies.body':
     'Flectos uses no profiling cookies and no advertising trackers. Only the browser’s local storage needed for the app to work is used (for example the session and settings). No analytics tool is active, not even a first-party one.',

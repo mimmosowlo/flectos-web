@@ -775,7 +775,7 @@ export const it: Record<TranslationKey, TranslationValue> = {
     'Lo [[sblocco biometrico]] funziona in modo diverso nei due client, e la differenza riguarda i tuoi dati. [[Sul web]], una copia della chiave [[cifrata]] viene pubblicata sui relay che hai configurato: è ciò che ti permette di entrare da un dispositivo nuovo con la sola passkey. Senza il tuo biometrico quella copia è inutilizzabile, e nessuno all’infuori di te può decifrarla, Flectos compresa. Disattivandolo ne chiediamo la cancellazione, ma i relay sono servizi indipendenti e non sono tenuti a onorarla. [[Sull’app Android]] non esce niente dal telefono: la chiave resta nell’archivio cifrato del sistema, protetta dal Keystore di Android, e non viene pubblicata da nessuna parte.',
   'privacy.controller.title': 'Titolare del trattamento',
   'privacy.controller.body':
-    'Il titolare del trattamento dei dati descritti in questa pagina è [[{name}]], {address}. Per le richieste sui tuoi diritti resta valido il recapito indicato in fondo.',
+    'Il titolare del trattamento dei dati descritti in questa pagina è [[{name}]]. Recapito: {contact}. Per le richieste sui tuoi diritti resta valido anche l’indirizzo indicato in fondo a questa pagina.',
   'privacy.cookies.title': 'Cookie e tracciamento',
   'privacy.cookies.body':
     'Flectos non utilizza cookie di profilazione né tracker pubblicitari. Viene usato solo lo spazio di archiviazione locale del browser necessario al funzionamento dell’app (es. la sessione e le impostazioni). Nessuno strumento di analisi è attivo, nemmeno di prima parte.',

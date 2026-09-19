@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url'
 import {
   bloccoDeploy,
   RAMO_DI_PRODUZIONE,
+  recapitoDi,
   REVISIONATE_DA_LEGALE,
   TITOLARE,
   type Titolare,
@@ -79,13 +80,35 @@ describe('lo stato dichiarato e quello reale coincidono', () => {
    * sotto, e si scopre che va aggiornato ANCHE l'elenco dei punti legali
    * aperti — che altrimenti resterebbe a dire che manca una cosa che c'è.
    */
-  it('finché i valori sono segnaposto, il punto 1 resta aperto', () => {
+  /**
+   * Il titolare c'e' e ha un recapito: il punto 1 e' chiuso.
+   *
+   * Il test resta perche' dice quale forma deve avere, non perche' aspetti
+   * qualcosa: se un giorno qualcuno togliesse il recapito «tanto c'e' il
+   * nome», la produzione si fermerebbe e questo direbbe subito perche'.
+   */
+  it('il titolare e’ dichiarato e raggiungibile', () => {
+    expect(TITOLARE).not.toBeNull()
+    expect(TITOLARE?.segnaposto, 'i valori non sono piu’ segnaposto').toBeUndefined()
     expect(
-      TITOLARE?.segnaposto,
-      'Se hai messo i valori veri e tolto `segnaposto`: togli il punto 1 da ' +
-        'PUNTI-DA-VALIDARE-legali.md e aggiorna questo test, che ora descrive ' +
-        'uno stato che non esiste più.',
-    ).toBe(true)
+      recapitoDi(TITOLARE!),
+      'un titolare senza recapito non e’ un titolare: l’art. 13 chiede ' +
+        'l’identita’ E i dati di contatto',
+    ).not.toBe('')
+  })
+
+  it('un titolare senza recapito ferma la produzione', () => {
+    const senzaRecapito: Titolare = { nome: 'Nome Cognome', paese: 'IT', foro: 'Roma' }
+    const messaggio = bloccoDeploy(PRODUZIONE, senzaRecapito)
+    expect(messaggio).toContain('né PEC né indirizzo')
+  })
+
+  it('il recapito mostra PEC e indirizzo quando ci sono entrambi', () => {
+    expect(recapitoDi({ nome: 'X', pec: 'a@pec.it', paese: 'IT', foro: 'Roma' })).toBe('a@pec.it')
+    expect(recapitoDi({ nome: 'X', indirizzo: 'Via Y 1', paese: 'IT', foro: 'Roma' })).toBe('Via Y 1')
+    expect(
+      recapitoDi({ nome: 'X', pec: 'a@pec.it', indirizzo: 'Via Y 1', paese: 'IT', foro: 'Roma' }),
+    ).toBe('a@pec.it · Via Y 1')
   })
 
   /**

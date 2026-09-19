@@ -31,8 +31,20 @@ export const RAMO_DI_PRODUZIONE = 'main'
 export interface Titolare {
   /** Nome e cognome, o ragione sociale. */
   nome: string
-  /** Indirizzo postale completo: deve bastare per scrivere una raccomandata. */
-  indirizzo: string
+  /**
+   * Il recapito del titolare. Serve almeno UNO fra `pec` e `indirizzo`.
+   *
+   * L'art. 13 chiede «l'identità e i dati di contatto» del titolare: chiede un
+   * NOME e un modo per raggiungerlo, non la residenza. In Italia una PEC è un
+   * domicilio digitale a tutti gli effetti, quindi basta da sola — ed è la via
+   * che permette di dichiarare chi sei senza pubblicare dove abiti.
+   *
+   * L'indirizzo postale resta possibile (domiciliazione, sede legale) e, se ci
+   * sono entrambi, si mostrano entrambi.
+   */
+  pec?: string
+  /** Indirizzo postale: deve bastare per scrivere una raccomandata. */
+  indirizzo?: string
   /**
    * `true` = i valori qui sopra sono SEGNAPOSTO, non dati veri.
    *
@@ -59,18 +71,23 @@ export interface Titolare {
  *
  *     export const TITOLARE: Titolare | null = {
  *       nome: 'Mario Rossi',
- *       indirizzo: 'Via Example 1, 00100 Roma (RM), Italia',
+ *       pec: 'mario.rossi@pec.it',
  *       paese: 'IT',
  *       foro: 'Roma',
  *     }
  */
 export const TITOLARE: Titolare | null = {
-  nome: 'Nome Cognome',
-  indirizzo: 'Indirizzo',
+  nome: 'Jacopo Musti',
+  // PEC e non un indirizzo postale: è un domicilio digitale a tutti gli
+  // effetti, soddisfa l'art. 13 e non pubblica dove abita una persona. È la
+  // stessa scelta già fatta sull'informativa di jacopomusti.com.
+  pec: 'jacopo.musti@pec.it',
   paese: 'IT',
-  foro: 'Città',
-  // Togliere questa riga INSIEME ai valori veri: vedi `segnaposto`.
-  segnaposto: true,
+  // DA CONFERMARE: è l'unico valore che non viene da una dichiarazione legale.
+  // L'ho dedotto dal sito personale, che si descrive come attività a Roma. Se
+  // il foro competente è un altro, si cambia questa riga e basta — e per i
+  // CONSUMATORI vale comunque il foro di residenza, che la clausola fa salvo.
+  foro: 'Roma',
 }
 
 /**
@@ -91,12 +108,19 @@ export function bloccoDeploy(
 ): string | null {
   const inProduzione = env.CF_PAGES === '1' && env.CF_PAGES_BRANCH === RAMO_DI_PRODUZIONE
   if (!inProduzione) return null
-  if (titolare !== null && titolare.segnaposto !== true) return null
+
+  // Un titolare senza recapito non è un titolare: l'art. 13 chiede l'identità
+  // E i dati di contatto, e un nome da solo non si può raggiungere.
+  const senzaRecapito =
+    titolare !== null && !titolare.pec?.trim() && !titolare.indirizzo?.trim()
+  if (titolare !== null && titolare.segnaposto !== true && !senzaRecapito) return null
 
   const causa =
     titolare === null
       ? 'Il titolare del trattamento non è dichiarato'
-      : 'Il titolare del trattamento è ancora un SEGNAPOSTO («' + titolare.nome + '»)'
+      : senzaRecapito
+        ? 'Il titolare («' + titolare.nome + '») non ha né PEC né indirizzo'
+        : 'Il titolare del trattamento è ancora un SEGNAPOSTO («' + titolare.nome + '»)'
   return [
     `${causa}, e questa è una build di produzione.`,
     '',
@@ -105,9 +129,8 @@ export function bloccoDeploy(
     'Con un segnaposto le sezioni ci SONO e dicono il falso, che è peggio di una',
     "pagina incompleta: a colpo d'occhio sembra a posto.",
     '',
-    'Per sbloccare: metti i valori veri in `TITOLARE` (src/lib/legal/titolare.ts)',
-    "e togli `segnaposto: true`. Le due cose vanno fatte insieme, e non c'è",
-    'nient\'altro da toccare.',
+    'Per sbloccare: in `TITOLARE` (src/lib/legal/titolare.ts) servono un nome,',
+    'almeno un recapito fra `pec` e `indirizzo`, e nessun `segnaposto: true`.',
   ].join('\n')
 }
 
@@ -127,3 +150,15 @@ export function bloccoDeploy(
  * in cui la revisione c'e' si mette `true` qui, e basta.
  */
 export const REVISIONATE_DA_LEGALE = false
+
+/**
+ * Il recapito da mostrare: PEC, indirizzo, o entrambi.
+ *
+ * Una funzione e non due campi concatenati nella frase: la frase e' UNA chiave
+ * con un segnaposto, e comporla nel dizionario significherebbe congelare
+ * l'ordine — «PEC: x, Via y» in italiano e in inglese non si costruiscono
+ * uguale. Qui esce un valore solo, e la frase lo ospita dove vuole.
+ */
+export function recapitoDi(titolare: Titolare): string {
+  return [titolare.pec, titolare.indirizzo].filter((v) => v?.trim()).join(' · ')
+}
