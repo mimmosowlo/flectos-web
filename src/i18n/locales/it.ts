@@ -485,6 +485,7 @@ export const it: Record<TranslationKey, TranslationValue> = {
   'calls.error.offerNeedsSdp': 'fromIncomingOffer richiede un 25050 con SDP',
   'calls.error.acceptFailed': 'Impossibile accettare la chiamata: {reason}',
   'calls.error.cameraOff': 'Fotocamera non attivata: {reason}',
+  'calls.error.micLost': 'Microfono interrotto, l’altra persona non ti sente: {reason}',
   'calls.error.renegotiationFailed': 'Rinegoziazione fallita: {reason}',
   'calls.error.renegotiationUnsuccessful': 'Rinegoziazione non riuscita: {reason}',
   'calls.error.mediaNotReady': 'chiamata chiusa prima che i media fossero pronti',
@@ -1920,6 +1921,8 @@ export const it: Record<TranslationKey, TranslationValue> = {
   },
   'drive.failedUploads': { one: '{count} fallito', other: '{count} falliti' },
   'drive.quotaFull': 'spazio esaurito',
+  'drive.uploadWaiting': 'in attesa: il server chiede di riprovare fra {sec}s',
+  'drive.uploadResumable': 'il prossimo tentativo riprende da dove era, senza ricaricare i pezzi già inviati',
   'drive.recoverNoKey':
     'Nessuna chiave da recuperare su questo dispositivo: il Drive è stato cifrato con un altro accesso i cui dati locali non sono più presenti.',
   'drive.recoverFailed': 'Recupero non riuscito. Riprova.',

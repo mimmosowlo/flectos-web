@@ -526,6 +526,7 @@ export const en = {
   'calls.error.offerNeedsSdp': 'fromIncomingOffer requires a 25050 with SDP',
   'calls.error.acceptFailed': 'Could not accept the call: {reason}',
   'calls.error.cameraOff': 'Camera not enabled: {reason}',
+  'calls.error.micLost': 'Microphone interrupted, the other person cannot hear you: {reason}',
   'calls.error.renegotiationFailed': 'Renegotiation failed: {reason}',
   'calls.error.renegotiationUnsuccessful': 'Renegotiation did not succeed: {reason}',
   'calls.error.mediaNotReady': 'call closed before the media was ready',
@@ -2164,6 +2165,8 @@ export const en = {
   },
   'drive.failedUploads': { one: '{count} failed', other: '{count} failed' },
   'drive.quotaFull': 'storage full',
+  'drive.uploadWaiting': 'waiting: the server asks to retry in {sec}s',
+  'drive.uploadResumable': 'the next attempt resumes where it stopped, without re-uploading the parts already sent',
   'drive.recoverNoKey':
     'No key to recover on this device: the Drive was encrypted with another sign-in whose local data is no longer present.',
   'drive.recoverFailed': 'Recovery failed. Try again.',

@@ -346,6 +346,17 @@ const RIMEDIO_AVVIO: TranslationKey = 'calls.media.remedyStart'
 /** Rimedio a chiamata in corso: ricaricare la butterebbe giù. */
 const RIMEDIO_IN_CHIAMATA: TranslationKey = 'calls.media.remedyInCall'
 
+/**
+ * Quanto insistere per riprendere il microfono, e con che cadenza.
+ *
+ * Un tentativo solo non basta: il microfono può essere occupato da un'altra app
+ * per qualche secondo (una notifica vocale, un assistente), e rinunciare al primo
+ * rifiuto lascerebbe la chiamata muta per sempre. Un numero finito di tentativi,
+ * però, non può degenerare in un ciclo di richieste.
+ */
+const MIC_TENTATIVI_MAX = 6
+const MIC_RETRY_MS = 5_000
+
 // ── Sessione ─────────────────────────────────────────────────────────────────
 
 export class CallSession {
@@ -411,6 +422,40 @@ export class CallSession {
   /** Un cambio di stato video è già in volo: senza, due tocchi rapidi sul
    *  bottone aprirebbero due getUserMedia e due rinegoziazioni. */
   private videoBusy = false
+
+  /**
+   * Il sender della NOSTRA traccia audio.
+   *
+   * Tenuto per la stessa ragione del video, ma per un guasto diverso: il browser
+   * può TERMINARE la traccia microfono a chiamata in corso (schermo spento,
+   * altra app che prende il dispositivo). Da lì in poi il sender spedisce
+   * silenzio e nessuno se ne accorge — nemmeno chi ci ascolta sa perché. Con il
+   * sender in mano la traccia nuova si mette al posto della morta con
+   * `replaceTrack`, senza rinegoziare.
+   */
+  private audioSender: RTCRtpSender | null = null
+  /** Il microfono è da riprendere (traccia terminata o mutata dal sistema). */
+  private micDaRecuperare = false
+  /** Un recupero è in corso: senza, due eventi ravvicinati chiedono due volte il dispositivo. */
+  private micRecovering = false
+  /** Lo stato di muto vive qui: la traccia recuperata deve rispettarlo. */
+  private micMuted = false
+  /** Tentativi fatti dall'ultimo evento, per non ripetere all'infinito. */
+  private micTentativi = 0
+  private micRetryTimer: ReturnType<typeof setTimeout> | null = null
+
+  /**
+   * Il ritorno in primo piano è il momento in cui il microfono torna ottenibile:
+   * mentre la pagina è nascosta il browser non lo concede. Campo e non metodo
+   * perché va rimosso con lo stesso riferimento con cui è stato aggiunto.
+   */
+  private readonly micVisibilityHandler = (): void => {
+    if (this.ended || typeof document === 'undefined') return
+    if (document.visibilityState !== 'visible') return
+    // Contesto nuovo: il dispositivo può essersi liberato, quindi si riprova.
+    this.micTentativi = 0
+    if (this.micDaRecuperare) void this.recuperaMicrofono()
+  }
 
   private constructor(
     private readonly deps: CallSessionDeps,
@@ -549,6 +594,11 @@ export class CallSession {
   }
 
   setMicMuted(muted: boolean): void {
+    // Lo stato si ricorda: la traccia recuperata dopo un guasto nasce attiva, e
+    // senza questo chi si era zittito si ritroverebbe a trasmettere di nuovo —
+    // cioè il pulsante del muto smetterebbe di funzionare proprio nel momento in
+    // cui serve di più.
+    this.micMuted = muted
     for (const t of this.localStream?.getAudioTracks() ?? []) t.enabled = !muted
   }
 
@@ -901,13 +951,24 @@ export class CallSession {
     }
 
     this.localStream = stream
+    this.micMuted = false
+    this.micDaRecuperare = false
+    this.micTentativi = 0
     for (const track of stream.getTracks()) {
       const sender = pc.addTrack(track, stream)
       // Il sender video si tiene da subito: allo spegnimento va riusato, non
       // ricreato. Vale anche per una chiamata nata video, che può tornare
       // vocale e poi di nuovo video nella stessa sessione.
       if (track.kind === 'video') this.videoSender = sender
+      // Il microfono va anche SORVEGLIATO, non solo aggiunto: il browser può
+      // terminarlo a chiamata in corso, e senza un sender da rimpiazzare non
+      // esisterebbe alcun modo di riprenderlo.
+      if (track.kind === 'audio') {
+        this.audioSender = sender
+        this.sorvegliaMicrofono(track)
+      }
     }
+    this.registraVisibilita()
     this.events.onLocalStream?.(stream)
     // Lo stato di partenza si constata dalle tracce che ci sono davvero, non
     // dal callType richiesto: getUserMedia può aver dato meno di quanto chiesto.
@@ -1351,6 +1412,139 @@ export class CallSession {
     this.disconnectTimer = null
   }
 
+  // ── Sorveglianza del microfono ─────────────────────────────────────────────
+
+  private registraVisibilita(): void {
+    if (typeof document === 'undefined') return
+    document.addEventListener('visibilitychange', this.micVisibilityHandler)
+  }
+
+  private rimuoviVisibilita(): void {
+    if (typeof document === 'undefined') return
+    document.removeEventListener('visibilitychange', this.micVisibilityHandler)
+  }
+
+  /**
+   * Sorveglia la traccia microfono: se il sistema la interrompe, la si riprende.
+   *
+   * IL GUASTO, per esteso, perché non è intuitivo e non si vede. Quando
+   * l'ingresso audio smette di consegnare campioni — telefono bloccato, schermo
+   * spento, un'altra app che prende il dispositivo — Chrome aspetta 12 secondi,
+   * poi ferma la sorgente, porta la traccia in stato `ended` e spara l'evento
+   * (chromium:722335). Da lì in poi il sender spedisce silenzio: la chiamata
+   * sembra viva, chi ci ascolta non sente più niente, e senza questo handler
+   * nessuno se ne accorgeva. Il caso è stato segnalato in uso reale: schermo
+   * spento, l'altra persona smette di sentire finché non lo si riaccende.
+   *
+   * La traccia NON si può resuscitare: serve una nuova getUserMedia, e il
+   * `replaceTrack` sul sender la sostituisce senza rinegoziare.
+   */
+  private sorvegliaMicrofono(track: MediaStreamTrack): void {
+    const segnala = () => {
+      this.micDaRecuperare = true
+      this.micTentativi = 0
+      void this.recuperaMicrofono()
+    }
+    track.onended = segnala
+    // `muted` è il gemello morbido di `ended`: la sorgente non sta fornendo
+    // dati ma non è ancora stata chiusa. Qui si prova subito, perché i 12
+    // secondi di silenzio li sente l'altra persona; se invece la traccia torna
+    // da sola, `onunmute` annulla il recupero.
+    track.onmute = segnala
+    track.onunmute = () => {
+      this.micDaRecuperare = false
+      this.micTentativi = 0
+    }
+  }
+
+  /**
+   * Riprende il microfono e lo rimette al posto della traccia morta.
+   *
+   * Con la pagina nascosta non si tenta: il browser non concede il dispositivo
+   * (o lo concede per toglierlo subito), e ogni tentativo sarebbe una richiesta
+   * inutile. Si aspetta il ritorno in primo piano, che è già registrato.
+   */
+  private async recuperaMicrofono(): Promise<void> {
+    if (this.ended || !this.pc || !this.localStream || this.micRecovering) return
+    if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return
+
+    const vecchia = this.localStream.getAudioTracks()[0]
+    // La sorgente può essersi ripresa da sola: `muted` rientra e la traccia
+    // ricomincia a consegnare campioni. Sostituirla allora significherebbe
+    // chiedere il dispositivo senza motivo — su Android con l'indicatore di
+    // privacy che ricompare — per rimettere al suo posto una traccia identica.
+    if (vecchia && vecchia.readyState === 'live' && !vecchia.muted) {
+      this.micDaRecuperare = false
+      return
+    }
+    if (this.micTentativi >= MIC_TENTATIVI_MAX) return
+    this.micTentativi++
+    this.micRecovering = true
+    try {
+      const media = this.deps.getUserMedia ?? ((c) => navigator.mediaDevices.getUserMedia(c))
+      let stream: MediaStream
+      try {
+        // Solo audio: richiedere anche il video riaccenderebbe la fotocamera di
+        // nascosto, che è l'ultima cosa che deve succedere qui.
+        stream = await media({ audio: true })
+      } catch (e) {
+        // Non si abbatte la chiamata: si continua a ricevere, e il messaggio
+        // dice cosa è successo. Peggio di una voce interrotta c'è solo una
+        // chiamata chiusa per colpa di un accessorio.
+        const messaggio = mediaErrorMessage(e, {
+          a: 'calls.media.toMic',
+          il: 'calls.media.theMic',
+          rimedio: RIMEDIO_IN_CHIAMATA,
+        })
+        this.events.onError?.(t('calls.error.micLost', { reason: messaggio ?? String(e) }))
+        this.programmaRitentativo()
+        return
+      }
+
+      const nuova = stream.getAudioTracks()[0]
+      // La sessione può essere finita mentre il permesso era sullo schermo: la
+      // stessa trappola già chiusa in openMedia, e qui lascerebbe un microfono
+      // acceso su una chiamata che non c'è più.
+      if (!nuova || this.ended || !this.pc || !this.localStream) {
+        for (const tr of stream.getTracks()) tr.stop()
+        return
+      }
+
+      nuova.enabled = !this.micMuted
+      if (this.audioSender) {
+        await this.audioSender.replaceTrack(nuova)
+      } else {
+        this.audioSender = this.pc.addTrack(nuova, this.localStream)
+      }
+      // La vecchia è morta: si toglie dallo stream (la UI locale mostra quello)
+      // e si ferma, per non lasciare un secondo microfono aperto.
+      if (vecchia) {
+        this.localStream.removeTrack(vecchia)
+        vecchia.stop()
+      }
+      this.localStream.addTrack(nuova)
+      this.sorvegliaMicrofono(nuova)
+      this.micDaRecuperare = false
+      this.micTentativi = 0
+    } finally {
+      this.micRecovering = false
+    }
+  }
+
+  /** Riprova fra poco, una volta sola per volta. */
+  private programmaRitentativo(): void {
+    if (this.ended || this.micRetryTimer) return
+    this.micRetryTimer = setTimeout(() => {
+      this.micRetryTimer = null
+      void this.recuperaMicrofono()
+    }, MIC_RETRY_MS)
+  }
+
+  private clearMicRetry(): void {
+    if (this.micRetryTimer) clearTimeout(this.micRetryTimer)
+    this.micRetryTimer = null
+  }
+
   private fail(message: string): void {
     this.events.onError?.(message)
     this.end('failed')
@@ -1365,6 +1559,12 @@ export class CallSession {
     this.clearConnectTimeout()
     this.clearRelayWatch()
     this.clearHangupArming()
+    // La sorveglianza del microfono muore con la sessione: un listener che
+    // sopravvive terrebbe in vita la sessione intera (e il suo microfono) anche
+    // dopo la chiusura, perché la closure tiene `this`.
+    this.clearMicRetry()
+    this.rimuoviVisibilita()
+    this.audioSender = null
 
     const answered = this.connectedAt > 0
     const durationSec = answered ? Math.max(0, Math.round((this.nowMs() - this.connectedAt) / 1000)) : 0

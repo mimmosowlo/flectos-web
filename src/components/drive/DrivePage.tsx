@@ -10,7 +10,7 @@ import { useContactsStore } from '../../store/contactsStore'
 import { useNicknameStore } from '../../store/nicknameStore'
 import { resolveDisplayName, shortNpub } from '../../lib/displayName'
 import { resolvePubkeyInput } from '../../lib/nostr/nip05'
-import { driveAvailable, downloadFileBlob, streamFileToWritable } from '../../lib/drive/driveService'
+import { chiusuraDefinitiva, driveAvailable, downloadFileBlob, streamFileToWritable } from '../../lib/drive/driveService'
 import { listFolder, searchFiles, normFolder, allFolders, ATTACHMENTS_FOLDER, type DriveEntry } from '../../lib/drive/manifest'
 import { useUpgradeStore } from '../../store/upgradeStore'
 import { useSettingsStore } from '../../store/settingsStore'
@@ -128,6 +128,22 @@ export function DrivePage() {
     return () => document.removeEventListener('visibilitychange', onHide)
   }, [])
 
+  // Chiusura vera della pagina: si rinuncia alle riprese in corso e si liberano i
+  // chunk che tenevano da parte. NON su `visibilitychange`: mettere in secondo
+  // piano la PWA non è rinunciare all'upload — chi torna deve poter riprendere —
+  // mentre la chiusura perde la chiave in memoria, e con essa ogni possibilità di
+  // riusare quei chunk, che resterebbero a consumare quota.
+  //
+  // E nemmeno su OGNI `pagehide`: con `persisted` la pagina va in bfcache e può
+  // tornare viva com'era. Vedi `chiusuraDefinitiva`.
+  useEffect(() => {
+    const onPageHide = (e: PageTransitionEvent) => {
+      if (chiusuraDefinitiva(e)) useDriveStore.getState().dropResumeChunks()
+    }
+    window.addEventListener('pagehide', onPageHide)
+    return () => window.removeEventListener('pagehide', onPageHide)
+  }, [])
+
   // Chiude il menu "…" della riga con un click fuori.
   useEffect(() => {
     if (!rowMenu) return
@@ -237,6 +253,9 @@ export function DrivePage() {
     if (r.uploaded) parts.push({ chiave: 'drive.uploaded', vars: { count: r.uploaded } })
     if (r.tooLarge.length) parts.push({ chiave: 'drive.tooLarge', vars: { count: r.tooLarge.length, max: Math.round(MAX_FILE_BYTES / 1024 / 1024 / 1024) } })
     if (r.failed) parts.push({ chiave: 'drive.failedUploads', vars: { count: r.failed } })
+    // Il retry non ricomincia da capo: è la differenza fra «riprova» e «riprova
+    // e ricarica 1,5 GB», e l'utente deve saperlo prima di decidere.
+    if (r.resumable) parts.push({ chiave: 'drive.uploadResumable' })
     if (r.quotaHit) parts.push({ chiave: 'drive.quotaFull' })
     if (r.error) parts.push({ testo: `- ${r.error}` })
     setNote(parts.length > 0 ? { parti: parts } : null)
@@ -506,6 +525,7 @@ export function DrivePage() {
               {progress.count > 1
                 ? t('drive.uploadingNamedProgress', { name: progress.name, index: progress.index, count: progress.count })
                 : t('drive.uploadingNamed', { name: progress.name })}
+              {progress.waitingSec !== undefined && ' ' + t('drive.uploadWaiting', { sec: progress.waitingSec })}
             </span>
             <span className="font-mono shrink-0 ml-2">{Math.round((progress.done / progress.total) * 100)}%</span>
           </div>

@@ -15,16 +15,20 @@ import { verifyBlossomAuth } from '../lib/blossom/auth'
 import { resolveBlossomQuota, getBlobUsage, ownsBlob, insertBlobOwnership, countOwners } from '../lib/blossom/blobs'
 import {
   checkAndRecordUploadRate, uploadRateMax, uploadRateWindowSec,
-  getFreeBytesTotal, globalFreeCapBytes, recordBlobBilling,
+  getFreeBytesTotal, globalFreeCapBytes, recordBlobBilling, LARGE_BLOB_MIN_BYTES,
 } from '../lib/blossom/limits'
 import { safeBlobMime } from '../lib/blossom/mime'
 import { fixedLengthBody, isOverLength } from '../lib/blossom/stream'
 import { CODICI } from '../lib/codici'
 import { corpoErrore } from '../lib/errore'
 
-function json(body: unknown, status: number, reason?: string): Response {
+function json(body: unknown, status: number, reason?: string, retryAfterSec?: number): Response {
   const headers = withCors({ 'Content-Type': 'application/json' })
   if (reason) headers.set('X-Reason', reason)
+  // `Retry-After` dice al client QUANTO aspettare: senza, l'unica alternativa
+  // sensata era fallire e lasciare all'utente un «riprova più tardi» che non
+  // diceva né quando né perché.
+  if (retryAfterSec !== undefined) headers.set('Retry-After', String(retryAfterSec))
   return new Response(JSON.stringify(body), { status, headers })
 }
 
@@ -126,9 +130,18 @@ async function putUpload(request: Request, env: Env): Promise<Response> {
     if (hasDeclaredLen && declaredLen > cap) {
       return json({ error: 'quota_exceeded', quota: quotaBytes, used: usage }, 402, 'quota_exceeded')
     }
-    // Rate-limit anti-churn per-pubkey.
-    if (!(await checkAndRecordUploadRate(env.DB, pubkey, now, uploadRateMax(env), uploadRateWindowSec(env)))) {
-      return json(corpoErrore(CODICI.BLOSSOM_UPLOAD_RATE_LIMITED), 429, 'rate_limited')
+    // Rate-limit anti-churn per-pubkey: SOLO per i blob piccoli (vedi
+    // LARGE_BLOB_MIN_BYTES). I chunk di un file grande non sono churn — per
+    // ripeterne tanti bisogna spedire davvero quei byte sulla propria rete — e
+    // contarli faceva fallire a metà un upload da 1,55 GB: ~50 chunk contro un
+    // tetto pensato per gli oggetti minuscoli. Una lunghezza ignota non è
+    // classificabile e viene contata (prudente): quel caso esce comunque 411
+    // più sotto.
+    if (!hasDeclaredLen || declaredLen < LARGE_BLOB_MIN_BYTES) {
+      const esito = await checkAndRecordUploadRate(env.DB, pubkey, now, uploadRateMax(env), uploadRateWindowSec(env))
+      if (!esito.ok) {
+        return json(corpoErrore(CODICI.BLOSSOM_UPLOAD_RATE_LIMITED), 429, 'rate_limited', esito.retryAfterSec)
+      }
     }
     // Cap globale del free tier: solo per un blob DISTINTO (nuovo su R2) di una
     // pubkey free. I paganti (trial/GB) non sono soggetti al cap free.

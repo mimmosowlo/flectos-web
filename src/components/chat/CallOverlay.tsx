@@ -7,6 +7,7 @@ import { useProfileStore } from '../../store/profileStore'
 import { useSettingsStore } from '../../store/settingsStore'
 import { usePeerName } from './usePeerName'
 import { applySink, useAudioOutput } from '../../lib/calls/useAudioOutput'
+import { useCallWakeLock } from '../../lib/calls/wakeLock'
 import { useTranslation } from '../../i18n'
 
 // Schermata della chiamata in corso: video, stato, controlli.
@@ -169,6 +170,8 @@ export function CallOverlay() {
   const videoBusy = useCallStore((s) => s.videoBusy)
   const relayActive = useCallStore((s) => s.relayActive)
   const addressExposed = useCallStore((s) => s.addressExposed)
+  const errore = useCallStore((s) => s.error)
+  const dismissError = useCallStore((s) => s.dismissError)
   const hangup = useCallStore((s) => s.hangup)
   const toggleMic = useCallStore((s) => s.toggleMic)
   const toggleCamera = useCallStore((s) => s.toggleCamera)
@@ -205,6 +208,9 @@ export function CallOverlay() {
   // dipendono solo da valori già calcolati sopra.
   const uscita = useAudioOutput(visibile)
   const avvisoVideo = useAvvisoVideoPeer(remoteVideo, nome)
+  // Lo schermo resta acceso per tutta la chiamata: è l'unica difesa web contro
+  // la sospensione del microfono quando il telefono si blocca (vedi wakeLock.ts).
+  useCallWakeLock(visibile)
   if (!visibile) return null
 
   const stato =
@@ -216,6 +222,23 @@ export function CallOverlay() {
 
   return createPortal(
     <div className="fixed inset-0 z-[60] bg-gray-900 dark:bg-amoled-bg flex flex-col">
+      {/* I guasti locali durante una chiamata vanno mostrati QUI. Il banner
+          acceso in ChatWindow esiste da prima, ma l'overlay copre la chat: un
+          errore emesso a chiamata in corso (fotocamera che non si accende,
+          microfono perso) finiva scritto sotto uno schermo intero, cioè mai
+          letto. */}
+      {errore && (
+        <div className="shrink-0 px-4 py-2 bg-red-950/80 border-b border-red-900/60 flex items-center justify-between gap-2">
+          <p className="text-xs text-red-200">{errore}</p>
+          <button
+            onClick={dismissError}
+            aria-label={t('chat.dismissError')}
+            className="shrink-0 text-red-300 hover:text-red-100 transition-colors"
+          >
+            <Icon name="close" className="w-4 h-4" />
+          </button>
+        </div>
+      )}
       {/* Area video / avatar */}
       <div className="relative flex-1 min-h-0 flex items-center justify-center">
         {/* Il grande è il video DEL PEER: si mostra se sta mandando lui, non se

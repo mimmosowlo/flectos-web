@@ -9,9 +9,9 @@
 
 import { sha256 } from '@noble/hashes/sha2.js'
 import { bytesToHex } from '@noble/hashes/utils.js'
-import { useAuthStore } from '../../store/authStore'
+import { useAuthStore, type LoginMethod } from '../../store/authStore'
 import { useSettingsStore } from '../../store/settingsStore'
-import { uploadBlobBlossom, deleteBlobBlossom } from '../nostr/blossom'
+import { uploadBlobBlossom, deleteBlobBlossom, BlossomUploadError } from '../nostr/blossom'
 import { encryptBytes, decryptBytes, generateFileKey, exportKeyB64, importKeyB64 } from '../crypto/blobCrypto'
 import { decryptMediaToBlob, safeBlobMime } from '../media/mediaCrypto'
 import {
@@ -162,38 +162,221 @@ export interface UploadedFile { size: number; key: string; mime: string; name: s
 // memoria (al più UPLOAD_CONCURRENCY chunk in RAM = ~conc × 2 × CHUNK_SIZE).
 const UPLOAD_CONCURRENCY = 3
 
+// --- ripresa dell'upload -----------------------------------------------------
+//
+// A COSA SERVE. Un file da 1,55 GB sono ~50 chunk: se il trentesimo fallisce, il
+// tentativo successivo non deve ricaricare i primi ventinove. Senza ripresa non
+// era solo lento: era IMPOSSIBILE, perché la chiave del file veniva rigenerata a
+// ogni tentativo, e con essa cambiavano gli hash dei chunk già caricati — il
+// server li vedeva come blob nuovi e li contava di nuovo nel freno anti-churn,
+// così «riprova più tardi» non poteva mai riuscire.
+//
+// PERCHÉ SOLO IN MEMORIA. La chiave del file è ciò che rende riusabili i chunk
+// già caricati: persisterla significherebbe tenere una chiave di decifratura su
+// disco e gestirne la pulizia, per coprire il caso in cui l'utente ricarica la
+// pagina. In sessione il costo è zero e copre il caso vero (riprovare dopo un
+// guasto). Chi ricarica la pagina riparte da capo, ed è una scelta dichiarata.
+
+interface UploadResume {
+  fileKey: CryptoKey
+  /** Indice → chunk già caricato. Le posizioni vuote vanno ancora fatte. */
+  chunks: DriveChunk[]
+  /** Sha dei primi byte del plaintext: distingue due file con la stessa impronta. */
+  testaSha: string
+}
+
+const resumeByFile = new Map<string, UploadResume>()
+
+/**
+ * Impronta del file per la ripresa: nome, dimensione e data di modifica.
+ *
+ * È un INDIZIO, non una prova: due file diversi possono condividerla (stesso
+ * nome, stessa dimensione, stessa data al millisecondo). Da sola non basta a
+ * riprendere — vedi [testaSha], che la verifica sul contenuto.
+ */
+function improntaFile(f: File): string {
+  return `${f.name}\u0000${f.size}\u0000${f.lastModified}`
+}
+
+/** Quanti byte di plaintext bastano a distinguere due file. */
+const TESTA_BYTE = 64 * 1024
+
+/**
+ * Sha dei primi 64 KiB del file.
+ *
+ * Serve a NON riprendere il file sbagliato. Riprendere significa riusare i chunk
+ * già caricati per posizione: se due file condividessero l'impronta, il file
+ * scaricato sarebbe un incrocio dei due, e l'utente lo scoprirebbe solo al
+ * download — il modo peggiore di scoprire un difetto. Leggere 64 KiB costa nulla
+ * anche su un file da GB, e rende impossibile l'incrocio.
+ */
+async function testaSha(f: File): Promise<string> {
+  const testa = new Uint8Array(await f.slice(0, Math.min(TESTA_BYTE, f.size)).arrayBuffer())
+  return bytesToHex(sha256(testa))
+}
+
+/** Sha dei chunk caricati per upload interrotti e non ancora nel manifest. */
+export function pendingResumeShas(): string[] {
+  const out: string[] = []
+  for (const r of resumeByFile.values()) for (const c of r.chunks) if (c) out.push(c.sha256)
+  return out
+}
+
+/**
+ * `pagehide` sta chiudendo davvero la pagina, o la sta mettendo in frigo?
+ *
+ * `pagehide` NON significa «chiusura»: scatta anche quando la pagina entra nella
+ * bfcache, ed è il caso normale su mobile quando si passa a un'altra app o si
+ * blocca il telefono. Lì `persisted` è `true` e la pagina può tornare viva con
+ * la sua memoria intatta — quindi con la chiave che rende riusabili i chunk già
+ * caricati.
+ *
+ * Trattare quel caso come una chiusura avrebbe fatto esattamente il contrario di
+ * ciò che la ripresa esiste per fare: mettere la PWA in secondo piano durante un
+ * upload da 1,55 GB avrebbe cancellato i chunk caricati e obbligato a ricominciare
+ * da zero al ritorno. Il costo dell'errore opposto — non liberare chunk di una
+ * pagina che poi viene scartata — è quota occupata, recuperabile da «Libera
+ * spazio» in Impostazioni.
+ */
+export function chiusuraDefinitiva(e: Pick<PageTransitionEvent, 'persisted'>): boolean {
+  return !e.persisted
+}
+
+/**
+ * Dimentica ogni stato di ripresa e restituisce gli sha rimasti orfani.
+ *
+ * Si chiama alla chiusura della pagina: da lì in poi nessun tentativo potrà
+ * riprendere quei chunk (la chiave muore con la pagina), quindi vanno liberati.
+ */
+export function dropResumeStates(): string[] {
+  const shas = pendingResumeShas()
+  resumeByFile.clear()
+  return shas
+}
+
+/**
+ * Quante volte ritentare lo STESSO chunk in linea, e per quanto a lungo.
+ *
+ * Un'attesa lunga non si fa qui: un tetto orario può chiedere minuti, e una
+ * barra di avanzamento ferma per minuti è peggio di una frase che spiega cosa
+ * succede. Oltre il minuto l'errore esce con lo stato di ripresa intatto, e
+ * riprende quando è l'utente a riprovare.
+ */
+const CHUNK_TENTATIVI_MAX = 4
+const ATTESA_429_MAX_MS = 60_000
+const BACKOFF_BASE_MS = 1_500
+const BACKOFF_MAX_MS = 15_000
+
+/** Millisecondi da aspettare prima del tentativo successivo, o null per rinunciare. */
+function attesaPrimaDiRitentare(e: unknown, tentativo: number): number | null {
+  if (!(e instanceof BlossomUploadError)) return null
+  if (tentativo >= CHUNK_TENTATIVI_MAX) return null
+  if (e.status === 429) {
+    const ms = (e.retryAfterSec ?? 60) * 1000
+    return ms <= ATTESA_429_MAX_MS ? ms : null
+  }
+  // Rete caduta (`status === null`) e 5xx sono transitori: si ritenta con
+  // attesa crescente. Un 402 o un 413 no: la richiesta è respinta nel merito, e
+  // ripeterla identica darebbe lo stesso esito bruciando traffico — su un file
+  // da GB significa ricaricare centinaia di MB per niente.
+  if (e.status === null || e.status >= 500) {
+    return Math.min(BACKOFF_BASE_MS * 2 ** (tentativo - 1), BACKOFF_MAX_MS)
+  }
+  return null
+}
+
+/** Carica un chunk, ritentando i guasti transitori e aspettando su un 429. */
+async function caricaChunk(
+  blob: File,
+  server: string,
+  loginMethod: LoginMethod,
+  onAttesa: ((secondi: number) => void) | undefined,
+): Promise<void> {
+  for (let tentativo = 1; ; tentativo++) {
+    try {
+      await uploadBlobBlossom(blob, server, loginMethod)
+      return
+    } catch (e) {
+      const attesa = attesaPrimaDiRitentare(e, tentativo)
+      if (attesa === null) throw e
+      onAttesa?.(Math.ceil(attesa / 1000))
+      await new Promise((r) => setTimeout(r, attesa))
+    }
+  }
+}
+
+export interface UploadOptions {
+  /**
+   * Dimensione del chunk in byte. Default: CHUNK_SIZE.
+   *
+   * Iniettabile per i test, come i `deps` della sessione di chiamata: verificare
+   * la ripresa con chunk da 32 MiB vorrebbe dire allocare e cifrare decine di MB
+   * per controllare degli indici.
+   */
+  chunkBytes?: number
+}
+
 /**
  * Cifra (chiave per-file) e carica un file spezzandolo in chunk, con un pool di
  * worker (concorrenza limitata). Ogni worker legge il suo pezzo via File.slice()
  * appena prima di caricarlo → memoria contenuta anche per file da GB. onProgress
  * riporta (chunk fatti, totale); in caso di errore allega all'eccezione i chunk
- * già caricati come `uploadedChunks` per il GC dello store.
+ * già caricati come `uploadedChunks` per il GC dello store, e `resumable: true`
+ * quando lo stato di ripresa è stato conservato (in quel caso lo store NON deve
+ * cancellarli: servono al tentativo successivo).
+ *
+ * `waitingSec` è il terzo argomento di onProgress: c'è solo mentre si aspetta un
+ * 429, così la UI può dire che è il server a chiedere di attendere invece di
+ * sembrare bloccata.
  */
 export async function uploadFileBlob(
   file: File,
-  onProgress?: (done: number, total: number) => void,
+  onProgress?: (done: number, total: number, waitingSec?: number) => void,
+  opts?: UploadOptions,
 ): Promise<UploadedFile> {
   if (file.size > MAX_FILE_BYTES) throw new Error('file_too_large')
   const { loginMethod } = useAuthStore.getState()
   const server = driveServer()
-  const fileKey = await generateFileKey()
-  const total = Math.max(1, Math.ceil(file.size / CHUNK_SIZE))
-  const chunks: DriveChunk[] = new Array(total) // riempito per indice → ordine preservato
-  const uploadedShas: string[] = []
-  let done = 0
+  const chunkBytes = opts?.chunkBytes ?? CHUNK_SIZE
+  const chiaveRipresa = improntaFile(file)
+  const total = Math.max(1, Math.ceil(file.size / chunkBytes))
+  const improntaTesta = await testaSha(file)
+  // Si riprende solo se la geometria combacia (stesso numero di chunk) E se i
+  // primi byte sono gli stessi: l'impronta da sola può combaciare per due file
+  // diversi, e riusare i chunk dell'uno dentro l'altro produrrebbe un file
+  // corrotto che l'utente scoprirebbe solo al download.
+  const salvato = resumeByFile.get(chiaveRipresa)
+  const ripresa =
+    salvato && salvato.chunks.length === total && salvato.testaSha === improntaTesta ? salvato : undefined
+  if (salvato && !ripresa) resumeByFile.delete(chiaveRipresa)
+  const fileKey = ripresa?.fileKey ?? (await generateFileKey())
+  const chunks: DriveChunk[] = ripresa ? [...ripresa.chunks] : new Array(total)
+  const uploadedShas: string[] = chunks.filter(Boolean).map((c) => c.sha256)
+  let done = uploadedShas.length
   let next = 0
   let aborted = false
-  onProgress?.(0, total)
+  onProgress?.(done, total)
 
   async function worker() {
     while (!aborted) {
       const i = next++
       if (i >= total) return
+      // Già caricato in un tentativo precedente: si salta, e la chiave del file è
+      // la stessa. Non è solo un risparmio di rete: ricifrare produrrebbe un
+      // ciphertext DIVERSO (l'IV è casuale a ogni cifratura), quindi un blob
+      // nuovo su R2 e un secondo riferimento nel freno anti-churn — cioè
+      // esattamente il problema che la ripresa esiste per non avere.
+      if (chunks[i]) continue
       try {
-        const slice = file.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE)
+        const slice = file.slice(i * chunkBytes, (i + 1) * chunkBytes)
         const ct = await encryptBytes(new Uint8Array(await slice.arrayBuffer()), fileKey)
         const sha = bytesToHex(sha256(ct))
-        await uploadBlobBlossom(new File([ct as BlobPart], 'blob', { type: 'application/octet-stream' }), server, loginMethod)
+        await caricaChunk(
+          new File([ct as BlobPart], 'blob', { type: 'application/octet-stream' }),
+          server,
+          loginMethod,
+          (secondi) => onProgress?.(done, total, secondi),
+        )
         chunks[i] = { sha256: sha, size: ct.length }
         uploadedShas.push(sha)
         onProgress?.(++done, total)
@@ -204,13 +387,32 @@ export async function uploadFileBlob(
     }
   }
 
+  const operai = Array.from({ length: Math.min(UPLOAD_CONCURRENCY, total) }, () => worker())
   try {
-    await Promise.all(Array.from({ length: Math.min(UPLOAD_CONCURRENCY, total) }, () => worker()))
+    await Promise.all(operai)
   } catch (e) {
+    // PRIMA di fotografare lo stato: gli altri worker sono ancora in volo e
+    // `Promise.all` rifiuta senza aspettarli. Senza questa attesa continuerebbero
+    // a caricare chunk DOPO che questa funzione è uscita — in parallelo a un
+    // eventuale retry, che ricifrerebbe gli stessi pezzi con un IV nuovo e
+    // lascerebbe su R2 blob che nessuno riferisce. Aspettarli rende l'errore un
+    // punto fermo: quello che è stato caricato è tutto qui dentro.
+    await Promise.allSettled(operai)
     const err = e instanceof Error ? e : new Error(String(e))
-    ;(err as { uploadedChunks?: string[] }).uploadedChunks = uploadedShas
+    const allegato = err as { uploadedChunks?: string[]; resumable?: boolean }
+    allegato.uploadedChunks = uploadedShas
+    if (err instanceof BlossomUploadError && (err.status === null || err.status === 429 || err.status >= 500)) {
+      // Guasto transitorio: i chunk restano dov'erano e la chiave con loro.
+      resumeByFile.set(chiaveRipresa, { fileKey, chunks, testaSha: improntaTesta })
+      allegato.resumable = true
+    } else {
+      // Guasto definitivo (quota, dimensione, autorizzazione) o file troppo
+      // grande: la ripresa non servirebbe a niente, e i chunk diventano orfani.
+      resumeByFile.delete(chiaveRipresa)
+    }
     throw err
   }
+  resumeByFile.delete(chiaveRipresa)
   return {
     size: file.size,
     key: await exportKeyB64(fileKey),

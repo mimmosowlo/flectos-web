@@ -11,7 +11,7 @@ import { checkUrlSsrf } from '../lib/blossom/ssrf'
 import { resolveBlossomQuota, getBlobUsage, ownsBlob, insertBlobOwnership, countOwners } from '../lib/blossom/blobs'
 import {
   checkAndRecordUploadRate, uploadRateMax, uploadRateWindowSec,
-  getFreeBytesTotal, globalFreeCapBytes, recordBlobBilling,
+  getFreeBytesTotal, globalFreeCapBytes, recordBlobBilling, LARGE_BLOB_MIN_BYTES,
 } from '../lib/blossom/limits'
 import { safeBlobMime } from '../lib/blossom/mime'
 import { fixedLengthBody, isOverLength } from '../lib/blossom/stream'
@@ -20,9 +20,10 @@ import { corpoErrore } from '../lib/errore'
 
 const MAX_REDIRECTS = 3
 
-function json(body: unknown, status: number, reason?: string): Response {
+function json(body: unknown, status: number, reason?: string, retryAfterSec?: number): Response {
   const headers = withCors({ 'Content-Type': 'application/json' })
   if (reason) headers.set('X-Reason', reason)
+  if (retryAfterSec !== undefined) headers.set('Retry-After', String(retryAfterSec))
   return new Response(JSON.stringify(body), { status, headers })
 }
 
@@ -94,9 +95,14 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
     const remaining = quotaBytes - usage
     if (remaining <= 0) return json({ error: 'quota_exceeded', quota: quotaBytes, used: usage }, 402, 'quota_exceeded')
     cap = Math.min(MAX_BLOB_BYTES, remaining)
-    // Rate-limit anti-churn per-pubkey (#21).
-    if (!(await checkAndRecordUploadRate(env.DB, pubkey, now, uploadRateMax(env), uploadRateWindowSec(env)))) {
-      return json(corpoErrore(CODICI.BLOSSOM_UPLOAD_RATE_LIMITED), 429, 'rate_limited')
+    // Rate-limit anti-churn per-pubkey (#21): solo per i blob piccoli, come
+    // nell'upload diretto (vedi LARGE_BLOB_MIN_BYTES). Un mirror di un chunk
+    // grande non è churn. Lunghezza ignota = non classificabile → si conta.
+    if (!Number.isFinite(declaredLen) || declaredLen < LARGE_BLOB_MIN_BYTES) {
+      const esito = await checkAndRecordUploadRate(env.DB, pubkey, now, uploadRateMax(env), uploadRateWindowSec(env))
+      if (!esito.ok) {
+        return json(corpoErrore(CODICI.BLOSSOM_UPLOAD_RATE_LIMITED), 429, 'rate_limited', esito.retryAfterSec)
+      }
     }
     // Cap globale free (#21): blob distinto di pubkey free. Il tetto effettivo
     // sullo stream è già il minore tra MAX/quota; qui blocchiamo in anticipo se
