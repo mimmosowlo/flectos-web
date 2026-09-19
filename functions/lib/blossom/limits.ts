@@ -28,6 +28,7 @@ export const LARGE_BLOB_MIN_BYTES = 4 * MB
 
 interface LimitsEnv {
   BLOSSOM_FREE_CAP_BYTES?: string
+  BLOSSOM_LARGE_RATE_MAX?: string
   BLOSSOM_RATE_MAX?: string
   BLOSSOM_RATE_WINDOW_SEC?: string
 }
@@ -55,6 +56,29 @@ export function uploadRateMax(env: LimitsEnv): number {
 }
 export function uploadRateWindowSec(env: LimitsEnv): number {
   return posInt(env.BLOSSOM_RATE_WINDOW_SEC, 3600)
+}
+
+/**
+ * Tetto orario per i blob GRANDI: largo, ma non assente.
+ *
+ * Esentare i grandi dal freno a richieste era giusto — un chunk da 32 MiB non è
+ * churn — ma «non contarli» e «non avere alcun tetto» non sono la stessa cosa, e
+ * il primo commit faceva il secondo. Prima della modifica qualunque chiave era
+ * ferma a 30 upload/ora; dopo, un ciclo upload→delete di blob da 4 MiB non
+ * incontrava più nulla, e le chiavi sono gratis: il costo per l'attaccante
+ * restava solo la sua banda.
+ *
+ * 2000/ora è scelto per non essere MAI raggiunto da un uso reale e per esserlo
+ * da un abuso: il piano più grande (100 GB) fa ~3200 chunk in TUTTO, non
+ * all'ora, e un caricamento da 1,55 GB ne fa 50. Chi ne fa duemila in un'ora
+ * non sta caricando file, sta ciclando.
+ *
+ * Il conteggio passa dal rate-limit generico (`rate_limit_log`) e non dalla
+ * tabella di Blossom: distinguere lì grandi e piccoli vorrebbe dire una colonna
+ * nuova, cioè una migrazione D1, per un contatore che esiste già.
+ */
+export function largeUploadRateMax(env: LimitsEnv): number {
+  return posInt(env.BLOSSOM_LARGE_RATE_MAX, 2000)
 }
 
 // --- Rate-limit per-pubkey (anti-churn) --------------------------------------

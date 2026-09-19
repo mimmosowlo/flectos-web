@@ -52,6 +52,7 @@ export interface Env {
   // così si tunano da dashboard Pages senza redeploy).
   BLOSSOM_FREE_CAP_BYTES?: string   // cap globale byte del free tier (default 50 GB)
   BLOSSOM_RATE_MAX?: string         // upload PICCOLI max per pubkey nella finestra (default 300)
+  BLOSSOM_LARGE_RATE_MAX?: string   // upload GRANDI max per pubkey nella finestra (default 2000)
   BLOSSOM_RATE_WINDOW_SEC?: string  // finestra rate-limit in secondi (default 3600)
   // Secret condiviso col Worker inbox per /api/push/notify (#22, push event-driven).
   // Se assente, l'endpoint notify risponde 503 (il push resta via cron-poll).

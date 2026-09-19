@@ -16,11 +16,13 @@ import { resolveBlossomQuota, getBlobUsage, ownsBlob, insertBlobOwnership, count
 import {
   checkAndRecordUploadRate, uploadRateMax, uploadRateWindowSec,
   getFreeBytesTotal, globalFreeCapBytes, recordBlobBilling, LARGE_BLOB_MIN_BYTES,
+  largeUploadRateMax,
 } from '../lib/blossom/limits'
 import { safeBlobMime } from '../lib/blossom/mime'
 import { fixedLengthBody, isOverLength } from '../lib/blossom/stream'
 import { CODICI } from '../lib/codici'
 import { corpoErrore } from '../lib/errore'
+import { checkAndRecordRate } from '../lib/ratelimit'
 
 function json(body: unknown, status: number, reason?: string, retryAfterSec?: number): Response {
   const headers = withCors({ 'Content-Type': 'application/json' })
@@ -142,6 +144,24 @@ async function putUpload(request: Request, env: Env): Promise<Response> {
       if (!esito.ok) {
         return json(corpoErrore(CODICI.BLOSSOM_UPLOAD_RATE_LIMITED), 429, 'rate_limited', esito.retryAfterSec)
       }
+    } else if (
+      // I grandi non passano dal freno anti-churn, ma un tetto ce l'hanno:
+      // «non contarli come churn» e «non avere alcun tetto» non sono la stessa
+      // cosa, e le chiavi sono gratis. 2000/ora non lo tocca nessun uso reale
+      // (il piano da 100 GB fa ~3200 chunk in tutto, non all'ora); lo tocca solo
+      // chi cicla upload/delete. Vedi `largeUploadRateMax`.
+      !(await checkAndRecordRate(
+        env.DB,
+        {
+          bucket: 'blossom_large',
+          subject: pubkey,
+          max: largeUploadRateMax(env),
+          windowSec: uploadRateWindowSec(env),
+        },
+        now,
+      ))
+    ) {
+      return json(corpoErrore(CODICI.BLOSSOM_UPLOAD_RATE_LIMITED), 429, 'rate_limited', uploadRateWindowSec(env))
     }
     // Cap globale del free tier: solo per un blob DISTINTO (nuovo su R2) di una
     // pubkey free. I paganti (trial/GB) non sono soggetti al cap free.

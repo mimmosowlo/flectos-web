@@ -4,7 +4,7 @@
 // fallire a metà un file da 1,55 GB (≈50 richieste contro un tetto di 30).
 import { describe, it, expect } from 'vitest'
 import {
-  globalFreeCapBytes, uploadRateMax, uploadRateWindowSec,
+  globalFreeCapBytes, uploadRateMax, uploadRateWindowSec, largeUploadRateMax,
   checkAndRecordUploadRate, LARGE_BLOB_MIN_BYTES,
 } from '../limits'
 
@@ -91,6 +91,38 @@ describe('soglia blob grande: i chunk del Drive non sono churn', () => {
     expect(LARGE_BLOB_MIN_BYTES).toBeLessThan(32 * MB)
     // Una foto o un allegato da chat deve stare SOTTO: è lì che il churn si fa.
     expect(LARGE_BLOB_MIN_BYTES).toBeGreaterThan(1 * MB)
+  })
+})
+
+/**
+ * I blob grandi non passano dal freno anti-churn, ma un tetto ce l'hanno.
+ *
+ * «Non contarli come churn» e «non avere alcun tetto» non sono la stessa cosa,
+ * e la prima versione faceva la seconda: dopo l'esenzione, un ciclo
+ * upload/delete di blob da 4 MiB non incontrava piu' nulla, e le chiavi sono
+ * gratis. Il costo per chi abusa restava solo la sua banda, mentre PRIMA
+ * qualunque chiave era ferma a 30 upload/ora.
+ */
+describe('tetto dei blob grandi', () => {
+  it('il default non lo tocca nessun uso reale', () => {
+    // Il piano piu' grande (100 GB) fa ~3200 chunk da 32 MiB in TUTTO, non
+    // all'ora; un file da 1,55 GB ne fa 50. Il tetto deve stare comodamente
+    // sopra il secondo e non essere un ostacolo per il primo.
+    const max = largeUploadRateMax({})
+    expect(max).toBeGreaterThan(50 * 10)
+    expect(max).toBe(2000)
+  })
+
+  it('e’ comunque FINITO: e’ il punto di averlo', () => {
+    expect(Number.isFinite(largeUploadRateMax({}))).toBe(true)
+  })
+
+  it('si puo’ tarare da env senza redeploy, come gli altri', () => {
+    expect(largeUploadRateMax({ BLOSSOM_LARGE_RATE_MAX: '500' })).toBe(500)
+    // Un valore assurdo non deve spegnere il tetto: ricade sul default.
+    expect(largeUploadRateMax({ BLOSSOM_LARGE_RATE_MAX: '0' })).toBe(2000)
+    expect(largeUploadRateMax({ BLOSSOM_LARGE_RATE_MAX: '-1' })).toBe(2000)
+    expect(largeUploadRateMax({ BLOSSOM_LARGE_RATE_MAX: 'molti' })).toBe(2000)
   })
 })
 
