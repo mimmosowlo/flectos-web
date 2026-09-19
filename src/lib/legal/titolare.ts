@@ -1,0 +1,84 @@
+// Il titolare del trattamento, e il blocco che impedisce di pubblicare senza.
+//
+// L'art. 13 GDPR chiede che l'informativa dica CHI tratta i dati e come
+// raggiungerlo. Oggi non lo dice: «infrastruttura gestita da noi» non è un
+// titolare, e «chi lavora per noi» non è un indirizzo. Finché quel dato manca,
+// Privacy e Termini sono incompleti — e la cosa peggiore che può succedere è
+// che restino incompleti per mesi perché niente lo ricorda.
+//
+// Quindi lo ricorda questo file, in due modi che si tengono:
+//
+//  1. `TITOLARE` è `null`, e le sezioni che lo riguardano NON vengono disegnate.
+//     Meglio una pagina che tace che una che scrive un segnaposto;
+//  2. `bloccoDeploy` fa fallire la BUILD DI PRODUZIONE finché resta `null`.
+//     Senza il punto 2 il punto 1 sarebbe un difetto invisibile: la pagina
+//     uscirebbe senza quella sezione e nessuno se ne accorgerebbe.
+//
+// Per sbloccare: riempire l'oggetto qui sotto. Le sezioni compaiono da sole in
+// entrambe le lingue e la build torna a passare. Non c'è nient'altro da
+// toccare, ed è deliberato: un blocco che si rimuove modificando il blocco
+// stesso è un blocco che si rimuove senza fare il lavoro.
+
+/**
+ * Il ramo che Cloudflare Pages considera produzione.
+ *
+ * Scritto qui e non in `bloccoDeploy` perché è l'unica cosa che cambia se un
+ * giorno si rinomina il ramo principale, e va cambiata in un posto solo.
+ */
+export const RAMO_DI_PRODUZIONE = 'main'
+
+/** I dati che l'art. 13 GDPR chiede di dichiarare, più il foro (Termini). */
+export interface Titolare {
+  /** Nome e cognome, o ragione sociale. */
+  nome: string
+  /** Indirizzo postale completo: deve bastare per scrivere una raccomandata. */
+  indirizzo: string
+  /** Il paese la cui legge si applica, nella lingua del lettore: vedi `LEGGE`. */
+  paese: 'IT'
+  /** La città del foro competente (Termini). */
+  foro: string
+}
+
+/**
+ * Il titolare. `null` = non ancora deciso, e la build di produzione si ferma.
+ *
+ * Esempio di come si riempie:
+ *
+ *     export const TITOLARE: Titolare | null = {
+ *       nome: 'Mario Rossi',
+ *       indirizzo: 'Via Example 1, 00100 Roma (RM), Italia',
+ *       paese: 'IT',
+ *       foro: 'Roma',
+ *     }
+ */
+export const TITOLARE: Titolare | null = null
+
+/**
+ * Il messaggio con cui la build si ferma, o `null` se può proseguire.
+ *
+ * Prende l'ambiente come PARAMETRO invece di leggere `process.env`: così è una
+ * funzione pura, si prova con ambienti inventati, e il test non deve sporcare
+ * le variabili del processo che lo esegue.
+ *
+ * Si blocca SOLO il deploy di produzione di Cloudflare Pages. Build locali,
+ * CI e deploy di anteprima passano: servono a vedere il lavoro in corso, e
+ * fermarli renderebbe il blocco un ostacolo quotidiano invece di un cancello
+ * all'ultimo metro — cioè qualcosa che si aggira.
+ */
+export function bloccoDeploy(
+  env: Record<string, string | undefined>,
+  titolare: Titolare | null = TITOLARE,
+): string | null {
+  const inProduzione = env.CF_PAGES === '1' && env.CF_PAGES_BRANCH === RAMO_DI_PRODUZIONE
+  if (!inProduzione || titolare !== null) return null
+  return [
+    'Il titolare del trattamento non è dichiarato, e questa è una build di produzione.',
+    '',
+    "L'informativa privacy deve dire chi tratta i dati e a quale indirizzo (art. 13",
+    'GDPR), e i Termini devono dire quale legge si applica e quale foro è competente.',
+    'Finché `TITOLARE` è `null` quelle sezioni non vengono disegnate, quindi',
+    'pubblicare significherebbe pubblicare due pagine incomplete.',
+    '',
+    'Per sbloccare: riempi `TITOLARE` in src/lib/legal/titolare.ts.',
+  ].join('\n')
+}

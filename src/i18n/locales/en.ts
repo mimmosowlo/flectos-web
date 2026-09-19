@@ -7,7 +7,7 @@
 // Due regole non negoziabili (vedi GLOSSARIO-i18n.md §7):
 //
 // 1. Niente concatenazione. Una frase con un valore dentro è UNA chiave con un
-//    segnaposto `{nome}`, mai due stringhe unite con un `+`: l'ordine delle
+//    segnaposto `{name}`, mai due stringhe unite con un `+`: l'ordine delle
 //    parole cambia da una lingua all'altra e la concatenazione lo congela.
 //
 // 2. I plurali non sono un `if (n === 1)`. Sono un oggetto di forme, e
@@ -833,7 +833,10 @@ export const en = {
   'privacy.key.unrecoverable':
     'Your private key (nsec) is your only means of access and [[is not recoverable]]. Depending on the sign-in method it stays on your device, in a browser extension, in a remote signer of your choosing, or protected by biometrics (passkey). Flectos keeps no copy of it and cannot restore it if you lose it.',
   'privacy.key.biometric':
-    'If you enable [[biometric unlock]], an [[encrypted]] copy of the key is published to the relays you have configured: this is what lets you sign in from a new device with the passkey alone. Without your biometrics that copy is unusable, and nobody other than you can decrypt it, Flectos included. When you turn off biometric unlock we request its deletion, but relays are independent services and are not bound to honor it.',
+    '[[Biometric unlock]] works differently in the two clients, and the difference concerns your data. [[On the web]], an [[encrypted]] copy of the key is published to the relays you have configured: this is what lets you sign in from a new device with the passkey alone. Without your biometrics that copy is unusable, and nobody other than you can decrypt it, Flectos included. When you turn it off we request its deletion, but relays are independent services and are not bound to honor it. [[On the Android app]] nothing leaves the phone: the key stays in the system’s encrypted storage, protected by the Android Keystore, and is never published anywhere.',
+  'privacy.controller.title': 'Data controller',
+  'privacy.controller.body':
+    'The controller of the data described on this page is [[{name}]], {address}. For requests about your rights, the contact at the bottom of this page remains the one to use.',
   'privacy.cookies.title': 'Cookies and tracking',
   'privacy.cookies.body':
     'Flectos uses no profiling cookies and no advertising trackers. Only the browser’s local storage needed for the app to work is used (for example the session and settings). No analytics tool is active, not even a first-party one.',
@@ -900,7 +903,7 @@ export const en = {
 
   'legal.terms.title': 'Terms of service',
   'terms.intro':
-    'By using Flectos you accept these terms. Flectos is free software provided [[as is]], with no company that manages your data or guarantees a continuous service. Read carefully: responsibility for your key and your messages is yours.',
+    'By using Flectos you accept these terms. Flectos is free software provided [[as is]]: nobody hosts your messages, nobody resells them, and nobody guarantees a continuous service. The optional paid services are run by the controller named in the [[privacy policy]]. Read carefully: responsibility for your key and your messages is yours.',
   'terms.what.title': 'What Flectos is',
   'terms.what.body':
     'Flectos is an interface (client) for the decentralized Nostr protocol. It is not a centralized service: we do not host your messages and we do not control the relays they pass through. Flectos enables you to use the Nostr network in an encrypted and private way.',
@@ -923,6 +926,9 @@ export const en = {
   'terms.license.title': 'Free software',
   'terms.license.body':
     'Flectos is released under the [[MIT]] license. The public repository is not open yet: when it is, this page will indicate where to read the code, inspect it and contribute.',
+  'terms.law.title': 'Governing law and jurisdiction',
+  'terms.law.body':
+    'These terms are governed by Italian law. The courts of {court} have jurisdiction over any dispute, without prejudice to mandatory rules granting consumers the courts of their own place of residence or domicile.',
   'terms.changes.title': 'Changes to the terms',
   'terms.changes.body':
     'These terms may be updated. Continued use of the application after a change constitutes acceptance of the updated version.',
@@ -938,9 +944,9 @@ export const en = {
   'security.report.details':
     'It helps a lot to receive: what you observed, the steps to reproduce it, the version or commit, the platform (web or Android), and the impact you think it has. A minimal proof of concept is worth more than a long description.',
   'security.expect.title': 'What to expect',
-  'security.expect.ack': 'A confirmation of receipt within [[5 business days]].',
+  'security.expect.ack': 'A confirmation of receipt within [[10 business days]].',
   'security.expect.triage':
-    'An initial assessment (whether we consider it a problem, and how severe) within [[15 days]] of the confirmation.',
+    'An initial assessment (whether we consider it a problem, and how severe) within [[30 days]] of the confirmation.',
   'security.expect.updates':
     'Updates while we work on the fix, and a notice when it is released.',
   'security.expect.credit':
@@ -965,7 +971,7 @@ export const en = {
     'If you respect these conditions, we will not take legal action against you for the research carried out, and we will consider the report made in good faith.',
   'security.scope.title': 'What is in scope',
   'security.scope.body':
-    'The web client ([[flectos.com]]), the Android app, and the services we run ourselves under [[flectos.com]], NIP-05 identifiers, Blossom storage, inbox relay, notification gateway.',
+    'The web client ([[flectos.com]]), the Android app — including builds distributed outside the stores, not only published ones — and the services we run ourselves under [[flectos.com]]: NIP-05 identifiers, Blossom storage, inbox relay, notification gateway.',
   'security.out.title': 'What is out of scope',
   'security.out.relays':
     '[[Third-party Nostr relays]]. They are independent services we do not control: they should be reported to whoever runs them.',

@@ -1,4 +1,5 @@
 import { LegalLayout } from './LegalLayout'
+import { TITOLARE } from '../../lib/legal/titolare'
 import { Trans } from '../../i18n/Trans'
 import { useTranslation } from '../../i18n'
 import type { ReactNode } from 'react'
@@ -48,6 +49,15 @@ export function TermsPage() {
       <p>
         <Trans k="terms.license.body" code={Forte} />
       </p>
+
+      {/* Legge applicabile e foro: stessa regola del titolare nella privacy.
+          Assenti finche' `TITOLARE` e' `null`, e la produzione non parte. */}
+      {TITOLARE !== null && (
+        <>
+          <h2>{t('terms.law.title')}</h2>
+          <p>{t('terms.law.body', { court: TITOLARE.foro })}</p>
+        </>
+      )}
 
       <h2>{t('terms.changes.title')}</h2>
       <p>{t('terms.changes.body')}</p>

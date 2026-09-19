@@ -633,6 +633,13 @@ const NON_TRADURRE: Record<string, string> = {
     'Stesso caso dei promemoria NIP-05, per gli abbonamenti: DM in uscita verso una lingua che il server non conosce.',
 
   // ── File per le macchine, e guasti di build ──────────────────────────────
+  // Il messaggio con cui la build di produzione si ferma quando il titolare del
+  // trattamento non e' dichiarato: lo legge chi sta compilando, nel terminale o
+  // nel log di Cloudflare Pages. Non esiste un percorso che lo porti a schermo,
+  // e tradurlo vorrebbe dire tradurre un errore per un pubblico di una persona.
+  'src/lib/legal/titolare.ts':
+    'Messaggio dell\'errore con cui la build di PRODUZIONE si ferma finche\' il titolare del trattamento e\' `null`. Lo legge chi compila (terminale o log di Pages), mai un utente: nessun percorso dell\'app lo mostra.',
+
   // La sitemap non la legge un utente: la legge un crawler, e il commento che
   // porta dentro è rivolto a chi manutiene il repository. L'unica frase
   // «utente» del file è il messaggio dell'eccezione, che scatta durante la
@@ -948,6 +955,7 @@ describe('nessun testo utente italiano scritto nel codice', () => {
       'functions/lib/push/webpush.ts',
       'functions/lib/reminders.ts',
       'functions/lib/sitemap.ts',
+      'src/lib/legal/titolare.ts',
       'workers/inbox/src/inbox.ts',
       'workers/inbox/src/index.ts',
     ])

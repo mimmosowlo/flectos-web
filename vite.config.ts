@@ -3,6 +3,7 @@ import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
 import { generaSitemap } from './functions/lib/sitemap'
+import { bloccoDeploy } from './src/lib/legal/titolare'
 
 // Dev-only: in `vite` (serve) il plugin React inietta script INLINE nell'HTML
 // (preamble Fast Refresh + client HMR). Il meta CSP di index.html ha
@@ -76,6 +77,29 @@ function generateSitemap(): Plugin {
   }
 }
 
+/**
+ * Ferma la build di PRODUZIONE finché il titolare del trattamento non è
+ * dichiarato.
+ *
+ * `buildStart` e non `closeBundle`: fallire all'inizio costa due secondi,
+ * fallire alla fine costa l'intera build e sembra un guasto invece di un
+ * cancello.
+ *
+ * Il criterio e il messaggio stanno in `src/lib/legal/titolare.ts`, che è il
+ * file da modificare per sbloccare: qui c'è solo l'aggancio, così il test può
+ * provare la regola senza far girare Vite.
+ */
+function bloccaSenzaTitolare(): Plugin {
+  return {
+    name: 'flectos:titolare',
+    apply: 'build',
+    buildStart() {
+      const messaggio = bloccoDeploy(process.env)
+      if (messaggio !== null) this.error(messaggio)
+    },
+  }
+}
+
 export default defineConfig(() => ({
   // SEC-10: la soppressione di console.debug/log avviene runtime nel main.tsx
   // (monkey-patch in import.meta.env.PROD). Vite 8/oxc al momento non offre
@@ -114,6 +138,7 @@ export default defineConfig(() => ({
   },
   plugins: [
     relaxCspForDev(),
+    bloccaSenzaTitolare(),
     generateSitemap(),
     react(),
     VitePWA({

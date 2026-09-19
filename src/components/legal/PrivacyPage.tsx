@@ -1,4 +1,5 @@
 import { LegalLayout } from './LegalLayout'
+import { TITOLARE } from '../../lib/legal/titolare'
 import { Trans } from '../../i18n/Trans'
 import { useTranslation } from '../../i18n'
 import type { ReactNode } from 'react'
@@ -156,6 +157,24 @@ export function PrivacyPage() {
         <Trans k="privacy.rights.body" code={Forte} />
       </p>
       <p>{t('privacy.rights.warning')}</p>
+
+      {/* Art. 13 GDPR: l'informativa deve dire CHI tratta i dati e dove
+          raggiungerlo. Se `TITOLARE` e' ancora `null` la sezione non si
+          disegna — meglio tacere che scrivere un segnaposto — e la build di
+          produzione si ferma prima, cosi' la pagina incompleta non esce.
+          Vedi `src/lib/legal/titolare.ts`. */}
+      {TITOLARE !== null && (
+        <>
+          <h2>{t('privacy.controller.title')}</h2>
+          <p>
+            <Trans
+              k="privacy.controller.body"
+              vars={{ name: TITOLARE.nome, address: TITOLARE.indirizzo }}
+              code={Forte}
+            />
+          </p>
+        </>
+      )}
 
       <h2>{t('privacy.contacts.title')}</h2>
       <p>

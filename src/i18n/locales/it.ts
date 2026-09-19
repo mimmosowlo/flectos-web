@@ -770,7 +770,10 @@ export const it: Record<TranslationKey, TranslationValue> = {
   'privacy.key.unrecoverable':
     'La tua chiave privata (nsec) è il tuo unico mezzo d’accesso e [[non è recuperabile]]. A seconda del metodo di accesso resta sul tuo dispositivo, in un’estensione del browser, in un signer remoto da te scelto, oppure protetta da biometria (passkey). Flectos non ne conserva una copia e non può ripristinarla se la perdi.',
   'privacy.key.biometric':
-    'Se attivi lo [[sblocco biometrico]], una copia della chiave [[cifrata]] viene pubblicata sui relay che hai configurato: è ciò che ti permette di entrare da un dispositivo nuovo con la sola passkey. Senza il tuo biometrico quella copia è inutilizzabile, e nessuno all’infuori di te può decifrarla, Flectos compresa. Disattivando lo sblocco biometrico ne chiediamo la cancellazione, ma i relay sono servizi indipendenti e non sono tenuti a onorarla.',
+    'Lo [[sblocco biometrico]] funziona in modo diverso nei due client, e la differenza riguarda i tuoi dati. [[Sul web]], una copia della chiave [[cifrata]] viene pubblicata sui relay che hai configurato: è ciò che ti permette di entrare da un dispositivo nuovo con la sola passkey. Senza il tuo biometrico quella copia è inutilizzabile, e nessuno all’infuori di te può decifrarla, Flectos compresa. Disattivandolo ne chiediamo la cancellazione, ma i relay sono servizi indipendenti e non sono tenuti a onorarla. [[Sull’app Android]] non esce niente dal telefono: la chiave resta nell’archivio cifrato del sistema, protetta dal Keystore di Android, e non viene pubblicata da nessuna parte.',
+  'privacy.controller.title': 'Titolare del trattamento',
+  'privacy.controller.body':
+    'Il titolare del trattamento dei dati descritti in questa pagina è [[{name}]], {address}. Per le richieste sui tuoi diritti resta valido il recapito indicato in fondo.',
   'privacy.cookies.title': 'Cookie e tracciamento',
   'privacy.cookies.body':
     'Flectos non utilizza cookie di profilazione né tracker pubblicitari. Viene usato solo lo spazio di archiviazione locale del browser necessario al funzionamento dell’app (es. la sessione e le impostazioni). Nessuno strumento di analisi è attivo, nemmeno di prima parte.',
@@ -839,7 +842,7 @@ export const it: Record<TranslationKey, TranslationValue> = {
 
   'legal.terms.title': 'Termini di servizio',
   'terms.intro':
-    'Usando Flectos accetti questi termini. Flectos è un software libero fornito [[così com’è]], senza un’azienda che gestisca i tuoi dati o garantisca un servizio continuativo. Leggi con attenzione: la responsabilità della tua chiave e dei tuoi messaggi è tua.',
+    'Usando Flectos accetti questi termini. Flectos è un software libero fornito [[così com’è]]: i tuoi messaggi non li ospita nessuno, nessuno li rivende, e nessuno garantisce un servizio continuativo. I servizi opzionali a pagamento li gestisce il titolare indicato nell’[[informativa privacy]]. Leggi con attenzione: la responsabilità della tua chiave e dei tuoi messaggi è tua.',
   'terms.what.title': 'Cos’è Flectos',
   'terms.what.body':
     'Flectos è un’interfaccia (client) per il protocollo decentralizzato Nostr. Non è un servizio centralizzato: non hostiamo i tuoi messaggi e non controlliamo i relay su cui transitano. Flectos ti mette in condizione di usare la rete Nostr in modo cifrato e privato.',
@@ -862,6 +865,9 @@ export const it: Record<TranslationKey, TranslationValue> = {
   'terms.license.title': 'Software libero',
   'terms.license.body':
     'Flectos è rilasciato sotto licenza [[MIT]]. Il repository pubblico non è ancora aperto: quando lo sarà, questa pagina indicherà dove consultare il codice, controllarlo e contribuire.',
+  'terms.law.title': 'Legge applicabile e foro competente',
+  'terms.law.body':
+    'Questi termini sono regolati dalla legge italiana. Per ogni controversia è competente il foro di {court}, fatte salve le norme inderogabili che riconoscono al consumatore il foro del proprio luogo di residenza o domicilio.',
   'terms.changes.title': 'Modifiche ai termini',
   'terms.changes.body':
     'Questi termini possono essere aggiornati. L’uso continuato dell’applicazione dopo una modifica costituisce accettazione della versione aggiornata.',
@@ -878,9 +884,9 @@ export const it: Record<TranslationKey, TranslationValue> = {
     'Aiuta molto ricevere: cosa hai osservato, i passi per riprodurlo, la versione o il commit, la piattaforma (web o Android), e l’impatto che ritieni abbia. Un proof-of-concept minimo vale più di una descrizione lunga.',
   'security.expect.title': 'Cosa aspettarti',
   'security.expect.ack':
-    'Una conferma di ricezione entro [[5 giorni lavorativi]].',
+    'Una conferma di ricezione entro [[10 giorni lavorativi]].',
   'security.expect.triage':
-    'Una prima valutazione (se lo consideriamo un problema, e quanto grave) entro [[15 giorni]] dalla conferma.',
+    'Una prima valutazione (se lo consideriamo un problema, e quanto grave) entro [[30 giorni]] dalla conferma.',
   'security.expect.updates':
     'Aggiornamenti mentre lavoriamo alla correzione, e un avviso quando è pubblicata.',
   'security.expect.credit':
@@ -905,7 +911,7 @@ export const it: Record<TranslationKey, TranslationValue> = {
     'Se rispetti queste condizioni, non intraprenderemo azioni legali nei tuoi confronti per la ricerca svolta, e considereremo la segnalazione fatta in buona fede.',
   'security.scope.title': 'Cosa rientra',
   'security.scope.body':
-    'Il client web ([[flectos.com]]), l’app Android, e i servizi che gestiamo noi sotto [[flectos.com]], identificatori NIP-05, storage Blossom, inbox relay, gateway delle notifiche.',
+    'Il client web ([[flectos.com]]), l’app Android — anche nelle build distribuite fuori dagli store, non solo quelle pubblicate — e i servizi che gestiamo noi sotto [[flectos.com]]: identificatori NIP-05, storage Blossom, inbox relay, gateway delle notifiche.',
   'security.out.title': 'Cosa non rientra',
   'security.out.relays':
     'I [[relay Nostr di terzi]]. Sono servizi indipendenti che non controlliamo: vanno segnalati a chi li gestisce.',

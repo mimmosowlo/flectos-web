@@ -6,10 +6,15 @@ import type { ReactNode } from 'react'
 // Politica di divulgazione delle vulnerabilità, referenziata da
 // /.well-known/security.txt (campo `Policy:`, RFC 9116).
 //
-// BOZZA da rivedere prima della pubblicazione: è un impegno PUBBLICO, e i tempi
-// dichiarati qui vanno scelti da chi poi deve rispettarli. Sono stati tenuti
-// volutamente prudenti, "entro" e non "in", nessun premio promesso, perché una
-// scadenza mancata su questa pagina vale più di una non scritta.
+// I tempi dichiarati qui sono un impegno PUBBLICO, e sono stati SCELTI (non
+// ereditati da una bozza): conferma entro 10 giorni lavorativi, prima
+// valutazione entro 30, finestra di divulgazione 90 giorni. Sono più larghi
+// dei 5/15 standard del settore per una ragione sola: il progetto lo mantiene
+// una persona, e una scadenza mancata su questa pagina vale più di una
+// scadenza lenta. Restano "entro" e non "in", e nessun premio è promesso.
+//
+// Il perimetro include l'app Android anche prima della pubblicazione sugli
+// store: l'APK esiste e gira, quindi chi ci trova un difetto è coperto.
 
 // I tratti marcati `[[...]]` di `Trans` sono tutti grassetto.
 function Forte({ children }: { children: ReactNode }) {
