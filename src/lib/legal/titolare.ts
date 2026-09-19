@@ -33,6 +33,19 @@ export interface Titolare {
   nome: string
   /** Indirizzo postale completo: deve bastare per scrivere una raccomandata. */
   indirizzo: string
+  /**
+   * `true` = i valori qui sopra sono SEGNAPOSTO, non dati veri.
+   *
+   * Serve a separare due cose che altrimenti si confondono: «voglio VEDERE le
+   * sezioni disegnate» e «i dati sono quelli definitivi». Con il segnaposto le
+   * sezioni compaiono — utile per rileggere impaginazione e traduzione — ma la
+   * produzione resta bloccata, perché un'informativa che nomina «Nome Cognome»
+   * come titolare non è una pagina incompleta: è una pagina che dice il falso,
+   * e a colpo d'occhio sembra a posto.
+   *
+   * Si toglie insieme ai valori veri, non prima.
+   */
+  segnaposto?: boolean
   /** Il paese la cui legge si applica, nella lingua del lettore: vedi `LEGGE`. */
   paese: 'IT'
   /** La città del foro competente (Termini). */
@@ -51,7 +64,14 @@ export interface Titolare {
  *       foro: 'Roma',
  *     }
  */
-export const TITOLARE: Titolare | null = null
+export const TITOLARE: Titolare | null = {
+  nome: 'Nome Cognome',
+  indirizzo: 'Indirizzo',
+  paese: 'IT',
+  foro: 'Città',
+  // Togliere questa riga INSIEME ai valori veri: vedi `segnaposto`.
+  segnaposto: true,
+}
 
 /**
  * Il messaggio con cui la build si ferma, o `null` se può proseguire.
@@ -70,15 +90,23 @@ export function bloccoDeploy(
   titolare: Titolare | null = TITOLARE,
 ): string | null {
   const inProduzione = env.CF_PAGES === '1' && env.CF_PAGES_BRANCH === RAMO_DI_PRODUZIONE
-  if (!inProduzione || titolare !== null) return null
+  if (!inProduzione) return null
+  if (titolare !== null && titolare.segnaposto !== true) return null
+
+  const causa =
+    titolare === null
+      ? 'Il titolare del trattamento non è dichiarato'
+      : 'Il titolare del trattamento è ancora un SEGNAPOSTO («' + titolare.nome + '»)'
   return [
-    'Il titolare del trattamento non è dichiarato, e questa è una build di produzione.',
+    `${causa}, e questa è una build di produzione.`,
     '',
     "L'informativa privacy deve dire chi tratta i dati e a quale indirizzo (art. 13",
     'GDPR), e i Termini devono dire quale legge si applica e quale foro è competente.',
-    'Finché `TITOLARE` è `null` quelle sezioni non vengono disegnate, quindi',
-    'pubblicare significherebbe pubblicare due pagine incomplete.',
+    'Con un segnaposto le sezioni ci SONO e dicono il falso, che è peggio di una',
+    "pagina incompleta: a colpo d'occhio sembra a posto.",
     '',
-    'Per sbloccare: riempi `TITOLARE` in src/lib/legal/titolare.ts.',
+    'Per sbloccare: metti i valori veri in `TITOLARE` (src/lib/legal/titolare.ts)',
+    "e togli `segnaposto: true`. Le due cose vanno fatte insieme, e non c'è",
+    'nient\'altro da toccare.',
   ].join('\n')
 }

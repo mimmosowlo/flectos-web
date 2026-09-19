@@ -35,6 +35,24 @@ describe('il blocco scatta dove deve', () => {
   it('lascia passare la produzione quando il titolare c’è', () => {
     expect(bloccoDeploy(PRODUZIONE, FINTO)).toBeNull()
   })
+
+  /**
+   * Il segnaposto e' il caso pericoloso, non quello innocuo.
+   *
+   * Con `null` la pagina TACE, e chi la legge lo vede. Con un segnaposto la
+   * pagina PARLA e dice il falso: la sezione c'e', ha il titolo giusto, e
+   * nomina «Nome Cognome» come titolare del trattamento. A colpo d'occhio
+   * sembra a posto, ed e' per questo che deve fermare la produzione esattamente
+   * come l'assenza.
+   */
+  it('ferma la produzione anche con un titolare segnaposto', () => {
+    const messaggio = bloccoDeploy(PRODUZIONE, { ...FINTO, segnaposto: true })
+    expect(messaggio).not.toBeNull()
+    expect(messaggio).toContain('SEGNAPOSTO')
+    // Deve dire QUALE valore e' finto: con tre campi, sapere da dove guardare
+    // e' meta' del lavoro.
+    expect(messaggio).toContain(FINTO.nome)
+  })
 })
 
 describe('il blocco NON scatta dove non deve', () => {
@@ -55,12 +73,13 @@ describe('lo stato dichiarato e quello reale coincidono', () => {
    * sotto, e si scopre che va aggiornato ANCHE l'elenco dei punti legali
    * aperti — che altrimenti resterebbe a dire che manca una cosa che c'è.
    */
-  it('finché TITOLARE è null, il punto 1 resta aperto', () => {
+  it('finché i valori sono segnaposto, il punto 1 resta aperto', () => {
     expect(
-      TITOLARE,
-      'Se hai riempito TITOLARE: togli il punto 1 da PUNTI-DA-VALIDARE-legali.md ' +
-        'e aggiorna questo test, che ora descrive uno stato che non esiste più.',
-    ).toBeNull()
+      TITOLARE?.segnaposto,
+      'Se hai messo i valori veri e tolto `segnaposto`: togli il punto 1 da ' +
+        'PUNTI-DA-VALIDARE-legali.md e aggiorna questo test, che ora descrive ' +
+        'uno stato che non esiste più.',
+    ).toBe(true)
   })
 
   it('il plugin di build è agganciato in vite.config.ts', () => {
