@@ -968,7 +968,7 @@ export const en = {
   'security.dont.own':
     'Test on your own identity and your own data. Creating a test account is free and instant.',
   'security.dont.legalaid':
-    'If you respect these conditions, we will not take legal action against you for the research carried out, and we will consider the report made in good faith.',
+    'If you respect these conditions and stay within the scope declared below, we will not take legal action against you for the research carried out, and we will consider the report made in good faith. Two limits that are not ours to give: this commitment binds us only and cannot bind the providers the service runs on ([[Cloudflare]], [[ACINQ]], relay operators), and it does not cover conduct that is unlawful anyway, such as accessing other people’s data or disrupting the service.',
   'security.scope.title': 'What is in scope',
   'security.scope.body':
     'The web client ([[flectos.com]]), the Android app — including builds distributed outside the stores, not only published ones — and the services we run ourselves under [[flectos.com]]: NIP-05 identifiers, Blossom storage, inbox relay, notification gateway.',

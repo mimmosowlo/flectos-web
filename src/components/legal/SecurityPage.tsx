@@ -89,7 +89,9 @@ export function SecurityPage() {
         <li>{t('security.dont.social')}</li>
         <li>{t('security.dont.own')}</li>
       </ul>
-      <p>{t('security.dont.legalaid')}</p>
+      <p>
+        <Trans k="security.dont.legalaid" code={Forte} />
+      </p>
 
       <h2>{t('security.scope.title')}</h2>
       <p>

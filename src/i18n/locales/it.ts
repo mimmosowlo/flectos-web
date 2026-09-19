@@ -908,7 +908,7 @@ export const it: Record<TranslationKey, TranslationValue> = {
   'security.dont.own':
     'Prova sulla tua identità e sui tuoi dati. Creare un account di prova è gratuito e istantaneo.',
   'security.dont.legalaid':
-    'Se rispetti queste condizioni, non intraprenderemo azioni legali nei tuoi confronti per la ricerca svolta, e considereremo la segnalazione fatta in buona fede.',
+    'Se rispetti queste condizioni e resti dentro il perimetro dichiarato qui sotto, non intraprenderemo azioni legali nei tuoi confronti per la ricerca svolta, e considereremo la segnalazione fatta in buona fede. Due limiti che non dipendono da noi: questo impegno vale solo per noi e non può vincolare i fornitori su cui il servizio gira ([[Cloudflare]], [[ACINQ]], i gestori dei relay), e non copre condotte comunque vietate dalla legge, come l’accesso ai dati di altre persone o l’interruzione del servizio.',
   'security.scope.title': 'Cosa rientra',
   'security.scope.body':
     'Il client web ([[flectos.com]]), l’app Android — anche nelle build distribuite fuori dagli store, non solo quelle pubblicate — e i servizi che gestiamo noi sotto [[flectos.com]]: identificatori NIP-05, storage Blossom, inbox relay, gateway delle notifiche.',
