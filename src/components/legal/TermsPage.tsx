@@ -11,10 +11,14 @@ function Forte({ children }: { children: ReactNode }) {
   return <strong>{children}</strong>
 }
 
+// Data di ultima revisione: 19 settembre 2026, non giugno. Questa pagina E'
+// stata rivista — tradotta in inglese e integrata con la clausola di
+// prevalenza dell'italiano. Una data che resta indietro rispetto al testo dice
+// al lettore che sta leggendo qualcosa che non e' cambiato, ed e' falso.
 export function TermsPage() {
   const { t } = useTranslation()
   return (
-    <LegalLayout title={t('legal.terms.title')} lastUpdated={new Date(2026, 5, 1)}>
+    <LegalLayout title={t('legal.terms.title')} lastUpdated={new Date(2026, 8, 19)}>
       <p>
         <Trans k="terms.intro" code={Forte} />
       </p>

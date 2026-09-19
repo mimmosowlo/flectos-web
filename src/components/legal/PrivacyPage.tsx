@@ -24,10 +24,13 @@ function LinkPrivacy({ children }: { children: ReactNode }) {
   return <a href="mailto:privacy@flectos.com">{children}</a>
 }
 
+// Data di ultima revisione: 19 settembre 2026. La riga di conservazione
+// dell'inbox diceva 90 giorni mentre il piano Plus ne concede 365; una durata
+// sbagliata in un'informativa non e' un refuso, e correggerla e' una revisione.
 export function PrivacyPage() {
   const { t } = useTranslation()
   return (
-    <LegalLayout title={t('legal.privacy.title')} lastUpdated={new Date(2026, 8, 1)}>
+    <LegalLayout title={t('legal.privacy.title')} lastUpdated={new Date(2026, 8, 19)}>
       <p>
         <Trans k="privacy.intro" code={Forte} />
       </p>

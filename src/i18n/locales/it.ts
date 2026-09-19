@@ -804,7 +804,7 @@ export const it: Record<TranslationKey, TranslationValue> = {
   'privacy.table.inbox.data':
     'messaggi in arrivo [[cifrati]], orario e dimensione',
   'privacy.table.inbox.retention':
-    'Massimo 90 giorni, poi scadono da soli. Serve a togliere ai relay di terzi i metadati del destinatario, non ad aggiungere i nostri.',
+    'Massimo 90 giorni con il piano Base, fino a 12 mesi con il piano Plus; poi scadono da soli. Serve a togliere ai relay di terzi i metadati del destinatario, non ad aggiungere i nostri.',
   'privacy.table.reminders.service': 'Promemoria di scadenza',
   'privacy.table.reminders.data': 'nome, scadenza, esito dell’invio',
   'privacy.table.reminders.retention':

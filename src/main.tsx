@@ -16,6 +16,9 @@ import './lib/trustedTypes'
 // reader annunci la lingua sbagliata e poi la corregga.
 import './store/localeStore'
 import { t } from './i18n'
+// L'elenco dei percorsi sta in un file suo perche' un test possa confrontarlo
+// con `public/_redirects`: erano due elenchi scritti a mano, e hanno finito per divergere.
+import { combacia } from './lib/routing/percorsiHash'
 
 import React from 'react'
 import ReactDOM from 'react-dom/client'
@@ -273,13 +276,9 @@ class ErrorBoundary extends React.Component<
 // Qui la URL viene riscritta nella forma con hash prima del render, così è
 // HashRouter a instradare. `replace` e non `assign`: il back del browser non
 // deve rimbalzare fra le due forme.
-const PERCORSI_HASH = ['/login', '/drive', '/group/join', '/nip05', '/admin/reminders', '/privacy', '/terms', '/s/']
 if (!window.location.hash) {
   const percorso = window.location.pathname
-  const daRiscrivere = PERCORSI_HASH.some(
-    (r) => percorso === r || percorso.startsWith(r === '/s/' ? r : r + '/'),
-  )
-  if (daRiscrivere) {
+  if (combacia(percorso)) {
     window.location.replace(`${window.location.origin}/#${percorso}${window.location.search}`)
   }
 }

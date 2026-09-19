@@ -866,7 +866,7 @@ export const en = {
   'privacy.table.inbox.service': 'Inbox relay (optional)',
   'privacy.table.inbox.data': 'incoming messages [[encrypted]], time and size',
   'privacy.table.inbox.retention':
-    'At most 90 days, then they expire on their own. It serves to remove recipient metadata from third-party relays, not to add metadata of ours.',
+    'At most 90 days on the Base plan, up to 12 months on Plus; then they expire on their own. It serves to remove recipient metadata from third-party relays, not to add metadata of ours.',
   'privacy.table.reminders.service': 'Expiry reminders',
   'privacy.table.reminders.data': 'name, expiry, delivery outcome',
   'privacy.table.reminders.retention':
