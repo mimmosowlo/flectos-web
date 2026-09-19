@@ -78,6 +78,48 @@ function generateSitemap(): Plugin {
 }
 
 /**
+ * Adatta le opzioni di output della build del service worker all'API corrente di
+ * Rolldown.
+ *
+ * Il warning è questo, una volta per build:
+ *
+ *   WARN  inlineDynamicImports option is deprecated, please use
+ *         `codeSplitting: false` instead.
+ *
+ * Non è una svista nostra: `vite-plugin-pwa` 1.3.0 — l'ultima — scrive
+ * `inlineDynamicImports: true` sull'output della build del SW, e quel ramo del
+ * plugin SOSTITUISCE l'oggetto `output` invece di fondarlo, quindi un
+ * `output.codeSplitting` messo da noi in `build.rollupOptions` verrebbe
+ * scartato. E non si arriva nemmeno da lì: la build del SW gira con
+ * `configFile: false` e `plugins: buildPlugins.vite`, cioè in una config che con
+ * il progetto non condivide niente. Verificato: un plugin dichiarato nei
+ * `plugins` normali non riceve nessun `configResolved` per quella build.
+ *
+ * L'aggancio previsto esiste però, ed è `buildPlugins.vite` del plugin PWA —
+ * l'opzione documentata «per aggiungere plugin alla build del service worker».
+ * Qui sotto è registrato lì, non fra i plugin dell'app.
+ *
+ * La sostituzione è quella che indica la deprecazione stessa: `codeSplitting:
+ * false` fa esattamente ciò che faceva `inlineDynamicImports: true` — un file
+ * solo, gli import dinamici inline. L'output non cambia: `dist/sw.js` resta byte
+ * per byte lo stesso (verificato con sha256, precache a 45 voci), e se
+ * `inlineDynamicImports` non c'è — cioè quando vite-plugin-pwa si sarà
+ * aggiornato — questo plugin non tocca niente.
+ */
+function swCodeSplittingCompat(): Plugin {
+  return {
+    name: 'flectos:sw-codesplitting',
+    config(config) {
+      const out = config.build?.rollupOptions?.output
+      if (!out || Array.isArray(out)) return
+      if (out.inlineDynamicImports === undefined) return
+      delete out.inlineDynamicImports
+      out.codeSplitting = false
+    },
+  }
+}
+
+/**
  * Ferma la build di PRODUZIONE finché il titolare del trattamento non è
  * dichiarato.
  *
@@ -158,6 +200,13 @@ export default defineConfig(() => ({
       srcDir: 'src',
       filename: 'sw.ts',
       injectManifest: {
+        // Il SW si costruisce in una config a parte, che non vede né questa
+        // config né i plugin del progetto: `buildPlugins` è l'unico aggancio, e
+        // sta QUI dentro, non al livello di sopra (`injectManifest:
+        // Partial<CustomInjectManifestOptions>`).
+        buildPlugins: {
+          vite: [swCodeSplittingCompat()],
+        },
         // Stessa lista di generateSW: pre-cача shell + tutti gli asset statici
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
         // `og-cover.png` fuori dal precache: è l'anteprima del link condiviso, la
