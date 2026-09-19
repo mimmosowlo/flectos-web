@@ -10,6 +10,7 @@ import { syncPushForActiveIdentity } from '../lib/push/pushClient'
 import { cancelBackgroundProfileRetries } from '../lib/nostr/profile'
 import { useSettingsStore } from './settingsStore'
 import { clearIceCache } from '../lib/calls/iceServers'
+import { t } from '../i18n'
 
 export type LoginMethod = 'generated' | 'nsec' | 'nip07' | 'nip46'
 
@@ -47,13 +48,15 @@ const DB_OPEN_TIMEOUT_MS = 15_000
 
 function openDbGuarded(pubkey: string): Promise<void> {
   return new Promise((resolve, reject) => {
-    const t = setTimeout(
-      () => reject(new Error(`nessuna risposta dopo ${DB_OPEN_TIMEOUT_MS / 1000}s (un'altra scheda di Flectos aperta?)`)),
+    // `timer` e non `t`: nel modulo `t` è la funzione di traduzione, e una
+    // variabile locale con lo stesso nome la oscurerebbe dentro questa funzione.
+    const timer = setTimeout(
+      () => reject(new Error(t('auth.error.dbOpenTimeout', { seconds: DB_OPEN_TIMEOUT_MS / 1000 }))),
       DB_OPEN_TIMEOUT_MS,
     )
     openDbForIdentity(pubkey).then(
-      () => { clearTimeout(t); resolve() },
-      (e) => { clearTimeout(t); reject(e) },
+      () => { clearTimeout(timer); resolve() },
+      (e) => { clearTimeout(timer); reject(e) },
     )
   })
 }
@@ -74,7 +77,7 @@ export const useAuthStore = create<AuthStore>()(
         // "da chiamare al cambio identità" e nessuno lo faceva.
         clearIceCache()
         const pk = state.privateKey
-        if (pk) await step('Chiave non impostata', () => storeKeyBytes(pk))
+        if (pk) await step(t('auth.error.keyNotSet'), () => storeKeyBytes(pk))
         // Attiva il DB partizionato dell'identità PRIMA di segnalare l'auth, così le
         // query di ChatLayout colpiscono già il DB giusto (e non quello precedente).
         await step('Archivio locale non aperto', () => openDbGuarded(state.publicKey))
@@ -107,7 +110,7 @@ export const useAuthStore = create<AuthStore>()(
       },
 
       restorePrivateKey: async (privateKey) => {
-        await step('Chiave non impostata', () => storeKeyBytes(privateKey))
+        await step(t('auth.error.keyNotSet'), () => storeKeyBytes(privateKey))
         const pk = get().publicKey
         if (pk) await step('Archivio locale non aperto', () => openDbGuarded(pk))
         set({ needsPrivateKey: false, hasKey: true })

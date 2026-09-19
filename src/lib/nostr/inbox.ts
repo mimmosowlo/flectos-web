@@ -12,6 +12,7 @@ import { useRelayStatusStore } from '../../store/relayStatusStore'
 import { getEntitlementStatus, type EntitlementStatus } from './entitlementClient'
 import { signEventAny } from './nip51Mute'
 import type { LoginMethod } from '../../store/authStore'
+import { t } from '../../i18n'
 
 // Tetto ai relay dichiarati nel kind:10050. La fusione con quanto pubblicato da
 // altri client può far crescere la lista, e ogni relay dichiarato costa una
@@ -186,8 +187,8 @@ export async function reconcileInboxMembership(pubkey: string, loginMethod: Logi
       stato: null,
       motivo: 'verifica-fallita',
       dettaglio: [
-        st ? `HTTP ${st}` : (e instanceof Error ? e.message : 'errore sconosciuto'),
-        riserva ? 'inbox ripresa dalla tua lista relay pubblicata' : null,
+        st ? `HTTP ${st}` : (e instanceof Error ? e.message : t('errors.unknown')),
+        riserva ? t('nostr.inbox.resumedFromPublishedList') : null,
       ].filter(Boolean).join(' · '),
     }
   }

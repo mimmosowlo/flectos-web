@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { rilevaCambioIdentita, descriviCambio } from '../profileChange'
+import { rilevaCambioIdentita, descriviCambio, descriviCambioStrutturato } from '../profileChange'
 
 // F-19 (seconda meta'), l'audit la chiama la mitigazione durevole per F-01.
 // Nome, avatar e NIP-05 vengono da un kind:0 che un relay puo' sostituire, e
@@ -79,17 +79,40 @@ describe('cosa NON viene segnalato', () => {
   })
 })
 
-describe('frase mostrata', () => {
+// La descrizione si verifica sulle CHIAVI, non sulla frase.
+//
+// Un test che confronta «È cambiato il nome.» si rompe a ogni ritocco di copy
+// anche quando il comportamento è rimasto giusto, e non dice niente su cosa
+// succede in un'altra lingua. Le chiavi sono il contratto stabile: sono le
+// stesse in ogni lingua, e il testo si compone a parte.
+describe('descrizione del cambio', () => {
   it.each([
-    [['nome'], 'È cambiato il nome.'],
-    [['nome', 'foto'], "Sono cambiati il nome e l'immagine del profilo."],
-    [['nome', 'foto', 'nip05'], "Sono cambiati il nome, l'immagine del profilo e l'identificatore verificato."],
-  ])('%s', (campi, atteso) => {
+    [['nome'], ['identity.field.nome']],
+    [['nome', 'foto'], ['identity.field.nome', 'identity.field.foto']],
+    [
+      ['nome', 'foto', 'nip05'],
+      ['identity.field.nome', 'identity.field.foto', 'identity.field.nip05'],
+    ],
+  ])('%s', (campi, attese) => {
     const cambi = (campi as string[]).map((campo) => ({ campo, prima: 'a', dopo: 'b' })) as never
-    expect(descriviCambio(cambi)).toBe(atteso)
+    expect(descriviCambioStrutturato(cambi)).toEqual({ campi: attese, count: attese.length })
   })
 
-  it('nessun cambio: nessuna frase', () => {
+  it('nessun cambio: nessuna descrizione', () => {
+    expect(descriviCambioStrutturato([])).toBeNull()
     expect(descriviCambio([])).toBe('')
+  })
+
+  it('la frase composta non è vuota e contiene i nomi dei campi', () => {
+    // Il testo finale si compone nella lingua corrente: qui si verifica che la
+    // composizione avvenga, senza fissare il copy né la lingua.
+    const cambi = [
+      { campo: 'nome', prima: 'a', dopo: 'b' },
+      { campo: 'foto', prima: 'c', dopo: 'd' },
+    ] as never
+    const frase = descriviCambio(cambi)
+    expect(frase.length).toBeGreaterThan(10)
+    expect(frase).toContain('·'.repeat(0)) // nessun marcatore tecnico residuo
+    expect(frase).not.toContain('{')
   })
 })

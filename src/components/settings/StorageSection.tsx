@@ -7,6 +7,10 @@ import { fetchStorageUsage, type StorageUsage } from '../../lib/nostr/entitlemen
 import { fetchBackupPointer } from '../../lib/backup/pointer'
 import { fetchManifest } from '../../lib/drive/driveService'
 import { totalBytes } from '../../lib/drive/manifest'
+import { useTranslation, type TranslationKey, type TranslationVars } from '../../i18n'
+
+/** La firma di `t()`: serve a passarla alle funzioni che non sono componenti. */
+type Traduci = (key: TranslationKey, vars?: TranslationVars) => string
 
 // Sezione "Spazio": lo storage Blossom come risorsa di primo piano (media +
 // backup + drive). Barra utilizzo con RIPARTIZIONE (Drive/Backup/Altro) + piano
@@ -19,10 +23,13 @@ function fmtBytes(n: number): string {
   return `${(n / (1024 * 1024 * 1024)).toFixed(1)} GB`
 }
 
-function planLabel(tier: string): string {
-  if (tier === 'free') return 'Piano gratuito'
+function planLabel(tier: string, t: Traduci): string {
+  if (tier === 'free') return t('settings.storage.plan.free')
   const m = /^(\d+)gb_(1m|1y)$/.exec(tier)
-  return m ? `${m[1]} GB · ${m[2] === '1y' ? 'annuale' : 'mensile'}` : tier
+  if (!m) return tier
+  return t(m[2] === '1y' ? 'settings.storage.plan.gbAnnual' : 'settings.storage.plan.gbMonthly', {
+    gb: m[1],
+  })
 }
 
 interface Breakdown {
@@ -32,6 +39,7 @@ interface Breakdown {
 }
 
 export function StorageSection() {
+  const { t } = useTranslation()
   const { loginMethod, publicKey } = useAuthStore()
   const [usage, setUsage] = useState<StorageUsage | null>(null)
   const [bd, setBd] = useState<Breakdown | null>(null)
@@ -68,18 +76,18 @@ export function StorageSection() {
         <span className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 bg-[#f3eeff] dark:bg-purple-500/10 text-primary dark:text-purple-300">
           <Icon name="image" className="w-4 h-4" />
         </span>
-        <span className="text-xs font-semibold text-gray-400 dark:text-gray-600 uppercase tracking-wider">Spazio</span>
+        <span className="text-xs font-semibold text-gray-400 dark:text-gray-600 uppercase tracking-wider">{t('settings.storage.heading')}</span>
       </h3>
 
       {err ? (
-        <p className="text-xs text-gray-400 dark:text-gray-600">Impossibile leggere l’uso dello spazio.</p>
+        <p className="text-xs text-gray-400 dark:text-gray-600">{t('settings.storage.error')}</p>
       ) : !usage || !bd ? (
         <div className="flex justify-center py-4"><div className="w-5 h-5 border-2 border-purple-500 border-t-transparent rounded-full animate-spin" /></div>
       ) : (
         <div className="space-y-3">
           <div className="bg-gray-50 dark:bg-amoled-elevated rounded-xl p-3">
             <div className="flex items-center justify-between text-sm mb-1.5">
-              <span className="text-gray-700 dark:text-gray-300">{planLabel(usage.tier)}</span>
+              <span className="text-gray-700 dark:text-gray-300">{planLabel(usage.tier, t)}</span>
               <span className={`font-mono text-xs ${near ? 'text-amber-500' : 'text-gray-500 dark:text-gray-500'}`}>
                 {fmtBytes(usage.usedBytes)} / {fmtBytes(usage.quotaBytes)}
               </span>
@@ -94,7 +102,7 @@ export function StorageSection() {
             <div className="flex flex-wrap gap-x-4 gap-y-1 mt-2 text-[11px] text-gray-500 dark:text-gray-500">
               <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-gradient-to-br from-primary-light to-purple-500" /> Drive {fmtBytes(bd.drive)}</span>
               <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-sky-500" /> Backup {fmtBytes(bd.backup)}</span>
-              <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-gray-400 dark:bg-gray-500" /> Media/altro {fmtBytes(bd.other)}</span>
+              <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-gray-400 dark:bg-gray-500" /> {t('settings.storage.legend.other')} {fmtBytes(bd.other)}</span>
             </div>
           </div>
 
@@ -102,13 +110,13 @@ export function StorageSection() {
             onClick={() => useUpgradeStore.getState().show(load)}
             className="w-full py-2 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium hover:brightness-110 transition"
           >
-            Aumenta lo spazio
+            {t('settings.storage.upgrade')}
           </button>
           <button
             onClick={() => setManage(true)}
             className="w-full py-2 rounded-xl border border-gray-200 dark:border-amoled-border text-gray-600 dark:text-gray-400 text-sm font-medium hover:bg-gray-50 dark:hover:bg-amoled-elevated transition"
           >
-            Libera spazio
+            {t('settings.storage.free.title')}
           </button>
         </div>
       )}

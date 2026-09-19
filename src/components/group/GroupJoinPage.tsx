@@ -8,17 +8,28 @@ import { createGiftWrapsAny } from '../../lib/nostr/nip17'
 import { getSigner, isRemoteLogin } from '../../lib/nostr/remoteSigner'
 import logoSvg from '../../assets/logo.svg'
 import { Icon } from '../ui/Icon'
+import { LocaleSwitcher } from '../ui/LocaleSwitcher'
+import { useTranslation, type TranslationKey } from '../../i18n'
+import { Trans } from '../../i18n/Trans'
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const HEX64_RE = /^[0-9a-f]{64}$/
 
 type Phase = 'idle' | 'processing' | 'done' | 'error'
 
+// Guscio della route pubblica /group/join. Come nelle altre route pubbliche il
+// selettore di lingua sta in alto a destra, fuori dalla scheda: chi arriva da
+// un invito in inglese deve poter passare all’italiano senza tornare indietro.
 function Shell({ children }: { children: React.ReactNode }) {
   return (
-    <div className="flex h-[100dvh] items-center justify-center bg-gray-50 dark:bg-amoled-bg p-6">
-      <div className="bg-white dark:bg-amoled-surface rounded-2xl shadow-xl w-full max-w-sm p-6 text-center space-y-4">
-        {children}
+    <div className="min-h-[100dvh] bg-gray-50 dark:bg-amoled-bg p-6">
+      <div className="w-full max-w-sm mx-auto flex items-center justify-end pb-3">
+        <LocaleSwitcher />
+      </div>
+      <div className="flex justify-center">
+        <div className="bg-white dark:bg-amoled-surface rounded-2xl shadow-xl w-full max-w-sm p-6 text-center space-y-4">
+          {children}
+        </div>
       </div>
     </div>
   )
@@ -32,13 +43,30 @@ function GroupAvatar({ name }: { name: string }) {
   )
 }
 
+// Come disegnare il tratto marcato `[[...]]` di `Trans`: il nome del gruppo
+// citato nella frase, in evidenza come prima ma senza spezzare la frase in tre
+// stringhe concatenate.
+function Corsivo({ children }: { children: React.ReactNode }) {
+  return <span className="font-medium text-gray-900 dark:text-gray-100">{children}</span>
+}
+
+// Esito dell’adesione: si tiene in stato la CHIAVE (o il messaggio che arriva
+// già formato da un errore), non la frase composta. Una frase composta dentro
+// un `useEffect` resta congelata nella lingua di quando è stata calcolata:
+// cambiando lingua a schermo non si aggiornerebbe. Così invece il testo si
+// compone al render, e l’effetto non ha bisogno della lingua fra le dipendenze.
+type Esito =
+  | { key: TranslationKey; vars?: Record<string, string | number> }
+  | { raw: string }
+
 export function GroupJoinPage() {
   const [searchParams] = useSearchParams()
   const navigate = useNavigate()
+  const { t } = useTranslation()
   const { isAuthenticated, publicKey, loginMethod, hasKey } = useAuthStore()
   const relays = useRelayStore(s => s.relays)
   const [phase, setPhase] = useState<Phase>('idle')
-  const [message, setMessage] = useState('')
+  const [esito, setEsito] = useState<Esito | null>(null)
   const processingRef = useRef(false)
 
   const groupId = searchParams.get('id') ?? ''
@@ -58,7 +86,7 @@ export function GroupJoinPage() {
   useEffect(() => {
     if (!isValidGroupId) {
       setPhase('error')
-      setMessage('Link non valido: ID gruppo mancante o malformato.')
+      setEsito({ key: 'groupJoin.error.invalidLink' })
       return
     }
 
@@ -97,35 +125,45 @@ export function GroupJoinPage() {
           await client.publish(toRecipient)
           client.close()
           setPhase('done')
-          setMessage(`Richiesta inviata! L'admin del gruppo riceverà una notifica e potrà aggiungerti.`)
+          setEsito({ key: 'groupJoin.error.requestSent' })
           return
         }
 
         setPhase('error')
-        setMessage(
-          legacyKeyLink
-            ? 'Questo invito usa un formato non più supportato: la chiave del gruppo viaggiava nel link. Chiedi all\'amministratore un invito nuovo.'
-            : 'Link incompleto: manca il contatto dell\'amministratore.'
-        )
+        setEsito({
+          key: legacyKeyLink ? 'groupJoin.error.legacy' : 'groupJoin.error.noAdmin',
+        })
       } catch (e) {
+        // Un errore della rete o del firmatario è già un messaggio leggibile:
+        // si mostra così com’è. Il testo di ripiego è nostro e si traduce.
         setPhase('error')
-        setMessage(e instanceof Error ? e.message : 'Errore durante l\'adesione al gruppo.')
+        setEsito(e instanceof Error ? { raw: e.message } : { key: 'groupJoin.error.joinFailed' })
       }
     }
 
     handleJoin()
   }, [isAuthenticated, hasKey]) // eslint-disable-line
 
+  // Il testo dell’esito si compone qui, al render: è ciò che lo fa seguire il
+  // cambio di lingua.
+  const messaggio = esito
+    ? 'raw' in esito
+      ? esito.raw
+      : t(esito.key, esito.vars)
+    : ''
+
   if (!isValidGroupId || phase === 'error') {
     return (
       <Shell>
         <img src={logoSvg} alt="Flectos" className="w-10 h-10 mx-auto" />
-        <p className="text-sm text-red-600 dark:text-red-400">{message || 'Link non valido.'}</p>
+        <p className="text-sm text-red-600 dark:text-red-400">
+          {messaggio || t('groupJoin.error.invalidLinkShort')}
+        </p>
         <button
           onClick={() => navigate(isAuthenticated ? '/' : '/login', { replace: true })}
           className="w-full py-2 bg-gray-100 dark:bg-amoled-elevated text-gray-700 dark:text-gray-300 rounded-xl text-sm hover:bg-gray-200 dark:hover:bg-amoled-muted transition-colors"
         >
-          {isAuthenticated ? 'Torna all\'app' : 'Accedi'}
+          {isAuthenticated ? t('groupJoin.backToApp') : t('groupJoin.signInShort')}
         </button>
       </Shell>
     )
@@ -136,18 +174,19 @@ export function GroupJoinPage() {
       <Shell>
         <GroupAvatar name={groupName} />
         <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-100">
-          Invito al gruppo
+          {t('groupJoin.title')}
         </h2>
         <p className="text-sm text-gray-500 dark:text-gray-400">
-          Sei stato invitato a unirsi a{' '}
-          <span className="font-medium text-gray-900 dark:text-gray-100">"{groupName}"</span>.
-          Effettua il login per continuare.
+          {/* Il nome del gruppo è citato fra virgolette: caporali in italiano,
+              virgolette curve in inglese. Il testo fra `[[...]]` è quello che
+              il traduttore può spostare, virgolette comprese. */}
+          <Trans k="groupJoin.invited" vars={{ groupName }} code={Corsivo} />
         </p>
         <button
           onClick={() => navigate('/login')}
           className="w-full py-2.5 bg-purple-600 text-white rounded-xl text-sm font-medium hover:bg-purple-700 transition-colors"
         >
-          Accedi a Flectos
+          {t('groupJoin.signIn')}
         </button>
       </Shell>
     )
@@ -159,12 +198,12 @@ export function GroupJoinPage() {
         <div className="w-14 h-14 rounded-full bg-green-100 dark:bg-green-900/30 flex items-center justify-center mx-auto">
           <span className="text-green-600 dark:text-green-400"><Icon name="check" className="w-7 h-7" /></span>
         </div>
-        <p className="text-sm text-gray-700 dark:text-gray-300">{message}</p>
+        <p className="text-sm text-gray-700 dark:text-gray-300">{messaggio}</p>
         <button
           onClick={() => navigate('/', { replace: true })}
           className="w-full py-2 bg-purple-600 text-white rounded-xl text-sm font-medium hover:bg-purple-700 transition-colors"
         >
-          Apri Flectos
+          {t('groupJoin.open')}
         </button>
       </Shell>
     )
@@ -177,7 +216,7 @@ export function GroupJoinPage() {
       <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-100">{groupName}</h2>
       <div className="flex items-center justify-center gap-2 text-sm text-gray-500 dark:text-gray-400">
         <div className="w-4 h-4 border-2 border-purple-600 border-t-transparent rounded-full animate-spin" />
-        <span>{phase === 'processing' ? 'Adesione in corso…' : 'Elaborazione invito…'}</span>
+        <span>{phase === 'processing' ? t('groupJoin.processing') : t('groupJoin.elaborating')}</span>
       </div>
     </Shell>
   )

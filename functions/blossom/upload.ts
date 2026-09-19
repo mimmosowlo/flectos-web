@@ -19,6 +19,8 @@ import {
 } from '../lib/blossom/limits'
 import { safeBlobMime } from '../lib/blossom/mime'
 import { fixedLengthBody, isOverLength } from '../lib/blossom/stream'
+import { CODICI } from '../lib/codici'
+import { corpoErrore } from '../lib/errore'
 
 function json(body: unknown, status: number, reason?: string): Response {
   const headers = withCors({ 'Content-Type': 'application/json' })
@@ -41,7 +43,7 @@ async function preflightUpload(request: Request, env: Env): Promise<Response> {
   }
   const now = nowSec()
   const auth = verifyBlossomAuth(request.headers.get('Authorization'), { verb: 'upload', now, blobHash: xHash })
-  if (!auth.ok) return json({ error: auth.code, message: auth.message }, 401, 'auth')
+  if (!auth.ok) return json(corpoErrore(auth.code, auth.dettaglio), 401, 'auth')
 
   // Header assente ⇒ `Number(null)` sarebbe 0, e un preflight "0 byte" passa
   // ogni controllo dicendo al client "vai pure" a prescindere dalla quota.
@@ -80,7 +82,7 @@ async function putUpload(request: Request, env: Env): Promise<Response> {
   // L'hash atteso è il tag `x` dell'evento firmato: verifichiamo l'auth (verb
   // upload) e lo estraiamo. R2 poi garantirà che i byte corrispondano a `x`.
   const auth = verifyBlossomAuth(request.headers.get('Authorization'), { verb: 'upload', now })
-  if (!auth.ok) return json({ error: auth.code, message: auth.message }, 401, 'auth')
+  if (!auth.ok) return json(corpoErrore(auth.code, auth.dettaglio), 401, 'auth')
 
   const xHash = auth.event.tags.find((t) => t[0] === 'x')?.[1]?.toLowerCase()
   if (!xHash || !HEX64.test(xHash)) {
@@ -126,7 +128,7 @@ async function putUpload(request: Request, env: Env): Promise<Response> {
     }
     // Rate-limit anti-churn per-pubkey.
     if (!(await checkAndRecordUploadRate(env.DB, pubkey, now, uploadRateMax(env), uploadRateWindowSec(env)))) {
-      return json({ error: 'rate_limited', message: 'Troppi upload, riprova più tardi.' }, 429, 'rate_limited')
+      return json(corpoErrore(CODICI.BLOSSOM_UPLOAD_RATE_LIMITED), 429, 'rate_limited')
     }
     // Cap globale del free tier: solo per un blob DISTINTO (nuovo su R2) di una
     // pubkey free. I paganti (trial/GB) non sono soggetti al cap free.
@@ -137,7 +139,7 @@ async function putUpload(request: Request, env: Env): Promise<Response> {
       // Pool già pieno, oppure lo riempirebbe la dimensione dichiarata. Con
       // lunghezza ignota resta il tetto sullo stream a fare da rete.
       if (freeTotal >= freeCap || (hasDeclaredLen && freeTotal + declaredLen > freeCap)) {
-        return json({ error: 'free_tier_full', message: 'Spazio free esaurito: passa al trial.' }, 507, 'free_tier_full')
+        return json(corpoErrore(CODICI.BLOSSOM_FREE_TIER_FULL), 507, 'free_tier_full')
       }
     }
   }

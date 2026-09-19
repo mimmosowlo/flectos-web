@@ -11,6 +11,8 @@ import { nowSec, type Env } from '../../lib/db'
 import { verifyNip98 } from '../../lib/nip98'
 import { isService } from '../../lib/pay/services'
 import { getEntitlement, evaluateEntitlement } from '../../lib/pay/entitlement'
+import { CODICI, type CodiceApi } from '../../lib/codici'
+import { corpoErrore } from '../../lib/errore'
 
 function json(body: unknown, status: number): Response {
   return new Response(JSON.stringify(body), {
@@ -18,8 +20,8 @@ function json(body: unknown, status: number): Response {
     headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
   })
 }
-function err(code: string, message: string, status: number): Response {
-  return json({ error: code, message }, status)
+function err(code: CodiceApi, status: number, dettaglio?: string): Response {
+  return json(corpoErrore(code, dettaglio), status)
 }
 
 export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
@@ -29,17 +31,17 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   try {
     parsed = JSON.parse(rawBody)
   } catch {
-    return err('bad_body', 'Body JSON non valido.', 400)
+    return err(CODICI.REQUEST_BODY_INVALID, 400)
   }
   if (typeof parsed.service !== 'string' || !isService(parsed.service)) {
-    return err('bad_service', 'Service non valido (atteso blossom | inbox | push).', 422)
+    return err(CODICI.ENTITLEMENT_SERVICE_INVALID, 422)
   }
   const service = parsed.service
 
   const now = nowSec()
   const auth = await verifyNip98(request.headers.get('Authorization'), request.url, 'POST', rawBody, now)
   if (!auth.ok) {
-    return err(`auth_${auth.code}`, auth.message, 401)
+    return err(auth.code, 401, auth.dettaglio)
   }
 
   const row = await getEntitlement(env.DB, auth.pubkey, service)

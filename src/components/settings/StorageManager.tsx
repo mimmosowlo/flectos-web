@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Modal } from '../ui/Modal'
 import { Icon } from '../ui/Icon'
 import { useAuthStore } from '../../store/authStore'
@@ -6,6 +6,16 @@ import { useSettingsStore } from '../../store/settingsStore'
 import { useDriveStore } from '../../store/driveStore'
 import { listBlobsBlossom, deleteBlobBlossom, type BlossomBlob } from '../../lib/nostr/blossom'
 import { fetchBackupPointer } from '../../lib/backup/pointer'
+import { useTranslation, type TranslationKey, type TranslationVars } from '../../i18n'
+import { Trans } from '../../i18n/Trans'
+
+/** La firma di `t()`: serve a passarla alle funzioni che non sono componenti. */
+type Traduci = (key: TranslationKey, vars?: TranslationVars) => string
+
+/** Come disegnare i tratti marcati `[[...]]` di `Trans` (vedi `i18n/Trans.tsx`). */
+function Bold({ children }: { children: ReactNode }) {
+  return <b>{children}</b>
+}
 
 // "Libera spazio": elenca i blob posseduti (owner-only) e permette di eliminarli.
 // Serve per recuperare quota da blob orfani (es. file di un Drive la cui chiave è
@@ -20,14 +30,15 @@ function fmtBytes(n: number): string {
   return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GB`
 }
 
-function typeLabel(type: string): string {
-  if (type === 'application/vnd.flectos.backup') return 'Backup'
-  if (type === 'application/vnd.flectos.drive-manifest') return 'Indice Drive'
-  if (type === 'application/vnd.flectos.drive-share') return 'Condivisione'
-  return 'File / allegato'
+function typeLabel(type: string, t: Traduci): string {
+  if (type === 'application/vnd.flectos.backup') return t('settings.storage.type.backup')
+  if (type === 'application/vnd.flectos.drive-manifest') return t('settings.storage.type.driveIndex')
+  if (type === 'application/vnd.flectos.drive-share') return t('settings.storage.type.share')
+  return t('settings.storage.type.file')
 }
 
 export function StorageManager({ onClose, onChanged }: { onClose: () => void; onChanged?: () => void }) {
+  const { t, locale } = useTranslation()
   const { publicKey, loginMethod } = useAuthStore()
   const server = useSettingsStore((s) => s.blossomServer)
   const [blobs, setBlobs] = useState<BlossomBlob[] | null>(null)
@@ -66,7 +77,7 @@ export function StorageManager({ onClose, onChanged }: { onClose: () => void; on
 
   async function del() {
     if (sel.size === 0) return
-    if (!confirm(`Eliminare ${sel.size} elementi (${fmtBytes(selectedSize)})? L'operazione non è annullabile.`)) return
+    if (!confirm(t('settings.storage.manager.confirmDelete', { count: sel.size, size: fmtBytes(selectedSize) }))) return
     await deleteMany([...sel])
   }
 
@@ -74,11 +85,7 @@ export function StorageManager({ onClose, onChanged }: { onClose: () => void; on
     const deletable = (blobs ?? []).filter((b) => !prot.has(b.sha256))
     if (deletable.length === 0) return
     const total = deletable.reduce((s, b) => s + b.size, 0)
-    if (!confirm(
-      `Eliminare TUTTO (${deletable.length} elementi, ${fmtBytes(total)})?\n\n` +
-      `Include i media inviati/ricevuti in chat e i file del Drive. Backup e indice Drive correnti restano intatti. ` +
-      `Operazione NON annullabile.`,
-    )) return
+    if (!confirm(t('settings.storage.manager.confirmDeleteAll', { count: deletable.length, size: fmtBytes(total) }))) return
     await deleteMany(deletable.map((b) => b.sha256))
   }
 
@@ -91,26 +98,26 @@ export function StorageManager({ onClose, onChanged }: { onClose: () => void; on
   }
 
   return (
-    <Modal onClose={onClose} title="Libera spazio" maxWidth="max-w-lg">
+    <Modal onClose={onClose} title={t('settings.storage.free.title')} maxWidth="max-w-lg">
       <div className="p-4 space-y-3">
         <p className="text-xs text-gray-500 dark:text-gray-400">
-          Elenco dei blob sul tuo Blossom. <b>Backup</b> e <b>Indice Drive</b> correnti sono protetti. Attenzione: “File / allegato” può essere sia un file del Drive sia un media inviato in chat, regolati su dimensione e data (ordina per <b>data</b> per raggruppare un upload Drive).
+          <Trans k="settings.storage.manager.intro" code={Bold} />
         </p>
 
         {blobs && blobs.length > 0 && (
           <div className="flex items-center gap-1 text-xs">
-            <span className="text-gray-400 dark:text-gray-600 mr-1">Ordina:</span>
-            <button onClick={() => setSort('size')} className={`px-2 py-1 rounded-lg ${sort === 'size' ? 'bg-primary/10 dark:bg-purple-500/10 text-primary dark:text-purple-300 font-medium' : 'text-gray-500 dark:text-gray-400'}`}>Dimensione</button>
-            <button onClick={() => setSort('date')} className={`px-2 py-1 rounded-lg ${sort === 'date' ? 'bg-primary/10 dark:bg-purple-500/10 text-primary dark:text-purple-300 font-medium' : 'text-gray-500 dark:text-gray-400'}`}>Data</button>
+            <span className="text-gray-400 dark:text-gray-600 mr-1">{t('settings.storage.manager.sort')}</span>
+            <button onClick={() => setSort('size')} className={`px-2 py-1 rounded-lg ${sort === 'size' ? 'bg-primary/10 dark:bg-purple-500/10 text-primary dark:text-purple-300 font-medium' : 'text-gray-500 dark:text-gray-400'}`}>{t('settings.storage.manager.sortSize')}</button>
+            <button onClick={() => setSort('date')} className={`px-2 py-1 rounded-lg ${sort === 'date' ? 'bg-primary/10 dark:bg-purple-500/10 text-primary dark:text-purple-300 font-medium' : 'text-gray-500 dark:text-gray-400'}`}>{t('settings.storage.manager.sortDate')}</button>
           </div>
         )}
 
         {err ? (
-          <p className="text-sm text-gray-500 dark:text-gray-400 py-4 text-center">Impossibile leggere l’elenco dei blob.</p>
+          <p className="text-sm text-gray-500 dark:text-gray-400 py-4 text-center">{t('settings.storage.manager.error')}</p>
         ) : !blobs ? (
           <div className="flex justify-center py-8"><div className="w-6 h-6 border-2 border-purple-500 border-t-transparent rounded-full animate-spin" /></div>
         ) : blobs.length === 0 ? (
-          <p className="text-sm text-gray-500 dark:text-gray-400 py-4 text-center">Nessun blob presente.</p>
+          <p className="text-sm text-gray-500 dark:text-gray-400 py-4 text-center">{t('settings.storage.manager.empty')}</p>
         ) : (
           <div className="max-h-[50vh] overflow-y-auto divide-y divide-gray-100 dark:divide-amoled-border">
             {[...blobs].sort((a, b) => (sort === 'size' ? b.size - a.size : b.uploaded - a.uploaded)).map((b) => {
@@ -120,17 +127,17 @@ export function StorageManager({ onClose, onChanged }: { onClose: () => void; on
                   <button
                     onClick={() => !isProt && toggle(b.sha256)}
                     disabled={isProt}
-                    aria-label="Seleziona"
+                    aria-label={t('settings.storage.manager.select')}
                     className={`w-5 h-5 shrink-0 rounded border flex items-center justify-center ${isProt ? 'opacity-30 cursor-not-allowed border-gray-300 dark:border-amoled-border' : sel.has(b.sha256) ? 'bg-primary border-primary text-white dark:bg-purple-500 dark:border-purple-500' : 'border-gray-300 dark:border-amoled-border text-transparent hover:border-primary'}`}
                   >
                     <Icon name="check" className="w-3.5 h-3.5" />
                   </button>
                   <div className="flex-1 min-w-0">
                     <p className="text-sm text-gray-800 dark:text-gray-200">
-                      {typeLabel(b.type)} {isProt && <span className="text-[10px] text-green-600 dark:text-green-400">· in uso</span>}
+                      {typeLabel(b.type, t)} {isProt && <span className="text-[10px] text-green-600 dark:text-green-400">{t('settings.storage.manager.inUse')}</span>}
                     </p>
                     <p className="text-[11px] text-gray-400 dark:text-gray-600 font-mono truncate">
-                      {b.sha256.slice(0, 10)}… · {b.uploaded ? new Date(b.uploaded * 1000).toLocaleString('it-IT') : '-'}
+                      {b.sha256.slice(0, 10)}… · {b.uploaded ? new Date(b.uploaded * 1000).toLocaleString(locale) : '-'}
                     </p>
                   </div>
                   <span className="text-xs text-gray-500 dark:text-gray-400 shrink-0">{fmtBytes(b.size)}</span>
@@ -148,14 +155,14 @@ export function StorageManager({ onClose, onChanged }: { onClose: () => void; on
               className="w-full py-2.5 rounded-xl bg-red-500 text-white text-sm font-medium hover:bg-red-600 disabled:opacity-50 inline-flex items-center justify-center gap-2"
             >
               <Icon name="trash" className="w-4 h-4" />
-              {busy ? 'Elimino…' : sel.size ? `Elimina ${sel.size} · libera ${fmtBytes(selectedSize)}` : 'Seleziona elementi da eliminare'}
+              {busy ? t('settings.storage.manager.deleting') : sel.size ? t('settings.storage.manager.deleteSelected', { count: sel.size, size: fmtBytes(selectedSize) }) : t('settings.storage.manager.selectPrompt')}
             </button>
             <button
               onClick={delAll}
               disabled={busy}
               className="w-full py-2 rounded-xl border border-red-300 dark:border-red-500/40 text-red-600 dark:text-red-400 text-sm font-medium hover:bg-red-500/10 disabled:opacity-50 inline-flex items-center justify-center gap-2"
             >
-              <Icon name="trash" className="w-4 h-4" /> Elimina tutto (tranne backup e indice Drive)
+              <Icon name="trash" className="w-4 h-4" /> {t('settings.storage.manager.deleteAll')}
             </button>
           </div>
         )}

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { nip19 } from 'nostr-tools'
 import { useSettingsStore } from '../../store/settingsStore'
+import { useTranslation } from '../../i18n'
 
 interface Props {
   pubkey: string
@@ -18,6 +19,7 @@ const SIZE_CLASSES = {
 }
 
 export function Avatar({ pubkey, picture, name, size = 'md', onClick }: Props) {
+  const { t } = useTranslation()
   const [imgError, setImgError] = useState(false)
   const showExternalAvatars = useSettingsStore((s) => s.showExternalAvatars)
 
@@ -52,7 +54,7 @@ export function Avatar({ pubkey, picture, name, size = 'md', onClick }: Props) {
     <button
       type="button"
       onClick={onClick}
-      aria-label={`Apri il profilo di ${name ?? pubkey.slice(0, 8)}`}
+      aria-label={t('ui.avatar.openProfile', { name: name ?? pubkey.slice(0, 8) })}
       className="shrink-0 rounded-full focus:outline-none focus:ring-2 focus:ring-primary"
     >
       {inner}

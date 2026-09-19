@@ -66,6 +66,7 @@ import { ContactsPanel } from './ContactsPanel'
 import { IdentityPanel } from '../auth/IdentityPanel'
 import { Nip05Page } from '../nip05/Nip05Page'
 import { SettingsPanel } from '../settings/SettingsPanel'
+import { useTranslation } from '../../i18n'
 import { SearchPanel } from '../search/SearchPanel'
 import { Icon } from '../ui/Icon'
 import { RelayStatusBar } from '../ui/RelayStatusBar'
@@ -91,6 +92,7 @@ function mediaTypeFromMime(mime: string): 'image' | 'audio' | 'video' | 'file' {
 }
 
 export function ChatLayout() {
+  const { t } = useTranslation()
   useAutoBackup() // Fase 2: conta le modifiche + valuta l'auto-backup (opt-in)
   const navigate = useNavigate()
   const { publicKey, hasKey, loginMethod, needsPrivateKey } = useAuthStore()
@@ -345,7 +347,9 @@ export function ChatLayout() {
   const { theme, toggleTheme } = useThemeStore()
   // Profilo/nome propri per il trigger "account" nell'header sidebar.
   const ownProfile = useProfileStore((s) => (publicKey ? s.profiles[publicKey] : undefined))
-  const ownName = publicKey ? resolveDisplayName(null, ownProfile ?? null, publicKey) : 'La mia identità'
+  const ownName = publicKey
+    ? resolveDisplayName(null, ownProfile ?? null, publicKey)
+    : t('auth.identity.title')
   const [showIdentity, setShowIdentity] = useState(false)
   const [showNip05, setShowNip05] = useState(false)
   const [showContacts, setShowContacts] = useState(false)
@@ -428,7 +432,7 @@ export function ChatLayout() {
           for (const k of ordered) {
             try { content = decryptGroupMessage(event.content, k.keyHex); break } catch { /* prova la prossima versione */ }
           }
-          if (content == null) throw new Error('nessuna versione di chiave decifra l\'evento')
+          if (content == null) throw new Error("nessuna versione di chiave decifra l'evento")
 
           // Trust della membership (fix F1): decifrare il kind:1060 prova solo il
           // POSSESSO di una group key, un ex-membro che ha conservato la vecchia
@@ -517,7 +521,7 @@ export function ChatLayout() {
             const grp = useGroupStore.getState().groups.find(g => g.groupId === groupId)
             const profile = useProfileStore.getState().getProfile(event.pubkey)
             const senderName = resolveDisplayName(useNicknameStore.getState().getNickname(event.pubkey), profile, event.pubkey)
-            const preview = parsed.file ? 'Allegato' : parsed.text
+            const preview = parsed.file ? t('chat.attachment') : parsed.text
             showMessageNotification({
               senderPubkey: event.pubkey,
               displayName: grp?.name ?? groupId.slice(0, 8),
@@ -1077,7 +1081,7 @@ export function ChatLayout() {
                 showMessageNotification({
                   senderPubkey,
                   displayName: group.name,
-                  messagePreview: `Richiesta di accesso da ${shortPubkey(senderPubkey)}`,
+                  messagePreview: t('chat.joinRequest', { name: shortPubkey(senderPubkey) }),
                   conversationId: payload.groupId
                 })
               }
@@ -1168,7 +1172,7 @@ export function ChatLayout() {
         showMessageNotification({
           senderPubkey,
           displayName,
-          messagePreview: file ? 'Allegato' : content,
+          messagePreview: file ? t('chat.attachment') : content,
           conversationId,
         })
       }
@@ -1636,7 +1640,7 @@ export function ChatLayout() {
           <div className="flex items-center justify-between gap-2">
             <button
               onClick={() => setShowAccountMenu((v) => !v)}
-              aria-label="Menu account"
+              aria-label={t('chat.accountMenu')}
               aria-expanded={showAccountMenu}
               className="flex items-center gap-2 min-w-0 rounded-xl pl-1 pr-2 py-1 hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors"
             >
@@ -1647,16 +1651,16 @@ export function ChatLayout() {
             <div className="flex items-center gap-1 shrink-0">
               <button
                 onClick={() => setShowSearch(true)}
-                title="Cerca nei messaggi"
-                aria-label="Cerca nei messaggi"
+                title={t('chat.search.inMessages')}
+                aria-label={t('chat.search.inMessages')}
                 className="w-10 h-10 rounded-xl text-gray-500 dark:text-gray-400 flex items-center justify-center hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors"
               >
                 <Icon name="search" className="w-5 h-5" />
               </button>
               <button
                 onClick={() => setShowNewChat(true)}
-                title="Nuova conversazione"
-                aria-label="Avvia nuova conversazione"
+                title={t('chat.newConversation')}
+                aria-label={t('chat.newConversation.long')}
                 className="w-10 h-10 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg flex items-center justify-center hover:brightness-110 transition shadow-sm shadow-purple-600/30"
               >
                 <Icon name="plus" className="w-5 h-5" />
@@ -1673,21 +1677,25 @@ export function ChatLayout() {
           {showAccountMenu && (
             <div className="absolute left-3 top-full mt-1 z-40 w-60 bg-white dark:bg-amoled-elevated border border-gray-200 dark:border-amoled-border rounded-2xl shadow-xl py-1.5">
               <button onClick={() => { setShowAccountMenu(false); setShowIdentity(true) }} className="w-full flex items-center gap-3 px-3.5 py-2.5 text-sm text-left text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-amoled-muted transition-colors">
-                <Icon name="id" className="w-[18px] h-[18px] text-gray-400" /> La mia identità
+                <Icon name="id" className="w-[18px] h-[18px] text-gray-400" />{' '}
+                {t('auth.identity.title')}
               </button>
               <button onClick={() => { setShowAccountMenu(false); navigate('/drive') }} className="w-full flex items-center gap-3 px-3.5 py-2.5 text-sm text-left text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-amoled-muted transition-colors">
-                <Icon name="clip" className="w-[18px] h-[18px] text-gray-400" /> File (Drive)
+                <Icon name="clip" className="w-[18px] h-[18px] text-gray-400" />{' '}
+                {t('chat.menu.drive')}
               </button>
               <button onClick={() => { setShowAccountMenu(false); setShowContacts(true) }} className="w-full flex items-center gap-3 px-3.5 py-2.5 text-sm text-left text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-amoled-muted transition-colors">
-                <Icon name="contacts" className="w-[18px] h-[18px] text-gray-400" /> Rubrica
+                <Icon name="contacts" className="w-[18px] h-[18px] text-gray-400" />{' '}
+                {t('chat.menu.contacts')}
               </button>
               <button onClick={() => { setShowAccountMenu(false); setShowSettings(true) }} className="w-full flex items-center gap-3 px-3.5 py-2.5 text-sm text-left text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-amoled-muted transition-colors">
-                <Icon name="gear" className="w-[18px] h-[18px] text-gray-400" /> Impostazioni
+                <Icon name="gear" className="w-[18px] h-[18px] text-gray-400" />{' '}
+                {t('settings.title')}
               </button>
               <div className="h-px bg-gray-100 dark:bg-amoled-border mx-2 my-1" />
               <button onClick={() => toggleTheme()} className="w-full flex items-center gap-3 px-3.5 py-2.5 text-sm text-left text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-amoled-muted transition-colors">
                 <svg viewBox="0 0 24 24" className="w-[18px] h-[18px] text-gray-400" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8z" /></svg>
-                Tema {theme === 'dark' ? 'chiaro' : 'scuro'}
+                {t(theme === 'dark' ? 'chat.menu.themeLight' : 'chat.menu.themeDark')}
               </button>
             </div>
           )}
@@ -1739,16 +1747,18 @@ export function ChatLayout() {
               <div className="w-16 h-16 rounded-2xl bg-[#f3eeff] dark:bg-purple-500/10 text-primary dark:text-purple-300 flex items-center justify-center">
                 <Icon name="chat" className="w-8 h-8" />
               </div>
-              <p className="font-medium text-gray-600 dark:text-gray-400">Nessuna conversazione aperta</p>
+              <p className="font-medium text-gray-600 dark:text-gray-400">
+                {t('chat.noOpenConversation')}
+              </p>
               <p className="text-sm text-gray-400 dark:text-gray-600">
-                Seleziona una chat dalla lista o iniziane una nuova.
+                {t('chat.selectConversation')}
               </p>
               <button
                 onClick={() => setShowNewChat(true)}
                 className="mt-2 inline-flex items-center gap-1.5 px-5 py-2 bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg rounded-xl text-sm hover:brightness-110 transition font-medium"
               >
                 <Icon name="plus" className="w-4 h-4" />
-                Nuova chat
+                {t('chat.newChat')}
               </button>
             </div>
           </div>

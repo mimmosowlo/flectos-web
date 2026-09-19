@@ -15,6 +15,8 @@ import {
 } from '../lib/blossom/limits'
 import { safeBlobMime } from '../lib/blossom/mime'
 import { fixedLengthBody, isOverLength } from '../lib/blossom/stream'
+import { CODICI } from '../lib/codici'
+import { corpoErrore } from '../lib/errore'
 
 const MAX_REDIRECTS = 3
 
@@ -54,7 +56,7 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
 
   const now = nowSec()
   const auth = verifyBlossomAuth(request.headers.get('Authorization'), { verb: 'upload', now })
-  if (!auth.ok) return json({ error: auth.code, message: auth.message }, 401, 'auth')
+  if (!auth.ok) return json(corpoErrore(auth.code, auth.dettaglio), 401, 'auth')
 
   const xHash = auth.event.tags.find((t) => t[0] === 'x')?.[1]?.toLowerCase()
   if (!xHash || !HEX64.test(xHash)) return json({ error: 'missing_x_tag' }, 400, 'missing_x_tag')
@@ -94,7 +96,7 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
     cap = Math.min(MAX_BLOB_BYTES, remaining)
     // Rate-limit anti-churn per-pubkey (#21).
     if (!(await checkAndRecordUploadRate(env.DB, pubkey, now, uploadRateMax(env), uploadRateWindowSec(env)))) {
-      return json({ error: 'rate_limited', message: 'Troppi upload, riprova più tardi.' }, 429, 'rate_limited')
+      return json(corpoErrore(CODICI.BLOSSOM_UPLOAD_RATE_LIMITED), 429, 'rate_limited')
     }
     // Cap globale free (#21): blob distinto di pubkey free. Il tetto effettivo
     // sullo stream è già il minore tra MAX/quota; qui blocchiamo in anticipo se
@@ -103,7 +105,7 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
     if (isFree && wasDistinct) {
       const freeTotal = await getFreeBytesTotal(env.DB)
       if (freeTotal >= globalFreeCapBytes(env)) {
-        return json({ error: 'free_tier_full', message: 'Spazio free esaurito: passa al trial.' }, 507, 'free_tier_full')
+        return json(corpoErrore(CODICI.BLOSSOM_FREE_TIER_FULL), 507, 'free_tier_full')
       }
     }
   }

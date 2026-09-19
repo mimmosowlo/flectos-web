@@ -24,6 +24,7 @@ import type { Event, EventTemplate } from 'nostr-tools'
 import type { LoginMethod } from '../../store/authStore'
 import { useDebugStore } from '../../store/debugStore'
 import { sealWithPasskey, openWithPasskey, type PasskeySealed } from '../auth/passkey'
+import { t } from '../../i18n'
 
 // Interfaccia signer comune a NIP-07 (window.nostr) e NIP-46 (bunker remoto).
 export interface NostrSigner {
@@ -161,7 +162,7 @@ async function withTimeout<T>(label: string, promise: Promise<T>, timeoutMs = PE
 // Bunker corrente. Le operazioni lo leggono DINAMICAMENTE: dopo una ricostruzione usano
 // subito il pool nuovo, senza catturare un'istanza stantia in una closure.
 function currentBunker(): BunkerSigner {
-  if (!activeBunker) throw new Error('Sessione NIP-46 non attiva, riaccedi')
+  if (!activeBunker) throw new Error(t('nostr.error.nip46SessionInactive'))
   return activeBunker
 }
 
@@ -410,7 +411,7 @@ export function disconnectBunker(): void {
 // operazioni dell'invio partono su un canale sano. Ritorna il signer condiviso, che legge
 // sempre il bunker corrente, quindi resta valido anche dopo un'eventuale ricostruzione.
 export async function getFreshNip46Signer(): Promise<NostrSigner> {
-  if (!activeBunker) throw new Error('Sessione NIP-46 non attiva, riaccedi')
+  if (!activeBunker) throw new Error(t('nostr.error.nip46SessionInactive'))
   nip46log('info', 'getFreshNip46Signer, ensure healthy')
   await ensureHealthy()
   return remoteSigner
@@ -419,11 +420,11 @@ export async function getFreshNip46Signer(): Promise<NostrSigner> {
 // Ritorna il signer attivo per i metodi di login "remoti" (chiave non locale).
 export function getSigner(loginMethod: LoginMethod): NostrSigner {
   if (loginMethod === 'nip46') {
-    if (!activeBunker) throw new Error('Sessione NIP-46 non attiva, riaccedi')
+    if (!activeBunker) throw new Error(t('nostr.error.nip46SessionInactive'))
     return remoteSigner
   }
   // nip07
-  if (!window.nostr) throw new Error('Estensione NIP-07 non disponibile')
+  if (!window.nostr) throw new Error(t('nostr.error.nip07Unavailable'))
   return window.nostr as unknown as NostrSigner
 }
 

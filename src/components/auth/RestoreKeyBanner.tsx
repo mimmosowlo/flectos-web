@@ -4,15 +4,18 @@ import { nip19, getPublicKey } from 'nostr-tools'
 import { hexToBytes, bytesToHex } from '@noble/hashes/utils.js'
 import { hasPasskey, isPasskeySupported, unlockWithPasskey } from '../../lib/auth/passkey'
 import { Icon } from '../ui/Icon'
+import { useTranslation } from '../../i18n'
+import { useMessaggio, daErrore } from '../../i18n/messaggio'
 
 function derivePublicKey(privkeyHex: string): string {
   return getPublicKey(hexToBytes(privkeyHex))
 }
 
 export function RestoreKeyBanner() {
+  const { t } = useTranslation()
   const { publicKey, loginMethod, restorePrivateKey, logout } = useAuthStore()
   const [input, setInput] = useState('')
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useMessaggio()
   const [unlocking, setUnlocking] = useState(false)
 
   const canBiometric = isPasskeySupported() && hasPasskey(publicKey)
@@ -56,10 +59,10 @@ export function RestoreKeyBanner() {
     setUnlocking(true)
     try {
       const { pubkey, privkeyHex } = await unlockWithPasskey()
-      if (pubkey !== publicKey) throw new Error("La passkey sblocca un'altra identità")
+      if (pubkey !== publicKey) throw new Error(t('auth.restore.error.otherIdentity'))
       await restorePrivateKey(privkeyHex)
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : 'Sblocco biometrico fallito')
+      setError(daErrore(e, 'auth.biometric.failed'))
     } finally {
       setUnlocking(false)
     }
@@ -72,20 +75,20 @@ export function RestoreKeyBanner() {
 
       if (input.startsWith('nsec')) {
         const decoded = nip19.decode(input)
-        if (decoded.type !== 'nsec') throw new Error('Formato non valido')
+        if (decoded.type !== 'nsec') throw new Error(t('auth.restore.error.format'))
         const bytes = decoded.data as Uint8Array
-        if (bytes.length !== 32) throw new Error('Chiave corrotta (lunghezza errata)')
+        if (bytes.length !== 32) throw new Error(t('auth.restore.error.corrupt'))
         privkeyHex = bytesToHex(bytes)
       } else if (/^[0-9a-fA-F]{64}$/.test(input)) {
         privkeyHex = input.toLowerCase()
       } else {
-        throw new Error('Inserisci una nsec valida o una chiave hex a 64 caratteri')
+        throw new Error(t('auth.restore.error.invalid'))
       }
 
       // Verifica che la chiave corrisponda alla pubkey salvata
       const derivedPubkey = derivePublicKey(privkeyHex)
       if (derivedPubkey !== publicKey) {
-        throw new Error("Chiave errata: non corrisponde all'identità salvata")
+        throw new Error(t('auth.restore.error.mismatch'))
       }
 
       // Attesa: `restorePrivateKey` apre il Worker crypto e il DB dell'identità,
@@ -93,7 +96,7 @@ export function RestoreKeyBanner() {
       // a richiedere la stessa chiave, senza dire niente.
       await restorePrivateKey(privkeyHex)
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : 'Errore sconosciuto')
+      setError(daErrore(e, 'auth.restore.error.unknown'))
     }
   }
 
@@ -111,10 +114,9 @@ export function RestoreKeyBanner() {
         <div className="flex items-start gap-3">
           <span className="text-primary dark:text-purple-300 shrink-0" aria-hidden="true"><Icon name="key" className="w-6 h-6" /></span>
           <div>
-            <h2 id="restore-key-title" className="font-semibold text-gray-900 dark:text-gray-100">Reinserisci la chiave privata</h2>
+            <h2 id="restore-key-title" className="font-semibold text-gray-900 dark:text-gray-100">{t('auth.restore.title')}</h2>
             <p id="restore-key-desc" className="text-sm text-gray-500 dark:text-gray-400 mt-1">
-              Per ricevere i messaggi è necessaria la tua chiave privata.
-              Non viene mai salvata su disco, va reinserita ad ogni apertura.
+              {t('auth.restore.body')}
             </p>
           </div>
         </div>
@@ -130,19 +132,19 @@ export function RestoreKeyBanner() {
               {unlocking ? (
                 <>
                   <span className="inline-block w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                  Sblocco…
+                  {t('auth.biometric.unlocking')}
                 </>
               ) : (
-                <><Icon name="fingerprint" className="w-4 h-4" /> Sblocca con biometria</>
+                <><Icon name="fingerprint" className="w-4 h-4" /> {t('auth.restore.biometric')}</>
               )}
             </button>
-            <div className="text-center text-xs text-gray-400 dark:text-gray-600">oppure reinserisci la chiave</div>
+            <div className="text-center text-xs text-gray-400 dark:text-gray-600">{t('auth.restore.orKey')}</div>
           </div>
         )}
 
         <div className="space-y-2">
           <label htmlFor="restore-key-input" className="text-xs font-medium text-gray-600 dark:text-gray-400 uppercase tracking-wide">
-            {loginMethod === 'nsec' ? 'Chiave nsec' : 'Chiave nsec o hex'}
+            {loginMethod === 'nsec' ? t('auth.restore.label.nsec') : t('auth.restore.label.nsecHex')}
           </label>
           <input
             id="restore-key-input"
@@ -151,7 +153,7 @@ export function RestoreKeyBanner() {
             value={input}
             onChange={(e) => { setInput(e.target.value); setError(null) }}
             onKeyDown={(e) => e.key === 'Enter' && handleRestore()}
-            placeholder="nsec1..."
+            placeholder={t('auth.restore.placeholder')}
             aria-invalid={!!error}
             aria-describedby={error ? 'restore-key-error' : undefined}
             className="w-full px-3 py-2 rounded-xl border border-gray-200 dark:border-amoled-border bg-gray-50 dark:bg-amoled-elevated text-gray-900 dark:text-gray-100 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-purple-500"
@@ -166,14 +168,14 @@ export function RestoreKeyBanner() {
           disabled={!input.trim()}
           className="w-full py-2.5 bg-purple-600 hover:bg-purple-700 disabled:opacity-40 disabled:cursor-not-allowed text-white rounded-xl text-sm font-medium transition-colors"
         >
-          Sblocca e ricevi messaggi
+          {t('auth.restore.submit')}
         </button>
 
         <button
           onClick={logout}
           className="w-full py-2 text-gray-400 dark:text-gray-500 text-sm hover:text-red-500 transition-colors"
         >
-          Esci e cambia identità
+          {t('auth.restore.logout')}
         </button>
       </div>
     </div>

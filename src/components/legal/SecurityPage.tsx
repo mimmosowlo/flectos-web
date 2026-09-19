@@ -1,4 +1,7 @@
 import { LegalLayout } from './LegalLayout'
+import { Trans } from '../../i18n/Trans'
+import { useTranslation } from '../../i18n'
+import type { ReactNode } from 'react'
 
 // Politica di divulgazione delle vulnerabilità, referenziata da
 // /.well-known/security.txt (campo `Policy:`, RFC 9116).
@@ -7,107 +10,100 @@ import { LegalLayout } from './LegalLayout'
 // dichiarati qui vanno scelti da chi poi deve rispettarli. Sono stati tenuti
 // volutamente prudenti, "entro" e non "in", nessun premio promesso, perché una
 // scadenza mancata su questa pagina vale più di una non scritta.
+
+// I tratti marcati `[[...]]` di `Trans` sono tutti grassetto.
+function Forte({ children }: { children: ReactNode }) {
+  return <strong>{children}</strong>
+}
+
+// In questa pagina i tratti marcati sono di TRE tipi (grassetto a parte):
+// frammento di codice, collegamento al file di policy, collegamento a una
+// casella o al sito. `Trans` accetta UN solo componente per i tratti, quindi è
+// il TESTO del tratto a decidere come renderlo. I tratti sono nomi di file, di
+// caselle e di domini: non cambiano da una lingua all'altra, quindi la scelta è
+// stabile. `flectos.com` compare due volte, come indirizzo del client web e
+// come dominio dei servizi: resta un collegamento in entrambi i casi, e il
+// frammento di codice conserva la forma di dominio.
+function CodiceOLink({ children }: { children: ReactNode }) {
+  const testo = String(children)
+  if (testo === 'security.txt') {
+    return <a href="/.well-known/security.txt">{children}</a>
+  }
+  if (testo === 'security@flectos.com') {
+    return <a href="mailto:security@flectos.com">{children}</a>
+  }
+  if (testo === 'flectos.com') {
+    return (
+      <a href="https://flectos.com">
+        <code>{children}</code>
+      </a>
+    )
+  }
+  return <code>{children}</code>
+}
+
 export function SecurityPage() {
+  const { t } = useTranslation()
   return (
-    <LegalLayout title="Segnalare una vulnerabilità" lastUpdated="settembre 2026">
+    <LegalLayout title={t('legal.security.title')} lastUpdated={new Date(2026, 8, 1)}>
       <p>
-        Se hai trovato un problema di sicurezza in Flectos, vogliamo saperlo. Questa
-        pagina dice come segnalarlo, cosa aspettarti e cosa ti chiediamo di non fare.
-        È il documento a cui punta il campo <code>Policy</code> del nostro{' '}
-        <a href="/.well-known/security.txt">security.txt</a>.
+        <Trans k="security.intro.body" code={CodiceOLink} />
       </p>
 
-      <h2>Come segnalare</h2>
+      <h2>{t('security.report.title')}</h2>
       <p>
-        Scrivi a <a href="mailto:security@flectos.com">security@flectos.com</a>. Se
-        preferisci, puoi contattarci su Nostr con un messaggio cifrato: in quel caso
-        il contenuto non passa da nessuna casella di posta.
+        <Trans k="security.report.contact" code={CodiceOLink} />
       </p>
-      <p>
-        Aiuta molto ricevere: cosa hai osservato, i passi per riprodurlo, la versione
-        o il commit, la piattaforma (web o Android), e l'impatto che ritieni abbia.
-        Un proof-of-concept minimo vale più di una descrizione lunga.
-      </p>
+      <p>{t('security.report.details')}</p>
 
-      <h2>Cosa aspettarti</h2>
-      <ul>
-        <li>Una conferma di ricezione entro <strong>5 giorni lavorativi</strong>.</li>
-        <li>
-          Una prima valutazione (se lo consideriamo un problema, e quanto grave) entro{' '}
-          <strong>15 giorni</strong> dalla conferma.
-        </li>
-        <li>
-          Aggiornamenti mentre lavoriamo alla correzione, e un avviso quando è
-          pubblicata.
-        </li>
-        <li>
-          Il credito pubblico nel commit o nelle note di rilascio, se lo desideri. Puoi
-          anche chiedere di restare anonimo.
-        </li>
-      </ul>
-      <p>
-        Flectos è un progetto piccolo e <strong>non ha un programma di ricompense</strong>:
-        non offriamo denaro per le segnalazioni. Preferiamo dirlo qui piuttosto che
-        lasciartelo scoprire dopo.
-      </p>
-
-      <h2>Divulgazione</h2>
-      <p>
-        Ti chiediamo di darci un margine ragionevole per correggere prima di rendere
-        pubblico il dettaglio, indicativamente <strong>90 giorni</strong>, meno se il
-        problema è già sfruttato o se la correzione esce prima. Se non ti rispondiamo
-        entro i tempi scritti sopra, considerati libero di pubblicare: il silenzio è un
-        nostro problema, non un vincolo per te.
-      </p>
-      <p>
-        Il codice è pubblico e le correzioni si vedono nei commit: quando una
-        segnalazione porta a un cambiamento, il messaggio di commit descrive il
-        problema per esteso.
-      </p>
-
-      <h2>Cosa ti chiediamo di non fare</h2>
+      <h2>{t('security.expect.title')}</h2>
       <ul>
         <li>
-          Non accedere, modificare o cancellare dati di altre persone. Se durante una
-          prova ti imbatti in dati altrui, fermati e diccelo.
+          <Trans k="security.expect.ack" code={Forte} />
         </li>
-        <li>Non degradare il servizio: niente test di carico o denial-of-service.</li>
-        <li>Niente ingegneria sociale verso utenti o collaboratori, né accesso fisico.</li>
         <li>
-          Prova sulla tua identità e sui tuoi dati. Creare un account di prova è
-          gratuito e istantaneo.
+          <Trans k="security.expect.triage" code={Forte} />
         </li>
+        <li>{t('security.expect.updates')}</li>
+        <li>{t('security.expect.credit')}</li>
       </ul>
       <p>
-        Se rispetti queste condizioni, non intraprenderemo azioni legali nei tuoi
-        confronti per la ricerca svolta, e considereremo la segnalazione fatta in buona
-        fede.
+        <Trans k="security.expect.noreward" code={Forte} />
       </p>
 
-      <h2>Cosa rientra</h2>
+      <h2>{t('security.disclosure.title')}</h2>
       <p>
-        Il client web (<a href="https://flectos.com">flectos.com</a>), l'app Android, e
-        i servizi che gestiamo noi sotto <code>flectos.com</code>, identificatori
-        NIP-05, storage Blossom, inbox relay, gateway delle notifiche.
+        <Trans k="security.disclosure.window" code={Forte} />
+      </p>
+      <p>{t('security.disclosure.commits')}</p>
+
+      <h2>{t('security.dont.title')}</h2>
+      <ul>
+        <li>{t('security.dont.data')}</li>
+        <li>{t('security.dont.dos')}</li>
+        <li>{t('security.dont.social')}</li>
+        <li>{t('security.dont.own')}</li>
+      </ul>
+      <p>{t('security.dont.legalaid')}</p>
+
+      <h2>{t('security.scope.title')}</h2>
+      <p>
+        <Trans k="security.scope.body" code={CodiceOLink} />
       </p>
 
-      <h2>Cosa non rientra</h2>
+      <h2>{t('security.out.title')}</h2>
       <ul>
         <li>
-          I <strong>relay Nostr di terzi</strong>. Sono servizi indipendenti che non
-          controlliamo: vanno segnalati a chi li gestisce.
+          <Trans k="security.out.relays" code={Forte} />
         </li>
         <li>
-          Le <strong>proprietà note del protocollo</strong> Nostr, per esempio il fatto
-          che i metadati di un evento siano visibili ai relay a cui viene pubblicato.
-          Se pensi che stiamo esponendo più del necessario, però, quello ci interessa.
+          <Trans k="security.out.protocol" code={Forte} />
         </li>
-        <li>
-          I risultati di scanner automatici senza un impatto dimostrato, e le
-          segnalazioni che riguardano solo la configurazione di header o versioni di
-          librerie senza uno sfruttamento concreto.
-        </li>
+        <li>{t('security.out.scanners')}</li>
       </ul>
+
+      {/* Clausola di prevalenza linguistica: obbligatoria, non decorativa. */}
+      <p>{t('security.prevalence')}</p>
     </LegalLayout>
   )
 }

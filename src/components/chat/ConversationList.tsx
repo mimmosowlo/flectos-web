@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useChatStore } from '../../store/chatStore'
 import { useAuthStore } from '../../store/authStore'
 import { useBlockStore } from '../../store/blockStore'
@@ -13,13 +13,30 @@ import { deleteMessagesByConversation, searchMessages } from '../../lib/db/datab
 import { fetchAndStoreProfile } from '../../lib/nostr/profile'
 import { nip19 } from 'nostr-tools'
 import { formatDistanceToNow } from 'date-fns'
-import { it } from 'date-fns/locale'
+// Le due lingue di date-fns, scelte a runtime. Prima c'era solo `it`, quindi la
+// data relativa della lista («5 minuti fa») restava italiana anche con
+// l'interfaccia in inglese: un difetto che nessun test sul testo poteva vedere.
+import { enUS as dataEn, it as dataIt } from 'date-fns/locale'
 import { Avatar } from '../ui/Avatar'
 import { Icon } from '../ui/Icon'
 import { getCachedDecryptedMediaUrl } from '../../lib/media/mediaCrypto'
+import { useTranslation, type TranslationKey } from '../../i18n'
+import { Trans } from '../../i18n/Trans'
 
 // Etichetta leggibile del tipo di media nell'anteprima (invece di "[image]").
-const MEDIA_LABEL_IT: Record<string, string> = { image: 'Immagine', video: 'Video', audio: 'Audio', file: 'Allegato' }
+// Chiavi e non testo: la traduzione si risolve al render, dove `t()` esiste. La
+// chiave del tipo (`image`, `video`…) resta l'identificatore del protocollo.
+const MEDIA_LABEL_KEY: Record<string, TranslationKey> = {
+  image: 'chat.media.image',
+  video: 'chat.media.video',
+  audio: 'chat.media.audio',
+  file: 'chat.attachment',
+}
+
+/** Tratto in evidenza dentro una frase tradotta: si marca `[[così]]`. */
+function Forte({ children }: { children: ReactNode }) {
+  return <span className="font-medium">{children}</span>
+}
 import type { NostrClient } from '../../lib/nostr/client'
 import type { PendingGroupInvite, DecryptedMessage } from '../../types/nostr'
 import { GroupAvatar } from '../ui/GroupAvatar'
@@ -62,6 +79,8 @@ interface CtxMenu {
 }
 
 export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewChat, onAcceptGroupInvite, onDeclineGroupInvite }: Props) {
+  const { t, locale } = useTranslation()
+  const dataLocale = locale === 'it' ? dataIt : dataEn
   const { conversations, activeConversation, deleteConversation } = useChatStore()
   const publicKey = useAuthStore((s) => s.publicKey)
   const loginMethod = useAuthStore((s) => s.loginMethod)
@@ -215,9 +234,9 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
           <Icon name="chat" className="w-7 h-7" />
         </div>
         <div>
-          <p className="text-sm font-medium text-gray-700 dark:text-gray-300">Nessuna conversazione</p>
+          <p className="text-sm font-medium text-gray-700 dark:text-gray-300">{t('chat.empty.title')}</p>
           <p className="text-xs text-gray-400 dark:text-gray-500 mt-1">
-            Condividi il tuo QR o incolla la npub di un contatto
+            {t('chat.empty.body')}
           </p>
         </div>
         {onNewChat && (
@@ -226,7 +245,7 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
             className="inline-flex items-center gap-1.5 px-5 py-2 bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium rounded-xl hover:brightness-110 transition"
           >
             <Icon name="plus" className="w-4 h-4" />
-            Inizia una chat
+            {t('chat.empty.start')}
           </button>
         )}
       </div>
@@ -256,8 +275,12 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
         {bothSections && (
           <button
             onClick={() => moveSection(id, isFirst ? 'down' : 'up')}
-            aria-label={isFirst ? `Sposta ${label} in basso` : `Sposta ${label} in alto`}
-            title={isFirst ? 'Sposta in basso' : 'Sposta in alto'}
+            aria-label={
+              isFirst
+                ? t('chat.sections.moveDown', { label })
+                : t('chat.sections.moveUp', { label })
+            }
+            title={isFirst ? t('chat.sections.moveDownShort') : t('chat.sections.moveUpShort')}
             className="w-6 h-6 flex items-center justify-center rounded text-sm text-gray-400 dark:text-gray-600 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-amoled-muted transition-colors"
           >
             {isFirst ? '↓' : '↑'}
@@ -277,7 +300,7 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
           </span>
           <input
             type="text"
-            placeholder="Cerca chat e messaggi…"
+            placeholder={t('chat.search.placeholder')}
             value={search}
             onChange={e => setSearch(e.target.value)}
             className="w-full pl-9 pr-3 py-2 rounded-xl text-xs bg-[#f3eeff] dark:bg-amoled-elevated border-0 text-gray-800 dark:text-gray-200 placeholder:text-gray-400 dark:placeholder:text-gray-600 focus:outline-none focus:ring-2 focus:ring-primary/50"
@@ -286,7 +309,7 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
             <button
               onClick={() => setSearch('')}
               className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 flex items-center"
-              aria-label="Cancella ricerca"
+              aria-label={t('chat.search.clear')}
             >
               <Icon name="close" className="w-3.5 h-3.5" />
             </button>
@@ -302,7 +325,7 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
           <>
             <li className="flex items-center justify-between px-4 py-1.5 bg-amber-50 dark:bg-amber-950/20 border-b border-amber-100 dark:border-amber-900/40">
               <span className="text-xs font-semibold text-amber-600 dark:text-amber-400 uppercase tracking-wider">
-                Inviti ai gruppi
+                {t('chat.invites.title')}
                 <span className="ml-1 font-normal text-amber-400 dark:text-amber-600">{pendingGroupInvites.length}</span>
               </span>
             </li>
@@ -317,31 +340,35 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
                   </div>
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-medium text-gray-900 dark:text-gray-100 truncate">{inviteName}</p>
-                    <p className="text-xs text-gray-500 dark:text-gray-400 truncate">Invito da {senderName}</p>
+                    <p className="text-xs text-gray-500 dark:text-gray-400 truncate">{t('chat.invites.from', { name: senderName })}</p>
                     {/* TOFU visibile (decisione 28 lug): nei gruppi Tipo A non
                         esiste un roster centrale, il primo invito È il bootstrap
                         di fiducia e l'invitante diventa l'admin nella nostra
                         vista. Lo diciamo esplicitamente invece di farlo in
                         silenzio, così l'utente sa CHI sta accettando di fidarsi. */}
-                    <p className="text-xs text-amber-600 dark:text-amber-500 mt-0.5 leading-snug">Accettando, <span className="font-medium">{senderName}</span> diventa l'admin di questo gruppo nella tua vista.</p>
+                    <p className="text-xs text-amber-600 dark:text-amber-500 mt-0.5 leading-snug">
+                      <Trans k="chat.invites.becomesAdmin" vars={{ name: senderName }} code={Forte} />
+                    </p>
                     {/* F-44: la lista membri dichiarata nell'invito viene accettata
                         per intero, ruoli admin compresi, dirlo solo per l'invitante
                         era una mezza verità. Non elenchiamo i nomi perché l'invito
                         non li porta in forma verificabile: la dichiarazione onesta
                         è questa. */}
-                    <p className="text-xs text-amber-600/80 dark:text-amber-500/80 mt-0.5 leading-snug">L'invito dichiara anche gli altri membri, eventuali altri admin inclusi: accettare significa fidarsi di quella lista così com'è.</p>
+                    <p className="text-xs text-amber-600/80 dark:text-amber-500/80 mt-0.5 leading-snug">
+                      {t('chat.invites.declaresMembers')}
+                    </p>
                   </div>
                   <button
                     onClick={() => onAcceptGroupInvite?.(inv)}
                     className="px-2.5 py-1 text-xs bg-green-500 text-white rounded-lg hover:bg-green-600 transition-colors font-medium shrink-0"
                   >
-                    Accetta
+                    {t('chat.invites.accept')}
                   </button>
                   <button
                     onClick={() => onDeclineGroupInvite?.(inv)}
                     className="w-6 h-6 flex items-center justify-center rounded-full text-gray-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors shrink-0"
-                    title="Rifiuta"
-                    aria-label="Rifiuta"
+                    title={t('chat.invites.decline')}
+                    aria-label={t('chat.invites.decline')}
                   >
                     <Icon name="close" className="w-3.5 h-3.5" />
                   </button>
@@ -356,12 +383,12 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
             if (!hasGroups) return null
             return (
               <Fragment key="groups">
-                {sectionHeader('groups', 'Gruppi', groups.length)}
+                {sectionHeader('groups', t('chat.section.groups'), groups.length)}
                 {!collapsed.groups && groups.map(group => {
               const isActive = activeGroup === group.groupId
               const hasUnread = group.unreadCount > 0
               const lastTime = group.lastMessageAt > 0
-                ? formatDistanceToNow(group.lastMessageAt * 1000, { addSuffix: true, locale: it })
+                ? formatDistanceToNow(group.lastMessageAt * 1000, { addSuffix: true, locale: dataLocale })
                 : ''
               return (
                 <li key={group.groupId} className="relative">
@@ -379,7 +406,11 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
                       <div className="flex justify-between items-baseline">
                         <span className={`text-sm truncate ${hasUnread ? 'font-semibold' : 'font-medium'} text-gray-900 dark:text-gray-100`}>
                           {group.name}
-                          <span className="ml-1 inline-flex align-[-2px] text-purple-500 dark:text-purple-400" title={group.groupType === 'small' ? 'Gruppo' : 'Gruppo cifrato'}>
+                          <span className="ml-1 inline-flex align-[-2px] text-purple-500 dark:text-purple-400" title={t(
+                              group.groupType === 'small'
+                                ? 'chat.group.type.small'
+                                : 'chat.group.type.encrypted',
+                            )}>
                             <Icon name={group.groupType === 'small' ? 'contacts' : 'key'} className="w-3.5 h-3.5" />
                           </span>
                         </span>
@@ -389,7 +420,14 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
                       </div>
                       <div className="flex items-center justify-between gap-2 mt-0.5">
                         <p className="text-xs text-gray-500 dark:text-gray-400 truncate">
-                          {group.members.length} membri · {group.access === 'open' ? 'aperto' : 'chiuso'}
+                          {t('chat.group.meta', {
+                            members: t('chat.group.members', { count: group.members.length }),
+                            access: t(
+                              group.access === 'open'
+                                ? 'chat.group.access.open'
+                                : 'chat.group.access.closed',
+                            ),
+                          })}
                         </p>
                         {hasUnread && (
                           <span className="relative shrink-0 inline-flex items-center justify-center">
@@ -413,10 +451,10 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
           if (!hasPrivate) return null
           return (
             <Fragment key="private">
-              {sectionHeader('private', 'Chat private', visibleConversations.length)}
+              {sectionHeader('private', t('chat.section.private'), visibleConversations.length)}
               {!collapsed.private && filtered.length === 0 && !(q && hitGroups.length > 0) && (
                 <li className="px-4 py-8 text-center text-xs text-gray-400 dark:text-gray-600">
-                  Nessuna chat o messaggio per "{search}"
+                  {t('chat.search.noResults', { query: search })}
                 </li>
               )}
               {!collapsed.private && filtered.map((conv) => {
@@ -427,14 +465,19 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
           const hasUnread = conv.unreadCount > 0
           const lastText = showConversationPreview ? (conv.lastMessage?.content ?? '') : ''
           const lastMedia = showConversationPreview && !conv.lastMessage?.content ? conv.lastMessage?.mediaType : undefined
-          const lastMediaLabel = lastMedia ? (MEDIA_LABEL_IT[lastMedia] ?? `[${lastMedia}]`) : ''
+          const lastMediaKey = lastMedia ? MEDIA_LABEL_KEY[lastMedia] : undefined
+          const lastMediaLabel = lastMedia
+            ? lastMediaKey
+              ? t(lastMediaKey)
+              : `[${lastMedia}]`
+            : ''
           // Thumbnail SOLO per immagini GIÀ decifrate (cache-only: nessun fetch/
           // decrypt in sidebar → nessun IP leak). Cache miss → resta l'etichetta.
           const lastThumb = lastMedia === 'image' && conv.lastMessage?.mediaUrl
             ? getCachedDecryptedMediaUrl(conv.lastMessage.mediaUrl)
             : null
           const lastTime = conv.lastMessage
-            ? formatDistanceToNow(conv.lastMessage.createdAt * 1000, { addSuffix: true, locale: it })
+            ? formatDistanceToNow(conv.lastMessage.createdAt * 1000, { addSuffix: true, locale: dataLocale })
             : ''
 
           return (
@@ -457,7 +500,7 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
                     <span className={`text-sm truncate ${hasUnread ? 'font-semibold text-gray-900 dark:text-gray-100' : 'font-medium text-gray-900 dark:text-gray-100'}`}>
                       {displayName}
                       {nickname && (
-                        <span className="ml-1 text-xs text-purple-500 dark:text-purple-400 font-normal">nick</span>
+                        <span className="ml-1 text-xs text-purple-500 dark:text-purple-400 font-normal">{t('chat.nicknameBadge')}</span>
                       )}
                     </span>
                     <span className={`text-xs shrink-0 ml-2 ${hasUnread ? 'text-purple-600 dark:text-purple-400 font-medium' : 'text-gray-500 dark:text-gray-400'}`}>
@@ -491,7 +534,7 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
               <button
                 onClick={(e) => handleOptionsButton(e, conv.contactPubkey)}
                 className="absolute right-2 top-1/2 -translate-y-1/2 w-6 h-6 rounded-md flex items-center justify-center text-gray-400 dark:text-gray-600 opacity-0 group-hover:opacity-100 focus:opacity-100 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-all"
-                aria-label={`Opzioni conversazione con ${displayName}`}
+                aria-label={t('chat.conv.options', { name: displayName })}
                 aria-haspopup="true"
                 aria-expanded={ctxMenu?.pubkey === conv.contactPubkey}
               >
@@ -510,7 +553,7 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
           <>
             <li className="flex items-center px-4 py-1.5 bg-gray-50 dark:bg-amoled-muted/40 border-b border-gray-100 dark:border-amoled-border">
               <span className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">
-                Nei messaggi
+                {t('chat.section.inMessages')}
                 <span className="ml-1 font-normal text-gray-400 dark:text-gray-600">{hitCount}</span>
               </span>
             </li>
@@ -536,7 +579,7 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
                       <div className="flex justify-between items-baseline">
                         <span className="text-sm font-medium text-gray-900 dark:text-gray-100 truncate">
                           {name}
-                          {isGroup && <span className="ml-1 text-xs text-purple-500 dark:text-purple-400 font-normal">gruppo</span>}
+                          {isGroup && <span className="ml-1 text-xs text-purple-500 dark:text-purple-400 font-normal">{t('chat.group.badge')}</span>}
                         </span>
                         <span className="text-xs text-gray-400 dark:text-gray-600 shrink-0 ml-2 bg-gray-100 dark:bg-amoled-muted rounded-full px-2 py-0.5">
                           {msgs.length}
@@ -566,19 +609,19 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
         >
           {confirmDeleteFor === ctxMenu.pubkey ? (
             <div className="px-4 py-3 space-y-2">
-              <p className="text-xs text-gray-500 dark:text-gray-400">Eliminare questa conversazione?</p>
+              <p className="text-xs text-gray-500 dark:text-gray-400">{t('chat.conv.deleteConfirm')}</p>
               <div className="flex gap-2">
                 <button
                   onClick={() => handleDeleteConversation(ctxMenu.pubkey)}
                   className="flex-1 py-1.5 text-xs rounded-lg bg-red-500 text-white hover:bg-red-600 active:bg-red-700 transition-colors font-medium"
                 >
-                  Elimina
+                  {t('chat.conv.deleteShort')}
                 </button>
                 <button
                   onClick={() => setConfirmDeleteFor(null)}
                   className="flex-1 py-1.5 text-xs rounded-lg bg-gray-100 dark:bg-amoled-muted text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-amoled-border transition-colors"
                 >
-                  Annulla
+                  {t('chat.conv.cancel')}
                 </button>
               </div>
             </div>
@@ -589,14 +632,14 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
                 className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-amoled-muted transition-colors text-left"
               >
                 <Icon name="ban" className="w-4 h-4 shrink-0" />
-                <span>Blocca utente</span>
+                <span>{t('chat.conv.block')}</span>
               </button>
               <button
                 onClick={() => setConfirmDeleteFor(ctxMenu.pubkey)}
                 className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors text-left"
               >
                 <Icon name="trash" className="w-4 h-4 shrink-0" />
-                <span>Elimina conversazione</span>
+                <span>{t('chat.conv.delete')}</span>
               </button>
             </>
           )}

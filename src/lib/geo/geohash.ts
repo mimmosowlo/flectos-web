@@ -6,16 +6,31 @@
 // lunghezza scelta e poi decode al centro cella, così il dato preciso non entra mai
 // nel messaggio. Il destinatario (anche malevolo) non può recuperare più della cella.
 
+import { t, type TranslationKey } from '../../i18n'
+
 const BASE32 = '0123456789bcdefghjkmnpqrstuvwxyz'
 
 // Lunghezza geohash per livello di precisione:
 //   9 ≈ ±2.4 m, 6 ≈ ±0.6 km, 4 ≈ ±20 km (metà lato cella).
 export type Precision = 'exact' | 'approx' | 'city'
 export const PRECISION_LEN: Record<Precision, number> = { exact: 9, approx: 6, city: 4 }
-export const PRECISION_LABEL: Record<Precision, string> = {
-  exact: 'Esatta',
-  approx: 'Approssimata',
-  city: 'Città',
+/**
+ * Le etichette leggibili, come CHIAVI di dizionario.
+ *
+ * Erano un `Record<Precision, string>` con dentro le frasi italiane. Una frase
+ * dentro una costante di modulo si legge una volta sola, all'import: dopo un
+ * cambio di lingua continuerebbe a mostrare quella precedente. Qui restano le
+ * chiavi, e il testo si compone alla chiamata.
+ */
+const PRECISION_KEY: Record<Precision, TranslationKey> = {
+  exact: 'location.precision.exact',
+  approx: 'location.precision.approx',
+  city: 'location.precision.city',
+}
+
+/** Etichetta di un livello di precisione, nella lingua corrente. */
+export function etichettaPrecisione(p: Precision): string {
+  return t(PRECISION_KEY[p])
 }
 
 export interface GeoPoint {

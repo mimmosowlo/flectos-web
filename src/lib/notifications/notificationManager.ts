@@ -1,5 +1,6 @@
 // src/lib/notifications/notificationManager.ts
 import { useNotificationStore } from '../../store/notificationStore'
+import { t } from '../../i18n'
 
 export type NotificationPayload = {
   senderPubkey: string
@@ -162,7 +163,7 @@ export function showMessageNotification(payload: NotificationPayload): void {
   const showPreview = useNotificationStore.getState().showPreview
   const body = showPreview
     ? (messagePreview.length > 80 ? messagePreview.slice(0, 77) + '…' : messagePreview)
-    : 'Nuovo messaggio'
+    : t('notifications.newMessage')
 
   // Il TITOLO seguiva l'impostazione? No: `mostra(displayName, …)` passava il
   // nome del mittente sempre, anche con l'anteprima spenta. Ma il titolo sta
@@ -217,7 +218,7 @@ export function showIncomingCallNotification(displayName: string, video: boolean
   // arrivare DOPO la nuova showNotification e spegnere proprio lo squillo
   // appena mostrato.
   const options: NotificationOptions & { renotify?: boolean } = {
-    body: video ? 'Videochiamata in arrivo' : 'Chiamata in arrivo',
+    body: video ? t('notifications.incomingVideoCall') : t('notifications.incomingCall'),
     icon: '/icons/icon-192.png',
     badge: '/icons/icon-192.png',
     tag: CALL_TAG,
@@ -241,7 +242,7 @@ export function closeCallNotification(): void {
 export function showMissedCallNotification(displayName: string, conversationId: string): void {
   if (!canNotify()) return
   mostra(displayName, {
-    body: 'Chiamata persa',
+    body: t('notifications.missedCall'),
     icon: '/icons/icon-192.png',
     badge: '/icons/icon-192.png',
     tag: `flectos-missed-${conversationId}`,

@@ -1,6 +1,7 @@
 import { Icon } from '../ui/Icon'
 import { useCallStore } from '../../store/callStore'
 import { useSettingsStore } from '../../store/settingsStore'
+import { useTranslation } from '../../i18n'
 
 // Pulsante chiamata nell'header della conversazione.
 //
@@ -12,6 +13,7 @@ import { useSettingsStore } from '../../store/settingsStore'
 // chiamata è già in corso: avviarne una seconda chiuderebbe la prima.
 
 export function CallButtons({ peerPubkey, blocked = false }: { peerPubkey: string; blocked?: boolean }) {
+  const { t } = useTranslation()
   const callsEnabled = useSettingsStore((s) => s.callsEnabled)
   const inCall = useCallStore((s) => s.session !== null)
   const startCall = useCallStore((s) => s.startCall)
@@ -20,9 +22,9 @@ export function CallButtons({ peerPubkey, blocked = false }: { peerPubkey: strin
 
   const disabled = inCall || blocked
   const title = blocked
-    ? 'Contatto bloccato'
+    ? t('calls.buttons.blocked')
     : inCall
-    ? 'Una chiamata è già in corso'
+    ? t('calls.buttons.alreadyInCall')
     : undefined
 
   // 44px: il minimo per un bersaglio di tocco su iOS e Android. Gli 8x8 di
@@ -38,8 +40,8 @@ export function CallButtons({ peerPubkey, blocked = false }: { peerPubkey: strin
       <button
         onClick={() => void startCall(peerPubkey, 'voice')}
         disabled={disabled}
-        title={title ?? 'Chiamata vocale'}
-        aria-label="Chiamata vocale"
+        title={title ?? t('calls.buttons.voice')}
+        aria-label={t('calls.buttons.voice')}
         className={cls}
       >
         <Icon name="phone" className="w-[18px] h-[18px]" />

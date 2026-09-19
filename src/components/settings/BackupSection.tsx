@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, type ReactNode } from 'react'
 import { Icon } from '../ui/Icon'
 import { useAuthStore } from '../../store/authStore'
 import { useBackupStore } from '../../store/backupStore'
@@ -6,6 +6,17 @@ import { driveKeyAvailable } from '../../lib/drive/driveDbKey'
 import { doBackup, doRestore } from '../../lib/backup/backupService'
 import { fetchBackupPointer } from '../../lib/backup/pointer'
 import { useUpgradeStore } from '../../store/upgradeStore'
+import { useTranslation, type TranslationKey, type TranslationVars } from '../../i18n'
+import { risolviMessaggio, type Messaggio } from '../../i18n/messaggio'
+import { Trans } from '../../i18n/Trans'
+
+/** La firma di `t()`: serve a passarla alle funzioni che non sono componenti. */
+type Traduci = (key: TranslationKey, vars?: TranslationVars) => string
+
+/** Come disegnare i tratti marcati `[[...]]` di `Trans` (vedi `i18n/Trans.tsx`). */
+function Bold({ children }: { children: ReactNode }) {
+  return <b>{children}</b>
+}
 
 // Sezione "Backup & Sync" delle Impostazioni (Fase 2 + interop web↔Android).
 // Backup cifrato client-side su Blossom + puntatore NIP-78, in formato CANONICO
@@ -13,12 +24,12 @@ import { useUpgradeStore } from '../../store/upgradeStore'
 // tutti i metodi di login e su entrambe le piattaforme. Disponibile anche con
 // signer esterno, perché la chiave è nell'escrow, non più per-device.
 
-function timeAgo(sec: number): string {
+function timeAgo(sec: number, t: Traduci): string {
   const d = Math.max(0, Math.floor(Date.now() / 1000) - sec)
-  if (d < 60) return 'poco fa'
-  if (d < 3600) return `${Math.floor(d / 60)} min fa`
-  if (d < 86400) return `${Math.floor(d / 3600)} h fa`
-  return `${Math.floor(d / 86400)} g fa`
+  if (d < 60) return t('settings.backup.ago.now')
+  if (d < 3600) return t('settings.backup.ago.minutes', { count: Math.floor(d / 60) })
+  if (d < 86400) return t('settings.backup.ago.hours', { count: Math.floor(d / 3600) })
+  return t('settings.backup.ago.days', { count: Math.floor(d / 86400) })
 }
 
 function fmtBytes(n: number): string {
@@ -27,9 +38,10 @@ function fmtBytes(n: number): string {
   return `${(n / (1024 * 1024)).toFixed(1)} MB`
 }
 
-type Note = { tone: 'ok' | 'warn' | 'err'; text: string }
+type Note = { tone: 'ok' | 'warn' | 'err'; messaggio: Messaggio }
 
 export function BackupSection() {
+  const { t } = useTranslation()
   const { publicKey, loginMethod } = useAuthStore()
   const autoEnabled = useBackupStore((s) => s.autoEnabled)
   const setAutoEnabled = useBackupStore((s) => s.setAutoEnabled)
@@ -69,14 +81,14 @@ export function BackupSection() {
       const { size } = await doBackup()
       useBackupStore.getState().markBackupDone(publicKey, Math.floor(Date.now() / 1000))
       refreshCloud()
-      setNote({ tone: 'ok', text: `Backup completato · ${fmtBytes(size)}` })
+      setNote({ tone: 'ok', messaggio: { chiave: 'settings.backup.done', vars: { size: fmtBytes(size) } } })
     } catch (e) {
       const m = e instanceof Error ? e.message : String(e)
       if (m.includes('402')) {
         setQuotaFull(true)
-        setNote({ tone: 'warn', text: 'Spazio esaurito: il backup supera il piano gratuito (100 MB).' })
+        setNote({ tone: 'warn', messaggio: { chiave: 'settings.backup.quotaFull' } })
       } else {
-        setNote({ tone: 'err', text: 'Backup non riuscito. Riprova tra poco.' })
+        setNote({ tone: 'err', messaggio: { chiave: 'settings.backup.failed' } })
       }
     } finally {
       setBusy(null)
@@ -90,22 +102,25 @@ export function BackupSection() {
       const r = await doRestore()
       if (r.restored) {
         const c = r.counts!
-        setNote({ tone: 'ok', text: `Ripristinati ${c.messages} messaggi e ${c.groups} gruppi.` })
+        setNote({
+          tone: 'ok',
+          messaggio: { chiave: 'settings.backup.restored', vars: { messages: c.messages, groups: c.groups } },
+        })
       } else if (r.reason === 'no_backup') {
-        setNote({ tone: 'warn', text: 'Nessun backup trovato per questa identità.' })
+        setNote({ tone: 'warn', messaggio: { chiave: 'settings.backup.noBackup' } })
       } else if (r.reason === 'unsupported_version') {
-        setNote({ tone: 'warn', text: 'Backup creato con una versione più recente: aggiorna l’app per ripristinarlo.' })
+        setNote({ tone: 'warn', messaggio: { chiave: 'settings.backup.newerVersion' } })
       } else if (r.reason === 'foreign_legacy') {
-        setNote({ tone: 'warn', text: 'Backup v1 creato dall’altra piattaforma: aggiorna quell’app e crea un nuovo backup, poi riprova.' })
+        setNote({ tone: 'warn', messaggio: { chiave: 'settings.backup.legacy' } })
       } else if (r.reason === 'pubkey_mismatch') {
-        setNote({ tone: 'err', text: 'Questo backup appartiene a un’altra identità: non può essere ripristinato qui.' })
+        setNote({ tone: 'err', messaggio: { chiave: 'settings.backup.otherIdentity' } })
       } else if (r.reason === 'decrypt_failed') {
-        setNote({ tone: 'err', text: 'Backup non decifrabile: nessuna chiave disponibile corrisponde a quella con cui è stato creato.' })
+        setNote({ tone: 'err', messaggio: { chiave: 'settings.backup.undecryptable' } })
       } else {
-        setNote({ tone: 'err', text: 'Ripristino non riuscito. Riprova tra poco.' })
+        setNote({ tone: 'err', messaggio: { chiave: 'settings.backup.restoreFailed' } })
       }
     } catch {
-      setNote({ tone: 'err', text: 'Ripristino non riuscito. Riprova tra poco.' })
+      setNote({ tone: 'err', messaggio: { chiave: 'settings.backup.restoreFailed' } })
     } finally {
       setBusy(null)
     }
@@ -124,22 +139,22 @@ export function BackupSection() {
         <span className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 bg-[#f3eeff] dark:bg-purple-500/10 text-primary dark:text-purple-300">
           <Icon name="shield" className="w-4 h-4" />
         </span>
-        <span className="text-xs font-semibold text-gray-400 dark:text-gray-600 uppercase tracking-wider">Backup &amp; Sync</span>
+        <span className="text-xs font-semibold text-gray-400 dark:text-gray-600 uppercase tracking-wider">{t('settings.backup.heading')}</span>
       </h3>
 
       {!available ? (
         <div className="bg-gray-50 dark:bg-amoled-elevated rounded-xl p-3">
-          <p className="text-sm text-gray-600 dark:text-gray-400">Backup non disponibile ora</p>
+          <p className="text-sm text-gray-600 dark:text-gray-400">{t('settings.backup.unavailable.title')}</p>
           <p className="text-xs text-gray-400 dark:text-gray-600 mt-1 leading-relaxed">
-            La chiave di cifratura non è ancora risolta (login in corso o signer non raggiungibile). Riprova tra poco: appena la chiave canonica del Drive è disponibile, il backup si abilita.
+            {t('settings.backup.unavailable.body')}
           </p>
         </div>
       ) : (
         <div className="space-y-3">
           <div className="bg-gray-50 dark:bg-amoled-elevated rounded-xl p-3 flex items-center justify-between">
-            <span className="text-sm text-gray-700 dark:text-gray-300">Ultimo backup</span>
+            <span className="text-sm text-gray-700 dark:text-gray-300">{t('settings.backup.lastTitle')}</span>
             <span className="text-sm text-gray-800 dark:text-gray-200 font-medium">
-              {effectiveLastBackupAt ? timeAgo(effectiveLastBackupAt) : 'mai'}
+              {effectiveLastBackupAt ? timeAgo(effectiveLastBackupAt, t) : t('settings.backup.never')}
             </span>
           </div>
 
@@ -149,7 +164,7 @@ export function BackupSection() {
               disabled={busy !== null}
               className="flex-1 py-2 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium hover:brightness-110 transition disabled:opacity-60"
             >
-              {busy === 'backup' ? 'Backup in corso…' : effectiveLastBackupAt ? 'Fai backup ora' : 'Crea il primo backup'}
+              {busy === 'backup' ? t('settings.backup.running') : effectiveLastBackupAt ? t('settings.backup.now') : t('settings.backup.first')}
             </button>
             <button
               onClick={onRestore}
@@ -157,25 +172,25 @@ export function BackupSection() {
               className="flex-1 py-2 rounded-xl border border-gray-200 dark:border-amoled-border text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-amoled-elevated text-sm transition-colors disabled:opacity-60 flex items-center justify-center gap-1.5"
             >
               <Icon name="download" className="w-4 h-4" />
-              {busy === 'restore' ? 'Ripristino…' : 'Ripristina'}
+              {busy === 'restore' ? t('settings.backup.restoring') : t('settings.backup.restore')}
             </button>
           </div>
 
-          {note && <p className={`text-xs ${noteClass}`}>{note.text}</p>}
+          {note && <p className={`text-xs ${noteClass}`}>{risolviMessaggio(note.messaggio, t)}</p>}
 
           {quotaFull && (
             <button
               onClick={() => useUpgradeStore.getState().show(() => { setQuotaFull(false); void onBackup() })}
               className="w-full py-2 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium hover:brightness-110 transition"
             >
-              Aumenta lo spazio
+              {t('settings.storage.upgrade')}
             </button>
           )}
 
           <label className="flex items-center justify-between cursor-pointer select-none gap-4 pt-1">
             <div className="min-w-0">
-              <span className="text-sm text-gray-700 dark:text-gray-300">Backup automatico</span>
-              <p className="text-xs text-gray-400 dark:text-gray-600 mt-0.5">Ogni ~6 ore, se ci sono nuove conversazioni</p>
+              <span className="text-sm text-gray-700 dark:text-gray-300">{t('settings.backup.auto.title')}</span>
+              <p className="text-xs text-gray-400 dark:text-gray-600 mt-0.5">{t('settings.backup.auto.subtitle')}</p>
             </div>
             <div
               onClick={() => setAutoEnabled(!autoEnabled)}
@@ -188,7 +203,7 @@ export function BackupSection() {
           </label>
 
           <p className="text-[11px] text-gray-400 dark:text-gray-600 leading-relaxed">
-            Il backup è cifrato sul tuo dispositivo: il server vede solo dati illeggibili. Per ripristinarlo su un altro device o sull’app Android accedi con la <b>stessa identità</b>: la chiave è quella canonica del Drive, condivisa tra piattaforme.
+            <Trans k="settings.backup.note" code={Bold} />
           </p>
         </div>
       )}

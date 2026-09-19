@@ -51,6 +51,7 @@ import {
 import { useNicknameStore } from './nicknameStore'
 import { useProfileStore } from './profileStore'
 import { resolveDisplayName } from '../lib/displayName'
+import { t } from '../i18n'
 
 /**
  * Nome del peer per suoneria e notifiche. Solo cache in memoria, nessun fetch:
@@ -280,7 +281,7 @@ export const useCallStore = create<CallStore>((set, get) => {
   }
 
   function sessionDeps(peerPubkey: string) {
-    if (!config) throw new Error('callStore non configurato')
+    if (!config) throw new Error(t('errors.callStoreNotConfigured'))
     const cfg = config
     return {
       selfPubkey: cfg.selfPubkey,
@@ -397,7 +398,7 @@ export const useCallStore = create<CallStore>((set, get) => {
         traccia('startCall: store non configurato, chiamata non avviata')
         set({
           error:
-            'Le chiamate non sono ancora pronte: la connessione ai relay si sta avviando. Riprova fra qualche secondo.',
+            t('calls.notReady'),
         })
         return
       }
@@ -407,7 +408,7 @@ export const useCallStore = create<CallStore>((set, get) => {
         // già sullo schermo e l'utente non è qui; se non c'è, questo messaggio
         // è l'unico indizio che qualcosa è rimasto indietro.
         traccia(`startCall: c'e' gia' una sessione (stato ${get().status}), chiamata non avviata`)
-        set({ error: 'C’è già una chiamata in corso.' })
+        set({ error: t('calls.error.alreadyInCall') })
         return
       }
       // Il pulsante video non compare se le videochiamate sono spente, ma il
@@ -441,7 +442,7 @@ export const useCallStore = create<CallStore>((set, get) => {
         silenzia()
         // `e.message` e non `String(e)`: quest'ultimo antepone "Error:" a un
         // testo che finisce sotto gli occhi dell'utente.
-        set({ ...IDLE, error: `Impossibile avviare la chiamata: ${e instanceof Error ? e.message : String(e)}` })
+        set({ ...IDLE, error: t('calls.error.startFailed', { reason: e instanceof Error ? e.message : String(e) }) })
       }
     },
 

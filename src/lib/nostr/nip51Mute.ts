@@ -26,6 +26,7 @@ import { useReplaceableSyncStore } from '../../store/replaceableSyncStore'
 import { getCryptoWorker } from '../crypto/workerClient'
 import { getSigner, getFreshNip46Signer } from './remoteSigner'
 import type { LoginMethod } from '../../store/authStore'
+import { t } from '../../i18n'
 
 const MUTE_KIND = 10000
 
@@ -60,7 +61,7 @@ export async function publishMuteList(
   loginMethod: LoginMethod
 ): Promise<void> {
   const relays = useRelayStore.getState().relays
-  if (relays.length === 0) throw new Error('Nessun relay configurato.')
+  if (relays.length === 0) throw new Error(t('errors.noRelay'))
 
   const privateTags = blocked.map((p) => ['p', p])
   const content = await encryptSelf(JSON.stringify(privateTags), pubkey, loginMethod)
@@ -77,7 +78,7 @@ export async function publishMuteList(
   try {
     const results = await Promise.allSettled(pool.publish(relays, signed))
     if (!results.some((r) => r.status === 'fulfilled')) {
-      throw new Error('Nessun relay ha accettato la mute list.')
+      throw new Error(t('errors.noRelayAccepted.mute'))
     }
   } finally {
     pool.close(relays)

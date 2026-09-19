@@ -11,6 +11,7 @@ import { useRelayStore } from '../../store/relayStore'
 import { getCryptoWorker } from '../crypto/workerClient'
 import { getSigner, getFreshNip46Signer } from './remoteSigner'
 import type { LoginMethod } from '../../store/authStore'
+import { t } from '../../i18n'
 
 export interface ProfileMeta {
   name?: string
@@ -70,7 +71,7 @@ export async function setProfileNip05(params: {
   loginMethod: LoginMethod
 }): Promise<ProfileMeta> {
   const relays = useRelayStore.getState().relays
-  if (relays.length === 0) throw new Error('Nessun relay configurato.')
+  if (relays.length === 0) throw new Error(t('errors.noRelay'))
 
   const pool = new SimplePool()
   try {
@@ -98,7 +99,7 @@ export async function setProfileNip05(params: {
     // Pubblica su tutti i relay; basta che ALMENO uno accetti.
     const results = await Promise.allSettled(pool.publish(relays, signed))
     if (!results.some((r) => r.status === 'fulfilled')) {
-      throw new Error("Nessun relay ha accettato l'aggiornamento del profilo.")
+      throw new Error(t('errors.noRelayAccepted.profile'))
     }
     return meta
   } finally {
@@ -139,7 +140,7 @@ export async function publishProfile(params: {
   loginMethod: LoginMethod
 }): Promise<ProfileMeta> {
   const relays = useRelayStore.getState().relays
-  if (relays.length === 0) throw new Error('Nessun relay configurato.')
+  if (relays.length === 0) throw new Error(t('errors.noRelay'))
 
   const pool = new SimplePool()
   try {
@@ -168,7 +169,7 @@ export async function publishProfile(params: {
     const signed = await signEventAny(tmpl, params.loginMethod)
     const results = await Promise.allSettled(pool.publish(relays, signed))
     if (!results.some((r) => r.status === 'fulfilled')) {
-      throw new Error("Nessun relay ha accettato l'aggiornamento del profilo.")
+      throw new Error(t('errors.noRelayAccepted.profile'))
     }
     return meta
   } finally {

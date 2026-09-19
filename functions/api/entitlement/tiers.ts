@@ -5,6 +5,8 @@
 
 import type { Env } from '../../lib/db'
 import { isService, listTiers, getBlossomPricing } from '../../lib/pay/services'
+import { CODICI } from '../../lib/codici'
+import { corpoErrore } from '../../lib/errore'
 
 function json(body: unknown, status: number): Response {
   return new Response(JSON.stringify(body), {
@@ -16,7 +18,7 @@ function json(body: unknown, status: number): Response {
 export const onRequestGet: PagesFunction<Env> = async ({ request }) => {
   const service = new URL(request.url).searchParams.get('service')
   if (!isService(service)) {
-    return json({ error: 'bad_service', message: 'Service non valido (atteso blossom | inbox | push).' }, 422)
+    return json(corpoErrore(CODICI.ENTITLEMENT_SERVICE_INVALID), 422)
   }
   // Per blossom includiamo le tariffe per-GB: la UI calcola i tier personalizzati
   // (prezzo lineare) senza hardcodare nulla.

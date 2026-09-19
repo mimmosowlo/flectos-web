@@ -13,14 +13,16 @@ import { verifyNip98 } from '../../lib/nip98'
 import { tierToExpiry } from '../../lib/lifecycle'
 import { phoenixdConfigured, phoenixd, priceForTier } from '../../lib/lightning'
 import { buildExternalId } from '../../lib/pay/externalId'
+import { CODICI, type CodiceApi } from '../../lib/codici'
+import { corpoErrore } from '../../lib/errore'
 
 const VALID_TIERS: ReadonlySet<string> = new Set<Tier>(['1y', '5y', 'lifetime'])
 
 function json(body: unknown, status: number): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 }
-function err(code: string, message: string, status: number): Response {
-  return json({ error: code, message }, status)
+function err(code: CodiceApi, status: number, dettaglio?: string): Response {
+  return json(corpoErrore(code, dettaglio), status)
 }
 
 export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
@@ -30,13 +32,13 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   try {
     parsed = JSON.parse(rawBody)
   } catch {
-    return err('bad_body', 'Body JSON non valido.', 400)
+    return err(CODICI.REQUEST_BODY_INVALID, 400)
   }
   if (typeof parsed.name !== 'string') {
-    return err('bad_body', 'Campo "name" obbligatorio.', 400)
+    return err(CODICI.REQUEST_NAME_REQUIRED, 400)
   }
   if (typeof parsed.tier !== 'string' || !VALID_TIERS.has(parsed.tier)) {
-    return err('bad_tier', 'Tier non valido (atteso 1y | 5y | lifetime).', 422)
+    return err(CODICI.NIP05_TIER_INVALID, 422)
   }
   const tier = parsed.tier as Tier
   const name = normalizeName(parsed.name)
@@ -44,29 +46,29 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   const now = nowSec()
   const auth = await verifyNip98(request.headers.get('Authorization'), request.url, 'POST', rawBody, now)
   if (!auth.ok) {
-    return err(`auth_${auth.code}`, auth.message, 401)
+    return err(auth.code, 401, auth.dettaglio)
   }
 
   const row = await getName(env.DB, name)
   if (!row) {
-    return err('not_found', 'Nome non trovato.', 404)
+    return err(CODICI.NIP05_NAME_NOT_FOUND, 404)
   }
   if (auth.pubkey !== row.pubkey_hex) {
-    return err('forbidden', 'Solo il titolare può rinnovare questo nome.', 403)
+    return err(CODICI.NIP05_RENEW_NOT_OWNER, 403)
   }
   // Rinnovabile solo se attivo o in grace (non pending/revoked).
   if (row.status !== 'active' && row.status !== 'grace') {
-    return err('not_renewable', `Stato "${row.status}" non rinnovabile.`, 409)
+    return err(CODICI.NIP05_STATUS_NOT_RENEWABLE, 409, row.status)
   }
   // Un nome a vita è già permanente: rinnovarlo non ha senso e calcolerebbe una
   // scadenza (expires_at null -> base=now), DECLASSANDOLO a 1y/5y. Bloccato.
   if (row.tier === 'lifetime') {
-    return err('not_renewable', 'Un nome a vita non si rinnova.', 409)
+    return err(CODICI.NIP05_NOT_RENEWABLE_LIFETIME, 409)
   }
 
   const fresh = await consumeAuthEvent(env.DB, auth.event.id, now)
   if (!fresh) {
-    return err('auth_replay', 'Evento di auth già utilizzato.', 401)
+    return err(CODICI.AUTH_REPLAY, 401)
   }
 
   // Base del rinnovo: se ancora attivo e non scaduto si estende DALLA scadenza
@@ -92,11 +94,11 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
       invoiceId = inv.paymentHash
       payment = { provider: 'phoenixd', bolt11: inv.bolt11, amount_sat: inv.amountSat, payment_hash: inv.paymentHash }
     } catch {
-      return err('ln_unavailable', 'Pagamento momentaneamente non disponibile, riprova tra poco.', 503)
+      return err(CODICI.PAY_UNAVAILABLE, 503)
     }
   } else {
     invoiceId = `stub_${crypto.randomUUID()}`
-    payment = { provider: 'stub', invoice_id: invoiceId, note: 'Lightning non ancora configurato.' }
+    payment = { provider: 'stub', invoice_id: invoiceId, note: 'stub' }
   }
 
   await env.DB.prepare('UPDATE names SET invoice_id=?, updated_at=? WHERE name=?')

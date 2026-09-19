@@ -5,12 +5,14 @@
 import { consumeAuthEvent, nowSec, type Env } from '../../lib/db'
 import { verifyNip98 } from '../../lib/nip98'
 import { parsePushSubscription } from '../../lib/push/subscription'
+import { CODICI, type CodiceApi } from '../../lib/codici'
+import { corpoErrore } from '../../lib/errore'
 
 function json(body: unknown, status: number): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 }
-function err(code: string, message: string, status: number): Response {
-  return json({ error: code, message }, status)
+function err(code: CodiceApi, status: number, dettaglio?: string): Response {
+  return json(corpoErrore(code, dettaglio), status)
 }
 
 export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
@@ -19,16 +21,16 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   try {
     parsed = JSON.parse(rawBody)
   } catch {
-    return err('bad_body', 'Body JSON non valido.', 400)
+    return err(CODICI.REQUEST_BODY_INVALID, 400)
   }
   const sub = parsePushSubscription(parsed)
-  if (!sub) return err('bad_subscription', 'Subscription Web Push non valida.', 422)
+  if (!sub) return err(CODICI.PUSH_SUBSCRIPTION_INVALID, 422)
 
   const now = nowSec()
   const auth = await verifyNip98(request.headers.get('Authorization'), request.url, 'POST', rawBody, now)
-  if (!auth.ok) return err(`auth_${auth.code}`, auth.message, 401)
+  if (!auth.ok) return err(auth.code, 401, auth.dettaglio)
   const fresh = await consumeAuthEvent(env.DB, auth.event.id, now)
-  if (!fresh) return err('auth_replay', 'Evento di auth già utilizzato.', 401)
+  if (!fresh) return err(CODICI.AUTH_REPLAY, 401)
 
   await env.DB.prepare(
     'INSERT INTO push_subs (pubkey_hex, endpoint, p256dh, auth, created_at) VALUES (?, ?, ?, ?, ?) ' +
@@ -64,13 +66,13 @@ export const onRequestDelete: PagesFunction<Env> = async ({ request, env }) => {
   try {
     parsed = JSON.parse(rawBody)
   } catch {
-    return err('bad_body', 'Body JSON non valido.', 400)
+    return err(CODICI.REQUEST_BODY_INVALID, 400)
   }
-  if (typeof parsed.endpoint !== 'string') return err('bad_endpoint', 'Campo "endpoint" obbligatorio.', 422)
+  if (typeof parsed.endpoint !== 'string') return err(CODICI.REQUEST_ENDPOINT_REQUIRED, 422)
 
   const now = nowSec()
   const auth = await verifyNip98(request.headers.get('Authorization'), request.url, 'DELETE', rawBody, now)
-  if (!auth.ok) return err(`auth_${auth.code}`, auth.message, 401)
+  if (!auth.ok) return err(auth.code, 401, auth.dettaglio)
 
   await env.DB.prepare('DELETE FROM push_subs WHERE pubkey_hex = ? AND endpoint = ?')
     .bind(auth.pubkey, parsed.endpoint)

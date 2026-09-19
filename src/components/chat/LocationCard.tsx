@@ -1,5 +1,6 @@
 import { parseGeoUri, extractLabel, osmLink } from '../../lib/geo/geohash'
 import { Icon } from '../ui/Icon'
+import { useTranslation } from '../../i18n'
 
 interface Props {
   content: string
@@ -22,6 +23,7 @@ function formatRadius(m?: number): string | null {
  * verso un tile-server, che vanificherebbe la cifratura E2E del DM.
  */
 export function LocationCard({ content, isOwn }: Props) {
+  const { t } = useTranslation()
   const geo = parseGeoUri(content)
   if (!geo) return null
   const label = extractLabel(content)
@@ -36,7 +38,7 @@ export function LocationCard({ content, isOwn }: Props) {
     <div className={`rounded-xl overflow-hidden mb-1 ${bg}`} style={{ minWidth: '220px', maxWidth: '260px' }}>
       {/* Anteprima disegnata localmente: griglia neutra + cerchio d'incertezza + pin.
           Nessuna tile scaricata. */}
-      <svg viewBox="0 0 260 120" className="w-full block" role="img" aria-label="Anteprima posizione">
+      <svg viewBox="0 0 260 120" className="w-full block" role="img" aria-label={t('chat.location.previewAria')}>
         <defs>
           <pattern id="loc-grid" width="26" height="26" patternUnits="userSpaceOnUse">
             <path d="M 26 0 L 0 0 0 26" fill="none" stroke={grid} strokeWidth="1" />
@@ -58,12 +60,12 @@ export function LocationCard({ content, isOwn }: Props) {
         <div className="flex items-center gap-1.5">
           <Icon name="pin" className="w-4 h-4 shrink-0" />
           <span className={`text-sm font-medium truncate ${isOwn ? 'text-purple-50' : 'text-gray-800 dark:text-gray-100'}`}>
-            {label || 'Posizione condivisa'}
+            {label || t('chat.location.fallbackLabel')}
           </span>
         </div>
         <p className={`text-xs mt-0.5 ${isOwn ? 'text-purple-200/80' : 'text-gray-500 dark:text-gray-400'}`}>
           {geo.lat.toFixed(4)}, {geo.lon.toFixed(4)}
-          {radius && <span> · precisione {radius}</span>}
+          {radius && <span> {t('chat.location.accuracy', { radius })}</span>}
         </p>
         <a
           href={osmLink(geo)}
@@ -73,7 +75,7 @@ export function LocationCard({ content, isOwn }: Props) {
             isOwn ? 'text-purple-100 hover:text-white' : 'text-purple-600 dark:text-purple-400 hover:text-purple-800'
           }`}
         >
-          Apri in mappe →
+          {t('chat.location.openInMaps')}
         </a>
       </div>
     </div>

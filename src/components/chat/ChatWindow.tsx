@@ -30,6 +30,9 @@ import { isRemoteLogin } from '../../lib/nostr/remoteSigner'
 import { useDebugStore } from '../../store/debugStore'
 import { useProfile } from '../../hooks/useProfile'
 import { Avatar } from '../ui/Avatar'
+import { useTranslation, type TranslationKey } from '../../i18n'
+import { useMessaggio } from '../../i18n/messaggio'
+import { Trans } from '../../i18n/Trans'
 import { Icon } from '../ui/Icon'
 import { ProfileModal } from './ProfileModal'
 import { useIdentityChangeStore } from '../../store/identityChangeStore'
@@ -57,12 +60,18 @@ function emojiMap(entries?: Record<string, { emoji: string; ts: number }>): Reco
 }
 
 // Durate del timer effimero (NIP-40). 0 = disattivato.
-const EPHEMERAL_OPTIONS: { label: string; seconds: number }[] = [
-  { label: 'Disattivato', seconds: 0 },
-  { label: '1 ora', seconds: 3600 },
-  { label: '1 giorno', seconds: 86400 },
-  { label: '1 settimana', seconds: 604800 },
+// Chiavi e non etichette: la traduzione si risolve al render, dove `t()` esiste.
+const EPHEMERAL_OPTIONS: { label: TranslationKey; seconds: number }[] = [
+  { label: 'chat.timer.off', seconds: 0 },
+  { label: 'chat.timer.1h', seconds: 3600 },
+  { label: 'chat.timer.1d', seconds: 86400 },
+  { label: 'chat.timer.1w', seconds: 604800 },
 ]
+
+/** Tratto in evidenza dentro una frase tradotta: si marca `[[così]]`. */
+function Forte({ children }: { children: React.ReactNode }) {
+  return <strong>{children}</strong>
+}
 
 // Conversazioni già aperte in questa sessione. Alla PRIMA apertura la chat si
 // posiziona sul primo messaggio non-letto; ai ritorni successivi (cambi chat e
@@ -90,6 +99,7 @@ function DateSeparator({ timestamp }: { timestamp: number }) {
 }
 
 export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCount = 0, scrollToMessageId, onScrollHandled }: Props) {
+  const { t } = useTranslation()
   const { publicKey, hasKey, loginMethod } = useAuthStore()
   const nip46AuthPending = useDebugStore((s) => s.nip46AuthPending)
   const { messages, addMessage, upsertConversation, removeMessage, conversations } = useChatStore()
@@ -103,7 +113,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
   const ephemeralSeconds = useEphemeralTimerStore((s) => (publicKey ? s.timers[publicKey]?.[contactPubkey]?.seconds ?? 0 : 0))
   const setEphemeralTimer = useEphemeralTimerStore((s) => s.setTimer)
   const [loading, setLoading] = useState(true)
-  const [sendError, setSendError] = useState<string | null>(null)
+  const [sendError, setSendError] = useMessaggio()
   const [optimisticText, setOptimisticText] = useState<string | null>(null)
   // rumorId del messaggio in invio: appena compare in convMessages (da echo relay
   // o da persistAndDispatch), la bolla ottimistica si nasconde. Questo evita il
@@ -351,7 +361,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
       // lo persistiamo come 'failed' → resta nella conversazione con "Riprova"
       // e viene ritentato al ritorno della rete (listener 'online').
       console.error('Invio fallito:', e)
-      setSendError('Messaggio non inviato: tocca "Riprova" sulla bolla.')
+      setSendError({ chiave: 'chat.error.notSent' })
       await persistAndDispatch({
         id: wraps?.toSelf.id ?? `failed-${crypto.randomUUID()}`,
         conversationId: contactPubkey,
@@ -403,7 +413,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
       })
     } catch (e) {
       console.error('Ritrasmissione fallita:', e)
-      setSendError('Ritrasmissione fallita. Riprova più tardi.')
+      setSendError({ chiave: 'chat.error.retryFailed' })
     }
   }
 
@@ -462,7 +472,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
       // campi di decifratura sono nel messaggio → il retry ripubblica solo il
       // rumor kind:15, senza re-upload.
       console.error('Invio media fallito:', e)
-      setSendError('Media non inviato: tocca "Riprova" sulla bolla.')
+      setSendError({ chiave: 'chat.error.mediaNotSent' })
       await persistAndDispatch({
         id: `failed-${crypto.randomUUID()}`,
         conversationId: contactPubkey,
@@ -509,7 +519,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
         expiresAt: expiration,
       })
     } catch (e) {
-      setSendError('Invio posizione fallito. Controlla la connessione e riprova.')
+      setSendError({ chiave: 'chat.error.locationFailed' })
       console.error('Invio posizione fallito:', e)
     }
   }
@@ -781,7 +791,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
         >
           <div className="flex-1 h-px bg-purple-200 dark:bg-purple-900/60" />
           <span className="text-xs font-medium text-purple-500 dark:text-purple-400 whitespace-nowrap">
-            {unreadShown} {unreadShown === 1 ? 'non letto' : 'non letti'}
+            {t('chat.unread.label', { count: unreadShown })}
           </span>
           <div className="flex-1 h-px bg-purple-200 dark:bg-purple-900/60" />
         </div>
@@ -841,7 +851,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
           <button
             onClick={onBack}
             className="md:hidden w-8 h-8 rounded-lg text-gray-500 dark:text-gray-400 flex items-center justify-center hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors shrink-0"
-            aria-label="Torna alla lista"
+            aria-label={t('chat.backToList')}
           >
             <Icon name="back" className="w-5 h-5" />
           </button>
@@ -884,8 +894,8 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
                 <button
                   type="button"
                   onClick={() => setProfilePubkey(contactPubkey)}
-                  title="Il profilo di questo contatto è cambiato, tocca per vedere cosa"
-                  aria-label="Il profilo di questo contatto è cambiato"
+                  title={t('chat.profile.changed.title')}
+                  aria-label={t('chat.profile.changed')}
                   className="shrink-0 inline-flex items-center justify-center w-5 h-5 rounded-full
                     bg-amber-100 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400 text-[11px] font-bold"
                 >
@@ -906,24 +916,24 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
                 }
                 title={
                   profile.nip05Verified === true
-                    ? 'NIP-05 verificato'
+                    ? t('chat.nip05.verified')
                     : profile.nip05Verified === false
-                    ? 'NIP-05 non verificabile (dominio non risponde o pubkey diversa)'
-                    : 'Verifica NIP-05 in corso…'
+                      ? t('chat.nip05.notVerifiable')
+                      : t('chat.nip05.checking')
                 }
               >
                 {profile.nip05.replace(/^_@/, '')}
               </span>
               {profile.nip05Verified === true && (
-                <span className="text-emerald-600 dark:text-emerald-400 inline-flex" aria-label="verificato">
+                <span className="text-emerald-600 dark:text-emerald-400 inline-flex" aria-label={t('chat.nip05.verifiedShort')}>
                   <Icon name="check" className="w-3.5 h-3.5" />
                 </span>
               )}
               {profile.nip05Verified === false && (
-                <span className="text-gray-400 dark:text-gray-600" aria-label="non verificato">·</span>
+                <span className="text-gray-400 dark:text-gray-600" aria-label={t('chat.nip05.notVerifiedShort')}>·</span>
               )}
               {profile.nip05Verified !== true && profile.nip05Verified !== false && (
-                <span className="text-gray-400 dark:text-gray-600 animate-pulse" aria-label="verifica in corso">…</span>
+                <span className="text-gray-400 dark:text-gray-600 animate-pulse" aria-label={t('chat.nip05.checkingShort')}>…</span>
               )}
             </p>
           ) : (
@@ -938,8 +948,8 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
         <div ref={timerMenuRef} className="relative shrink-0">
           <button
             onClick={() => setShowTimerMenu(v => !v)}
-            title="Altre azioni"
-            aria-label="Altre azioni"
+            title={t('chat.moreActions')}
+            aria-label={t('chat.moreActions')}
             aria-expanded={showTimerMenu}
             aria-haspopup="menu"
             className={`w-11 h-11 rounded-lg flex items-center justify-center transition-colors ${
@@ -967,7 +977,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
                 className="w-full flex items-center gap-2.5 text-left px-3 min-h-[44px] text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-amoled-muted transition-colors"
               >
                 <Icon name="star" className={`w-4 h-4 shrink-0 ${isContact ? 'text-amber-400 fill-current' : 'text-gray-400'}`} />
-                {isContact ? 'Rimuovi dalla rubrica' : 'Salva in rubrica'}
+                {t(isContact ? 'chat.contact.remove' : 'chat.contact.save')}
               </button>
 
               {videoCallsEnabled && callsEnabled && (
@@ -988,11 +998,11 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
                 className="w-full flex items-center gap-2.5 text-left px-3 min-h-[44px] text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-amoled-muted transition-colors"
               >
                 <Icon name="edit" className="w-4 h-4 shrink-0 text-gray-400" />
-                Imposta soprannome
+                {t('chat.nickname.set')}
               </button>
 
               <p className="px-3 pt-2 pb-1 text-xs text-gray-400 dark:text-gray-600 border-t border-gray-100 dark:border-amoled-border mt-1">
-                Messaggi effimeri
+                {t('chat.timer.title')}
               </p>
               {EPHEMERAL_OPTIONS.map(opt => (
                 <button
@@ -1007,7 +1017,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
                     name="check"
                     className={`w-4 h-4 shrink-0 ${ephemeralSeconds === opt.seconds ? '' : 'opacity-0'}`}
                   />
-                  {opt.label}
+                  {t(opt.label)}
                 </button>
               ))}
             </div>
@@ -1037,16 +1047,20 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
           {loading ? (
             <div className="flex flex-col items-center justify-center h-full gap-3 text-gray-400 dark:text-gray-600">
               <div className="w-8 h-8 border-2 border-purple-300 dark:border-purple-800 border-t-purple-600 dark:border-t-purple-400 rounded-full animate-spin" />
-              <p className="text-sm">Caricamento messaggi…</p>
+              <p className="text-sm">{t('chat.loadingMessages')}</p>
             </div>
           ) : convMessages.length === 0 && calls.length === 0 ? (
             <div className="flex flex-col items-center justify-center h-full gap-3 text-gray-500 dark:text-gray-400 px-8">
               <div className="w-14 h-14 rounded-2xl bg-[#f3eeff] dark:bg-purple-500/10 text-primary dark:text-purple-300 flex items-center justify-center">
                 <Icon name="chat" className="w-7 h-7" />
               </div>
-              <p className="text-sm text-center text-gray-600 dark:text-gray-300">Nessun messaggio ancora.<br />Inizia la conversazione!</p>
+              <p className="text-sm text-center text-gray-600 dark:text-gray-300">
+                {t('chat.empty.noMessages')}
+                <br />
+                {t('chat.empty.startConversation')}
+              </p>
               <p className="text-xs text-center inline-flex items-center gap-1.5 text-gray-500 dark:text-gray-500">
-                <Icon name="lock" className="w-3.5 h-3.5" /> I messaggi sono cifrati end-to-end
+                <Icon name="lock" className="w-3.5 h-3.5" /> {t('chat.empty.e2e')}
               </p>
             </div>
           ) : (
@@ -1073,8 +1087,16 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
           <button
             onClick={() => bottomRef.current?.scrollIntoView({ behavior: 'smooth' })}
             className="absolute bottom-4 right-4 z-10 w-9 h-9 rounded-full bg-white dark:bg-amoled-elevated shadow-md border border-gray-200 dark:border-amoled-border flex items-center justify-center text-gray-500 dark:text-gray-400 hover:text-purple-600 dark:hover:text-purple-400 transition-colors"
-            title={unreadBelow > 0 ? `${unreadBelow} messaggi non letti` : "Vai all'ultimo messaggio"}
-            aria-label={unreadBelow > 0 ? `${unreadBelow} messaggi non letti, vai all'ultimo` : "Vai all'ultimo messaggio"}
+            title={
+              unreadBelow > 0
+                ? t('chat.scroll.unread', { count: unreadBelow })
+                : t('chat.scroll.latest')
+            }
+            aria-label={
+              unreadBelow > 0
+                ? t('chat.scroll.unreadAria', { count: unreadBelow })
+                : t('chat.scroll.latest')
+            }
           >
             <Icon name="chevronDown" className="w-5 h-5" />
             {unreadBelow > 0 && (
@@ -1089,7 +1111,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
       {nip46AuthPending && loginMethod === 'nip46' && (
         <div className="px-4 py-2 bg-amber-50 dark:bg-amber-950/40 border-t border-amber-200 dark:border-amber-900/50 shrink-0">
           <p className="text-xs text-amber-700 dark:text-amber-400 leading-relaxed">
-            Apri <strong>nsec.app</strong> sul tuo dispositivo e autorizza l'operazione, poi riprova.
+            <Trans k="chat.nip46.authorize" code={Forte} />
           </p>
         </div>
       )}
@@ -1100,7 +1122,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
           <button
             onClick={() => setSendError(null)}
             className="shrink-0 text-red-400 hover:text-red-600 dark:hover:text-red-300 transition-colors"
-            aria-label="Chiudi errore"
+            aria-label={t('chat.dismissError')}
           >
             <Icon name="close" className="w-4 h-4" />
           </button>
@@ -1118,7 +1140,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
           <button
             onClick={dismissCallError}
             className="shrink-0 text-red-400 hover:text-red-600 dark:hover:text-red-300 transition-colors"
-            aria-label="Chiudi errore"
+            aria-label={t('chat.dismissError')}
           >
             <Icon name="close" className="w-4 h-4" />
           </button>
@@ -1127,7 +1149,9 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
 
       {forwardToast && (
         <div className="px-4 py-2 bg-green-50 dark:bg-green-950/50 border-t border-green-100 dark:border-green-900/50 shrink-0">
-          <p className="text-xs text-green-600 dark:text-green-400 flex items-center gap-1.5"><Icon name="forward" className="w-3.5 h-3.5" /> Messaggio inoltrato</p>
+          <p className="text-xs text-green-600 dark:text-green-400 flex items-center gap-1.5">
+            <Icon name="forward" className="w-3.5 h-3.5" /> {t('chat.forwarded')}
+          </p>
         </div>
       )}
 
@@ -1145,15 +1169,19 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
 
       {/* Modale inoltro */}
       {forwardContent !== null && (
-        <Modal onClose={() => setForwardContent(null)} title="Inoltra a…">
+        <Modal onClose={() => setForwardContent(null)} title={t('chat.forward.title')}>
           <div>
             {conversations.filter(c => c.contactPubkey !== contactPubkey).length === 0 &&
               groups.filter(g => !g.removed).length === 0 && (
-              <p className="text-sm text-gray-400 text-center py-8">Nessuna destinazione disponibile.</p>
+              <p className="text-sm text-gray-400 text-center py-8">
+                {t('chat.forward.empty')}
+              </p>
             )}
 
             {groups.filter(g => !g.removed).length > 0 && (
-              <p className="px-4 pt-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-gray-400 dark:text-gray-600">Gruppi</p>
+              <p className="px-4 pt-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-gray-400 dark:text-gray-600">
+                {t('chat.section.groups')}
+              </p>
             )}
             {groups.filter(g => !g.removed).map(g => (
               <button
@@ -1169,7 +1197,9 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
             ))}
 
             {conversations.filter(c => c.contactPubkey !== contactPubkey).length > 0 && (
-              <p className="px-4 pt-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-gray-400 dark:text-gray-600">Contatti</p>
+              <p className="px-4 pt-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-gray-400 dark:text-gray-600">
+                {t('chat.contacts.title')}
+              </p>
             )}
             {conversations.filter(c => c.contactPubkey !== contactPubkey).map(conv => {
               const p = getProfile(conv.contactPubkey)

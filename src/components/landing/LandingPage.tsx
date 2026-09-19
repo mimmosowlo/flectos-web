@@ -4,6 +4,10 @@ import { ThemeToggle } from '../ui/ThemeToggle'
 import { DonateButton } from '../donate/DonateButton'
 import { Icon } from '../ui/Icon'
 import { DEFAULT_RELAYS } from '../../store/relayStore'
+import { useTranslation, type TranslationKey } from '../../i18n'
+import { Trans } from '../../i18n/Trans'
+import { LocaleSwitcher } from '../ui/LocaleSwitcher'
+import { LocaleSuggestion } from '../ui/LocaleSuggestion'
 import logoSvg from '../../assets/logo.svg'
 
 // Landing pubblica servita su "/" per i visitatori non autenticati.
@@ -166,8 +170,11 @@ function Code({ children }: { children: ReactNode }) {
 }
 
 // Mock del prodotto mostrato nell'hero. Contenuti volutamente FINTI (nessun
-// npub/contatto/messaggio reale): è un'illustrazione, non dati veri.
+// npub/contatto/messaggio reale): è un'illustrazione, non dati veri. Il testo
+// passa comunque dal dizionario: si legge, e una conversazione in italiano su
+// una pagina inglese si nota subito.
 function PhoneMock() {
+  const { t } = useTranslation()
   return (
     <div
       className="w-[230px] shrink-0 rounded-[34px] p-3 bg-[#0c0910] dark:bg-black dark:border dark:border-amoled-border
@@ -177,20 +184,20 @@ function PhoneMock() {
       <div className="rounded-[24px] overflow-hidden bg-black">
         <div className="flex items-center gap-2 px-3.5 py-2.5 bg-[#0f0b17] text-white">
           <div className="rounded-full bg-gradient-to-br from-primary-light to-purple-500" style={{ width: 26, height: 26 }} />
-          <span className="text-[13px] font-semibold">Anna</span>
+          <span className="text-[13px] font-semibold">{t('landing.mock.contact')}</span>
           <span className="ml-auto text-[10px] text-emerald-300 flex items-center gap-1">
             <Icon name="lock" className="w-2.5 h-2.5" /> E2E
           </span>
         </div>
         <div className="p-3.5 bg-[#050505] flex flex-col gap-2 min-h-[230px]">
           <div className="max-w-[78%] px-2.5 py-1.5 rounded-2xl rounded-bl-sm bg-[#17131f] text-[#e7e2ef] text-[12px] leading-snug">
-            Ci vediamo alle 18?
+            {t('landing.mock.msg1')}
           </div>
           <div className="max-w-[78%] self-end px-2.5 py-1.5 rounded-2xl rounded-br-sm bg-primary-light text-white text-[12px] leading-snug">
-            Perfetto, porto io il caffè
+            {t('landing.mock.msg2')}
           </div>
           <div className="max-w-[78%] px-2.5 py-1.5 rounded-2xl rounded-bl-sm bg-[#17131f] text-[#e7e2ef] text-[12px] leading-snug">
-            Top. Nessuno può leggerci qui
+            {t('landing.mock.msg3')}
           </div>
           <div className="mt-auto flex items-center gap-2 bg-[#111] rounded-full px-2.5 py-1.5">
             <div className="flex-1 h-2 rounded bg-[#2a2530]" />
@@ -203,113 +210,105 @@ function PhoneMock() {
 }
 
 // ── Contenuti ───────────────────────────────────────────────────────────────
+// I testi vivono nel dizionario, qui restano solo le CHIAVI. E le chiavi sono
+// tipizzate (`TranslationKey`): un refuso è un errore di compilazione invece di
+// una scritta vuota a schermo. Le icone restano, perché sono struttura.
 
-const FUNZIONI: { icon: CapIcon; title: string; body: string }[] = [
+/** Titolo e corpo di una voce: due chiavi, mai due stringhe. */
+type Voce = { titolo: TranslationKey; corpo: TranslationKey }
+
+const FUNZIONI: ({ icon: CapIcon } & Voce)[] = [
   {
     icon: 'chat',
-    title: 'Chat e gruppi',
-    body: 'Conversazioni uno a uno cifrate con NIP-17. Nei gruppi la chiave viaggia dentro un messaggio cifrato: chi trasporta i messaggi vede testo chiuso.',
+    titolo: 'landing.features.chat.title',
+    corpo: 'landing.features.chat.body',
   },
   {
     icon: 'phone',
-    title: 'Chiamate vocali e video',
+    titolo: 'landing.features.calls.title',
     // Descrizione vincolata: le chiamate si raccontano solo così, senza STUN,
     // TURN, relay, ICE, NAT, indirizzi IP né percentuali di riuscita. Sono
     // dettagli che non aiutano a decidere e che invecchiano al primo cambio di
     // configurazione. Il livello a pagamento, se mai si spiegherà, va detto in
     // termini di servizio ("chiamate senza limiti", "modalità che nasconde il
     // tuo indirizzo di rete"), mai di infrastruttura.
-    body: 'Tramite WebRTC, cifrate da un capo all’altro.',
+    corpo: 'landing.features.calls.body',
   },
   {
     icon: 'download',
-    title: 'File e backup',
-    body: 'I file escono dal dispositivo già cifrati e finiscono in uno spazio che scegli tu. Il backup delle conversazioni vive lì, non su un server nostro.',
+    titolo: 'landing.features.files.title',
+    corpo: 'landing.features.files.body',
   },
 ]
 
-const GARANZIE: { icon: FeatureIcon; title: string; body: string }[] = [
+const GARANZIE: ({ icon: FeatureIcon } & Voce)[] = [
   {
     icon: 'lock',
-    title: 'Cifratura end-to-end',
-    body: 'I messaggi vengono cifrati con NIP-17 su NIP-44. Li legge solo il destinatario: chi trasporta il messaggio vede testo cifrato.',
+    titolo: 'landing.guarantees.e2e.title',
+    corpo: 'landing.guarantees.e2e.body',
   },
   {
     icon: 'network',
-    title: 'Relay indipendenti',
-    body: 'I messaggi viaggiano su relay indipendenti, non su un server nostro. Nessuna azienda può spegnerli tutti.',
+    titolo: 'landing.guarantees.relays.title',
+    corpo: 'landing.guarantees.relays.body',
   },
   {
     icon: 'eyeOff',
-    title: 'Nessun dato personale',
-    body: 'Non chiediamo email, numero o nome. La chiave privata nasce sul tuo dispositivo e non ne esce.',
+    titolo: 'landing.guarantees.noData.title',
+    corpo: 'landing.guarantees.noData.body',
   },
   {
     icon: 'key',
-    title: 'La chiave resta tua',
-    body: 'Entri con una chiave Nostr, un’estensione del browser, un signer remoto o una passkey. La chiave privata resta sotto il tuo controllo.',
+    titolo: 'landing.guarantees.key.title',
+    corpo: 'landing.guarantees.key.body',
   },
   {
     icon: 'devices',
-    title: 'Browser, Android e iOS',
-    body: 'Funziona nel browser su telefono e desktop e si installa come app: nessuno store, niente da cercare. Lo stato delle app native è in «A che punto siamo».',
+    titolo: 'landing.guarantees.platforms.title',
+    corpo: 'landing.guarantees.platforms.body',
   },
   {
     icon: 'id',
-    title: 'Identità portabile',
-    body: 'La stessa identità funziona su qualsiasi client Nostr. Contatti e conversazioni restano tuoi anche se domani usi un’altra app.',
+    titolo: 'landing.guarantees.identity.title',
+    corpo: 'landing.guarantees.identity.body',
   },
 ]
 
-const PASSI: { title: string; body: string }[] = [
+const PASSI: Voce[] = [
+  { titolo: 'landing.steps.identity.title', corpo: 'landing.steps.identity.body' },
+  { titolo: 'landing.steps.find.title', corpo: 'landing.steps.find.body' },
+  { titolo: 'landing.steps.write.title', corpo: 'landing.steps.write.body' },
+]
+
+const STATO: { nome: TranslationKey; stato: TranslationKey; ok: boolean }[] = [
   {
-    title: 'Crea la tua identità',
-    body: 'Il dispositivo genera una coppia di chiavi. Non c’è niente da registrare, niente da confermare.',
+    nome: 'landing.roadmap.web',
+    stato: 'landing.roadmap.status.available',
+    ok: true,
   },
   {
-    title: 'Trova chi vuoi contattare',
-    body: 'Scambiate il vostro indirizzo pubblico. Nessuna rubrica da caricare, nessun invito via SMS.',
+    nome: 'landing.roadmap.android',
+    stato: 'landing.roadmap.status.incoming',
+    ok: false,
   },
   {
-    title: 'Scrivi al sicuro',
-    body: 'Il messaggio viene cifrato prima di uscire dal dispositivo. Lo decifra solo il destinatario.',
+    nome: 'landing.roadmap.ios',
+    stato: 'landing.roadmap.status.notStarted',
+    ok: false,
   },
 ]
 
-const STATO: { nome: string; stato: string; ok: boolean }[] = [
-  { nome: 'Web (installabile come app)', stato: 'disponibile', ok: true },
-  { nome: 'Android', stato: 'in arrivo', ok: false },
-  { nome: 'iOS', stato: 'non ancora iniziato', ok: false },
-]
-
-const DOMANDE: { q: string; a: string }[] = [
-  {
-    q: 'Se perdo la chiave, perdo tutto?',
-    a: 'Sì. La chiave privata è l’unico modo per aprire l’identità: non esiste un pulsante di recupero, perché non esiste un server che ti conosce. Per questo l’app ti chiede di salvarla prima di entrare, e puoi usare una passkey per non doverla digitare ogni volta.',
-  },
-  {
-    q: 'Quanto costa?',
-    a: 'I messaggi non si pagano e non c’è pubblicità.',
-  },
-  {
-    q: 'Posso scrivere a chi usa WhatsApp?',
-    a: 'No. Servono due persone su Flectos, o su un altro client Nostr. È il limite più grande oggi, e preferiamo dirlo qui che fartelo scoprire dopo.',
-  },
-  {
-    q: 'Chi può leggere i miei messaggi?',
-    a: 'Solo tu e il destinatario. Chi trasporta i messaggi vede testo cifrato; vede però il destinatario e l’orario, a meno che tu non usi l’inbox personale.',
-  },
-  {
-    q: 'Come faccio a fidarmi di quello che dite?',
-    a: 'Non fidarti: controlla. Flectos non carica niente da domini esterni, apri la scheda Rete del browser e verifica. I messaggi vengono cifrati sul tuo dispositivo, e con il codice pubblico potrai leggere come.',
-  },
-  {
-    q: 'Serve installare qualcosa?',
-    a: 'No. Funziona nel browser, su telefono e su computer, e si può installare come app.',
-  },
+const DOMANDE: { domanda: TranslationKey; risposta: TranslationKey }[] = [
+  { domanda: 'landing.faq.q1', risposta: 'landing.faq.a1' },
+  { domanda: 'landing.faq.q2', risposta: 'landing.faq.a2' },
+  { domanda: 'landing.faq.q3', risposta: 'landing.faq.a3' },
+  { domanda: 'landing.faq.q4', risposta: 'landing.faq.a4' },
+  { domanda: 'landing.faq.q5', risposta: 'landing.faq.a5' },
+  { domanda: 'landing.faq.q6', risposta: 'landing.faq.a6' },
 ]
 
 export function LandingPage() {
+  const { t } = useTranslation()
   return (
     <div className="h-full overflow-y-auto bg-landing-bg dark:bg-amoled-bg text-landing-ink dark:text-gray-100">
       {/* Skip-link: prima tabulazione → salta al contenuto (WCAG 2.4.1) */}
@@ -318,14 +317,19 @@ export function LandingPage() {
         className="sr-only focus:not-sr-only focus:absolute focus:top-3 focus:left-3 focus:z-50
           focus:px-4 focus:py-2 focus:rounded-lg focus:bg-primary focus:text-white"
       >
-        Vai al contenuto
+        {t('landing.skipToContent')}
       </a>
+
+      {/* Prima di tutto il resto: chi non capisce l'inglese deve vedere subito
+          che esiste una versione nella sua lingua, non doverla cercare in fondo
+          alla pagina. */}
+      <LocaleSuggestion />
 
       {/* Header, tre elementi, non quattro: le donazioni escono da qui su
           schermo stretto (con "Inizia gratis" al posto di "Accedi" non ci
           stavano più in 390px) e vivono nella sezione Sostegno e nel footer. */}
       <header className="sticky top-0 z-30 backdrop-blur bg-landing-bg/90 dark:bg-amoled-bg/90 border-b border-landing-line dark:border-amoled-border">
-        <nav className="max-w-5xl mx-auto px-5 h-16 flex items-center justify-between" aria-label="Principale">
+        <nav className="max-w-5xl mx-auto px-5 h-16 flex items-center justify-between" aria-label={t('landing.nav.main')}>
           {/* Sotto i 360px il wordmark sparisce: logo (108px) + toggle (44) +
               "Inizia gratis" (~110) + padding lasciavano 0px di distanza fra il
               marchio e il primo controllo, sembravano sovrapposti. Resta il
@@ -345,10 +349,10 @@ export function LandingPage() {
             <ThemeToggle className="w-11 h-11 flex items-center justify-center" />
             <DonateButton className={`${BTN_GHOST} hidden sm:inline-flex gap-1.5 h-11 px-4 text-sm`}>
               <Icon name="bolt" className="w-4 h-4" />
-              Sostieni
+              {t('landing.nav.donate')}
             </DonateButton>
             <Link to="/login" className={`${BTN_PRIMARY} h-11 px-4 text-sm`}>
-              Inizia gratis
+              {t('landing.nav.start')}
             </Link>
           </div>
         </nav>
@@ -361,26 +365,24 @@ export function LandingPage() {
           <div className="relative max-w-5xl mx-auto px-5 pt-16 pb-14 flex flex-col-reverse lg:flex-row items-center gap-10 lg:gap-12">
             <div className="flex-1 text-center lg:text-left">
               <h1 className="text-4xl sm:text-5xl lg:text-[62px] font-extrabold tracking-[-0.03em] leading-[1.03] text-landing-ink dark:text-gray-50">
-                Parla libero.
+                {t('landing.hero.titleLead')}
                 <br />
-                <span className="text-primary dark:text-purple-400">Resta privato.</span>
+                <span className="text-primary dark:text-purple-400">{t('landing.hero.titleAccent')}</span>
               </h1>
               <p className="mt-5 text-lg sm:text-xl text-landing-body dark:text-gray-400 leading-relaxed max-w-[36ch] mx-auto lg:mx-0">
-                I messaggi vengono cifrati sul tuo dispositivo, prima di uscire. Non servono numero
-                di telefono né email: l’identità è una coppia di chiavi che resta da te. Non usiamo
-                cookie e non raccogliamo statistiche.
+                {t('landing.hero.body')}
               </p>
               <div className="mt-8 flex flex-col sm:flex-row gap-3 justify-center lg:justify-start">
                 <Link to="/login" className={`${BTN_PRIMARY} px-6 py-3.5`}>
-                  Inizia gratis
+                  {t('landing.nav.start')}
                 </Link>
                 <a href="#come-iniziare" className={`${BTN_GHOST} px-6 py-3.5`}>
-                  Come funziona
+                  {t('landing.hero.howItWorks')}
                 </a>
               </div>
               {/* La riga di fiducia sta dove si prende la decisione, non in fondo. */}
               <p className="mt-4 text-[13px] text-landing-body dark:text-gray-400">
-                Nessuna richiesta a domini esterni: apri la scheda Rete e controlla.
+                {t('landing.hero.trust')}
               </p>
             </div>
             <PhoneMock />
@@ -390,13 +392,13 @@ export function LandingPage() {
         {/* ── Funzioni ─────────────────────────────────────────────────────── */}
         <Reveal id="funzioni" className="border-t border-landing-line dark:border-amoled-border">
           <section className="max-w-5xl mx-auto px-5 py-20" aria-labelledby="funzioni-titolo">
-            <SectionHead id="funzioni-titolo" title="Funzioni" />
+            <SectionHead id="funzioni-titolo" title={t('landing.features.title')} />
             <div className="grid gap-8 sm:grid-cols-3">
               {FUNZIONI.map((f) => (
-                <div key={f.title}>
+                <div key={f.titolo}>
                   <Icon name={f.icon} className="w-6 h-6 text-primary dark:text-purple-400" />
-                  <h3 className="mt-3 text-lg font-semibold text-landing-ink dark:text-gray-100">{f.title}</h3>
-                  <p className="mt-2 text-base leading-relaxed text-landing-body dark:text-gray-400">{f.body}</p>
+                  <h3 className="mt-3 text-lg font-semibold text-landing-ink dark:text-gray-100">{t(f.titolo)}</h3>
+                  <p className="mt-2 text-base leading-relaxed text-landing-body dark:text-gray-400">{t(f.corpo)}</p>
                 </div>
               ))}
             </div>
@@ -408,13 +410,13 @@ export function LandingPage() {
             sezioni in pagina, la densità è quello che tiene la pagina leggibile. */}
         <Reveal className="border-t border-landing-line dark:border-amoled-border">
           <section className="max-w-5xl mx-auto px-5 py-20" aria-labelledby="perche-flectos">
-            <SectionHead id="perche-flectos" title="Perché Flectos" />
+            <SectionHead id="perche-flectos" title={t('landing.why.title')} />
             <div className="grid gap-px bg-landing-line dark:bg-amoled-border border border-landing-line dark:border-amoled-border rounded-2xl overflow-hidden sm:grid-cols-2 lg:grid-cols-3">
               {GARANZIE.map((g) => (
-                <article key={g.title} className="bg-landing-panel dark:bg-amoled-surface p-6">
+                <article key={g.titolo} className="bg-landing-panel dark:bg-amoled-surface p-6">
                   <Icon name={g.icon} className="w-6 h-6 text-primary dark:text-purple-400" />
-                  <h3 className="mt-3 text-base font-semibold text-landing-ink dark:text-gray-100">{g.title}</h3>
-                  <p className="mt-2 text-base leading-relaxed text-landing-body dark:text-gray-400">{g.body}</p>
+                  <h3 className="mt-3 text-base font-semibold text-landing-ink dark:text-gray-100">{t(g.titolo)}</h3>
+                  <p className="mt-2 text-base leading-relaxed text-landing-body dark:text-gray-400">{t(g.corpo)}</p>
                 </article>
               ))}
             </div>
@@ -429,12 +431,12 @@ export function LandingPage() {
               <div className="text-center mb-10">
                 <OrbitMark className="w-6 h-6 mx-auto mb-2.5 text-purple-300" />
                 <h2 id="come-iniziare-titolo" className="text-2xl sm:text-[26px] font-bold tracking-tight">
-                  Come iniziare
+                  {t('landing.start.title')}
                 </h2>
               </div>
               <ol className="grid gap-8 sm:grid-cols-3">
                 {PASSI.map((p, n) => (
-                  <li key={p.title}>
+                  <li key={p.titolo}>
                     <span
                       className="flex items-center justify-center w-9 h-9 rounded-full font-semibold
                         bg-gradient-to-br from-purple-500 to-purple-400 text-[#050505]"
@@ -442,8 +444,8 @@ export function LandingPage() {
                     >
                       {n + 1}
                     </span>
-                    <h3 className="mt-3.5 text-lg font-semibold">{p.title}</h3>
-                    <p className="mt-2 text-base leading-relaxed text-gray-400">{p.body}</p>
+                    <h3 className="mt-3.5 text-lg font-semibold">{t(p.titolo)}</h3>
+                    <p className="mt-2 text-base leading-relaxed text-gray-400">{t(p.corpo)}</p>
                   </li>
                 ))}
               </ol>
@@ -456,40 +458,43 @@ export function LandingPage() {
             è una sezione che si può saltare senza perdere il filo. */}
         <Reveal id="sotto-il-cofano" className="border-t border-landing-line dark:border-amoled-border">
           <section className="max-w-5xl mx-auto px-5 py-20" aria-labelledby="cofano-titolo">
-            <SectionHead id="cofano-titolo" title="Sotto il cofano" sub="Per chi vuole i dettagli prima di fidarsi." />
+            <SectionHead
+              id="cofano-titolo"
+              title={t('landing.under.title')}
+              sub={t('landing.under.sub')}
+            />
             <dl className="grid gap-5 max-w-3xl mx-auto">
               <div>
-                <dt className="text-xs font-semibold uppercase tracking-[0.12em] text-primary dark:text-purple-400">Protocollo</dt>
+                <dt className="text-xs font-semibold uppercase tracking-[0.12em] text-primary dark:text-purple-400">{t('landing.under.protocol.label')}</dt>
                 <dd className="mt-1.5 text-base leading-relaxed text-landing-body dark:text-gray-400">
-                  Nostr. Non esiste un server centrale: i messaggi passano da relay indipendenti e la
-                  stessa identità funziona su altri client.
+                  {t('landing.under.protocol.body')}
                 </dd>
               </div>
               <div>
-                <dt className="text-xs font-semibold uppercase tracking-[0.12em] text-primary dark:text-purple-400">Cifratura</dt>
+                <dt className="text-xs font-semibold uppercase tracking-[0.12em] text-primary dark:text-purple-400">{t('landing.under.crypto.label')}</dt>
+                {/* I nomi dei NIP sono elementi inline DENTRO la frase: il
+                    marcatore `[[...]]` lascia al traduttore decidere dove
+                    cadono, invece di congelarli in tre chiavi concatenate. */}
                 <dd className="mt-1.5 text-base leading-relaxed text-landing-body dark:text-gray-400">
-                  <Code>NIP-17</Code> per i messaggi diretti, <Code>NIP-44</Code> per il contenuto,{' '}
-                  <Code>NIP-59</Code> per nascondere il mittente dietro una chiave usata una volta sola.
+                  <Trans k="landing.under.crypto.body" code={Code} />
                 </dd>
               </div>
               <div>
-                <dt className="text-xs font-semibold uppercase tracking-[0.12em] text-primary dark:text-purple-400">Cosa vedono i relay</dt>
+                <dt className="text-xs font-semibold uppercase tracking-[0.12em] text-primary dark:text-purple-400">{t('landing.under.relays.label')}</dt>
                 <dd className="mt-1.5 text-base leading-relaxed text-landing-body dark:text-gray-400">
-                  Il contenuto no. Il destinatario sì, insieme a data e dimensione. L’inbox personale
-                  toglie anche quello.
+                  {t('landing.under.relays.body')}
                 </dd>
               </div>
               <div>
-                <dt className="text-xs font-semibold uppercase tracking-[0.12em] text-primary dark:text-purple-400">Interoperabilità</dt>
+                <dt className="text-xs font-semibold uppercase tracking-[0.12em] text-primary dark:text-purple-400">{t('landing.under.interop.label')}</dt>
                 <dd className="mt-1.5 text-base leading-relaxed text-landing-body dark:text-gray-400">
-                  Chiavi standard, file su server compatibili Blossom, nomi <Code>NIP-05</Code>. Puoi
-                  puntare Flectos a un server tuo.
+                  <Trans k="landing.under.interop.body" code={Code} />
                 </dd>
               </div>
               <div>
-                <dt className="text-xs font-semibold uppercase tracking-[0.12em] text-primary dark:text-purple-400">Codice</dt>
+                <dt className="text-xs font-semibold uppercase tracking-[0.12em] text-primary dark:text-purple-400">{t('landing.under.code.label')}</dt>
                 <dd className="mt-1.5 text-base leading-relaxed text-landing-body dark:text-gray-400">
-                  Licenza MIT. Repository pubblico in arrivo.
+                  {t('landing.under.code.body')}
                 </dd>
               </div>
             </dl>
@@ -504,8 +509,8 @@ export function LandingPage() {
           <section className="max-w-5xl mx-auto px-5 py-20" aria-labelledby="relay-titolo">
             <SectionHead
               id="relay-titolo"
-              title="Dove passano i tuoi messaggi"
-              sub="Questi sono i relay a cui Flectos si collega all’avvio. Puoi cambiarli o aggiungere i tuoi dalle impostazioni."
+              title={t('landing.relays.title')}
+              sub={t('landing.relays.sub')}
             />
             <ul className="max-w-3xl mx-auto border border-landing-line dark:border-amoled-border rounded-2xl overflow-hidden">
               {DEFAULT_RELAYS.map((r) => (
@@ -515,16 +520,14 @@ export function LandingPage() {
                 >
                   <code className="font-mono text-sm text-landing-ink dark:text-gray-200">{r}</code>
                   <span className="ml-auto text-[11px] font-semibold uppercase tracking-[0.06em] text-landing-muted dark:text-gray-400">
-                    pubblico · indipendente
+                    {t('landing.relays.tag')}
                   </span>
                 </li>
               ))}
             </ul>
             <p className="mt-6 max-w-3xl mx-auto text-base leading-relaxed text-landing-body dark:text-gray-400">
-              <strong className="font-semibold text-landing-ink dark:text-gray-100">Cosa gestisce l’operatore.</strong>{' '}
-              Solo servizi opzionali: l’inbox personale (<Code>inbox.flectos.com</Code>), lo spazio per
-              i file, le notifiche push e i nomi <Code>@flectos.com</Code>. Se non li usi, l’operatore
-              non vede nulla: nel codice del backend non esiste nessuna funzione che decifra.
+              <strong className="font-semibold text-landing-ink dark:text-gray-100">{t('landing.relays.operator.lead')}</strong>{' '}
+              <Trans k="landing.relays.operator.body" code={Code} />
             </p>
           </section>
         </Reveal>
@@ -536,8 +539,8 @@ export function LandingPage() {
           <section className="max-w-5xl mx-auto px-5 py-20" aria-labelledby="roadmap-titolo">
             <SectionHead
               id="roadmap-titolo"
-              title="A che punto siamo"
-              sub="Nessuna data promessa: quando una cosa è pronta, la trovi qui."
+              title={t('landing.roadmap.title')}
+              sub={t('landing.roadmap.sub')}
             />
             <ul className="max-w-3xl mx-auto border border-landing-line dark:border-amoled-border rounded-2xl overflow-hidden">
               {STATO.map((s) => (
@@ -545,13 +548,13 @@ export function LandingPage() {
                   key={s.nome}
                   className="flex items-center gap-3 px-4 py-4 border-t first:border-t-0 border-landing-line dark:border-amoled-border bg-landing-panel dark:bg-amoled-surface"
                 >
-                  <span className="font-semibold text-landing-ink dark:text-gray-100">{s.nome}</span>
+                  <span className="font-semibold text-landing-ink dark:text-gray-100">{t(s.nome)}</span>
                   <span
                     className={`ml-auto text-[11px] font-semibold uppercase tracking-[0.06em] ${
                       s.ok ? 'text-landing-ok dark:text-green-400' : 'text-landing-muted dark:text-gray-400'
                     }`}
                   >
-                    {s.stato}
+                    {t(s.stato)}
                   </span>
                 </li>
               ))}
@@ -564,16 +567,16 @@ export function LandingPage() {
             una riga di JavaScript. */}
         <Reveal id="domande" className="border-t border-landing-line dark:border-amoled-border">
           <section className="max-w-5xl mx-auto px-5 py-20" aria-labelledby="faq-titolo">
-            <SectionHead id="faq-titolo" title="Domande scomode" />
+            <SectionHead id="faq-titolo" title={t('landing.faq.title')} />
             <div className="max-w-3xl mx-auto border border-landing-line dark:border-amoled-border rounded-2xl px-5 bg-landing-panel dark:bg-amoled-surface">
               {DOMANDE.map((d) => (
-                <details key={d.q} className="group border-t first:border-t-0 border-landing-line dark:border-amoled-border">
+                <details key={d.domanda} className="group border-t first:border-t-0 border-landing-line dark:border-amoled-border">
                   <summary className="flex items-center gap-3 cursor-pointer list-none py-4 text-[17px] font-semibold text-landing-ink dark:text-gray-100">
-                    {d.q}
+                    {t(d.domanda)}
                     <span className="ml-auto text-primary dark:text-purple-400 text-xl font-normal group-open:hidden" aria-hidden="true">+</span>
                     <span className="ml-auto hidden text-primary dark:text-purple-400 text-xl font-normal group-open:inline" aria-hidden="true">–</span>
                   </summary>
-                  <p className="pb-5 text-base leading-relaxed text-landing-body dark:text-gray-400 max-w-[70ch]">{d.a}</p>
+                  <p className="pb-5 text-base leading-relaxed text-landing-body dark:text-gray-400 max-w-[70ch]">{t(d.risposta)}</p>
                 </details>
               ))}
             </div>
@@ -585,15 +588,14 @@ export function LandingPage() {
           <section className="max-w-5xl mx-auto px-5 py-20" aria-labelledby="sostegno-titolo">
             <div className="max-w-3xl mx-auto text-center rounded-[20px] border border-landing-line dark:border-amoled-border bg-landing-alt dark:bg-amoled-surface px-6 py-10">
               <h2 id="sostegno-titolo" className="text-[22px] font-bold tracking-tight text-landing-ink dark:text-gray-100">
-                Sostieni Flectos
+                {t('landing.support.title')}
               </h2>
               <p className="mt-3 mx-auto max-w-[46ch] text-base leading-relaxed text-landing-body dark:text-gray-400">
-                Niente pubblicità, niente vendita di dati, niente abbonamento. Se Flectos ti è utile,
-                puoi mandare qualche satoshi: il sostegno passa da Lightning.
+                {t('landing.support.body')}
               </p>
               <DonateButton className={`${BTN_PRIMARY} mt-6 px-6 py-3.5`}>
                 <Icon name="bolt" className="w-4 h-4" />
-                Sostieni Flectos
+                {t('landing.support.title')}
               </DonateButton>
             </div>
           </section>
@@ -605,22 +607,26 @@ export function LandingPage() {
         <div className="max-w-5xl mx-auto px-5 py-7 flex flex-col sm:flex-row gap-5 sm:items-center sm:justify-between text-sm text-landing-body dark:text-gray-400">
           <div className="flex items-center gap-2">
             <img src={logoSvg} alt="" aria-hidden="true" className="w-6 h-6 rounded" />
-            <span>© {new Date().getFullYear()} Flectos · Messaggistica privata su Nostr</span>
+            <span>{t('landing.footer.tagline', { year: new Date().getFullYear() })}</span>
           </div>
-          <nav aria-label="Collegamenti legali e progetto" className="flex flex-wrap items-center gap-x-5 gap-y-1">
+          <nav aria-label={t('landing.footer.legalNav')} className="flex flex-wrap items-center gap-x-5 gap-y-1">
+            {/* Il selettore sta nel footer insieme ai collegamenti legali: è il
+                posto in cui si cercano le impostazioni di una pagina pubblica,
+                ed è raggiungibile anche da chi non è autenticato. */}
+            <LocaleSwitcher />
             <DonateButton className="py-3 inline-flex items-center gap-1.5 hover:text-primary dark:hover:text-purple-400 transition-colors">
               <Icon name="bolt" className="w-4 h-4" />
-              Sostieni
+              {t('landing.nav.donate')}
             </DonateButton>
-            <Link to="/privacy" className="py-3 hover:text-primary dark:hover:text-purple-400 transition-colors">Privacy</Link>
-            <Link to="/terms" className="py-3 hover:text-primary dark:hover:text-purple-400 transition-colors">Termini</Link>
+            <Link to="/privacy" className="py-3 hover:text-primary dark:hover:text-purple-400 transition-colors">{t('landing.footer.privacy')}</Link>
+            <Link to="/terms" className="py-3 hover:text-primary dark:hover:text-purple-400 transition-colors">{t('landing.footer.terms')}</Link>
             {/* Una policy di divulgazione che nessuno trova serve a poco: chi
                 cerca security.txt la trova comunque, chi non sa che esista no. */}
-            <Link to="/security" className="py-3 hover:text-primary dark:hover:text-purple-400 transition-colors">Sicurezza</Link>
+            <Link to="/security" className="py-3 hover:text-primary dark:hover:text-purple-400 transition-colors">{t('landing.footer.security')}</Link>
             {/* Il repository è ancora privato: un link qui darebbe 404. Testo
                 semplice finché non diventa pubblico (poi torna un <a href>). */}
-            <span className="py-3 text-landing-muted dark:text-gray-400" title="Repository pubblico in arrivo">
-              Codice (in arrivo)
+            <span className="py-3 text-landing-muted dark:text-gray-400" title={t('landing.footer.code.title')}>
+              {t('landing.footer.code')}
             </span>
           </nav>
         </div>

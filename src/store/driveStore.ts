@@ -17,6 +17,7 @@ import {
   renameFolder as renameFolderOp, folderEntries, addShare, removeShare, ATTACHMENTS_FOLDER,
   type DriveManifest, type DriveEntry,
 } from '../lib/drive/manifest'
+import { t } from '../i18n'
 
 interface UploadResult {
   uploaded: number
@@ -179,7 +180,7 @@ export const useDriveStore = create<DriveState>((set, get) => {
     const out: UploadResult = { uploaded: 0, quotaHit: false, tooLarge: [], failed: 0 }
     // Anti-clobber: se il manifest non si è caricato, non salvarne uno vuoto sopra.
     if (get().loadError || !get().manifest) {
-      out.error = 'Drive in sola lettura: manifest non caricato. Non carico per non sovrascrivere i file esistenti.'
+      out.error = t('drive.error.readOnly')
       return out
     }
     let manifest = get().manifest ?? emptyManifest()
@@ -218,7 +219,7 @@ export const useDriveStore = create<DriveState>((set, get) => {
           break // spazio esaurito: fermati e offri l'upgrade
         } else {
           out.failed++
-          if (!out.error) out.error = m || 'errore sconosciuto'
+          if (!out.error) out.error = m || t('errors.unknown')
         }
       }
     }
@@ -230,7 +231,7 @@ export const useDriveStore = create<DriveState>((set, get) => {
       } catch (e) {
         out.failed += out.uploaded
         out.uploaded = 0
-        out.error = e instanceof Error ? e.message : 'salvataggio manifest fallito'
+        out.error = e instanceof Error ? e.message : t('drive.error.manifestSaveFailed')
       }
     }
     if (out.quotaHit) useUpgradeStore.getState().show(() => void get().uploadFiles(files))

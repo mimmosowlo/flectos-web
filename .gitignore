@@ -30,3 +30,6 @@ scripts/test-typeb.mjs
 backup/
 *.sql.cms
 *.manifest.json
+
+# Screenshot delle verifiche e2e: si rigenerano a ogni run, non sono fonte.
+e2e/shots/

@@ -11,6 +11,8 @@ import { useAuthStore } from '../../store/authStore'
 import { isRemoteLogin } from '../../lib/nostr/remoteSigner'
 import { useSettingsStore } from '../../store/settingsStore'
 import type { DecryptedMessage } from '../../types/nostr'
+import { useTranslation } from '../../i18n'
+import { useMessaggio } from '../../i18n/messaggio'
 
 const ACCEPTED_FILE_TYPES = 'image/*,video/*,audio/*,.pdf,.txt,.doc,.docx,.zip'
 
@@ -39,13 +41,14 @@ interface Props {
 }
 
 export function MessageInput({ onSend, onSendMedia, onSendLocation, disabled, storageKey, replyTo, replyToSenderLabel, onCancelReply, encryptMedia }: Props) {
+  const { t } = useTranslation()
   const { hasKey, loginMethod } = useAuthStore()
   const { uploadServer, blossomServer } = useSettingsStore()
   const [text, setText] = useState(() =>
     storageKey ? (sessionStorage.getItem(`draft:${storageKey}`) ?? '') : ''
   )
   const [uploading, setUploading] = useState(false)
-  const [uploadError, setUploadError] = useState<string | null>(null)
+  const [uploadError, setUploadError] = useMessaggio()
   const [showLocation, setShowLocation] = useState(false)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -149,20 +152,25 @@ export function MessageInput({ onSend, onSendMedia, onSendLocation, disabled, st
         }
       }
     } catch (e) {
-      const label = getMediaType(file) === 'audio' ? 'audio' : 'allegato'
+      // Il sostantivo è tradotto a parte e passa come segnaposto: la frase
+      // resta una chiave sola, quindi l'articolo e l'ordine delle parole
+      // restano liberi da lingua a lingua.
+      const kind = t(
+        getMediaType(file) === 'audio' ? 'chat.mediaKind.audio' : 'chat.mediaKind.attachment',
+      )
       const m = e instanceof Error ? e.message : ''
       // 402 = spazio Blossom esaurito: offri l'acquisto invece di un errore secco.
       if (m.includes('402')) {
-        setUploadError(`Spazio esaurito: l'${label} supera lo spazio disponibile.`)
+        setUploadError({ chiave: 'chat.input.outOfSpace', vars: { kind } })
         useUpgradeStore.getState().show()
       } else if (!navigator.onLine) {
         // A differenza del testo (outbox con retry), un media fallisce all'UPLOAD,
         // prima che esista una bolla da ritentare. Il file però non è perso: sta
         // sul disco. Diciamo di ri-allegarlo online invece di un "Riprova" che
         // suggerirebbe un bottone di retry inesistente.
-        setUploadError(`Nessuna connessione: ri-allega l'${label} quando torni online.`)
+        setUploadError({ chiave: 'chat.input.offline', vars: { kind } })
       } else {
-        setUploadError(`Invio ${label} non riuscito. Ri-allegalo e riprova.`)
+        setUploadError({ chiave: 'chat.input.uploadFailed', vars: { kind } })
       }
       console.error('upload error:', e)
     } finally {
@@ -190,13 +198,13 @@ export function MessageInput({ onSend, onSendMedia, onSendLocation, disabled, st
           <div className="flex-1 min-w-0">
             <p className="text-xs font-semibold text-primary leading-none mb-0.5">{replyToSenderLabel}</p>
             <p className="text-xs text-gray-500 dark:text-gray-400 truncate leading-snug">
-              {replyTo.content.trim() || replyTo.mediaUrl || 'Allegato'}
+              {replyTo.content.trim() || replyTo.mediaUrl || t('chat.attachment')}
             </p>
           </div>
           <button
             onClick={onCancelReply}
             className="shrink-0 w-6 h-6 flex items-center justify-center text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
-            aria-label="Annulla risposta"
+            aria-label={t('chat.input.cancelReply')}
           >
             <Icon name="close" className="w-4 h-4" />
           </button>
@@ -208,7 +216,7 @@ export function MessageInput({ onSend, onSendMedia, onSendLocation, disabled, st
           <button
             onClick={() => setUploadError(null)}
             className="shrink-0 text-red-400 hover:text-red-600 dark:hover:text-red-300 transition-colors"
-            aria-label="Chiudi errore"
+            aria-label={t('chat.input.dismissError')}
           >
             <Icon name="close" className="w-4 h-4" />
           </button>
@@ -228,8 +236,8 @@ export function MessageInput({ onSend, onSendMedia, onSendLocation, disabled, st
           onClick={() => fileInputRef.current?.click()}
           disabled={disabled || uploading || !canUpload}
           className="w-10 h-10 rounded-full bg-gray-100 dark:bg-amoled-elevated text-gray-500 dark:text-gray-400 flex items-center justify-center hover:bg-gray-200 dark:hover:bg-amoled-muted transition-colors disabled:opacity-40 shrink-0"
-          aria-label="Allega file"
-          title="Allega file"
+          aria-label={t('chat.input.attachFile')}
+          title={t('chat.input.attachFile')}
         >
           <Icon name="clip" className="w-5 h-5" />
         </button>
@@ -239,8 +247,8 @@ export function MessageInput({ onSend, onSendMedia, onSendLocation, disabled, st
             onClick={() => setShowLocation(true)}
             disabled={disabled || uploading || !canUpload}
             className="w-10 h-10 rounded-full bg-gray-100 dark:bg-amoled-elevated text-gray-500 dark:text-gray-400 flex items-center justify-center hover:bg-gray-200 dark:hover:bg-amoled-muted transition-colors disabled:opacity-40 shrink-0"
-            aria-label="Condividi posizione"
-            title="Condividi posizione"
+            aria-label={t('chat.input.shareLocation')}
+            title={t('chat.input.shareLocation')}
           >
             <Icon name="pin" className="w-5 h-5" />
           </button>
@@ -252,7 +260,9 @@ export function MessageInput({ onSend, onSendMedia, onSendLocation, disabled, st
           onChange={handleChange}
           onKeyDown={handleKeyDown}
           rows={1}
-          placeholder={disabled ? 'Login con nsec per inviare messaggi' : 'Scrivi un messaggio…'}
+          placeholder={
+            disabled ? t('chat.input.placeholderLocked') : t('chat.input.placeholder')
+          }
           disabled={disabled || uploading}
           className="
             flex-1 resize-none rounded-xl border border-gray-200 dark:border-amoled-border
@@ -268,7 +278,11 @@ export function MessageInput({ onSend, onSendMedia, onSendLocation, disabled, st
         />
 
         {uploading ? (
-          <div className="w-10 h-10 flex items-center justify-center shrink-0" aria-label="Caricamento in corso" title="Caricamento…">
+          <div
+            className="w-10 h-10 flex items-center justify-center shrink-0"
+            aria-label={t('chat.input.uploading')}
+            title={t('chat.input.uploadingShort')}
+          >
             <span className="w-4 h-4 border-2 border-gray-400 border-t-transparent rounded-full animate-spin" />
           </div>
         ) : (
@@ -283,7 +297,7 @@ export function MessageInput({ onSend, onSendMedia, onSendLocation, disabled, st
           onMouseDown={(e) => e.preventDefault()}
           disabled={disabled || !text.trim() || uploading}
           className="w-10 h-10 rounded-full bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg flex items-center justify-center hover:brightness-110 transition disabled:opacity-40 shrink-0"
-          aria-label="Invia"
+          aria-label={t('chat.input.send')}
         >
           <Icon name="send" className="w-[18px] h-[18px]" />
         </button>

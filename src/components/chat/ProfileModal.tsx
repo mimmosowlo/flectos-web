@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { nip19 } from 'nostr-tools'
 import { Modal } from '../ui/Modal'
+import { useTranslation } from '../../i18n'
 import { Avatar } from '../ui/Avatar'
 import { Icon } from '../ui/Icon'
 import { useProfile } from '../../hooks/useProfile'
@@ -27,6 +28,7 @@ interface Props {
 // dei metadati completi (about/website/lud16). Azioni: copia npub, apri chat, salva
 // in rubrica. Rispetta showExternalAvatars (via Avatar) per non rivelare l'IP.
 export function ProfileModal({ pubkey, nostrClient, onClose }: Props) {
+  const { t } = useTranslation()
   const publicKey = useAuthStore((s) => s.publicKey)
   const loginMethod = useAuthStore((s) => s.loginMethod)
   const cached = useProfile(pubkey, nostrClient) // nome, picture, nip05, nip05Verified
@@ -82,13 +84,13 @@ export function ProfileModal({ pubkey, nostrClient, onClose }: Props) {
   }
 
   return (
-    <Modal onClose={onClose} title="Profilo" maxWidth="max-w-sm">
+    <Modal onClose={onClose} title={t('chat.profileModal.title')} maxWidth="max-w-sm">
       <div className="p-5 flex flex-col items-center text-center gap-3">
         <Avatar pubkey={pubkey} picture={cached?.picture} name={cached?.display_name ?? cached?.name} size="lg" />
 
         <div className="min-w-0 w-full">
           <p className="text-base font-semibold text-gray-900 dark:text-gray-100 truncate">
-            {name}{isSelf && <span className="text-gray-400 dark:text-gray-500 font-normal"> (tu)</span>}
+            {name}{isSelf && <span className="text-gray-400 dark:text-gray-500 font-normal"> {t('chat.profileModal.you')}</span>}
           </p>
           {cached?.nip05 && (
             <p className="text-xs mt-0.5 flex items-center justify-center gap-1">
@@ -99,7 +101,7 @@ export function ProfileModal({ pubkey, nostrClient, onClose }: Props) {
               }>
                 {cached.nip05.replace(/^_@/, '')}
               </span>
-              {cached.nip05Verified === true && <span className="text-emerald-600 dark:text-emerald-400 inline-flex" aria-label="verificato"><Icon name="check" className="w-3.5 h-3.5" /></span>}
+              {cached.nip05Verified === true && <span className="text-emerald-600 dark:text-emerald-400 inline-flex" aria-label={t('chat.nip05.verifiedShort')}><Icon name="check" className="w-3.5 h-3.5" /></span>}
             </p>
           )}
         </div>
@@ -114,11 +116,11 @@ export function ProfileModal({ pubkey, nostrClient, onClose }: Props) {
           <button
             onClick={copyNpub}
             className="w-full flex items-center gap-2 px-3 py-2 rounded-lg bg-gray-50 dark:bg-amoled-elevated hover:bg-gray-100 dark:hover:bg-amoled-muted transition-colors"
-            title="Copia npub"
+            title={t('chat.profileModal.copyNpub')}
           >
             <span className="text-xs text-gray-400 dark:text-gray-600 shrink-0">npub</span>
             <span className="text-xs font-mono text-gray-600 dark:text-gray-300 truncate flex-1">{npub}</span>
-            <span className="text-xs text-primary shrink-0 inline-flex items-center gap-1">{copied ? <><Icon name="check" className="w-3.5 h-3.5" /> copiato</> : 'copia'}</span>
+            <span className="text-xs text-primary shrink-0 inline-flex items-center gap-1">{copied ? <><Icon name="check" className="w-3.5 h-3.5" /> {t('chat.action.copied')}</> : t('chat.action.copy')}</span>
           </button>
 
           {/* Numero di sicurezza. Nome e badge NIP-05 vengono entrambi da un
@@ -148,16 +150,14 @@ export function ProfileModal({ pubkey, nostrClient, onClose }: Props) {
                 ))}
               </ul>
               <p className="text-[11px] leading-snug text-amber-700 dark:text-amber-400">
-                Puo' essere semplicemente che abbia aggiornato il profilo. Ma questi
-                dati li puo' cambiare anche un relay: se hai dubbi, confronta il
-                numero di sicurezza qui sotto prima di continuare.
+                {t('chat.profileModal.changedExplain')}
               </p>
               <button
                 type="button"
                 onClick={() => riconosci(pubkey)}
                 className="text-xs text-amber-800 dark:text-amber-300 underline"
               >
-                Ho capito, non mostrarlo piu'
+                {t('chat.profileModal.dismissChanged')}
               </button>
             </div>
           )}
@@ -165,7 +165,7 @@ export function ProfileModal({ pubkey, nostrClient, onClose }: Props) {
           {impronta && (
             <div className="w-full px-3 py-2 rounded-lg bg-gray-50 dark:bg-amoled-elevated space-y-1">
               <div className="flex items-center gap-2">
-                <span className="text-xs text-gray-400 dark:text-gray-600 shrink-0">sicurezza</span>
+                <span className="text-xs text-gray-400 dark:text-gray-600 shrink-0">{t('chat.profileModal.safetyLabel')}</span>
                 <span className="text-xs font-mono tracking-wider text-gray-700 dark:text-gray-200 flex-1">
                   {impronta}
                 </span>
@@ -178,15 +178,15 @@ export function ProfileModal({ pubkey, nostrClient, onClose }: Props) {
                     }
                   }}
                   className="text-xs text-primary shrink-0 inline-flex items-center gap-1"
-                  title="Copia il numero di sicurezza"
+                  title={t('chat.profileModal.copySafetyNumber')}
                 >
-                  {improntaCopiata ? <><Icon name="check" className="w-3.5 h-3.5" /> copiato</> : 'copia'}
+                  {improntaCopiata ? <><Icon name="check" className="w-3.5 h-3.5" /> {t('chat.action.copied')}</> : t('chat.action.copy')}
                 </button>
               </div>
               <p className="text-[11px] leading-snug text-gray-400 dark:text-gray-600">
                 {isSelf
-                  ? 'Ogni conversazione ha un numero diverso: confrontalo con chi ti scrive, non con te stesso.'
-                  : 'Leggetelo a voce o confrontatelo di persona: se combacia, state usando le chiavi giuste. Se no, uno dei due sta parlando con qualcun altro.'}
+                  ? t('chat.profileModal.safetySelf')
+                  : t('chat.profileModal.safetyOther')}
               </p>
             </div>
           )}
@@ -216,15 +216,15 @@ export function ProfileModal({ pubkey, nostrClient, onClose }: Props) {
               onClick={openChat}
               className="flex-1 py-2 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium hover:brightness-110 transition"
             >
-              Apri chat
+              {t('chat.profileModal.openChat')}
             </button>
             <button
               onClick={toggleContact}
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gray-100 dark:bg-amoled-muted text-gray-700 dark:text-gray-300 text-sm font-medium hover:bg-gray-200 dark:hover:bg-amoled-border transition-colors"
-              title={isContact ? 'Rimuovi dalla rubrica' : 'Salva in rubrica'}
+              title={isContact ? t('chat.contact.remove') : t('chat.contact.save')}
             >
               <Icon name="star" className={`w-4 h-4 ${isContact ? 'fill-current text-amber-400' : ''}`} />
-              {isContact ? 'In rubrica' : 'Salva'}
+              {isContact ? t('chat.profileModal.inContacts') : t('chat.action.save')}
             </button>
           </div>
         )}

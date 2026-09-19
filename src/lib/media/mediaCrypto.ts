@@ -13,6 +13,7 @@
 
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils.js'
 import type { FileMeta } from '../nostr/nip17'
+import { t } from '../../i18n'
 
 export interface EncryptedUpload {
   /** File da caricare al posto dell'originale (ciphertext, octet-stream). */
@@ -161,13 +162,13 @@ export async function decryptMediaToBlob(
   mimeType: string
 ): Promise<Blob> {
   const res = await fetch(url, { referrerPolicy: 'no-referrer' })
-  if (!res.ok) throw new Error(`Download media fallito: ${res.status}`)
+  if (!res.ok) throw new Error(t('media.error.downloadFailed', { status: res.status }))
   const ciphertext = await res.arrayBuffer()
 
   if (expectedHash) {
     const actual = await sha256Hex(ciphertext)
     if (actual !== expectedHash.toLowerCase()) {
-      throw new Error('Integrità media non valida: il file non corrisponde all\'hash del messaggio')
+      throw new Error(t('media.error.integrityFailed'))
     }
   }
 

@@ -19,6 +19,7 @@ import { fetchDrivePointerEx } from '../drive/pointer'
 import { useSettingsStore } from '../../store/settingsStore'
 import { bytesToHex } from '@noble/hashes/utils.js'
 import type { LoginMethod } from '../../store/authStore'
+import { t } from '../../i18n'
 
 const BLOB_PREFIX = 'flectos-dbkey-'
 const SETUP_TIMEOUT_MS = 8000
@@ -92,8 +93,7 @@ async function doSetup(pubkey: string, loginMethod: 'nip07' | 'nip46'): Promise<
       const dp = await fetchDrivePointerEx(pubkey, loginMethod)
       if (dp.status !== 'absent') {
         throw new Error(
-          'Drive esistente con chiave non conoscibile da questo login remoto: ' +
-          'nessun escrow generato (anti-ombreggiamento)'
+          t('nostr.error.driveKeyUnknown')
         )
       }
       keyHex = bytesToHex(crypto.getRandomValues(new Uint8Array(32)))
@@ -105,8 +105,7 @@ async function doSetup(pubkey: string, loginMethod: 'nip07' | 'nip46'): Promise<
       // NON sappiamo se una chiave esiste → MAI generare. Si degrada in chiaro per
       // questa sessione e si ritenta al prossimo avvio.
       throw new Error(
-        'DB-key at-rest non recuperabile ora (signer/relay non disponibili): ' +
-        'nessuna chiave nuova generata, riprovo al prossimo avvio'
+        t('nostr.error.atRestKeyUnrecoverable')
       )
     }
   }
@@ -151,7 +150,7 @@ export async function downgradeRemoteAtRest(pubkey: string): Promise<void> {
   // Serve la DB key CORRENTE per decifrare prima di riscrivere in chiaro. Se manca
   // (sblocco all'avvio fallito), NON rimuovere il blob: orfaneremmo i dati cifrati
   // rendendoli illeggibili. Si lancia → il chiamante lascia l'opzione attiva.
-  if (!getDbKey()) throw new Error('Cifratura at-rest non sbloccata: riprova più tardi')
+  if (!getDbKey()) throw new Error(t('nostr.error.atRestLocked'))
   await rewriteAllPlaintext()
   clearDbKey()
   localStorage.removeItem(blobKey(pubkey))

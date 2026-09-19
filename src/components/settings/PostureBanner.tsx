@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useSettingsStore } from '../../store/settingsStore'
 import { useAuthStore } from '../../store/authStore'
 import { isRemoteLogin } from '../../lib/nostr/remoteSigner'
@@ -6,12 +6,19 @@ import { useNotificationStore } from '../../store/notificationStore'
 import { useAtRestStore } from '../../store/atRestStore'
 import { useRelayAvailability } from '../../lib/calls/useRelayAvailability'
 import { Icon } from '../ui/Icon'
+import { useTranslation } from '../../i18n'
+import { Trans } from '../../i18n/Trans'
 import {
   listExposures,
   postureSummary,
   type Exposure,
   type PostureTab,
 } from '../../lib/settings/privacyPosture'
+
+/** Come disegnare i tratti marcati `[[...]]` di `Trans` (vedi `i18n/Trans.tsx`). */
+function Bold({ children }: { children: ReactNode }) {
+  return <b className="font-semibold">{children}</b>
+}
 
 /**
  * Legge lo stato reale e restituisce le esposizioni attive.
@@ -60,6 +67,7 @@ export function useExposures(): Exposure[] {
  * raggiungibile.
  */
 export function PostureBanner({ onGoToTab }: { onGoToTab: (tab: PostureTab) => void }) {
+  const { t, locale } = useTranslation()
   const esposizioni = useExposures()
   // Nascosto per questa sola apertura: stato locale, non persistito. Il pannello
   // viene smontato alla chiusura, quindi riaprendolo l'avviso torna.
@@ -79,8 +87,7 @@ export function PostureBanner({ onGoToTab }: { onGoToTab: (tab: PostureTab) => v
           <Icon name="shield" className="w-4 h-4" />
         </span>
         <p className="text-xs text-gray-700 dark:text-gray-300">
-          <b className="font-semibold">Nessuna impostazione ti espone.</b> Le opzioni che rivelano
-          qualcosa su di te sono tutte disattivate.
+          <Trans k="settings.posture.clear" code={Bold} />
         </p>
       </div>
     )
@@ -93,13 +100,13 @@ export function PostureBanner({ onGoToTab }: { onGoToTab: (tab: PostureTab) => v
           <Icon name="alert" className="w-4 h-4" />
         </span>
         <p className="flex-1 text-xs text-gray-700 dark:text-gray-300">
-          <b className="font-semibold">{postureSummary(esposizioni)}</b>
+          <b className="font-semibold">{postureSummary(esposizioni, locale)}</b>
         </p>
         <button
           type="button"
           onClick={() => setNascosto(true)}
-          aria-label="Nascondi l’avviso per questa volta"
-          title="Nascondi per questa volta"
+          aria-label={t('settings.posture.dismissAria')}
+          title={t('settings.posture.dismissTitle')}
           className="shrink-0 -m-2 w-9 h-9 flex items-center justify-center rounded-lg text-amber-700/60 dark:text-amber-400/60 hover:text-amber-700 dark:hover:text-amber-400 hover:bg-amber-500/10 transition-colors"
         >
           <Icon name="close" className="w-4 h-4" />
@@ -113,7 +120,7 @@ export function PostureBanner({ onGoToTab }: { onGoToTab: (tab: PostureTab) => v
               onClick={() => onGoToTab(e.tab)}
               className="text-xs text-left text-amber-700 dark:text-amber-400 hover:underline"
             >
-              {e.label} <span aria-hidden>›</span>
+              {t(e.labelKey)} <span aria-hidden>›</span>
             </button>
           </li>
         ))}

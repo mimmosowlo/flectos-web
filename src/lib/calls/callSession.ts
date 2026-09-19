@@ -41,6 +41,7 @@ import {
   type CallSignal,
   type CallType,
 } from './nipAC'
+import { t, type TranslationKey } from '../../i18n'
 
 // La spec suggerisce 60s, sia per chi chiama sia per chi squilla.
 export const RING_TIMEOUT_MS = 60_000
@@ -325,25 +326,25 @@ export function losesGlare(selfPubkey: string, peerPubkey: string): boolean {
  */
 export function mediaErrorMessage(
   e: unknown,
-  opts: { a: string; il: string; rimedio: string },
+  opts: { a: TranslationKey; il: TranslationKey; rimedio: TranslationKey },
 ): string | null {
   const nome = e instanceof DOMException ? e.name : ''
   if (nome === 'NotAllowedError' || nome === 'SecurityError') {
-    return `permesso negato. Consenti l'accesso ${opts.a} ${opts.rimedio}`
+    return t('calls.media.denied', { device: t(opts.a), remedy: t(opts.rimedio) })
   }
   if (nome === 'NotFoundError' || nome === 'OverconstrainedError') {
-    return `nessun dispositivo disponibile: manca ${opts.il}.`
+    return t('calls.media.missing', { device: t(opts.il) })
   }
   if (nome === 'NotReadableError') {
-    return `un'altra applicazione sta già usando ${opts.il}.`
+    return t('calls.media.busy', { device: t(opts.il) })
   }
   return null
 }
 
 /** Rimedio per il permesso negato PRIMA che la chiamata esista. */
-const RIMEDIO_AVVIO = "dall'icona a sinistra dell'indirizzo, poi ricarica la pagina."
+const RIMEDIO_AVVIO: TranslationKey = 'calls.media.remedyStart'
 /** Rimedio a chiamata in corso: ricaricare la butterebbe giù. */
-const RIMEDIO_IN_CHIAMATA = "dall'icona a sinistra dell'indirizzo, poi riprova."
+const RIMEDIO_IN_CHIAMATA: TranslationKey = 'calls.media.remedyInCall'
 
 // ── Sessione ─────────────────────────────────────────────────────────────────
 
@@ -457,7 +458,7 @@ export class CallSession {
     // reload, con la suoneria che nessuno ferma più e un 25053 fantasma dopo
     // sessanta secondi. Bastava un relay irraggiungibile.
     if (session.getState() === 'ended') {
-      throw new Error('segnale non recapitato a nessun relay')
+      throw new Error(t('calls.error.signalUndelivered'))
     }
     session.flushOutgoingCandidates()
     session.armRingTimeout()
@@ -475,7 +476,7 @@ export class CallSession {
     signal: CallSignal,
   ): CallSession {
     if (signal.kind !== KIND_CALL_OFFER || !signal.sdp) {
-      throw new Error('fromIncomingOffer richiede un 25050 con SDP')
+      throw new Error(t('calls.error.offerNeedsSdp'))
     }
     const session = new CallSession(deps, events, {
       callId: signal.callId,
@@ -523,7 +524,7 @@ export class CallSession {
       // sullo schermo): è successo quello che doveva, non c'è nessun guasto da
       // mostrare all'utente.
       if (this.ended) return
-      this.fail(`Impossibile accettare la chiamata: ${e instanceof Error ? e.message : String(e)}`)
+      this.fail(t('calls.error.acceptFailed', { reason: e instanceof Error ? e.message : String(e) }))
     } finally {
       this.accepting = false
     }
@@ -599,11 +600,11 @@ export class CallSession {
       // fotocamera che non si accende c'è solo una voce che si interrompe per
       // colpa della fotocamera: si dice cos'è successo e si prosegue a voce.
       const messaggio = mediaErrorMessage(e, {
-        a: 'alla fotocamera',
-        il: 'la fotocamera',
+        a: 'calls.media.toCam',
+        il: 'calls.media.theCam',
         rimedio: RIMEDIO_IN_CHIAMATA,
       })
-      this.events.onError?.(`Fotocamera non attivata: ${messaggio ?? String(e)}`)
+      this.events.onError?.(t('calls.error.cameraOff', { reason: messaggio ?? String(e) }))
       return
     }
 
@@ -818,7 +819,7 @@ export class CallSession {
         }),
       )
     } catch (e) {
-      this.fail(`Rinegoziazione fallita: ${String(e)}`)
+      this.fail(t('calls.error.renegotiationFailed', { reason: String(e) }))
     }
   }
 
@@ -873,8 +874,8 @@ export class CallSession {
       // due si risolve riprovando.
       const video = this.callType === 'video'
       const messaggio = mediaErrorMessage(e, {
-        a: video ? 'al microfono e alla fotocamera' : 'al microfono',
-        il: video ? 'il microfono o la fotocamera' : 'il microfono',
+        a: video ? 'calls.media.toMicCam' : 'calls.media.toMic',
+        il: video ? 'calls.media.theMicCam' : 'calls.media.theMic',
         rimedio: RIMEDIO_AVVIO,
       })
       // Qui l'errore ABBATTE la chiamata, ed è giusto: una chiamata senza
@@ -896,7 +897,7 @@ export class CallSession {
       } catch {
         /* già chiusa da end() */
       }
-      throw new Error('chiamata chiusa prima che i media fossero pronti')
+      throw new Error(t('calls.error.mediaNotReady'))
     }
 
     this.localStream = stream
@@ -985,7 +986,7 @@ export class CallSession {
     if (st === 'disconnected') {
       // Spesso rientra da sola: si concede una finestra prima di dichiarare guasto.
       if (!this.disconnectTimer) {
-        this.disconnectTimer = setTimeout(() => this.fail('Connessione persa'), ICE_DISCONNECT_GRACE_MS)
+        this.disconnectTimer = setTimeout(() => this.fail(t('calls.error.connectionLost')), ICE_DISCONNECT_GRACE_MS)
       }
       return
     }
@@ -995,7 +996,7 @@ export class CallSession {
         this.attemptRecovery()
         return
       }
-      this.fail('Connessione non stabilita')
+      this.fail(t('calls.error.connectionNotEstablished'))
     }
   }
 
@@ -1033,7 +1034,7 @@ export class CallSession {
       // tentativo in più di una chiamata chiusa perché il relay non c'era.
       await this.renegotiate({ iceRestart: true })
     } catch (e) {
-      this.fail(`Recupero della connessione fallito: ${String(e)}`)
+      this.fail(t('calls.error.recoveryFailed', { reason: String(e) }))
     }
   }
 
@@ -1054,7 +1055,7 @@ export class CallSession {
         }),
       )
     } catch (e) {
-      this.events.onError?.(`Rinegoziazione non riuscita: ${String(e)}`)
+      this.events.onError?.(t('calls.error.renegotiationUnsuccessful', { reason: String(e) }))
     } finally {
       this.makingOffer = false
     }
@@ -1245,7 +1246,7 @@ export class CallSession {
       if (this.state !== 'connecting') return
       // attemptRecovery riapre da sé la finestra: qui non si riarma nulla.
       if (!this.iceRestartTried) return this.attemptRecovery()
-      this.fail('Connessione non stabilita')
+      this.fail(t('calls.error.connectionNotEstablished'))
     }, ms)
   }
 

@@ -1,13 +1,17 @@
 import { useState, useRef } from 'react'
 import { Icon } from '../ui/Icon'
+import { t } from '../../i18n'
+import type { Messaggio } from '../../i18n/messaggio'
 
 interface Props {
   onRecordingComplete: (file: File) => void
   /** Notifica un errore leggibile (permesso negato, niente mic, non supportato…). */
-  onError?: (message: string) => void
+  onError?: (messaggio: Messaggio) => void
 }
 
 // Traduce l'errore di getUserMedia/MediaRecorder in un messaggio per l'utente. I
+// messaggi vivono nel dizionario: qui resta solo la MAPPATURA fra nome
+// dell'errore e testo, che è la cosa che i test devono difendere. I
 // nomi seguono la spec (NotAllowedError, NotFoundError, …); il default copre i casi
 // non standard (WebView, TypeError da mediaDevices assente).
 export function micErrorMessage(err: unknown): string {
@@ -15,14 +19,14 @@ export function micErrorMessage(err: unknown): string {
   switch (name) {
     case 'NotAllowedError':
     case 'SecurityError':
-      return 'Permesso microfono negato. Consenti l’accesso al microfono per registrare.'
+      return t('chat.mic.denied')
     case 'NotFoundError':
     case 'OverconstrainedError':
-      return 'Nessun microfono disponibile.'
+      return t('chat.mic.notFound')
     case 'NotReadableError':
-      return 'Il microfono è occupato da un’altra app.'
+      return t('chat.mic.busy')
     default:
-      return 'Impossibile avviare la registrazione su questo browser.'
+      return t('chat.mic.unsupported')
   }
 }
 
@@ -43,7 +47,7 @@ export function VoiceRecorder({ onRecordingComplete, onError }: Props) {
     // Feature-detection: secure context assente o browser che non espone le API
     // (vecchi WebView) → messaggio esplicito invece di un TypeError silenzioso.
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
-      onError?.('La registrazione vocale non è supportata su questo browser.')
+      onError?.({ chiave: 'chat.mic.notSupported' })
       return
     }
     isStarting.current = true
@@ -83,7 +87,7 @@ export function VoiceRecorder({ onRecordingComplete, onError }: Props) {
     } catch (err) {
       stream?.getTracks().forEach(t => t.stop())
       console.error('MediaRecorder errore:', err)
-      onError?.(micErrorMessage(err))
+      onError?.({ testo: micErrorMessage(err) })
     } finally {
       isStarting.current = false
     }

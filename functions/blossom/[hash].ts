@@ -11,6 +11,7 @@ import { verifyBlossomAuth } from '../lib/blossom/auth'
 import { deleteBlobOwnership, countOwners } from '../lib/blossom/blobs'
 import { releaseBlobBilling } from '../lib/blossom/limits'
 import { hardenBlobHeaders } from '../lib/blossom/mime'
+import { corpoErrore } from '../lib/errore'
 
 export const onRequest: PagesFunction<Env> = async ({ request, params, env }) => {
   if (request.method === 'OPTIONS') return preflight()
@@ -106,7 +107,7 @@ async function handleDelete(hash: string, request: Request, env: Env): Promise<R
 
   const now = nowSec()
   const auth = verifyBlossomAuth(request.headers.get('Authorization'), { verb: 'delete', now, blobHash: hash })
-  if (!auth.ok) return json({ error: auth.code, message: auth.message }, 401)
+  if (!auth.ok) return json(corpoErrore(auth.code, auth.dettaglio), 401)
 
   const existed = await deleteBlobOwnership(env.DB, hash, auth.pubkey)
   if (!existed) return json({ error: 'not_found' }, 404)

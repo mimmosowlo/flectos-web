@@ -4,6 +4,7 @@ import { useRelayStore } from '../../store/relayStore'
 import { useSettingsStore } from '../../store/settingsStore'
 import { useRelayStatusStore } from '../../store/relayStatusStore'
 import type { RelayStatus } from '../../store/relayStatusStore'
+import { useTranslation, type TranslationKey } from '../../i18n'
 
 function statusDot(status: RelayStatus | undefined) {
   if (status === 'connected') return 'bg-green-500'
@@ -11,10 +12,10 @@ function statusDot(status: RelayStatus | undefined) {
   return 'bg-red-500'
 }
 
-function statusLabel(status: RelayStatus | undefined) {
-  if (status === 'connected') return 'Connesso'
-  if (status === 'connecting') return 'Connessione…'
-  return 'Errore'
+function statusLabel(status: RelayStatus | undefined, t: (k: TranslationKey) => string) {
+  if (status === 'connected') return t('ui.relay.connected')
+  if (status === 'connecting') return t('ui.relay.connecting')
+  return t('ui.relay.error')
 }
 
 function hostOf(url: string): string {
@@ -22,6 +23,7 @@ function hostOf(url: string): string {
 }
 
 export function RelayStatusBar() {
+  const { t } = useTranslation()
   const relays = useRelayStore((s) => s.relays)
   // Relay gestiti da servizi (l'inbox Flectos quando attivo): vivono nei
   // dmRelayExtras, NON nel pool generale (NIP-42 + reader dedicato). Li mostriamo
@@ -56,7 +58,7 @@ export function RelayStatusBar() {
         onClick={() => setOpen(v => !v)}
         className="flex items-center gap-1.5 px-2 py-1 rounded-md hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors"
         aria-expanded={open}
-        aria-label="Stato relay"
+        aria-label={t('ui.relay.aria')}
       >
         <span className={`w-2 h-2 rounded-full shrink-0 ${color} ${allOk ? '' : 'animate-pulse'}`} />
         <span className="text-xs text-gray-500 dark:text-gray-400 tabular-nums">{connected}/{total} relay</span>
@@ -66,7 +68,7 @@ export function RelayStatusBar() {
       {open && (
         <div className="absolute left-0 top-full mt-1 z-50 bg-white dark:bg-amoled-elevated border border-gray-200 dark:border-amoled-border rounded-xl shadow-xl py-2 min-w-[260px]">
           <p className="px-3 pb-1.5 text-xs font-semibold uppercase tracking-wider text-gray-400 dark:text-gray-600">
-            Relay configurati
+            {t('ui.relay.configured')}
           </p>
           {relays.map((url) => {
             const s = statuses[url]
@@ -75,7 +77,7 @@ export function RelayStatusBar() {
                 <span className={`w-2 h-2 rounded-full shrink-0 ${statusDot(s)} ${s !== 'connected' ? 'animate-pulse' : ''}`} />
                 <span className="flex-1 text-xs text-gray-700 dark:text-gray-300 truncate font-mono">{url}</span>
                 <span className={`text-xs shrink-0 ${s === 'connected' ? 'text-green-600 dark:text-green-400' : s === 'connecting' ? 'text-yellow-600 dark:text-yellow-400' : 'text-red-500 dark:text-red-400'}`}>
-                  {statusLabel(s)}
+                  {statusLabel(s, t)}
                 </span>
               </div>
             )
@@ -86,7 +88,7 @@ export function RelayStatusBar() {
           {managed.length > 0 && (
             <>
               <p className="px-3 pt-2 pb-1.5 text-xs font-semibold uppercase tracking-wider text-gray-400 dark:text-gray-600">
-                Servizi
+                {t('ui.relay.services')}
               </p>
               {managed.map((url) => {
                 const s = statuses[url]
@@ -95,7 +97,7 @@ export function RelayStatusBar() {
                     <span className={`w-2 h-2 rounded-full shrink-0 ${statusDot(s)} ${s !== 'connected' ? 'animate-pulse' : ''}`} />
                     <span className="flex-1 text-xs text-gray-700 dark:text-gray-300 truncate font-mono">{hostOf(url)}</span>
                     <span className="shrink-0 text-[10px] px-1.5 py-0.5 rounded bg-primary/15 dark:bg-purple-500/20 text-primary dark:text-purple-300">
-                      Flectos Inbox
+                      {t('ui.relay.inbox')}
                     </span>
                   </div>
                 )

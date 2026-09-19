@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { Icon } from './Icon'
 import { uploadFileAny } from '../../lib/nostr/nip96'
 import { useSettingsStore } from '../../store/settingsStore'
+import { useTranslation } from '../../i18n'
 import type { LoginMethod } from '../../lib/nostr/nip17Group'
 
 interface Props {
@@ -15,20 +16,21 @@ interface Props {
 // (stesso server degli allegati) e restituisce l'URL. Riusato in creazione
 // (NewGroupModal) e in modifica (GroupInfoPanel).
 export function GroupPicturePicker({ picture, name, loginMethod, onChange }: Props) {
+  const { t } = useTranslation()
   const { uploadServer } = useSettingsStore()
   const inputRef = useRef<HTMLInputElement>(null)
   const [uploading, setUploading] = useState(false)
-  const [error, setError] = useState('')
+  const [failed, setFailed] = useState(false)
 
   const handleFile = async (file: File | undefined) => {
     if (!file) return
     setUploading(true)
-    setError('')
+    setFailed(false)
     try {
       const url = await uploadFileAny(file, uploadServer, loginMethod)
       onChange(url)
     } catch {
-      setError('Upload fallito')
+      setFailed(true)
     } finally {
       setUploading(false)
     }
@@ -41,7 +43,7 @@ export function GroupPicturePicker({ picture, name, loginMethod, onChange }: Pro
         onClick={() => inputRef.current?.click()}
         disabled={uploading}
         className="relative w-16 h-16 rounded-full overflow-hidden bg-purple-600 flex items-center justify-center hover:opacity-90 transition-opacity disabled:opacity-50"
-        title="Cambia foto del gruppo"
+        title={t('ui.groupPicture.change')}
       >
         {picture ? (
           <img src={picture} alt="" className="w-full h-full object-cover" />
@@ -58,7 +60,7 @@ export function GroupPicturePicker({ picture, name, loginMethod, onChange }: Pro
           onClick={() => onChange(undefined)}
           className="text-[10px] text-gray-400 hover:text-red-500 transition-colors"
         >
-          Rimuovi
+          {t('ui.groupPicture.remove')}
         </button>
       )}
       <input
@@ -68,7 +70,7 @@ export function GroupPicturePicker({ picture, name, loginMethod, onChange }: Pro
         className="hidden"
         onChange={e => { handleFile(e.target.files?.[0]); e.target.value = '' }}
       />
-      {error && <p className="text-[10px] text-red-500">{error}</p>}
+      {failed && <p className="text-[10px] text-red-500">{t('ui.groupPicture.uploadFailed')}</p>}
     </div>
   )
 }

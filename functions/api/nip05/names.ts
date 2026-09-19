@@ -14,6 +14,8 @@
 
 import { getNamesByPubkey, type Env, type NameRow } from '../../lib/db'
 import { verifyNip98 } from '../../lib/nip98'
+import { corpoErrore } from '../../lib/errore'
+import type { CodiceApi } from '../../lib/codici'
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -21,8 +23,8 @@ function json(body: unknown, status = 200): Response {
     headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
   })
 }
-function err(code: string, message: string, status: number): Response {
-  return json({ error: code, message }, status)
+function err(code: CodiceApi, status: number, dettaglio?: string): Response {
+  return json(corpoErrore(code, dettaglio), status)
 }
 
 // Vista pubblica-al-titolare di una entry: niente invoice_id / revoked_reason.
@@ -43,7 +45,7 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
   // rawBody (qui stringa vuota) → combacia col tag payload del client.
   const auth = await verifyNip98(request.headers.get('Authorization'), request.url, 'GET', '', Math.floor(Date.now() / 1000))
   if (!auth.ok) {
-    return err(`auth_${auth.code}`, auth.message, 401)
+    return err(auth.code, 401, auth.dettaglio)
   }
 
   const rows = await getNamesByPubkey(env.DB, auth.pubkey)

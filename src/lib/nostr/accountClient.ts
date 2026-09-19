@@ -8,6 +8,7 @@
 
 import { signedPost } from './entitlementClient'
 import type { LoginMethod } from '../../store/authStore'
+import { traduciNote } from '../api/errori'
 
 /** Deve combaciare con CONFERMA in functions/api/account/delete.ts. */
 export const CONFERMA_ELIMINAZIONE = 'ELIMINA IL MIO ACCOUNT'
@@ -20,6 +21,7 @@ export interface AccountExport {
   blob: unknown[]
   push: unknown[]
   reminder: unknown[]
+  /** Già tradotte in prosa da `conNoteTradotte`: l'API le manda come codici. */
   note: string[]
 }
 
@@ -35,12 +37,29 @@ export interface EsitoEliminazione {
     rate_limit_rimossi: number
   }
   copia_finale: AccountExport
+  /** Già tradotte in prosa: vedi `EsitoEliminazione`. */
   note: string[]
 }
 
+/**
+ * Traduce le `note` di una risposta e restituisce l'oggetto aggiornato.
+ *
+ * L'API manda CODICI (`ACCOUNT_EXPORT_NOTE_MESSAGES`, …) perché non sa in che
+ * lingua leggerà chi scarica l'export. Il campo arriva in un file JSON che
+ * l'utente apre, e senza questo passaggio ci troverebbe codici in maiuscolo al
+ * posto delle spiegazioni: un identificatore per macchine dentro un documento
+ * scritto per una persona.
+ *
+ * Si applica QUI e non nel componente: è il confine fra il contratto dell'API e
+ * ciò che l'app mostra, ed è l'unico punto che conosce entrambi.
+ */
+function conNoteTradotte<T extends { note?: string[] }>(risposta: T): T {
+  return { ...risposta, note: traduciNote(risposta.note) }
+}
+
 /** Scarica tutto ciò che il servizio conserva sulla propria pubkey. */
-export function esportaAccount(loginMethod: LoginMethod): Promise<AccountExport> {
-  return signedPost<AccountExport>('/api/account/export', {}, loginMethod)
+export async function esportaAccount(loginMethod: LoginMethod): Promise<AccountExport> {
+  return conNoteTradotte(await signedPost<AccountExport>('/api/account/export', {}, loginMethod))
 }
 
 /**
@@ -50,8 +69,14 @@ export function esportaAccount(loginMethod: LoginMethod): Promise<AccountExport>
  * copre: non si può aggiungere a una richiesta firmata per altro. La firma
  * prova chi sta chiedendo, non che abbia capito cosa comporta.
  */
-export function eliminaAccount(loginMethod: LoginMethod): Promise<EsitoEliminazione> {
-  return signedPost<EsitoEliminazione>('/api/account/delete', { conferma: CONFERMA_ELIMINAZIONE }, loginMethod)
+export async function eliminaAccount(loginMethod: LoginMethod): Promise<EsitoEliminazione> {
+  const esito = await signedPost<EsitoEliminazione>(
+    '/api/account/delete',
+    { conferma: CONFERMA_ELIMINAZIONE },
+    loginMethod,
+  )
+  // Anche il campo annidato: `copia_finale` è lo stesso export, con le sue note.
+  return { ...esito, note: traduciNote(esito.note), copia_finale: conNoteTradotte(esito.copia_finale) }
 }
 
 /**

@@ -25,6 +25,7 @@ import { getPublicKey, finalizeEvent, SimplePool } from 'nostr-tools'
 import { useRelayStore } from '../../store/relayStore'
 import { getCryptoWorker } from '../crypto/workerClient'
 import type { LoginMethod } from '../../store/authStore'
+import { t } from '../../i18n'
 
 // Salt FISSO passato a prf.eval.first: deve essere identico a enroll e unlock per
 // ottenere lo stesso output PRF. NON è un segreto, è un separatore di dominio.
@@ -140,12 +141,12 @@ export interface PasskeySealed {
  * Lancia se il device non espone il PRF (il chiamante deve avere un fallback).
  */
 export async function sealWithPasskey(plaintext: string, pubkey?: string): Promise<PasskeySealed> {
-  if (!isPasskeySupported()) throw new Error(PRF_UNSUPPORTED)
+  if (!isPasskeySupported()) throw new Error(t('auth.error.prfUnsupported'))
   const allow = pubkey
     ? listPasskeys().filter((p) => p.pubkey === pubkey).map((p) => b64ToBytes(p.credentialId))
     : listPasskeys().map((p) => b64ToBytes(p.credentialId))
   const got = await getPrf(allow)
-  if (!got) throw new Error(PRF_UNSUPPORTED)
+  if (!got) throw new Error(t('auth.error.prfUnsupported'))
   const aesKey = await deriveAesKey(got.prf, HKDF_INFO_SECRET)
   const iv = randomBytes(12)
   const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, aesKey, new TextEncoder().encode(plaintext))
@@ -154,9 +155,9 @@ export async function sealWithPasskey(plaintext: string, pubkey?: string): Promi
 
 /** Inverso di sealWithPasskey: richiede il biometrico, ritorna il testo in chiaro. */
 export async function openWithPasskey(sealed: PasskeySealed): Promise<string> {
-  if (!isPasskeySupported()) throw new Error(PRF_UNSUPPORTED)
+  if (!isPasskeySupported()) throw new Error(t('auth.error.prfUnsupported'))
   const got = await getPrf([b64ToBytes(sealed.credentialId)])
-  if (!got) throw new Error(PRF_UNSUPPORTED)
+  if (!got) throw new Error(t('auth.error.prfUnsupported'))
   const aesKey = await deriveAesKey(got.prf, HKDF_INFO_SECRET)
   const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64ToBytes(sealed.iv) }, aesKey, b64ToBytes(sealed.ct))
   return new TextDecoder().decode(plain)
@@ -173,8 +174,10 @@ function readPrf(cred: PublicKeyCredential): ArrayBuffer | undefined {
 // SOLO con la passkey locale di iCloud Keychain. Se l'utente sceglie "usa un altro
 // dispositivo" (QR/hybrid) o una chiave esterna, il PRF non viene restituito → questo
 // errore. La passkey va creata/usata sul dispositivo stesso (sincronizzata via iCloud).
-const PRF_UNSUPPORTED =
-  'Sblocco biometrico non disponibile qui: la passkey non è presente/sincronizzata su questo dispositivo (e non viaggia via QR/«usa un altro dispositivo»). Accedi con la nsec e attiva la passkey da Impostazioni su QUESTO dispositivo, oppure usa un device dove la passkey è già sincronizzata (stesso account iCloud/Google).'
+// Il testo vive nel dizionario, sotto `auth.error.prfUnsupported`, e si legge
+// al momento del lancio. Una costante a livello di modulo lo congelerebbe nella
+// lingua attiva all'import: dieci punti la sollevano, e dopo un cambio di
+// lingua continuerebbero a mostrare quella precedente.
 
 // Registra una passkey che protegge la privkey dell'identità `pubkey`.
 // Percorso IMPOSTAZIONI (privkeyHex omesso): il cryptoWorker cifra la propria
@@ -187,7 +190,7 @@ export async function enrollPasskey(
   loginMethod: LoginMethod,
   privkeyHex?: string
 ): Promise<void> {
-  if (!isPasskeySupported()) throw new Error(PRF_UNSUPPORTED)
+  if (!isPasskeySupported()) throw new Error(t('auth.error.prfUnsupported'))
 
   const cred = (await navigator.credentials.create({
     publicKey: {
@@ -221,7 +224,7 @@ export async function enrollPasskey(
   // Alcuni browser (Safari) non restituiscono il PRF al create(): serve un get().
   let prfOutput = readPrf(cred)
   if (!prfOutput) prfOutput = (await getPrf([cred.rawId]))?.prf
-  if (!prfOutput) throw new Error(PRF_UNSUPPORTED)
+  if (!prfOutput) throw new Error(t('auth.error.prfUnsupported'))
 
   const aesKey = await deriveAesKey(prfOutput)
   // Ciphertext della privkey: in-worker (Impostazioni) o in-thread (creazione).
@@ -374,15 +377,15 @@ export async function unlockWithPasskeyFor(pubkey: string): Promise<{
   privkeyHex: string
   loginMethod: LoginMethod
 }> {
-  if (!isPasskeySupported()) throw new Error(PRF_UNSUPPORTED)
+  if (!isPasskeySupported()) throw new Error(t('auth.error.prfUnsupported'))
   const blob = readBlob(pubkey)
   if (!blob) {
     const res = await unlockWithPasskey()
-    if (res.pubkey !== pubkey) throw new Error('La passkey non corrisponde all\'account selezionato')
+    if (res.pubkey !== pubkey) throw new Error(t('auth.error.passkeyMismatch'))
     return res
   }
   const got = await getPrf([b64ToBytes(blob.credentialId)])
-  if (!got) throw new Error(PRF_UNSUPPORTED)
+  if (!got) throw new Error(t('auth.error.prfUnsupported'))
   const aesKey = await deriveAesKey(got.prf)
   const plain = await crypto.subtle.decrypt(
     { name: 'AES-GCM', iv: b64ToBytes(blob.iv) },
@@ -390,7 +393,7 @@ export async function unlockWithPasskeyFor(pubkey: string): Promise<{
     b64ToBytes(blob.ct)
   )
   const privkeyHex = bytesToHex(new Uint8Array(plain))
-  if (getPublicKey(hexToBytes(privkeyHex)) !== pubkey) throw new Error('Chiave decifrata incoerente')
+  if (getPublicKey(hexToBytes(privkeyHex)) !== pubkey) throw new Error(t('auth.error.keyInconsistent'))
   return { pubkey, privkeyHex, loginMethod: blob.loginMethod }
 }
 
@@ -402,21 +405,21 @@ export async function unlockWithPasskey(): Promise<{
   privkeyHex: string
   loginMethod: LoginMethod
 }> {
-  if (!isPasskeySupported()) throw new Error(PRF_UNSUPPORTED)
+  if (!isPasskeySupported()) throw new Error(t('auth.error.prfUnsupported'))
 
   // Se ci sono passkey locali le passiamo come allowCredentials (più rapido/mirato);
   // altrimenti get discoverable (allowCredentials vuoto) → mostra le passkey sincronizzate.
   const local = listPasskeys()
   const got = await getPrf(local.map((p) => b64ToBytes(p.credentialId)))
-  if (!got) throw new Error(PRF_UNSUPPORTED)
+  if (!got) throw new Error(t('auth.error.prfUnsupported'))
 
   // Identità: dallo userHandle (cross-device) o dalla credenziale locale che ha risposto.
   const pubkey = got.userHandle ?? local.find((p) => p.credentialId === got.credId)?.pubkey
-  if (!pubkey) throw new Error("Impossibile determinare l'identità della passkey")
+  if (!pubkey) throw new Error(t('auth.error.passkeyIdentityUnknown'))
 
   // Blob cifrato: prima locale, poi (nuovo device) dai relay via NIP-78.
   const blob = readBlob(pubkey) ?? (await fetchBackup(pubkey))
-  if (!blob) throw new Error('Backup della chiave non trovato, registra di nuovo la passkey')
+  if (!blob) throw new Error(t('auth.error.keyBackupMissing'))
 
   const aesKey = await deriveAesKey(got.prf)
   const plain = await crypto.subtle.decrypt(
@@ -427,7 +430,7 @@ export async function unlockWithPasskey(): Promise<{
   const privkeyHex = bytesToHex(new Uint8Array(plain))
 
   // Coerenza: la chiave decifrata deve generare la pubkey attesa.
-  if (getPublicKey(hexToBytes(privkeyHex)) !== pubkey) throw new Error('Chiave decifrata incoerente')
+  if (getPublicKey(hexToBytes(privkeyHex)) !== pubkey) throw new Error(t('auth.error.keyInconsistent'))
 
   // Cache locale: i prossimi sblocchi su questo device non rifanno il fetch dai relay.
   writeBlob(pubkey, blob)

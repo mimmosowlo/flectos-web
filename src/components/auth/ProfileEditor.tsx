@@ -6,6 +6,8 @@ import { useProfileStore } from '../../store/profileStore'
 import { useSettingsStore } from '../../store/settingsStore'
 import { uploadFileAny } from '../../lib/nostr/nip96'
 import { getProfileMeta, publishProfile, type ProfileEditField } from '../../lib/nostr/profilePublish'
+import { useTranslation } from '../../i18n'
+import { useMessaggio, daErrore } from '../../i18n/messaggio'
 
 type Fields = Record<ProfileEditField, string>
 
@@ -23,6 +25,7 @@ interface Props {
  * upload di avatar/banner (NIP-96, immagini pubbliche) e pubblica l'aggiornamento.
  */
 export function ProfileEditor({ onClose }: Props) {
+  const { t } = useTranslation()
   const { publicKey, loginMethod } = useAuthStore()
   const setProfile = useProfileStore((s) => s.setProfile)
   const cached = useProfileStore((s) => (publicKey ? s.profiles[publicKey] : null))
@@ -32,7 +35,7 @@ export function ProfileEditor({ onClose }: Props) {
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [uploading, setUploading] = useState<'picture' | 'banner' | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useMessaggio()
 
   const pictureInputRef = useRef<HTMLInputElement>(null)
   const bannerInputRef = useRef<HTMLInputElement>(null)
@@ -77,7 +80,7 @@ export function ProfileEditor({ onClose }: Props) {
       const url = await uploadFileAny(file, uploadServer, loginMethod ?? 'generated')
       set(field, url)
     } catch {
-      setError("Upload dell'immagine fallito. Controlla la connessione.")
+      setError({ chiave: 'auth.profile.uploadFailed' })
     } finally {
       setUploading(null)
     }
@@ -105,7 +108,7 @@ export function ProfileEditor({ onClose }: Props) {
       })
       onClose()
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Salvataggio del profilo fallito')
+      setError(daErrore(e, 'auth.profile.saveFailed'))
     } finally {
       setSaving(false)
     }
@@ -127,7 +130,7 @@ export function ProfileEditor({ onClose }: Props) {
   return (
     <Modal
       onClose={onClose}
-      title="Modifica profilo"
+      title={t('auth.profile.title')}
       maxWidth="max-w-md"
       footer={
         <div className="space-y-2">
@@ -137,14 +140,14 @@ export function ProfileEditor({ onClose }: Props) {
               onClick={onClose}
               className="flex-1 py-2 text-sm rounded-xl border border-gray-200 dark:border-amoled-border text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-amoled-elevated transition-colors"
             >
-              Annulla
+              {t('auth.profile.cancel')}
             </button>
             <button
               onClick={handleSave}
               disabled={saving || loading}
               className="flex-1 py-2 text-sm rounded-xl bg-purple-700 hover:bg-purple-600 active:bg-purple-800 text-white font-medium transition-colors disabled:opacity-50"
             >
-              {saving ? 'Salvataggio…' : 'Salva'}
+              {saving ? t('auth.profile.saving') : t('auth.profile.save')}
             </button>
           </div>
         </div>
@@ -157,10 +160,10 @@ export function ProfileEditor({ onClose }: Props) {
             className="h-24 w-full rounded-xl bg-gray-100 dark:bg-amoled-elevated bg-cover bg-center cursor-pointer overflow-hidden"
             style={fields.banner ? { backgroundImage: `url(${fields.banner})` } : undefined}
             onClick={() => bannerInputRef.current?.click()}
-            title="Cambia banner"
+            title={t('auth.profile.banner')}
           >
             {uploading === 'banner' && (
-              <div className="h-full flex items-center justify-center text-xs text-gray-400">Caricamento…</div>
+              <div className="h-full flex items-center justify-center text-xs text-gray-400">{t('auth.profile.loading')}</div>
             )}
           </div>
           <button
@@ -168,7 +171,7 @@ export function ProfileEditor({ onClose }: Props) {
             onClick={() => pictureInputRef.current?.click()}
             className="absolute -bottom-6 left-4 w-16 h-16 rounded-full border-4 border-white dark:border-amoled-surface bg-gray-200 dark:bg-amoled-elevated bg-cover bg-center overflow-hidden"
             style={fields.picture ? { backgroundImage: `url(${fields.picture})` } : undefined}
-            title="Cambia avatar"
+            title={t('auth.profile.avatar')}
           >
             {uploading === 'picture'
               ? <span className="text-[10px] text-gray-400">…</span>
@@ -181,18 +184,18 @@ export function ProfileEditor({ onClose }: Props) {
           onChange={(e) => { const f = e.target.files?.[0]; if (f) handleUpload(f, 'banner'); e.target.value = '' }} />
 
         <div className="pt-6 space-y-3">
-          {field('Nome visualizzato', 'display_name', 'Come vuoi essere chiamato')}
-          {field('Username', 'name', 'nomeutente')}
+          {field(t('auth.profile.field.displayName'), 'display_name', t('auth.profile.field.displayName.ph'))}
+          {field(t('auth.profile.field.username'), 'name', t('auth.profile.field.username.ph'))}
           <div className="space-y-1">
-            <label className="text-xs font-medium text-gray-500 dark:text-gray-400">Bio</label>
+            <label className="text-xs font-medium text-gray-500 dark:text-gray-400">{t('auth.profile.field.bio')}</label>
             <textarea className={inputClass + ' resize-none'} rows={3} value={fields.about}
-              placeholder="Qualcosa su di te" onChange={(e) => set('about', e.target.value)} />
+              placeholder={t('auth.profile.field.bio.ph')} onChange={(e) => set('about', e.target.value)} />
           </div>
-          {field('Avatar (URL)', 'picture', 'https://…')}
-          {field('Banner (URL)', 'banner', 'https://…')}
-          {field('NIP-05', 'nip05', 'nome@dominio.com')}
-          {field('Lightning (lud16)', 'lud16', 'nome@wallet.com')}
-          {field('Sito web', 'website', 'https://…', 'url')}
+          {field(t('auth.profile.field.avatarUrl'), 'picture', t('auth.profile.placeholder.url'))}
+          {field(t('auth.profile.field.bannerUrl'), 'banner', t('auth.profile.placeholder.url'))}
+          {field(t('auth.profile.field.nip05'), 'nip05', t('auth.profile.placeholder.nip05'))}
+          {field(t('auth.profile.field.lud16'), 'lud16', t('auth.profile.placeholder.lud16'))}
+          {field(t('auth.profile.field.website'), 'website', t('auth.profile.placeholder.url'), 'url')}
         </div>
       </div>
     </Modal>

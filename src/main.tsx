@@ -4,6 +4,18 @@ import './lib/silenceConsole'
 // Subito dopo: registra la default Trusted Types policy PRIMA che qualsiasi
 // modulo crei un worker o registri il service worker (sink TrustedScriptURL).
 import './lib/trustedTypes'
+// E subito dopo ancora lo store della lingua. L'import è per il suo EFFETTO, non
+// per i suoi export: assegna `<html lang>` dalla lingua rilevata ed è l'unico
+// punto che lo fa. Importarlo pigramente — succedeva, perché il primo modulo che
+// lo tirava dentro era ChatLayout, lazy — lasciava landing e login con il
+// `lang="it"` scritto in index.html: uno screen reader leggeva l'inglese con la
+// pronuncia italiana, e la lingua salvata non veniva applicata.
+//
+// Va dopo silenceConsole (che silenzia i log in PROD) e dopo trustedTypes, e
+// PRIMA di React: `lang` corretto prima del primo paint evita che lo screen
+// reader annunci la lingua sbagliata e poi la corregga.
+import './store/localeStore'
+import { t } from './i18n'
 
 import React from 'react'
 import ReactDOM from 'react-dom/client'
@@ -163,10 +175,10 @@ window.addEventListener('error', (e) => {
   if (looksLikeTruncatedChunk && tryRecoverFromChunkError()) return
 
   const where = isSafariDocUrlBug
-    ? `(Safari riporta URL documento, la fonte reale potrebbe essere un bundle JS)\n${e.filename} : ${e.lineno}:${e.colno}`
+    ? `${t('app.fatal.safariDocUrl')}\n${e.filename} : ${e.lineno}:${e.colno}`
     : `${e.filename} : ${e.lineno}:${e.colno}`
   renderErrorScreen(
-    'Errore globale',
+    t('app.fatal.globalError'),
     `${e.message}\n${where}\n${e.error?.stack ?? ''}\n\nUA: ${navigator.userAgent}`
   )
 })
@@ -237,7 +249,7 @@ class ErrorBoundary extends React.Component<
     if (this.state.error) {
       return (
         <div style={{ padding: 32, fontFamily: 'monospace', color: 'red', background: 'white' }}>
-          <h2>Errore React</h2>
+          <h2>{t('app.fatal.reactError')}</h2>
           <pre style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
             {this.state.error.message}
             {'\n\n'}

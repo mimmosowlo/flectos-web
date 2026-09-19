@@ -7,6 +7,7 @@ import { useDeliveryTraceStore } from '../../store/deliveryTraceStore'
 import { getCryptoWorker } from '../crypto/workerClient'
 import type { NostrSigner } from './remoteSigner'
 import { EPHEMERAL_WRAP_KIND, WRAP_BACKDATE_TOLERANCE_SEC } from '../calls/ephemeralWrap'
+import { t } from '../../i18n'
 
 // Sessione 19: set fisso di "big relay" della rete Nostr.
 // Usato SIA per pubblicare kind:10050 SIA per sottoscrivere kind:1059,
@@ -219,7 +220,7 @@ export class NostrClient {
         ),
       ])
     }
-    throw new Error('nessun metodo di firma AUTH disponibile')
+    throw new Error(t('nostr.error.noAuthSigner'))
   }
 
   // Signer NIP-42 da passare a subscribeMany come `onauth`. A differenza del
@@ -421,7 +422,7 @@ export class NostrClient {
       await Promise.any(results)
     } catch (e) {
       const errors = e instanceof AggregateError ? e.errors.map(String).join(' | ') : String(e)
-      throw new Error(`Publish fallito su tutti i relay: ${errors}`)
+      throw new Error(t('nostr.error.publishFailed', { errors }))
     }
   }
 
@@ -571,7 +572,7 @@ export class NostrClient {
     // rigetto, così Promise.any aspetta il primo risultato VERO.
     const firstEvent = async (p: Promise<Event | null>): Promise<Event> => {
       const e = await p
-      if (!e) throw new Error('nessun kind:10050')
+      if (!e) throw new Error(t('nostr.error.noDmRelayList'))
       return e
     }
     const event = await Promise.race([
@@ -625,12 +626,12 @@ export class NostrClient {
             // Registrato SEMPRE, anche vuoto: "non ho pubblicato sull'inbox" e "non
             // sapevo che esistesse" sono due guasti diversi, e senza questo dato il
             // pannello non li distingue.
-            trace.recordDiscovery(toRecipient.id, relays, relays.length ? 'discovery' : 'nessun DM-relay trovato')
+            trace.recordDiscovery(toRecipient.id, relays, relays.length ? 'discovery' : t('nostr.delivery.noDmRelay'))
             const extra = relays.filter((r) => !recipientTargets.includes(r))
             return extra.length ? this.publish(toRecipient, extra) : undefined
           })
           .catch((e) => {
-            trace.recordDiscovery(toRecipient.id, [], `discovery fallita: ${String(e).slice(0, 80)}`)
+            trace.recordDiscovery(toRecipient.id, [], t('nostr.delivery.discoveryFailed', { reason: String(e).slice(0, 80) }))
           })
     await Promise.all([
       this.publish(toRecipient, recipientTargets),
@@ -863,7 +864,7 @@ export class NostrClient {
       await Promise.any(results)
     } catch (e) {
       const errors = e instanceof AggregateError ? e.errors.map(String).join(' | ') : String(e)
-      throw new Error(`Signaling chiamata non pubblicato su nessun relay: ${errors}`)
+      throw new Error(t('nostr.error.callSignalingFailed', { errors }))
     }
   }
 

@@ -3,6 +3,7 @@
 // cosa che rende quel prestito accettabile: che l'URL sia nostro.
 import { describe, it, expect } from 'vitest'
 import { parseShareMessage } from '../DriveShareCard'
+import { t } from '../../../i18n'
 
 const ORIGIN = 'https://flectos.com'
 const HASH = 'a'.repeat(64)
@@ -44,6 +45,9 @@ describe('parseShareMessage', () => {
   })
 
   it('senza la riga del nome usa un\'etichetta neutra', () => {
-    expect(parseShareMessage(link(ORIGIN), ORIGIN)?.name).toBe('File condiviso')
+    // Si confronta con la CHIAVE e non con la frase: l'etichetta è tradotta, e
+    // legare il test alla lingua lo farebbe passare o fallire a seconda di dove
+    // gira. L'invariante è che il ripiego esista, ed è quello dichiarato.
+    expect(parseShareMessage(link(ORIGIN), ORIGIN)?.name).toBe(t('chat.share.fallbackName'))
   })
 })

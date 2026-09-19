@@ -12,6 +12,8 @@ import {
   type BlossomPricing,
   type ReserveEntitlementResult,
 } from '../../lib/nostr/entitlementClient'
+import { useTranslation } from '../../i18n'
+import { useMessaggio } from '../../i18n/messaggio'
 
 // Modale di acquisto storage Blossom (upsell). Storage PARAMETRICO: l'utente
 // sceglie durata (mensile/annuale) e GB (preset o personalizzato), prezzo lineare
@@ -25,17 +27,20 @@ interface Props {
 
 type Period = '1y' | '1m'
 
-function fmtSats(n: number): string {
-  return `${n.toLocaleString('it-IT')} sat`
+/** `locale` è un parametro: la formattazione era fissa su 'it-IT' (GLOSSARIO §4.4). */
+function fmtSats(n: number, locale: string): string {
+  return `${n.toLocaleString(locale)} sat`
 }
 
 export function BlossomUpgradeModal({ onClose, onActivated }: Props) {
+  const { t, locale } = useTranslation()
   const { loginMethod } = useAuthStore()
   const [pricing, setPricing] = useState<BlossomPricing | null>(null)
   const [trial, setTrial] = useState<{ tier: string; priceSat: number; mb: number } | null>(null)
   const [boughtLabel, setBoughtLabel] = useState('') // etichetta del tier scelto (per i messaggi)
   const [loadErr, setLoadErr] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  /** Una CHIAVE, non la frase: la frase si compone al render, nella lingua viva. */
+  const [error, setError] = useMessaggio()
 
   const [period, setPeriod] = useState<Period>('1y')
   const [gb, setGb] = useState(2)
@@ -110,15 +115,15 @@ export function BlossomUpgradeModal({ onClose, onActivated }: Props) {
         setFlow({ res, tier }) // invoice reale → QR + polling (attivazione dal settle)
       } else if (res.payment) {
         // payment presente ma senza bolt11 = stub: Lightning non configurato.
-        setError('Lightning non configurato su questo ambiente (risposta stub): imposta PHOENIXD_URL e PHOENIXD_PASSWORD sulla preview e ridispiega.')
+        setError({ chiave: 'upgrade.errStubLong' })
       } else if (res.status === 'active') {
         setActivated(true) // nessun pagamento richiesto (grant gratuito)
         onActivated?.()
       } else {
-        setError('Pagamento non disponibile al momento. Riprova tra poco.')
+        setError({ chiave: 'upgrade.errPayment' })
       }
     } catch {
-      setError('Operazione non riuscita. Riprova tra poco.')
+      setError({ chiave: 'upgrade.errGeneric' })
     } finally {
       setBusy(false)
     }
@@ -136,25 +141,32 @@ export function BlossomUpgradeModal({ onClose, onActivated }: Props) {
     }`
 
   return (
-    <Modal onClose={onClose} title="Aumenta lo spazio" maxWidth="max-w-md">
+    <Modal onClose={onClose} title={t('upgrade.space.title')} maxWidth="max-w-md">
       <div className="p-5 space-y-4">
         {activated ? (
           <div className="text-center space-y-3 py-4">
             <div className="w-14 h-14 rounded-full bg-green-100 dark:bg-green-900/30 flex items-center justify-center mx-auto text-green-600 dark:text-green-400">
               <Icon name="check" className="w-7 h-7" />
             </div>
-            <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-100">Spazio attivato!</h2>
-            <p className="text-sm text-gray-500 dark:text-gray-400">Ora hai {boughtLabel} di spazio cifrato.</p>
-            <button onClick={onClose} className="w-full py-2.5 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium">Fatto</button>
+            <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-100">{t('upgrade.space.activated')}</h2>
+            <p className="text-sm text-gray-500 dark:text-gray-400">
+              {t('upgrade.space.activatedBody', { label: boughtLabel })}
+            </p>
+            <button onClick={onClose} className="w-full py-2.5 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium">{t('upgrade.done')}</button>
           </div>
         ) : flow && bolt11 ? (
           <div className="space-y-3">
             <p className="text-sm text-gray-500 dark:text-gray-400 text-center">
-              Paga questa invoice Lightning{flow.res.payment?.amount_sat ? ` (${fmtSats(flow.res.payment.amount_sat)})` : ''} per attivare {boughtLabel}.
+              {t('upgrade.space.payInvoice', {
+                amount: flow.res.payment?.amount_sat
+                  ? ` (${fmtSats(flow.res.payment.amount_sat, locale)})`
+                  : '',
+                label: boughtLabel,
+              })}
             </p>
             {qr && (
-              <a href={`lightning:${bolt11}`} aria-label="Apri nel wallet Lightning" className="block w-fit mx-auto rounded-lg">
-                <img src={qr} alt="QR invoice Lightning" className="w-56 h-56 rounded-lg bg-white p-2" />
+              <a href={`lightning:${bolt11}`} aria-label={t('upgrade.openWalletAria')} className="block w-fit mx-auto rounded-lg">
+                <img src={qr} alt={t('upgrade.qrAlt')} className="w-56 h-56 rounded-lg bg-white p-2" />
               </a>
             )}
             <button
@@ -163,20 +175,20 @@ export function BlossomUpgradeModal({ onClose, onActivated }: Props) {
               }}
               className={`w-full py-2 rounded-xl text-xs font-mono break-all transition-colors ${copied ? 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300' : 'bg-gray-100 dark:bg-amoled-elevated text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-amoled-muted'}`}
             >
-              {copied ? <span className="font-sans font-medium inline-flex items-center gap-1.5"><Icon name="check" className="w-4 h-4" /> Invoice copiata</span> : <>{bolt11.slice(0, 28)}… (copia)</>}
+              {copied ? <span className="font-sans font-medium inline-flex items-center gap-1.5"><Icon name="check" className="w-4 h-4" /> {t('upgrade.invoiceCopied')}</span> : <>{t('upgrade.invoiceShort', { short: bolt11.slice(0, 28) })}</>}
             </button>
             <div className="flex items-center justify-center gap-2 text-sm text-gray-500 dark:text-gray-400">
               <div className="w-4 h-4 border-2 border-purple-600 border-t-transparent rounded-full animate-spin" aria-hidden />
-              <span>In attesa del pagamento…</span>
+              <span>{t('upgrade.waiting')}</span>
             </div>
           </div>
         ) : loadErr ? (
-          <p className="text-sm text-gray-500 dark:text-gray-400">Acquisto spazio non disponibile al momento.</p>
+          <p className="text-sm text-gray-500 dark:text-gray-400">{t('upgrade.space.loadErr')}</p>
         ) : !pricing ? (
           <div className="flex justify-center py-8"><div className="w-6 h-6 border-2 border-purple-500 border-t-transparent rounded-full animate-spin" /></div>
         ) : (
           <>
-            <p className="text-sm text-gray-500 dark:text-gray-400">Spazio cifrato per i tuoi blob (allegati e backup). Paghi in Lightning, senza account.</p>
+            <p className="text-sm text-gray-500 dark:text-gray-400">{t('upgrade.space.pitch')}</p>
 
             {/* Trial d'assaggio (#21): opzione piccola a pagamento, alternativa ai GB. */}
             {trial && (
@@ -186,24 +198,25 @@ export function BlossomUpgradeModal({ onClose, onActivated }: Props) {
                 className="w-full text-left p-3 rounded-xl border border-primary/40 dark:border-purple-500/40 bg-primary/5 dark:bg-purple-500/10 hover:brightness-105 transition disabled:opacity-60"
               >
                 <span className="flex items-center justify-between">
-                  <span className="text-sm font-medium text-gray-900 dark:text-gray-100">Prova · {trial.mb} MB</span>
-                  <span className="text-sm text-primary dark:text-purple-300">{fmtSats(trial.priceSat)} / mese</span>
+                  <span className="text-sm font-medium text-gray-900 dark:text-gray-100">{t('upgrade.space.trial', { mb: trial.mb })}</span>
+                  <span className="text-sm text-primary dark:text-purple-300">{t('upgrade.space.trialPrice', { price: fmtSats(trial.priceSat, locale) })}</span>
                 </span>
-                <span className="block text-xs text-gray-500 dark:text-gray-400 mt-0.5">Per provare gli allegati, 1 mese. Oppure scegli i GB sotto.</span>
+                <span className="block text-xs text-gray-500 dark:text-gray-400 mt-0.5">{t('upgrade.space.trialBody')}</span>
               </button>
             )}
 
             {/* durata */}
             <div className="flex gap-1 p-1 bg-gray-100 dark:bg-amoled-elevated rounded-xl">
               <button onClick={() => setPeriod('1y')} className={pill(period === '1y')}>
-                Annuale <span className="text-[10px] text-green-600 dark:text-green-400">· 2 mesi gratis</span>
+                {t('upgrade.space.yearly')}{' '}
+                <span className="text-[10px] text-green-600 dark:text-green-400">{t('upgrade.space.yearlyBonus')}</span>
               </button>
-              <button onClick={() => setPeriod('1m')} className={pill(period === '1m')}>Mensile</button>
+              <button onClick={() => setPeriod('1m')} className={pill(period === '1m')}>{t('upgrade.space.monthly')}</button>
             </div>
 
             {/* preset GB */}
             <div>
-              <p className="text-xs text-gray-400 dark:text-gray-600 mb-1.5">Quanto spazio?</p>
+              <p className="text-xs text-gray-400 dark:text-gray-600 mb-1.5">{t('upgrade.space.howMuch')}</p>
               <div className="flex gap-2 flex-wrap">
                 {pricing.presets.map((p) => (
                   <button key={p} onClick={() => setGb(p)} className={chip(gb === p)}>{p} GB</button>
@@ -213,7 +226,7 @@ export function BlossomUpgradeModal({ onClose, onActivated }: Props) {
 
             {/* personalizzato */}
             <label className="flex items-center justify-between gap-3">
-              <span className="text-sm text-gray-600 dark:text-gray-400">Personalizzato</span>
+              <span className="text-sm text-gray-600 dark:text-gray-400">{t('upgrade.space.custom')}</span>
               <span className="flex items-center gap-1.5">
                 <input
                   type="number"
@@ -230,14 +243,21 @@ export function BlossomUpgradeModal({ onClose, onActivated }: Props) {
             {/* prezzo */}
             <div className="bg-gray-50 dark:bg-amoled-elevated rounded-xl p-3 text-center">
               <p className="text-lg font-semibold text-gray-900 dark:text-gray-100">
-                {fmtSats(price)} <span className="text-sm font-normal text-gray-400 dark:text-gray-600">/ {period === '1y' ? 'anno' : 'mese'}</span>
+                {fmtSats(price, locale)}{' '}
+                <span className="text-sm font-normal text-gray-400 dark:text-gray-600">
+                  {period === '1y' ? t('upgrade.space.perYear') : t('upgrade.space.perMonth')}
+                </span>
               </p>
               {period === '1y' && gbValid && (
-                <p className="text-[11px] text-gray-400 dark:text-gray-600">≈ {fmtSats(Math.round(price / 12))} / mese</p>
+                <p className="text-[11px] text-gray-400 dark:text-gray-600">
+                  {t('upgrade.space.approxPerMonth', { price: fmtSats(Math.round(price / 12), locale) })}
+                </p>
               )}
             </div>
 
-            {!gbValid && <p className="text-xs text-amber-600 dark:text-amber-400">Inserisci un numero di GB tra 1 e {pricing.maxGb}.</p>}
+            {!gbValid && <p className="text-xs text-amber-600 dark:text-amber-400">
+                {t('upgrade.space.invalidGb', { max: pricing.maxGb })}
+              </p>}
             {error && <p className="text-xs text-red-500 dark:text-red-400">{error}</p>}
 
             <button
@@ -245,7 +265,7 @@ export function BlossomUpgradeModal({ onClose, onActivated }: Props) {
               disabled={!gbValid || busy}
               className="w-full py-2.5 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium hover:brightness-110 transition disabled:opacity-60"
             >
-              {busy ? 'Attendere…' : `Acquista ${gb} GB`}
+              {busy ? t('upgrade.waitingShort') : t('upgrade.space.buy', { gb })}
             </button>
           </>
         )}

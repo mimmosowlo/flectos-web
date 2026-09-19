@@ -6,6 +6,7 @@
 
 import { verifyEvent } from 'nostr-tools'
 import type { Event } from 'nostr-tools'
+import { CODICI } from '../codici'
 
 const BLOSSOM_AUTH_KIND = 24242
 
@@ -17,20 +18,29 @@ export type BlossomVerb = 'get' | 'upload' | 'list' | 'delete'
 // così un token catturato non resta replayabile a lungo.
 const MAX_EXPIRATION_WINDOW_SEC = 2 * 60 * 60
 
+/**
+ * Esito della verifica.
+ *
+ * `code` è un codice STABILE di `codici.ts`, non una frase: l'API Blossom lo
+ * restituisce, e il client lo traduce col proprio dizionario. `dettaglio` porta
+ * il valore da interpolare quando la frase ne ha uno (il kind atteso, il verbo).
+ */
 export type BlossomAuthResult =
   | { ok: true; event: Event; pubkey: string }
-  | { ok: false; code: BlossomAuthErrorCode; message: string }
+  | { ok: false; code: BlossomAuthErrorCode; dettaglio?: string }
 
+/** I codici che questa verifica può produrre. */
 export type BlossomAuthErrorCode =
-  | 'missing_header'
-  | 'malformed'
-  | 'bad_kind'
-  | 'bad_signature'
-  | 'missing_expiration'
-  | 'expired'
-  | 'verb_mismatch'
-  | 'blob_mismatch'
-  | 'expiration_too_far'
+  | typeof CODICI.BLOSSOM_AUTH_MISSING_HEADER
+  | typeof CODICI.BLOSSOM_AUTH_MALFORMED
+  | typeof CODICI.BLOSSOM_AUTH_EVENT_UNDECODABLE
+  | typeof CODICI.BLOSSOM_AUTH_BAD_KIND
+  | typeof CODICI.BLOSSOM_AUTH_BAD_SIGNATURE
+  | typeof CODICI.BLOSSOM_AUTH_MISSING_EXPIRATION
+  | typeof CODICI.BLOSSOM_AUTH_EXPIRED
+  | typeof CODICI.BLOSSOM_AUTH_EXPIRATION_TOO_FAR
+  | typeof CODICI.BLOSSOM_AUTH_VERB_MISMATCH
+  | typeof CODICI.BLOSSOM_AUTH_BLOB_MISMATCH
 
 function tagValue(event: Event, name: string): string | undefined {
   return event.tags.find((t) => t[0] === name)?.[1]
@@ -58,54 +68,54 @@ export function verifyBlossomAuth(
   opts: { verb: BlossomVerb; now: number; blobHash?: string },
 ): BlossomAuthResult {
   if (!authHeader) {
-    return { ok: false, code: 'missing_header', message: 'Header Authorization Blossom mancante.' }
+    return { ok: false, code: CODICI.BLOSSOM_AUTH_MISSING_HEADER }
   }
 
   const match = /^Nostr\s+(.+)$/i.exec(authHeader.trim())
   if (!match) {
-    return { ok: false, code: 'malformed', message: 'Authorization deve essere nel formato "Nostr <base64>".' }
+    return { ok: false, code: CODICI.BLOSSOM_AUTH_MALFORMED }
   }
 
   let event: Event
   try {
     event = JSON.parse(atob(match[1].trim())) as Event
   } catch {
-    return { ok: false, code: 'malformed', message: 'Evento Blossom non decodificabile (base64/JSON).' }
+    return { ok: false, code: CODICI.BLOSSOM_AUTH_EVENT_UNDECODABLE }
   }
 
   if (event.kind !== BLOSSOM_AUTH_KIND) {
-    return { ok: false, code: 'bad_kind', message: `Kind atteso ${BLOSSOM_AUTH_KIND} (Blossom).` }
+    return { ok: false, code: CODICI.BLOSSOM_AUTH_BAD_KIND, dettaglio: String(BLOSSOM_AUTH_KIND) }
   }
 
   // verifyEvent ricalcola l'id e verifica la firma Schnorr: integrità + firma.
   if (!verifyEvent(event)) {
-    return { ok: false, code: 'bad_signature', message: 'Firma dell\'evento Blossom non valida.' }
+    return { ok: false, code: CODICI.BLOSSOM_AUTH_BAD_SIGNATURE }
   }
 
   // Freschezza Blossom: l'evento vale finché non scade il tag `expiration`.
   const expRaw = tagValue(event, 'expiration')
   if (!expRaw) {
-    return { ok: false, code: 'missing_expiration', message: 'Tag "expiration" mancante.' }
+    return { ok: false, code: CODICI.BLOSSOM_AUTH_MISSING_EXPIRATION }
   }
   const exp = Number(expRaw)
   if (!Number.isFinite(exp) || exp <= opts.now) {
-    return { ok: false, code: 'expired', message: 'Evento di auth scaduto (expiration).' }
+    return { ok: false, code: CODICI.BLOSSOM_AUTH_EXPIRED }
   }
   // Cap sul futuro: senza, un token con expiration lontanissima resta replayabile
   // per anni (soprattutto delete). Il client usa 1h; limitiamo a 2h (tolleranza
   // di clock). Riduce la finestra di replay di un token catturato.
   if (exp > opts.now + MAX_EXPIRATION_WINDOW_SEC) {
-    return { ok: false, code: 'expiration_too_far', message: 'Expiration troppo lontana nel futuro.' }
+    return { ok: false, code: CODICI.BLOSSOM_AUTH_EXPIRATION_TOO_FAR }
   }
 
   // Il verbo dichiarato (tag `t`) deve combaciare con l'operazione richiesta.
   if (tagValue(event, 't') !== opts.verb) {
-    return { ok: false, code: 'verb_mismatch', message: `Il tag "t" non è "${opts.verb}".` }
+    return { ok: false, code: CODICI.BLOSSOM_AUTH_VERB_MISMATCH, dettaglio: opts.verb }
   }
 
   // Binding al blob: per upload/delete un tag `x` deve essere l'hash del blob.
   if (opts.blobHash !== undefined && !hasBlobTag(event, opts.blobHash)) {
-    return { ok: false, code: 'blob_mismatch', message: 'Nessun tag "x" corrisponde all\'hash del blob.' }
+    return { ok: false, code: CODICI.BLOSSOM_AUTH_BLOB_MISMATCH }
   }
 
   return { ok: true, event, pubkey: event.pubkey.toLowerCase() }

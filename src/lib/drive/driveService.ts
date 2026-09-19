@@ -19,6 +19,7 @@ import {
 } from './manifest'
 import { publishDrivePointer, fetchDrivePointerEx, type ManifestRef } from './pointer'
 import { resolveDriveDbKey, driveKeyAvailable, convergeOnCurrentPointer } from './driveDbKey'
+import { t } from '../../i18n'
 
 // Cap per file INTERO. Il file viene spezzato in chunk (< cap per-blob del server),
 // così si supera il limite body di Cloudflare e la memoria resta limitata a un chunk.
@@ -119,9 +120,9 @@ export async function fetchManifest(): Promise<{ manifest: DriveManifest; sha: s
 // read-after-write. Se fallisce, il chiamante NON deve pubblicare il puntatore.
 async function verifyManifestReadable(server: string, sha: string, key: CryptoKey): Promise<void> {
   const res = await fetch(`${server.replace(/\/+$/, '')}/${sha}`)
-  if (!res.ok) throw new Error(`verifica manifest: blob non rileggibile (${res.status})`)
+  if (!res.ok) throw new Error(t('drive.error.manifestUnreadable', { status: res.status }))
   const m = validateManifest(await decryptManifest(new Uint8Array(await res.arrayBuffer()), key))
-  if (!m) throw new Error('verifica manifest: decifratura/validazione fallita dopo l’upload')
+  if (!m) throw new Error(t('drive.error.manifestVerifyFailed'))
 }
 
 /**
@@ -135,7 +136,7 @@ export async function putManifest(m: DriveManifest, prev?: ManifestRef): Promise
   // Scrive SEMPRE con la chiave canonica (escrow): è l'unica che ogni metodo di
   // login può risolvere, quindi il manifest resta leggibile cross-device/cross-login.
   const key = await resolveDriveDbKey()
-  if (!publicKey || !key) throw new Error('Drive non disponibile: chiave assente.')
+  if (!publicKey || !key) throw new Error(t('drive.error.keyMissing'))
   const server = driveServer()
   const bytes = await encryptManifest(m, key)
   const sha = bytesToHex(sha256(bytes))
@@ -221,7 +222,7 @@ export async function uploadFileBlob(
 
 async function fetchDecryptChunk(server: string, sha: string, key: CryptoKey): Promise<Uint8Array> {
   const res = await fetch(`${server.replace(/\/+$/, '')}/${sha}`)
-  if (!res.ok) throw new Error('download fallito')
+  if (!res.ok) throw new Error(t('drive.error.downloadFailed'))
   return decryptBytes(new Uint8Array(await res.arrayBuffer()), key)
 }
 
@@ -287,7 +288,7 @@ async function downloadChatEntry(entry: DriveEntry): Promise<Blob> {
   }
   // Allegato in chiaro (gruppi legacy): download diretto, nessuna decifratura.
   const res = await fetch(url)
-  if (!res.ok) throw new Error('download fallito')
+  if (!res.ok) throw new Error(t('drive.error.downloadFailed'))
   return res.blob()
 }
 

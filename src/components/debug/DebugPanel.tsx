@@ -1,4 +1,5 @@
 import { useDebugStore } from '../../store/debugStore'
+import { useTranslation } from '../../i18n'
 
 // Sessione 19: pannello diagnostico per BUG-20. Visibile dentro l'app,
 // non richiede la console del browser. Mostra ogni kind:1059 ricevuto
@@ -12,17 +13,18 @@ interface Props {
 }
 
 export function DebugPanel({ onClose }: Props) {
+  const { t, locale } = useTranslation()
   const { events, logs, eosePassed, authMethod, relays, clear } = useDebugStore()
 
   const liveCount = events.filter(e => e.phase === 'live').length
   const storedCount = events.filter(e => e.phase === 'stored').length
 
   const authMethodLabel =
-    authMethod === 'privkey' ? 'Chiave importata'
-    : authMethod === 'worker' ? 'Worker (chiave locale)'
-    : authMethod === 'nip07' ? 'Estensione NIP-07'
-    : authMethod === 'nip46' ? 'Signer remoto NIP-46'
-    : 'Nessuno'
+    authMethod === 'privkey' ? t('debug.method.privkey')
+    : authMethod === 'worker' ? t('debug.method.worker')
+    : authMethod === 'nip07' ? t('debug.method.nip07')
+    : authMethod === 'nip46' ? t('debug.method.nip46')
+    : t('debug.method.none')
 
   return (
     <div className="fixed inset-0 z-50 bg-black/70 flex items-end md:items-center justify-center p-0 md:p-4">
@@ -30,20 +32,20 @@ export function DebugPanel({ onClose }: Props) {
 
         <div className="px-4 py-3 border-b border-gray-100 dark:border-amoled-border flex items-center justify-between shrink-0">
           <h2 className="font-semibold text-sm text-gray-900 dark:text-gray-100">
-            🐞 Debug ricezione (BUG-20)
+            {t('debug.title')}
           </h2>
           <div className="flex items-center gap-2">
             <button
               onClick={clear}
               className="text-xs px-2 py-1 rounded-lg text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-amoled-elevated"
             >
-              Pulisci
+              {t('debug.clear')}
             </button>
             <button
               onClick={onClose}
               className="text-xs px-2 py-1 rounded-lg bg-purple-600 text-white hover:bg-purple-700"
             >
-              Chiudi
+              {t('ui.modal.close')}
             </button>
           </div>
         </div>
@@ -51,15 +53,15 @@ export function DebugPanel({ onClose }: Props) {
         <div className="px-4 py-3 border-b border-gray-100 dark:border-amoled-border shrink-0 grid grid-cols-3 gap-2 text-center">
           <div>
             <p className="text-lg font-bold text-gray-900 dark:text-gray-100">{liveCount}</p>
-            <p className="text-[10px] text-gray-500 dark:text-gray-400 uppercase">Live</p>
+            <p className="text-[10px] text-gray-500 dark:text-gray-400 uppercase">{t('debug.live')}</p>
           </div>
           <div>
             <p className="text-lg font-bold text-gray-900 dark:text-gray-100">{storedCount}</p>
-            <p className="text-[10px] text-gray-500 dark:text-gray-400 uppercase">Storici</p>
+            <p className="text-[10px] text-gray-500 dark:text-gray-400 uppercase">{t('debug.stored')}</p>
           </div>
           <div>
             <p className={`text-lg font-bold ${eosePassed ? 'text-green-500' : 'text-gray-400'}`}>
-              {eosePassed ? 'SÌ' : 'NO'}
+              {t(eosePassed ? 'debug.yes' : 'debug.no')}
             </p>
             <p className="text-[10px] text-gray-500 dark:text-gray-400 uppercase">EOSE</p>
           </div>
@@ -76,18 +78,17 @@ export function DebugPanel({ onClose }: Props) {
                   : 'bg-gray-100 text-gray-600 dark:bg-amoled-elevated dark:text-gray-300'
               }`}
             >
-              metodo: {authMethodLabel}
+              {t('debug.authMethod', { name: authMethodLabel })}
             </span>
           </div>
           {authMethod === 'none' && (
             <p className="text-[11px] text-red-600 dark:text-red-400 mb-2">
-              Nessun metodo AUTH attivo: i relay che richiedono NIP-42
-              (damus, snort) non consegneranno i messaggi.
+              {t('debug.authNone')}
             </p>
           )}
           {relays.length === 0 ? (
             <p className="text-[11px] text-gray-400 dark:text-gray-600">
-              Subscription non ancora avviata.
+              {t('debug.noSubscription')}
             </p>
           ) : (
             <div className="space-y-1">
@@ -98,10 +99,10 @@ export function DebugPanel({ onClose }: Props) {
                   : r.auth === 'requested' ? 'text-amber-600 dark:text-amber-400'
                   : 'text-gray-400 dark:text-gray-600'
                 const tag =
-                  r.auth === 'ok' ? 'OK'
-                  : r.auth === 'failed' ? 'FALLITA'
-                  : r.auth === 'requested' ? 'in corso'
-                  : 'no AUTH'
+                  r.auth === 'ok' ? t('debug.tag.ok')
+                  : r.auth === 'failed' ? t('debug.tag.failed')
+                  : r.auth === 'requested' ? t('debug.tag.requested')
+                  : t('debug.tag.none')
                 return (
                   <div key={r.url} className="flex items-start justify-between text-[11px] font-mono">
                     <span className="text-gray-700 dark:text-gray-300 break-all mr-2">
@@ -118,8 +119,7 @@ export function DebugPanel({ onClose }: Props) {
         <div className="flex-1 overflow-y-auto px-4 py-3 space-y-2">
           {events.length === 0 ? (
             <p className="text-xs text-gray-400 dark:text-gray-600 text-center py-6">
-              Nessun evento kind:1059 ricevuto. Invia un messaggio dall'altro
-              dispositivo e osserva se compare qui con fase "live".
+              {t('debug.noEvents')}
             </p>
           ) : (
             events.map((e, i) => (
@@ -139,9 +139,11 @@ export function DebugPanel({ onClose }: Props) {
                 <span className="text-gray-700 dark:text-gray-300">id={e.id.slice(0, 12)}</span>
                 <br />
                 <span className="text-gray-400 dark:text-gray-600">
-                  ricevuto {new Date(e.receivedAt * 1000).toLocaleTimeString()} ·
-                  created_at {Math.round((e.receivedAt - e.createdAt) / 60)} min fa ·
-                  via {e.relayHint}
+                  {t('debug.received', {
+                    time: new Date(e.receivedAt * 1000).toLocaleTimeString(locale),
+                    mins: Math.round((e.receivedAt - e.createdAt) / 60),
+                    relay: e.relayHint,
+                  })}
                 </span>
               </div>
             ))
@@ -149,10 +151,10 @@ export function DebugPanel({ onClose }: Props) {
 
           {logs.length > 0 && (
             <div className="pt-2 mt-2 border-t border-gray-100 dark:border-amoled-border">
-              <p className="text-[10px] text-gray-400 dark:text-gray-600 uppercase mb-1">Log</p>
+              <p className="text-[10px] text-gray-400 dark:text-gray-600 uppercase mb-1">{t('debug.log')}</p>
               {logs.map((l, i) => (
                 <p key={i} className="text-[11px] font-mono text-gray-500 dark:text-gray-400">
-                  {new Date(l.ts * 1000).toLocaleTimeString()}, {l.text}
+                  {new Date(l.ts * 1000).toLocaleTimeString(locale)}, {l.text}
                 </p>
               ))}
             </div>

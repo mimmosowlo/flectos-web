@@ -15,6 +15,8 @@ import { consumeAuthEvent, nowSec, type Env } from '../../lib/db'
 import { verifyNip98 } from '../../lib/nip98'
 import { esportaAccount } from '../../lib/account'
 import { checkAndRecordRate, posInt } from '../../lib/ratelimit'
+import { CODICI } from '../../lib/codici'
+import { corpoErrore } from '../../lib/errore'
 
 function json(body: unknown, status: number): Response {
   return new Response(JSON.stringify(body, null, 2), {
@@ -34,9 +36,9 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   const now = nowSec()
 
   const auth = await verifyNip98(request.headers.get('Authorization'), request.url, 'POST', rawBody, now)
-  if (!auth.ok) return json({ error: `auth_${auth.code}`, message: auth.message }, 401)
+  if (!auth.ok) return json(corpoErrore(auth.code, auth.dettaglio), 401)
   const fresh = await consumeAuthEvent(env.DB, auth.event.id, now)
-  if (!fresh) return json({ error: 'auth_replay', message: 'Evento di auth già utilizzato.' }, 401)
+  if (!fresh) return json(corpoErrore(CODICI.AUTH_REPLAY), 401)
 
   // Un export legge sei tabelle: è l'endpoint autenticato più costoso che
   // abbiamo, e nessuno ha motivo di chiamarlo più di qualche volta al giorno.
@@ -51,7 +53,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
     now,
   )
   if (!consentito) {
-    return json({ error: 'rate_limited', message: 'Troppe richieste di export, riprova più tardi.' }, 429)
+    return json(corpoErrore(CODICI.ACCOUNT_EXPORT_RATE_LIMITED), 429)
   }
 
   return json(await esportaAccount(env.DB, auth.pubkey, now), 200)

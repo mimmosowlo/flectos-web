@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
+import { t } from '../i18n'
 
 // Fix SEC-8: URL valido = wss: con hostname non vuoto. Blocca URL malformati,
 // localhost non è bloccato deliberatamente (relay self-hosted legittimi).
@@ -46,7 +47,7 @@ export const useRelayStore = create<RelayStore>()(persist(
   (set) => ({
     relays: DEFAULT_RELAYS,
     addRelay: (url) => {
-      if (!isValidRelayUrl(url)) throw new Error('URL relay non valido: richiesto wss://<hostname>')
+      if (!isValidRelayUrl(url)) throw new Error(t('relay.error.invalidUrl'))
       set((s) => ({ relays: [...new Set([...s.relays, url])] }))
     },
     removeRelay: (url) => set((s) => ({ relays: s.relays.filter(r => r !== url) })),

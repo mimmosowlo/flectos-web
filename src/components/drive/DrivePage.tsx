@@ -14,6 +14,19 @@ import { driveAvailable, downloadFileBlob, streamFileToWritable } from '../../li
 import { listFolder, searchFiles, normFolder, allFolders, ATTACHMENTS_FOLDER, type DriveEntry } from '../../lib/drive/manifest'
 import { useUpgradeStore } from '../../store/upgradeStore'
 import { useSettingsStore } from '../../store/settingsStore'
+import { useTranslation } from '../../i18n'
+import { useMessaggio, type Messaggio } from '../../i18n/messaggio'
+import { Trans } from '../../i18n/Trans'
+
+/** I tratti `[[...]]` di `Trans` in questa pagina: il grassetto. */
+function Forte({ children }: { children: React.ReactNode }) {
+  return <b>{children}</b>
+}
+
+/** Il nome del destinatario, evidenziato nell'avviso di invio riuscito. */
+function Medio({ children }: { children: React.ReactNode }) {
+  return <span className="font-medium">{children}</span>
+}
 
 // Giorni residui prima della scadenza di un allegato chat (null = "Mai"/permanente).
 function attachmentDaysLeft(entry: DriveEntry, retentionDays: number): number | null {
@@ -64,6 +77,7 @@ const PREVIEW_TEXT_MAX = 200_000
 // Drive cifrato E2EE (Fase Drive): file arbitrari su Blossom, indicizzati dal
 // manifest cifrato. Rotta /drive (HashRouter -> flectos.com/#/drive).
 export function DrivePage() {
+  const { t, locale } = useTranslation()
   const navigate = useNavigate()
   const { manifest, loaded, loading, loadError, folder, progress, load, setFolder, uploadFiles, remove, rename, move, share, removeMany, moveMany, renameFolder, deleteFolder, undoable, undoDelete, revokeShare, shareToContact, recoverDrive, resetDrive } = useDriveStore()
   const ownerPubkey = useAuthStore((s) => s.publicKey)
@@ -75,7 +89,7 @@ export function DrivePage() {
   const attachmentRetentionDays = useSettingsStore((s) => s.attachmentRetentionDays)
   const [available] = useState(driveAvailable())
   const [busy, setBusy] = useState(false)
-  const [note, setNote] = useState<string | null>(null)
+  const [note, setNote] = useMessaggio()
   const [drag, setDrag] = useState(false)
   const [query, setQuery] = useState('')
   const [dragId, setDragId] = useState<string | null>(null) // file trascinato
@@ -91,7 +105,7 @@ export function DrivePage() {
   const [dl, setDl] = useState<{ name: string; done: number; total: number } | null>(null)
   const [rowMenu, setRowMenu] = useState<string | null>(null) // id riga col menu "…" aperto (mobile)
   const [recovering, setRecovering] = useState(false)
-  const [recoverNote, setRecoverNote] = useState<string | null>(null)
+  const [recoverNote, setRecoverNote] = useMessaggio()
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [movePicker, setMovePicker] = useState(false)
   const [manageShares, setManageShares] = useState(false)
@@ -129,7 +143,7 @@ export function DrivePage() {
   function clearSel() { setSelected(new Set()) }
 
   async function bulkDelete() {
-    if (selectedEntries.length === 0 || !confirm(`Eliminare ${selectedEntries.length} file?`)) return
+    if (selectedEntries.length === 0 || !confirm(t('drive.confirmDeleteFiles', { count: selectedEntries.length }))) return
     await removeMany(selectedEntries)
     clearSel()
   }
@@ -151,13 +165,29 @@ export function DrivePage() {
     ? listFolder(manifest, folder)
     : { files: [], subfolders: [] }
   const crumbs = folder === '/' ? [] : folder.split('/').filter(Boolean)
+
+  /**
+   * Il nome VISIBILE di una cartella.
+   *
+   * `/allegati` è un identificatore di archiviazione, non una frase: è il
+   * percorso con cui gli allegati delle chat sono indicizzati nel manifest di
+   * ogni utente. Tradurlo o rinominarlo significherebbe migrare i dati di tutti
+   * e rompere i rimandi già salvati. Quindi il percorso resta — è una chiave,
+   * come i codici dell'API — e cambia solo l'etichetta che si legge.
+   *
+   * Le altre cartelle non si toccano: il loro nome è scelto dall'utente, e
+   * "tradurlo" sarebbe riscrivere i suoi dati.
+   */
+  const nomeCartella = (segmento: string, percorso: string) =>
+    percorso === ATTACHMENTS_FOLDER ? t('drive.folder.attachments') : segmento
+
   const sortedFiles = [...view.files].sort((a, b) => {
     const r = sort === 'name' ? a.name.localeCompare(b.name) : sort === 'size' ? a.size - b.size : a.createdAt - b.createdAt
     return sortDir === 'asc' ? r : -r
   })
 
   function doRename(entry: DriveEntry) {
-    const name = prompt('Nuovo nome', entry.name)?.trim()
+    const name = prompt(t('drive.promptNewName'), entry.name)?.trim()
     if (name && name !== entry.name) void rename(entry, name)
   }
 
@@ -165,15 +195,15 @@ export function DrivePage() {
   // (la scadenza dipende dalla cartella). Lo mettiamo nella root.
   function doKeep(entry: DriveEntry) {
     void move(entry, '/')
-    setNote(`“${entry.name}” conservato nel Drive: non scadrà più.`)
+    setNote({ chiave: 'drive.kept', vars: { name: entry.name } })
   }
 
   function doRenameFolder(path: string, name: string) {
-    const nn = prompt('Nuovo nome cartella', name)?.trim()
+    const nn = prompt(t('drive.promptNewFolderName'), name)?.trim()
     if (nn && nn !== name) void renameFolder(path, nn)
   }
   function doDeleteFolder(path: string, name: string) {
-    if (confirm(`Eliminare la cartella "${name}" e tutto il suo contenuto?`)) void deleteFolder(path)
+    if (confirm(t('drive.confirmDeleteFolder', { name }))) void deleteFolder(path)
   }
 
   // --- drag & drop interno: sposta un file in un'altra cartella --------------
@@ -200,13 +230,16 @@ export function DrivePage() {
     setBusy(true)
     setNote(null)
     const r = await uploadFiles(files)
-    const parts: string[] = []
-    if (r.uploaded) parts.push(`${r.uploaded} caricati`)
-    if (r.tooLarge.length) parts.push(`${r.tooLarge.length} troppo grandi (max ${Math.round(MAX_FILE_BYTES / 1024 / 1024 / 1024)} GB)`)
-    if (r.failed) parts.push(`${r.failed} falliti`)
-    if (r.quotaHit) parts.push('spazio esaurito')
-    if (r.error) parts.push(`- ${r.error}`)
-    setNote(parts.join(' · ') || null)
+    // Descrittori, non frasi: l'esito si compone al RENDER, così cambiando
+    // lingua cambia anche un esito d'upload già a schermo. Il pezzo `r.error`
+    // arriva dal server e resta testo grezzo: non è nostro e non si traduce.
+    const parts: Messaggio[] = []
+    if (r.uploaded) parts.push({ chiave: 'drive.uploaded', vars: { count: r.uploaded } })
+    if (r.tooLarge.length) parts.push({ chiave: 'drive.tooLarge', vars: { count: r.tooLarge.length, max: Math.round(MAX_FILE_BYTES / 1024 / 1024 / 1024) } })
+    if (r.failed) parts.push({ chiave: 'drive.failedUploads', vars: { count: r.failed } })
+    if (r.quotaHit) parts.push({ chiave: 'drive.quotaFull' })
+    if (r.error) parts.push({ testo: `- ${r.error}` })
+    setNote(parts.length > 0 ? { parti: parts } : null)
     setBusy(false)
   }
 
@@ -215,18 +248,18 @@ export function DrivePage() {
     setRecoverNote(null)
     const r = await recoverDrive()
     if (r === 'recovered') setRecoverNote(null)
-    else if (r === 'no-key') setRecoverNote('Nessuna chiave da recuperare su questo dispositivo: il Drive è stato cifrato con un altro accesso i cui dati locali non sono più presenti.')
-    else setRecoverNote('Recupero non riuscito. Riprova.')
+    else if (r === 'no-key') setRecoverNote({ chiave: 'drive.recoverNoKey' })
+    else setRecoverNote({ chiave: 'drive.recoverFailed' })
     setRecovering(false)
   }
 
   async function doReset() {
-    if (!confirm('Ripristinare il Drive? L’indice attuale (non leggibile con questo accesso) verrà sostituito da un Drive vuoto. I file caricati a mano non saranno più elencati, ma la cartella “allegati” si ricostruisce da sola dalle chat. Procedere?')) return
+    if (!confirm(t('drive.resetConfirm'))) return
     setRecovering(true)
     try {
       await resetDrive()
     } catch {
-      setRecoverNote('Ripristino non riuscito. Riprova.')
+      setRecoverNote({ chiave: 'drive.resetFailed' })
     }
     setRecovering(false)
   }
@@ -247,7 +280,7 @@ export function DrivePage() {
       const text = kind === 'text' ? (await blob.text()).slice(0, PREVIEW_TEXT_MAX) : undefined
       setPreview({ entry, url, kind, text })
     } catch {
-      setNote(`Anteprima di "${entry.name}" non riuscita.`)
+      setNote({ chiave: 'drive.previewFailed', vars: { name: entry.name } })
     }
     setPreviewLoading(false)
   }
@@ -271,7 +304,7 @@ export function DrivePage() {
     try {
       setShareUrl(await share(shareEntry))
     } catch {
-      setNote(`Creazione del link per "${shareEntry.name}" non riuscita.`)
+      setNote({ chiave: 'drive.linkFailed', vars: { name: shareEntry.name } })
     }
     setShareBusy(false)
   }
@@ -283,7 +316,7 @@ export function DrivePage() {
       await shareToContact(shareEntry, pubkey)
       setShareSentTo(label)
     } catch {
-      setNote(`Invio a ${label} non riuscito.`)
+      setNote({ chiave: 'drive.sendFailed', vars: { name: label } })
     }
     setShareBusy(false)
   }
@@ -298,8 +331,8 @@ export function DrivePage() {
     setShareBusy(false)
     if (!res.ok) {
       setNote(res.reason === 'nip05_not_found'
-        ? 'NIP-05 non trovato o non raggiungibile.'
-        : 'Destinatario non valido: usa npub o nome@dominio (NIP-05).')
+        ? { chiave: 'drive.nip05NotFound' }
+        : { chiave: 'drive.invalidRecipient' })
       return
     }
     const isNip05 = v.includes('@') && !v.startsWith('npub1')
@@ -313,7 +346,7 @@ export function DrivePage() {
     // Senza streaming su disco (iOS/mobile), il file va in un Blob in memoria → oltre
     // ~1GB rischia di far crashare il browser. Meglio avvisare che tentare.
     if (!picker && entry.size > BLOB_DOWNLOAD_MAX) {
-      setNote(`"${entry.name}" (${Math.round(entry.size / 1024 / 1024 / 1024)} GB) è troppo grande per il download su questo browser. Usa Chrome/Edge desktop (scarica in streaming su disco).`)
+      setNote({ chiave: 'drive.tooLargeForBrowser', vars: { name: entry.name, size: Math.round(entry.size / 1024 / 1024 / 1024) } })
       return
     }
     // Progresso solo per i file multi-chunk (per i piccoli sarebbe un flash inutile).
@@ -338,7 +371,7 @@ export function DrivePage() {
       a.click()
       setTimeout(() => URL.revokeObjectURL(url), 4000)
     } catch {
-      setNote(`Download di "${entry.name}" fallito.`)
+      setNote({ chiave: 'drive.downloadFailed', vars: { name: entry.name } })
     } finally {
       setDl(null)
     }
@@ -356,26 +389,26 @@ export function DrivePage() {
     >
       {/* header */}
       <div className="flex items-center gap-2 px-4 h-14 border-b border-gray-200 dark:border-amoled-border shrink-0">
-        <button onClick={() => navigate('/')} aria-label="Torna alle chat" className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-amoled-elevated">
+        <button onClick={() => navigate('/')} aria-label={t('drive.backToChats')} className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-amoled-elevated">
           <Icon name="back" className="w-5 h-5" />
         </button>
-        <h1 className="font-semibold text-sm text-gray-900 dark:text-gray-100">File</h1>
+        <h1 className="font-semibold text-sm text-gray-900 dark:text-gray-100">{t('drive.title')}</h1>
         <div className="flex-1" />
         <button
           onClick={() => {
-            const name = prompt('Nome della cartella')?.trim()
+            const name = prompt(t('drive.promptFolderName'))?.trim()
             if (name) setFolder(`${folder === '/' ? '' : folder}/${name}`)
           }}
           className="px-3 py-1.5 rounded-lg text-sm border border-gray-200 dark:border-amoled-border text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-amoled-elevated"
         >
-          Nuova cartella
+          {t('drive.newFolder')}
         </button>
         <button
           onClick={() => fileInput.current?.click()}
           disabled={!available || busy || !!loadError}
           className="px-3 py-1.5 rounded-lg text-sm font-medium bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg hover:brightness-110 disabled:opacity-60"
         >
-          {busy ? 'Carico…' : 'Carica file'}
+          {busy ? t('drive.uploading') : t('drive.uploadFiles')}
         </button>
         <input ref={fileInput} type="file" multiple className="hidden" onChange={(e) => { doUpload([...(e.target.files ?? [])]); e.target.value = '' }} />
       </div>
@@ -384,7 +417,7 @@ export function DrivePage() {
       <div className="flex items-center gap-2 px-4 py-2 shrink-0">
         <div className="flex items-center gap-1 text-sm text-gray-500 dark:text-gray-400 min-w-0 flex-1">
           {searching ? (
-            <span className="text-gray-400 dark:text-gray-600 truncate">Risultati per “{query.trim()}”</span>
+            <span className="text-gray-400 dark:text-gray-600 truncate">{t('drive.searchResults', { query: query.trim() })}</span>
           ) : (
             <>
               <button
@@ -394,7 +427,7 @@ export function DrivePage() {
                 onDrop={(e) => onFolderDrop(e, '/')}
                 className={`rounded px-1 hover:text-gray-800 dark:hover:text-gray-200 ${dropFolder === '/' ? 'bg-primary/10 dark:bg-purple-500/20 ring-1 ring-primary/40' : ''}`}
               >
-                Home
+                {t('drive.home')}
               </button>
               {crumbs.map((c, i) => {
                 const path = '/' + crumbs.slice(0, i + 1).join('/')
@@ -408,7 +441,7 @@ export function DrivePage() {
                       onDrop={(e) => onFolderDrop(e, path)}
                       className={`rounded px-1 truncate hover:text-gray-800 dark:hover:text-gray-200 ${dropFolder === path ? 'bg-primary/10 dark:bg-purple-500/20 ring-1 ring-primary/40' : ''}`}
                     >
-                      {c}
+                      {nomeCartella(c, path)}
                     </button>
                   </span>
                 )
@@ -421,22 +454,22 @@ export function DrivePage() {
             value={sort}
             onChange={(e) => setSort(e.target.value as 'name' | 'date' | 'size')}
             className="py-1.5 px-2 rounded-lg text-sm border border-gray-200 dark:border-amoled-border bg-transparent text-gray-600 dark:text-gray-400"
-            title="Ordina per"
+            title={t('drive.sortBy')}
           >
-            <option value="name">Nome</option>
-            <option value="date">Data</option>
-            <option value="size">Dimensione</option>
+            <option value="name">{t('drive.sort.name')}</option>
+            <option value="date">{t('drive.sort.date')}</option>
+            <option value="size">{t('drive.sort.size')}</option>
           </select>
           <button
             onClick={() => setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'))}
-            aria-label="Direzione ordinamento"
+            aria-label={t('drive.sortDirection')}
             className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-500 dark:text-gray-400 border border-gray-200 dark:border-amoled-border hover:bg-gray-100 dark:hover:bg-amoled-elevated"
           >
             <Icon name="chevronDown" className={`w-4 h-4 ${sortDir === 'asc' ? 'rotate-180' : ''}`} />
           </button>
           <button
             onClick={() => setGrid((g) => !g)}
-            aria-label={grid ? 'Vista elenco' : 'Vista griglia'}
+            aria-label={grid ? t('drive.viewList') : t('drive.viewGrid')}
             className={`w-8 h-8 rounded-lg flex items-center justify-center border border-gray-200 dark:border-amoled-border hover:bg-gray-100 dark:hover:bg-amoled-elevated ${grid ? 'text-primary dark:text-purple-300' : 'text-gray-500 dark:text-gray-400'}`}
           >
             <Icon name="image" className="w-4 h-4" />
@@ -447,7 +480,7 @@ export function DrivePage() {
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Cerca file"
+            placeholder={t('drive.searchFiles')}
             className="w-32 pl-7 pr-2 py-1.5 rounded-lg text-sm border border-gray-200 dark:border-amoled-border bg-transparent text-gray-800 dark:text-gray-200"
           />
         </div>
@@ -455,12 +488,12 @@ export function DrivePage() {
 
       {selected.size > 0 && (
         <div className="flex items-center gap-1 px-4 py-2 bg-primary/5 dark:bg-purple-500/10 border-y border-primary/20 dark:border-purple-500/20 shrink-0">
-          <span className="text-sm font-medium text-primary dark:text-purple-300">{selected.size} selezionati</span>
+          <span className="text-sm font-medium text-primary dark:text-purple-300">{t('drive.selected', { count: selected.size })}</span>
           <div className="flex-1" />
-          <button onClick={() => setMovePicker(true)} className="px-3 py-1.5 rounded-lg text-sm text-gray-700 dark:text-gray-300 hover:bg-white/60 dark:hover:bg-amoled-elevated">Sposta</button>
-          <button onClick={bulkDownload} className="px-3 py-1.5 rounded-lg text-sm text-gray-700 dark:text-gray-300 hover:bg-white/60 dark:hover:bg-amoled-elevated">Scarica</button>
-          <button onClick={bulkDelete} className="px-3 py-1.5 rounded-lg text-sm text-red-600 dark:text-red-400 hover:bg-red-500/10">Elimina</button>
-          <button onClick={clearSel} aria-label="Annulla selezione" className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-400 hover:bg-white/60 dark:hover:bg-amoled-elevated"><Icon name="close" className="w-4 h-4" /></button>
+          <button onClick={() => setMovePicker(true)} className="px-3 py-1.5 rounded-lg text-sm text-gray-700 dark:text-gray-300 hover:bg-white/60 dark:hover:bg-amoled-elevated">{t('drive.move')}</button>
+          <button onClick={bulkDownload} className="px-3 py-1.5 rounded-lg text-sm text-gray-700 dark:text-gray-300 hover:bg-white/60 dark:hover:bg-amoled-elevated">{t('drive.download')}</button>
+          <button onClick={bulkDelete} className="px-3 py-1.5 rounded-lg text-sm text-red-600 dark:text-red-400 hover:bg-red-500/10">{t('drive.delete')}</button>
+          <button onClick={clearSel} aria-label={t('drive.clearSelection')} className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-400 hover:bg-white/60 dark:hover:bg-amoled-elevated"><Icon name="close" className="w-4 h-4" /></button>
         </div>
       )}
 
@@ -470,7 +503,9 @@ export function DrivePage() {
         <div className="px-4 pb-2 shrink-0">
           <div className="flex items-center justify-between text-[11px] text-gray-500 dark:text-gray-400 mb-1">
             <span className="truncate">
-              Carico “{progress.name}”{progress.count > 1 ? ` (${progress.index}/${progress.count})` : ''}
+              {progress.count > 1
+                ? t('drive.uploadingNamedProgress', { name: progress.name, index: progress.index, count: progress.count })
+                : t('drive.uploadingNamed', { name: progress.name })}
             </span>
             <span className="font-mono shrink-0 ml-2">{Math.round((progress.done / progress.total) * 100)}%</span>
           </div>
@@ -483,7 +518,7 @@ export function DrivePage() {
       {dl && (
         <div className="px-4 pb-2 shrink-0">
           <div className="flex items-center justify-between text-[11px] text-gray-500 dark:text-gray-400 mb-1">
-            <span className="truncate">Scarico “{dl.name}”</span>
+            <span className="truncate">{t('drive.downloadingNamed', { name: dl.name })}</span>
             <span className="font-mono shrink-0 ml-2">{Math.round((dl.done / dl.total) * 100)}%</span>
           </div>
           <div className="h-1.5 rounded-full bg-gray-200 dark:bg-amoled-muted overflow-hidden">
@@ -501,8 +536,8 @@ export function DrivePage() {
       >
         {!available ? (
           <div className="max-w-md mx-auto mt-16 text-center space-y-2">
-            <p className="text-sm text-gray-600 dark:text-gray-400">Drive non disponibile</p>
-            <p className="text-xs text-gray-400 dark:text-gray-600">Serve un login con nsec (chiave locale) per cifrare e sincronizzare i file.</p>
+            <p className="text-sm text-gray-600 dark:text-gray-400">{t('drive.unavailable')}</p>
+            <p className="text-xs text-gray-400 dark:text-gray-600">{t('drive.unavailableHint')}</p>
           </div>
         ) : loading && !loaded ? (
           <div className="flex justify-center mt-16"><div className="w-6 h-6 border-2 border-purple-500 border-t-transparent rounded-full animate-spin" /></div>
@@ -511,35 +546,35 @@ export function DrivePage() {
             <div className="w-12 h-12 rounded-full bg-amber-100 dark:bg-amber-900/30 flex items-center justify-center mx-auto text-amber-600 dark:text-amber-400">
               <Icon name="alert" className="w-6 h-6" />
             </div>
-            <p className="text-sm font-medium text-gray-800 dark:text-gray-200">Indice del Drive non caricato</p>
+            <p className="text-sm font-medium text-gray-800 dark:text-gray-200">{t('drive.indexNotLoaded')}</p>
             <p className="text-xs text-gray-500 dark:text-gray-400">
               {loadError === 'unreachable'
-                ? 'Il manifest cifrato non è raggiungibile sul server in questo momento.'
-                : 'Il manifest cifrato non è leggibile con l’accesso attuale (spesso: hai cambiato metodo di login). Ho già tentato il recupero automatico (rollback al manifest precedente + vecchie chiavi/escrow) senza riuscirci.'}
-              {' '}Per sicurezza il Drive è in <b>sola lettura</b>: non carico né modifico nulla, così i tuoi file esistenti non rischiano di essere sovrascritti.
+                ? t('drive.errorUnreachable')
+                : t('drive.errorNotReadable')}
+              {' '}<Trans k="drive.readOnly" code={Forte} />
             </p>
             {recoverNote && <p className="text-xs text-amber-600 dark:text-amber-400">{recoverNote}</p>}
             <div className="flex flex-col gap-2 pt-1">
               {loadError === 'invalid' && (
                 <button onClick={doRecover} disabled={recovering} className="px-4 py-2 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium inline-flex items-center justify-center gap-2 disabled:opacity-60">
-                  <Icon name="key" className="w-4 h-4" /> {recovering ? 'Attendere…' : 'Riprova recupero'}
+                  <Icon name="key" className="w-4 h-4" /> {recovering ? t('drive.wait') : t('drive.retryRecovery')}
                 </button>
               )}
               <button onClick={() => void load()} disabled={recovering} className="px-4 py-2 rounded-xl border border-gray-200 dark:border-amoled-border text-sm font-medium text-gray-700 dark:text-gray-300 inline-flex items-center justify-center gap-2 disabled:opacity-60">
-                <Icon name="refresh" className="w-4 h-4" /> Riprova
+                <Icon name="refresh" className="w-4 h-4" /> {t('drive.retry')}
               </button>
               <button onClick={doReset} disabled={recovering} className="px-4 py-2 rounded-xl text-sm font-medium text-red-600 dark:text-red-400 hover:bg-red-500/10 inline-flex items-center justify-center gap-2 disabled:opacity-60">
-                <Icon name="trash" className="w-4 h-4" /> Ripristina Drive (riparti da zero)
+                <Icon name="trash" className="w-4 h-4" /> {t('drive.resetDrive')}
               </button>
             </div>
             <p className="text-[11px] text-gray-400 dark:text-gray-600 pt-1">
-              Suggerimento: per un account, usa <b>sempre lo stesso metodo di login</b>. Cambiando accesso, i dati cifrati con quello precedente possono diventare illeggibili.
+              <Trans k="drive.loginMethodHint" code={Forte} />
             </p>
           </div>
         ) : view.files.length === 0 && view.subfolders.length === 0 ? (
           <div className="max-w-md mx-auto mt-16 text-center space-y-1">
-            <p className="text-sm text-gray-500 dark:text-gray-400">Cartella vuota</p>
-            <p className="text-xs text-gray-400 dark:text-gray-600">Trascina qui i file o usa “Carica file”. Sono cifrati sul tuo dispositivo.</p>
+            <p className="text-sm text-gray-500 dark:text-gray-400">{t('drive.folderEmpty')}</p>
+            <p className="text-xs text-gray-400 dark:text-gray-600">{t('drive.dropHint')}</p>
           </div>
         ) : grid ? (
           <div className="max-w-4xl mx-auto grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
@@ -558,7 +593,7 @@ export function DrivePage() {
                   <span className="w-12 h-12 rounded-xl bg-primary/10 dark:bg-purple-500/10 text-primary dark:text-purple-300 flex items-center justify-center text-lg font-bold">
                     {isAtt ? <Icon name="clip" className="w-6 h-6" /> : '/'}
                   </span>
-                  <span className="text-xs text-gray-700 dark:text-gray-300 truncate w-full text-center">{sf}</span>
+                  <span className="text-xs text-gray-700 dark:text-gray-300 truncate w-full text-center">{nomeCartella(sf, path)}</span>
                 </button>
               )
             })}
@@ -579,13 +614,13 @@ export function DrivePage() {
                 <div className="p-2 min-w-0">
                   <p className="text-xs text-gray-800 dark:text-gray-200 truncate">{f.name}</p>
                   {f.origin === 'chat' && f.chat && !f.chat.key && (
-                    <p className="text-[10px] text-red-600 dark:text-red-400">non cifrato</p>
+                    <p className="text-[10px] text-red-600 dark:text-red-400">{t('drive.notEncrypted')}</p>
                   )}
                   {(() => {
                     const d = attachmentDaysLeft(f, attachmentRetentionDays)
                     if (d != null) return (
                       <p className={`text-[10px] ${d <= 30 ? 'text-amber-600 dark:text-amber-400' : 'text-gray-400 dark:text-gray-600'}`}>
-                        {d <= 0 ? 'In scadenza' : `Scade tra ${d} gg`}
+                        {d <= 0 ? t('drive.expiring') : t('drive.expiresIn', { count: d })}
                       </p>
                     )
                     return <p className="text-[10px] text-gray-400 dark:text-gray-600">{fmtBytes(f.size)}</p>
@@ -593,12 +628,12 @@ export function DrivePage() {
                 </div>
                 <button
                   onClick={() => toggleSel(f.id)}
-                  aria-label={selected.has(f.id) ? 'Deseleziona' : 'Seleziona'}
+                  aria-label={selected.has(f.id) ? t('drive.deselect') : t('drive.select')}
                   className={`absolute top-1.5 left-1.5 w-5 h-5 rounded border flex items-center justify-center ${selected.has(f.id) ? 'bg-primary border-primary text-white dark:bg-purple-500 dark:border-purple-500' : 'bg-white/80 dark:bg-black/50 border-gray-300 dark:border-amoled-border text-transparent'}`}
                 >
                   <Icon name="check" className="w-3.5 h-3.5" />
                 </button>
-                <button onClick={() => doShare(f)} aria-label="Condividi" className="absolute top-1.5 right-1.5 w-7 h-7 rounded-md bg-white/80 dark:bg-black/50 text-gray-500 dark:text-gray-300 flex items-center justify-center opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100">
+                <button onClick={() => doShare(f)} aria-label={t('drive.share')} className="absolute top-1.5 right-1.5 w-7 h-7 rounded-md bg-white/80 dark:bg-black/50 text-gray-500 dark:text-gray-300 flex items-center justify-center opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100">
                   <Icon name="link" className="w-3.5 h-3.5" />
                 </button>
               </div>
@@ -622,10 +657,10 @@ export function DrivePage() {
                       {isAtt ? <Icon name="clip" className="w-4 h-4" /> : '/'}
                     </span>
                     <span className="flex-1 min-w-0">
-                      <span className="block text-sm text-gray-800 dark:text-gray-200 truncate">{sf}</span>
+                      <span className="block text-sm text-gray-800 dark:text-gray-200 truncate">{nomeCartella(sf, path)}</span>
                       {isAtt && (
                         <span className="block text-[11px] text-gray-400 dark:text-gray-600 truncate">
-                          {attachmentRetentionDays > 0 ? `Eliminati dopo ${attachmentRetentionDays} giorni` : 'Nessuna scadenza'}
+                          {attachmentRetentionDays > 0 ? t('drive.retentionDays', { count: attachmentRetentionDays }) : t('drive.noExpiry')}
                         </span>
                       )}
                     </span>
@@ -633,10 +668,10 @@ export function DrivePage() {
                   {/* /allegati è una cartella di sistema: non si rinomina né elimina. */}
                   {!isAtt && (
                     <>
-                      <button onClick={() => doRenameFolder(path, sf)} aria-label="Rinomina cartella" className="w-9 h-9 sm:w-8 sm:h-8 rounded-lg flex items-center justify-center text-gray-400 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100 hover:bg-gray-200 dark:hover:bg-amoled-muted hover:text-gray-700 dark:hover:text-gray-300">
+                      <button onClick={() => doRenameFolder(path, sf)} aria-label={t('drive.renameFolder')} className="w-9 h-9 sm:w-8 sm:h-8 rounded-lg flex items-center justify-center text-gray-400 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100 hover:bg-gray-200 dark:hover:bg-amoled-muted hover:text-gray-700 dark:hover:text-gray-300">
                         <Icon name="edit" className="w-4 h-4" />
                       </button>
-                      <button onClick={() => doDeleteFolder(path, sf)} aria-label="Elimina cartella" className="w-9 h-9 sm:w-8 sm:h-8 rounded-lg flex items-center justify-center text-gray-400 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100 hover:bg-red-500/10 hover:text-red-500">
+                      <button onClick={() => doDeleteFolder(path, sf)} aria-label={t('drive.deleteFolder')} className="w-9 h-9 sm:w-8 sm:h-8 rounded-lg flex items-center justify-center text-gray-400 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100 hover:bg-red-500/10 hover:text-red-500">
                         <Icon name="trash" className="w-4 h-4" />
                       </button>
                     </>
@@ -655,7 +690,7 @@ export function DrivePage() {
               >
                 <button
                   onClick={() => toggleSel(f.id)}
-                  aria-label={selected.has(f.id) ? 'Deseleziona' : 'Seleziona'}
+                  aria-label={selected.has(f.id) ? t('drive.deselect') : t('drive.select')}
                   className={`w-5 h-5 shrink-0 rounded border flex items-center justify-center transition-colors ${selected.has(f.id) ? 'bg-primary border-primary text-white dark:bg-purple-500 dark:border-purple-500' : 'border-gray-300 dark:border-amoled-border text-transparent hover:border-primary'}`}
                 >
                   <Icon name="check" className="w-3.5 h-3.5" />
@@ -666,21 +701,21 @@ export function DrivePage() {
                 <button
                   onClick={() => (isPreviewable(f) ? doPreview(f) : doDownload(f))}
                   className="flex-1 min-w-0 text-left"
-                  title={isPreviewable(f) ? 'Anteprima' : 'Scarica'}
+                  title={isPreviewable(f) ? t('drive.preview') : t('drive.download')}
                 >
                   <p className="text-sm text-gray-800 dark:text-gray-200 truncate">{f.name}</p>
                   <p className="text-[11px] text-gray-400 dark:text-gray-600 truncate flex items-center gap-1.5">
                     {f.size > 0 && <span>{fmtBytes(f.size)}</span>}
                     {searching && f.folder !== '/' && <span>· {f.folder}</span>}
                     {f.origin === 'chat' && f.chat && !f.chat.key && (
-                      <span className="px-1.5 py-0.5 rounded-full whitespace-nowrap bg-red-500/15 text-red-600 dark:text-red-400">non cifrato</span>
+                      <span className="px-1.5 py-0.5 rounded-full whitespace-nowrap bg-red-500/15 text-red-600 dark:text-red-400">{t('drive.notEncrypted')}</span>
                     )}
                     {(() => {
                       const d = attachmentDaysLeft(f, attachmentRetentionDays)
                       if (d == null) return null
                       return (
                         <span className={`px-1.5 py-0.5 rounded-full whitespace-nowrap ${d <= 30 ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400' : 'bg-gray-500/10 text-gray-500 dark:text-gray-400'}`}>
-                          {d <= 0 ? 'In scadenza' : `Scade tra ${d} gg`}
+                          {d <= 0 ? t('drive.expiring') : t('drive.expiresIn', { count: d })}
                         </span>
                       )
                     })()}
@@ -689,59 +724,59 @@ export function DrivePage() {
                 {/* Azioni: inline su desktop, in un menu "…" su mobile (riga meno affollata) */}
                 <div className="hidden sm:flex items-center">
                   {isPreviewable(f) && (
-                    <button onClick={() => doPreview(f)} aria-label="Anteprima" className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-400 hover:bg-gray-100 dark:hover:bg-amoled-elevated hover:text-gray-700 dark:hover:text-gray-300">
+                    <button onClick={() => doPreview(f)} aria-label={t('drive.preview')} className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-400 hover:bg-gray-100 dark:hover:bg-amoled-elevated hover:text-gray-700 dark:hover:text-gray-300">
                       <Icon name="eye" className="w-4 h-4" />
                     </button>
                   )}
                   {f.origin === 'chat' && f.folder === ATTACHMENTS_FOLDER && (
-                    <button onClick={() => doKeep(f)} aria-label="Conserva nel Drive" title="Conserva nel Drive (non scadrà)" className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-400 hover:bg-primary/10 hover:text-primary dark:hover:text-purple-300">
+                    <button onClick={() => doKeep(f)} aria-label={t('drive.keepInDrive')} title={t('drive.keepInDriveHint')} className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-400 hover:bg-primary/10 hover:text-primary dark:hover:text-purple-300">
                       <Icon name="star" className="w-4 h-4" />
                     </button>
                   )}
-                  <button onClick={() => doShare(f)} aria-label="Condividi" className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-400 hover:bg-gray-100 dark:hover:bg-amoled-elevated hover:text-gray-700 dark:hover:text-gray-300">
+                  <button onClick={() => doShare(f)} aria-label={t('drive.share')} className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-400 hover:bg-gray-100 dark:hover:bg-amoled-elevated hover:text-gray-700 dark:hover:text-gray-300">
                     <Icon name="link" className="w-4 h-4" />
                   </button>
-                  <button onClick={() => doRename(f)} aria-label="Rinomina" className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-400 hover:bg-gray-100 dark:hover:bg-amoled-elevated hover:text-gray-700 dark:hover:text-gray-300">
+                  <button onClick={() => doRename(f)} aria-label={t('drive.rename')} className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-400 hover:bg-gray-100 dark:hover:bg-amoled-elevated hover:text-gray-700 dark:hover:text-gray-300">
                     <Icon name="edit" className="w-4 h-4" />
                   </button>
-                  <button onClick={() => doDownload(f)} aria-label="Scarica" className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-400 hover:bg-gray-100 dark:hover:bg-amoled-elevated hover:text-gray-700 dark:hover:text-gray-300">
+                  <button onClick={() => doDownload(f)} aria-label={t('drive.download')} className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-400 hover:bg-gray-100 dark:hover:bg-amoled-elevated hover:text-gray-700 dark:hover:text-gray-300">
                     <Icon name="download" className="w-4 h-4" />
                   </button>
                   <button
-                    onClick={() => { if (confirm(`Eliminare “${f.name}”?`)) void remove(f) }}
-                    aria-label="Elimina"
+                    onClick={() => { if (confirm(t('drive.confirmDeleteFile', { name: f.name }))) void remove(f) }}
+                    aria-label={t('drive.delete')}
                     className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-400 hover:bg-red-500/10 hover:text-red-500"
                   >
                     <Icon name="trash" className="w-4 h-4" />
                   </button>
                 </div>
                 <div className="relative sm:hidden shrink-0">
-                  <button onClick={(e) => { e.stopPropagation(); setRowMenu(rowMenu === f.id ? null : f.id) }} aria-label="Azioni" className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-400 hover:bg-gray-100 dark:hover:bg-amoled-elevated">
+                  <button onClick={(e) => { e.stopPropagation(); setRowMenu(rowMenu === f.id ? null : f.id) }} aria-label={t('drive.actions')} className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-400 hover:bg-gray-100 dark:hover:bg-amoled-elevated">
                     <Icon name="dots" className="w-4 h-4" />
                   </button>
                   {rowMenu === f.id && (
                     <div className="absolute right-0 top-full mt-1 z-20 min-w-[9rem] bg-white dark:bg-amoled-elevated border border-gray-100 dark:border-amoled-border rounded-xl shadow-lg py-1">
                       {isPreviewable(f) && (
                         <button onClick={() => { setRowMenu(null); doPreview(f) }} className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-left text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-amoled-bg">
-                          <Icon name="eye" className="w-4 h-4 text-gray-400" /> Anteprima
+                          <Icon name="eye" className="w-4 h-4 text-gray-400" /> {t('drive.preview')}
                         </button>
                       )}
                       {f.origin === 'chat' && f.folder === ATTACHMENTS_FOLDER && (
                         <button onClick={() => { setRowMenu(null); doKeep(f) }} className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-left text-primary dark:text-purple-300 hover:bg-primary/10">
-                          <Icon name="star" className="w-4 h-4" /> Conserva nel Drive
+                          <Icon name="star" className="w-4 h-4" /> {t('drive.keepInDrive')}
                         </button>
                       )}
                       <button onClick={() => { setRowMenu(null); doShare(f) }} className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-left text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-amoled-bg">
-                        <Icon name="link" className="w-4 h-4 text-gray-400" /> Condividi
+                        <Icon name="link" className="w-4 h-4 text-gray-400" /> {t('drive.share')}
                       </button>
                       <button onClick={() => { setRowMenu(null); doDownload(f) }} className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-left text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-amoled-bg">
-                        <Icon name="download" className="w-4 h-4 text-gray-400" /> Scarica
+                        <Icon name="download" className="w-4 h-4 text-gray-400" /> {t('drive.download')}
                       </button>
                       <button onClick={() => { setRowMenu(null); doRename(f) }} className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-left text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-amoled-bg">
-                        <Icon name="edit" className="w-4 h-4 text-gray-400" /> Rinomina
+                        <Icon name="edit" className="w-4 h-4 text-gray-400" /> {t('drive.rename')}
                       </button>
-                      <button onClick={() => { setRowMenu(null); if (confirm(`Eliminare “${f.name}”?`)) void remove(f) }} className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-left text-red-600 dark:text-red-400 hover:bg-red-500/10">
-                        <Icon name="trash" className="w-4 h-4" /> Elimina
+                      <button onClick={() => { setRowMenu(null); if (confirm(t('drive.confirmDeleteFile', { name: f.name }))) void remove(f) }} className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-left text-red-600 dark:text-red-400 hover:bg-red-500/10">
+                        <Icon name="trash" className="w-4 h-4" /> {t('drive.delete')}
                       </button>
                     </div>
                   )}
@@ -756,32 +791,32 @@ export function DrivePage() {
       {available && (
         <div className="px-4 py-2 border-t border-gray-100 dark:border-amoled-border shrink-0 flex items-center justify-center gap-4">
           <button onClick={() => useUpgradeStore.getState().show()} className="text-xs text-primary dark:text-purple-300 hover:underline">
-            Aumenta lo spazio
+            {t('drive.upgradeStorage')}
           </button>
           {manifest && manifest.shares.length > 0 && (
             <button onClick={() => setManageShares(true)} className="text-xs text-gray-500 dark:text-gray-400 hover:underline inline-flex items-center gap-1">
-              <Icon name="link" className="w-3.5 h-3.5" /> Condivisioni ({manifest.shares.length})
+              <Icon name="link" className="w-3.5 h-3.5" /> {t('drive.activeShares', { count: manifest.shares.length })}
             </button>
           )}
         </div>
       )}
 
       {shareEntry && (
-        <Modal onClose={() => setShareEntry(null)} title={`Condividi “${shareEntry.name}”`} maxWidth="max-w-md">
+        <Modal onClose={() => setShareEntry(null)} title={t('drive.shareTitle', { name: shareEntry.name })} maxWidth="max-w-md">
           <div className="p-5 space-y-4">
             {shareSentTo ? (
               <div className="text-center py-4 space-y-3">
                 <div className="w-12 h-12 rounded-full bg-green-100 dark:bg-green-900/30 flex items-center justify-center mx-auto text-green-600 dark:text-green-400">
                   <Icon name="check" className="w-6 h-6" />
                 </div>
-                <p className="text-sm text-gray-700 dark:text-gray-300">Inviato a <span className="font-medium">{shareSentTo}</span> come messaggio cifrato.</p>
-                <button onClick={() => setShareEntry(null)} className="w-full py-2.5 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium">Fatto</button>
+                <p className="text-sm text-gray-700 dark:text-gray-300"><Trans k="drive.sentTo" vars={{ name: shareSentTo }} code={Medio} /></p>
+                <button onClick={() => setShareEntry(null)} className="w-full py-2.5 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium">{t('drive.done')}</button>
               </div>
             ) : (
               <>
                 {/* Invia a un contatto (gift-wrap NIP-17) */}
                 <div className="space-y-2">
-                  <p className="text-xs font-semibold text-gray-400 dark:text-gray-600 uppercase tracking-wider">Invia a un contatto</p>
+                  <p className="text-xs font-semibold text-gray-400 dark:text-gray-600 uppercase tracking-wider">{t('drive.sendToContact')}</p>
                   {contacts.length > 0 ? (
                     <div className="max-h-40 overflow-y-auto space-y-0.5">
                       {contacts.map((pk) => {
@@ -795,26 +830,26 @@ export function DrivePage() {
                       })}
                     </div>
                   ) : (
-                    <p className="text-xs text-gray-400 dark:text-gray-600">Nessun contatto salvato.</p>
+                    <p className="text-xs text-gray-400 dark:text-gray-600">{t('drive.noContacts')}</p>
                   )}
                   <div className="flex gap-2">
                     <input
                       value={shareNpub}
                       onChange={(e) => setShareNpub(e.target.value)}
                       onKeyDown={(e) => { if (e.key === 'Enter') void sendToRecipient() }}
-                      placeholder="npub1… o nome@dominio"
+                      placeholder={t('drive.recipientPlaceholder')}
                       autoCapitalize="none"
                       autoCorrect="off"
                       spellCheck={false}
                       className="flex-1 py-1.5 px-2 rounded-lg text-sm border border-gray-200 dark:border-amoled-border bg-transparent text-gray-800 dark:text-gray-200"
                     />
-                    <button onClick={() => void sendToRecipient()} disabled={shareBusy || !shareNpub.trim()} className="px-3 py-1.5 rounded-lg text-sm font-medium bg-primary/10 dark:bg-purple-500/10 text-primary dark:text-purple-300 disabled:opacity-50">Invia</button>
+                    <button onClick={() => void sendToRecipient()} disabled={shareBusy || !shareNpub.trim()} className="px-3 py-1.5 rounded-lg text-sm font-medium bg-primary/10 dark:bg-purple-500/10 text-primary dark:text-purple-300 disabled:opacity-50">{t('drive.send')}</button>
                   </div>
                 </div>
 
                 {/* Oppure link pubblico */}
                 <div className="border-t border-gray-100 dark:border-amoled-border pt-3 space-y-2">
-                  <p className="text-xs font-semibold text-gray-400 dark:text-gray-600 uppercase tracking-wider">Oppure link pubblico</p>
+                  <p className="text-xs font-semibold text-gray-400 dark:text-gray-600 uppercase tracking-wider">{t('drive.orPublicLink')}</p>
                   {shareUrl ? (
                     <div className="flex items-center gap-2 bg-gray-50 dark:bg-amoled-elevated rounded-xl p-2">
                       <input readOnly value={shareUrl} onFocus={(e) => e.target.select()} className="flex-1 bg-transparent text-xs font-mono text-gray-700 dark:text-gray-300 outline-none truncate" />
@@ -822,16 +857,16 @@ export function DrivePage() {
                         onClick={async () => { if (await copyText(shareUrl)) { setShareCopied(true); setTimeout(() => setShareCopied(false), 2000) } }}
                         className={`shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 ${shareCopied ? 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300' : 'bg-primary/10 dark:bg-purple-500/10 text-primary dark:text-purple-300 hover:brightness-110'}`}
                       >
-                        <Icon name={shareCopied ? 'check' : 'copy'} className="w-4 h-4" /> {shareCopied ? 'Copiato' : 'Copia'}
+                        <Icon name={shareCopied ? 'check' : 'copy'} className="w-4 h-4" /> {shareCopied ? t('drive.copied') : t('drive.copy')}
                       </button>
                     </div>
                   ) : (
                     <button onClick={createPublicLink} disabled={shareBusy} className="w-full py-2 rounded-xl border border-gray-200 dark:border-amoled-border text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-amoled-elevated disabled:opacity-50">
-                      {shareBusy ? 'Attendere…' : 'Crea link pubblico'}
+                      {shareBusy ? t('drive.wait') : t('drive.createPublicLink')}
                     </button>
                   )}
                   <p className="text-[11px] text-gray-400 dark:text-gray-600">
-                    Chiunque abbia il link può scaricare. La chiave è nel link (dopo #), mai al server. Revocabile da “Condivisioni”.
+                    {t('drive.publicLinkHint')}
                   </p>
                 </div>
               </>
@@ -841,31 +876,31 @@ export function DrivePage() {
       )}
 
       {manageShares && manifest && (
-        <Modal onClose={() => setManageShares(false)} title="Condivisioni attive" maxWidth="max-w-md">
+        <Modal onClose={() => setManageShares(false)} title={t('drive.sharesTitle')} maxWidth="max-w-md">
           <div className="p-4 space-y-2 max-h-[60vh] overflow-y-auto">
             {manifest.shares.length === 0 ? (
-              <p className="text-sm text-gray-500 dark:text-gray-400 text-center py-4">Nessuna condivisione attiva.</p>
+              <p className="text-sm text-gray-500 dark:text-gray-400 text-center py-4">{t('drive.noActiveShares')}</p>
             ) : (
               manifest.shares.map((s) => (
                 <div key={s.sha} className="flex items-center gap-3 py-2 border-b border-gray-100 dark:border-amoled-border last:border-0">
                   <Icon name="link" className="w-4 h-4 text-gray-400 shrink-0" />
                   <div className="flex-1 min-w-0">
                     <p className="text-sm text-gray-800 dark:text-gray-200 truncate">{s.name}</p>
-                    <p className="text-[11px] text-gray-400 dark:text-gray-600">Creata il {new Date(s.createdAt * 1000).toLocaleDateString('it-IT')}</p>
+                    <p className="text-[11px] text-gray-400 dark:text-gray-600">{t('drive.createdOn', { date: new Date(s.createdAt * 1000).toLocaleDateString(locale) })}</p>
                   </div>
-                  <button onClick={() => void revokeShare(s.sha)} className="px-3 py-1.5 rounded-lg text-sm text-red-600 dark:text-red-400 hover:bg-red-500/10 shrink-0">Revoca</button>
+                  <button onClick={() => void revokeShare(s.sha)} className="px-3 py-1.5 rounded-lg text-sm text-red-600 dark:text-red-400 hover:bg-red-500/10 shrink-0">{t('drive.revoke')}</button>
                 </div>
               ))
             )}
             <p className="text-[11px] text-gray-400 dark:text-gray-600 pt-2">
-              La revoca elimina il link (blocca nuove aperture). Chi ha già scaricato il file conserva la sua copia.
+              {t('drive.revokeHint')}
             </p>
           </div>
         </Modal>
       )}
 
       {movePicker && manifest && (
-        <Modal onClose={() => setMovePicker(false)} title={`Sposta ${selected.size} file in…`} maxWidth="max-w-sm">
+        <Modal onClose={() => setMovePicker(false)} title={t('drive.moveTitle', { count: selected.size })} maxWidth="max-w-sm">
           <div className="p-2 max-h-[60vh] overflow-y-auto">
             {allFolders(manifest).map((path) => (
               <button
@@ -874,7 +909,7 @@ export function DrivePage() {
                 className="w-full flex items-center gap-2 text-left px-3 py-2 rounded-lg text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-amoled-elevated"
               >
                 <Icon name={path === '/' ? 'clip' : 'clip'} className="w-4 h-4 text-gray-400" />
-                {path === '/' ? 'Home' : path}
+                {path === '/' ? t('drive.home') : path}
               </button>
             ))}
           </div>
@@ -883,8 +918,8 @@ export function DrivePage() {
 
       {undoable && undoable.length > 0 && (
         <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-40 flex items-center gap-3 px-4 py-2.5 rounded-xl bg-gray-900 dark:bg-amoled-elevated text-white dark:text-gray-100 shadow-lg text-sm">
-          <span>{undoable.length} {undoable.length === 1 ? 'file eliminato' : 'file eliminati'}</span>
-          <button onClick={() => void undoDelete()} className="font-semibold text-primary-light dark:text-purple-300 hover:underline">Annulla</button>
+          <span>{t('drive.undoDeleted', { count: undoable.length })}</span>
+          <button onClick={() => void undoDelete()} className="font-semibold text-primary-light dark:text-purple-300 hover:underline">{t('drive.undo')}</button>
         </div>
       )}
 
@@ -927,7 +962,7 @@ export function DrivePage() {
               onClick={() => doDownload(preview.entry)}
               className="w-full py-2.5 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium hover:brightness-110 inline-flex items-center justify-center gap-2"
             >
-              <Icon name="download" className="w-4 h-4" /> Scarica
+              <Icon name="download" className="w-4 h-4" /> {t('drive.download')}
             </button>
           </div>
         </Modal>

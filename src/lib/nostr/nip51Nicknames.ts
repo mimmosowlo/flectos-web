@@ -18,6 +18,7 @@ import { useNicknameStore } from '../../store/nicknameStore'
 import { useReplaceableSyncStore } from '../../store/replaceableSyncStore'
 import { signEventAny, encryptSelf, decryptSelf } from './nip51Mute'
 import type { LoginMethod } from '../../store/authStore'
+import { t } from '../../i18n'
 
 const NICKNAMES_KIND = 30078
 const NICKNAMES_D = 'flectos/nicknames'
@@ -40,7 +41,7 @@ export async function publishNicknames(
   loginMethod: LoginMethod
 ): Promise<void> {
   const relays = useRelayStore.getState().relays
-  if (relays.length === 0) throw new Error('Nessun relay configurato.')
+  if (relays.length === 0) throw new Error(t('errors.noRelay'))
 
   const content = await encryptSelf(JSON.stringify(sanitizeNicknames(nicknames)), pubkey, loginMethod)
   const tmpl: EventTemplate = {
@@ -55,7 +56,7 @@ export async function publishNicknames(
   try {
     const results = await Promise.allSettled(pool.publish(relays, signed))
     if (!results.some((r) => r.status === 'fulfilled')) {
-      throw new Error('Nessun relay ha accettato i soprannomi.')
+      throw new Error(t('errors.noRelayAccepted.nicknames'))
     }
   } finally {
     pool.close(relays)

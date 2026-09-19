@@ -1,6 +1,8 @@
 import { useThemeStore } from '../../store/themeStore'
+import { useTranslation } from '../../i18n'
 
 export function ThemeToggle({ className = '' }: { className?: string }) {
+  const { t } = useTranslation()
   const { theme, toggleTheme } = useThemeStore()
   const isDark = theme === 'dark'
 
@@ -11,8 +13,8 @@ export function ThemeToggle({ className = '' }: { className?: string }) {
         hover:bg-gray-100 dark:hover:bg-amoled-elevated
         text-gray-600 dark:text-gray-400
         ${className}`}
-      aria-label={isDark ? 'Passa alla modalità chiara' : 'Passa alla modalità scura'}
-      title={isDark ? 'Modalità chiara' : 'Modalità scura'}
+      aria-label={isDark ? t('ui.theme.toLight') : t('ui.theme.toDark')}
+      title={isDark ? t('ui.theme.light') : t('ui.theme.dark')}
     >
       {isDark ? (
         // Sole, torna alla modalità chiara

@@ -79,6 +79,22 @@ export async function openSession(browser, identity, opts = {}) {
       try { localStorage.setItem('nostr-settings', v) } catch { /* storage negato */ }
     }, payload)
   }
+  /**
+   * Lingua seminata PRIMA che l'app parta.
+   *
+   * Serve perché altrimenti la lingua la decide il sistema che esegue i test:
+   * su una macchina italiana l'app parte in italiano, su una inglese in
+   * inglese. I test che selezionano «Impostazioni» o «Menu account» per nome
+   * passerebbero o fallirebbero a seconda di dove girano — il difetto peggiore
+   * per un test: verde in locale, rosso altrove, per un motivo che non c'entra
+   * con il codice.
+   */
+  if (opts.locale) {
+    const payload = JSON.stringify({ state: { locale: opts.locale, isManual: true }, version: 0 })
+    await ctx.addInitScript((v) => {
+      try { localStorage.setItem('nostr-locale', v) } catch { /* storage negato */ }
+    }, payload)
+  }
   const page = await ctx.newPage()
   const errors = []
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()) })

@@ -9,12 +9,14 @@ import { getName, consumeAuthEvent, nowSec, type Env } from '../../lib/db'
 import { normalizeName } from '../../lib/names'
 import { verifyNip98 } from '../../lib/nip98'
 import { REVOKE_GRACE_SEC } from '../../lib/lifecycle'
+import { CODICI, type CodiceApi } from '../../lib/codici'
+import { corpoErrore } from '../../lib/errore'
 
 function json(body: unknown, status: number): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 }
-function err(code: string, message: string, status: number): Response {
-  return json({ error: code, message }, status)
+function err(code: CodiceApi, status: number, dettaglio?: string): Response {
+  return json(corpoErrore(code, dettaglio), status)
 }
 
 function isAdmin(env: Env, pubkey: string): boolean {
@@ -32,10 +34,10 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   try {
     parsed = JSON.parse(rawBody)
   } catch {
-    return err('bad_body', 'Body JSON non valido.', 400)
+    return err(CODICI.REQUEST_BODY_INVALID, 400)
   }
   if (typeof parsed.name !== 'string') {
-    return err('bad_body', 'Campo "name" obbligatorio.', 400)
+    return err(CODICI.REQUEST_NAME_REQUIRED, 400)
   }
   const name = normalizeName(parsed.name)
   const reason = typeof parsed.reason === 'string' ? parsed.reason.slice(0, 200) : null
@@ -43,17 +45,17 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   const now = nowSec()
   const auth = await verifyNip98(request.headers.get('Authorization'), request.url, 'POST', rawBody, now)
   if (!auth.ok) {
-    return err(`auth_${auth.code}`, auth.message, 401)
+    return err(auth.code, 401, auth.dettaglio)
   }
 
   const row = await getName(env.DB, name)
   if (!row) {
-    return err('not_found', 'Nome non trovato.', 404)
+    return err(CODICI.NIP05_NAME_NOT_FOUND, 404)
   }
 
   // Solo il titolare della pubkey o un admin possono revocare.
   if (auth.pubkey !== row.pubkey_hex && !isAdmin(env, auth.pubkey)) {
-    return err('forbidden', 'Solo il titolare può revocare questo nome.', 403)
+    return err(CODICI.NIP05_REVOKE_NOT_OWNER, 403)
   }
 
   // Già revocato: idempotente, non bruciamo un nuovo evento di auth.
@@ -63,7 +65,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
 
   const fresh = await consumeAuthEvent(env.DB, auth.event.id, now)
   if (!fresh) {
-    return err('auth_replay', 'Evento di auth già utilizzato.', 401)
+    return err(CODICI.AUTH_REPLAY, 401)
   }
 
   // Finestra di reclaim: per REVOKE_GRACE_SEC solo il titolare può ri-registrare

@@ -19,6 +19,7 @@ import { useContactsStore } from '../../store/contactsStore'
 import { useReplaceableSyncStore } from '../../store/replaceableSyncStore'
 import { signEventAny, encryptSelf, decryptSelf } from './nip51Mute'
 import type { LoginMethod } from '../../store/authStore'
+import { t } from '../../i18n'
 
 const CONTACTS_KIND = 30000
 const CONTACTS_D = 'flectos-contacts'
@@ -30,7 +31,7 @@ export async function publishContactList(
   loginMethod: LoginMethod
 ): Promise<void> {
   const relays = useRelayStore.getState().relays
-  if (relays.length === 0) throw new Error('Nessun relay configurato.')
+  if (relays.length === 0) throw new Error(t('errors.noRelay'))
 
   const privateTags = contacts.map((p) => ['p', p])
   const content = await encryptSelf(JSON.stringify(privateTags), pubkey, loginMethod)
@@ -47,7 +48,7 @@ export async function publishContactList(
   try {
     const results = await Promise.allSettled(pool.publish(relays, signed))
     if (!results.some((r) => r.status === 'fulfilled')) {
-      throw new Error('Nessun relay ha accettato la rubrica.')
+      throw new Error(t('errors.noRelayAccepted.contacts'))
     }
   } finally {
     pool.close(relays)

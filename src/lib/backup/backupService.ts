@@ -33,6 +33,7 @@ import { getDbKey } from '../crypto/keys'
 import { resolveDriveDbKey } from '../drive/driveDbKey'
 import { useAuthStore, type LoginMethod } from '../../store/authStore'
 import { useSettingsStore } from '../../store/settingsStore'
+import { t } from '../../i18n'
 
 // Content-Type marker: aiuta a riconoscere i blob di backup nella UI "gestisci
 // storage" (la discovery vera è il puntatore §3).
@@ -62,7 +63,7 @@ export async function doBackup(server: string = defaultBackupServer()): Promise<
   if (!publicKey) throw new Error('Non autenticato.')
   // Chiave canonica (escrow-first) → stessa chiave sul web e sull'app Android.
   const key = (await resolveDriveDbKey()) ?? getDbKey()
-  if (!key) throw new Error('Backup non disponibile: chiave di cifratura non presente.')
+  if (!key) throw new Error(t('backup.error.keyMissing'))
 
   const dbTables = await dumpCanonicalTables()
   const storeTables = dumpCanonicalStores(publicKey)
@@ -172,7 +173,7 @@ export async function doRestore(): Promise<RestoreResult> {
   const candidates: { key: CryptoKey; canonical: boolean }[] = []
   if (canonicalKey) candidates.push({ key: canonicalKey, canonical: true })
   if (sessionKey && sessionKey !== canonicalKey) candidates.push({ key: sessionKey, canonical: false })
-  if (candidates.length === 0) throw new Error('Restore non disponibile: chiave di cifratura non presente.')
+  if (candidates.length === 0) throw new Error(t('backup.error.restoreKeyMissing'))
 
   for (const c of candidates) {
     let obj: unknown

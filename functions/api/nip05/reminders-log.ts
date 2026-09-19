@@ -17,6 +17,8 @@ import { nowSec, type Env, consumeAuthEvent } from '../../lib/db'
 import { normalizeName } from '../../lib/names'
 import { verifyNip98 } from '../../lib/nip98'
 import { DAY, dueStage } from '../../lib/reminders'
+import { CODICI, type CodiceApi } from '../../lib/codici'
+import { corpoErrore } from '../../lib/errore'
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -24,8 +26,8 @@ function json(body: unknown, status = 200): Response {
     headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
   })
 }
-function err(code: string, message: string, status: number): Response {
-  return json({ error: code, message }, status)
+function err(code: CodiceApi, status: number, dettaglio?: string): Response {
+  return json(corpoErrore(code, dettaglio), status)
 }
 
 function isAdmin(env: Env, pubkey: string): boolean {
@@ -124,10 +126,10 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
   // GET senza body: payload firmato = sha256(""). Vedi api/nip05/names.ts.
   const auth = await verifyNip98(request.headers.get('Authorization'), request.url, 'GET', '', now)
   if (!auth.ok) {
-    return err(`auth_${auth.code}`, auth.message, 401)
+    return err(auth.code, 401, auth.dettaglio)
   }
   if (!isAdmin(env, auth.pubkey)) {
-    return err('forbidden', 'Solo un admin può leggere il log dei reminder.', 403)
+    return err(CODICI.NIP05_ADMIN_ONLY, 403)
   }
 
   // Monouso, come gli altri endpoint firmati. Qui mancava: un header catturato
@@ -135,7 +137,7 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
   // endpoint firmato che espone i dati di NOMI ALTRUI. Il client costruisce un
   // evento nuovo a ogni richiesta, quindi non cambia nulla per l'uso legittimo.
   if (!(await consumeAuthEvent(env.DB, auth.event.id, now))) {
-    return err('auth_replay', 'Evento di auth già usato.', 401)
+    return err(CODICI.AUTH_REPLAY, 401)
   }
 
   const url = new URL(request.url)

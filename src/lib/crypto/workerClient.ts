@@ -1,7 +1,34 @@
 import type { Event, EventTemplate } from 'nostr-tools'
 import { bytesToHex } from '@noble/hashes/utils.js'
+import { t, type TranslationKey } from '../../i18n'
 
 type Pending = { resolve: (v: unknown) => void; reject: (e: Error) => void }
+
+/**
+ * I codici che il worker usa al posto delle frasi, e la loro traduzione.
+ *
+ * Il confine è questo: il worker manda un identificatore stabile, il main thread
+ * lo traduce. Così un errore del worker arriva all'utente nella SUA lingua,
+ * senza che il worker debba conoscere React né la lingua corrente.
+ */
+const MESSAGGI_WORKER: Record<string, TranslationKey> = {
+  CRYPTO_NO_KEY: 'crypto.noKeyInMemory',
+}
+
+/**
+ * Traduce il messaggio grezzo del worker.
+ *
+ * Il worker manda `String(err)`, quindi per un `new Error('CRYPTO_NO_KEY')`
+ * arriva `"Error: CRYPTO_NO_KEY"`: il prefisso si toglie prima di cercare il
+ * codice. Un messaggio non riconosciuto passa invariato — è codice, e nasconderlo
+ * dietro una frase generica renderebbe il difetto impossibile da diagnosticare.
+ */
+function messaggioWorker(grezzo: string | undefined): string {
+  const testo = grezzo ?? ''
+  const codice = testo.replace(/^Error:\s*/, '')
+  const chiave = MESSAGGI_WORKER[codice]
+  return chiave ? t(chiave) : testo || 'CryptoWorker error'
+}
 
 class CryptoWorkerClient {
   private worker: Worker
@@ -27,11 +54,11 @@ class CryptoWorkerClient {
       const p = this.pending.get(id)
       if (!p) return
       this.pending.delete(id)
-      if (type === 'ERROR') p.reject(new Error(error ?? 'CryptoWorker error'))
+      if (type === 'ERROR') p.reject(new Error(messaggioWorker(error)))
       else p.resolve(result)
     }
     this.worker.onerror = (e) => {
-      const msg = e.message || 'CryptoWorker non caricato (ricarica la pagina)'
+      const msg = e.message || t('errors.workerNotLoaded')
       this.dead = msg
       for (const p of this.pending.values()) p.reject(new Error(msg))
       this.pending.clear()

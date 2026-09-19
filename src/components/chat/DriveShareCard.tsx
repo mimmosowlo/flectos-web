@@ -1,4 +1,5 @@
 import { Icon } from '../ui/Icon'
+import { t as tFuoriReact, useTranslation } from '../../i18n'
 
 // Card per un file del Drive condiviso via DM. Rileva il link di share nel testo
 // del messaggio (rendering "bello" lato Flectos); un client Nostr generico mostra
@@ -42,11 +43,16 @@ export function parseShareMessage(
   if (!m) return null
   if (!stessoOrigin(m[1], ownOrigin)) return null
   const nameLine = content.split('\n').map((l) => l.trim()).find((l) => l.startsWith('📎'))
-  const name = nameLine ? nameLine.replace(/^📎\s*/, '').trim() : 'File condiviso'
-  return { url: m[1], name: name || 'File condiviso' }
+  // `t()` e non l'hook: questa è una funzione pura, non un componente, e il
+  // nome di ripiego è comunque testo che l'utente legge. Fuori da React `t()`
+  // legge la lingua corrente dallo store, come per ogni messaggio di `lib/`.
+  const ripiego = tFuoriReact('chat.share.fallbackName')
+  const name = nameLine ? nameLine.replace(/^📎\s*/, '').trim() : ripiego
+  return { url: m[1], name: name || ripiego }
 }
 
 export function DriveShareCard({ content }: { content: string; isOwn?: boolean }) {
+  const { t } = useTranslation()
   const parsed = parseShareMessage(content)
   if (!parsed) return null
   return (
@@ -63,7 +69,7 @@ export function DriveShareCard({ content }: { content: string; isOwn?: boolean }
       </span>
       <div className="min-w-0 flex-1">
         <p className="text-sm font-medium truncate">{parsed.name}</p>
-        <p className="text-[11px] opacity-70">File condiviso · cifrato E2E</p>
+        <p className="text-[11px] opacity-70">{t('chat.share.cardSubtitle')}</p>
       </div>
       <Icon name="download" className="w-4 h-4 opacity-60 shrink-0" />
     </a>

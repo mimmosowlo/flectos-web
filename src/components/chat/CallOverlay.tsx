@@ -7,6 +7,7 @@ import { useProfileStore } from '../../store/profileStore'
 import { useSettingsStore } from '../../store/settingsStore'
 import { usePeerName } from './usePeerName'
 import { applySink, useAudioOutput } from '../../lib/calls/useAudioOutput'
+import { useTranslation } from '../../i18n'
 
 // Schermata della chiamata in corso: video, stato, controlli.
 //
@@ -25,20 +26,23 @@ const AVVISO_VIDEO_MS = 4000
  * sapere.
  */
 function useAvvisoVideoPeer(remoteVideo: boolean, nome: string): string | null {
-  const [avviso, setAvviso] = useState<string | null>(null)
+  const { t } = useTranslation()
+  const [avviso, setAvviso] = useState(false)
   const precedente = useRef(remoteVideo)
   useEffect(() => {
     // Solo sul fronte di salita: allo spegnimento il layout torna all'avatar e
     // si spiega da sé.
     if (remoteVideo && !precedente.current) {
-      setAvviso(`${nome} ha attivato la fotocamera`)
-      const t = setTimeout(() => setAvviso(null), AVVISO_VIDEO_MS)
+      setAvviso(true)
+      const timer = setTimeout(() => setAvviso(false), AVVISO_VIDEO_MS)
       precedente.current = remoteVideo
-      return () => clearTimeout(t)
+      return () => clearTimeout(timer)
     }
     precedente.current = remoteVideo
-  }, [remoteVideo, nome])
-  return avviso
+  }, [remoteVideo])
+  // Il testo si compone al RENDER e non nello stato: salvando la frase,
+  // cambiando lingua resterebbe congelata in quella di quando è comparsa.
+  return avviso ? t('calls.overlay.peerCameraOn', { name: nome }) : null
 }
 
 /** Il timer parte da quando la chiamata è connessa, non da quando è iniziata. */
@@ -107,6 +111,7 @@ function RemoteAudio({ stream, sinkId }: { stream: MediaStream | null; sinkId?: 
  * un'uscita, con una sola non c'è niente da scegliere.
  */
 function AudioOutputPicker({ uscita }: { uscita: ReturnType<typeof useAudioOutput> }) {
+  const { t } = useTranslation()
   const [aperto, setAperto] = useState(false)
   if (!uscita.supported || uscita.devices.length < 2) return null
 
@@ -114,8 +119,8 @@ function AudioOutputPicker({ uscita }: { uscita: ReturnType<typeof useAudioOutpu
     <div className="relative">
       <button
         onClick={() => setAperto((v) => !v)}
-        title="Dispositivo audio"
-        aria-label="Scegli il dispositivo audio"
+        title={t('calls.overlay.audioDevice')}
+        aria-label={t('calls.overlay.chooseAudio')}
         aria-expanded={aperto}
         className="w-12 h-12 rounded-full flex items-center justify-center transition-colors bg-white/10 text-white hover:bg-white/20"
       >
@@ -141,7 +146,7 @@ function AudioOutputPicker({ uscita }: { uscita: ReturnType<typeof useAudioOutpu
               <span className="w-4 shrink-0">{uscita.selected === d.deviceId ? '✓' : ''}</span>
               {/* L'etichetta è vuota finché il browser non ha i permessi media:
                   durante una chiamata li abbiamo, ma il ripiego serve comunque. */}
-              <span className="truncate">{d.label || `Uscita ${i + 1}`}</span>
+              <span className="truncate">{d.label || t('calls.overlay.outputN', { n: i + 1 })}</span>
             </button>
           ))}
         </div>
@@ -151,6 +156,7 @@ function AudioOutputPicker({ uscita }: { uscita: ReturnType<typeof useAudioOutpu
 }
 
 export function CallOverlay() {
+  const { t } = useTranslation()
   const status = useCallStore((s) => s.status)
   const direction = useCallStore((s) => s.direction)
   const peerPubkey = useCallStore((s) => s.peerPubkey)
@@ -202,7 +208,11 @@ export function CallOverlay() {
   if (!visibile) return null
 
   const stato =
-    status === 'offering' ? 'Sta squillando…' : status === 'connecting' ? 'Connessione…' : formatElapsed(elapsed)
+    status === 'offering'
+      ? t('calls.overlay.ringing')
+      : status === 'connecting'
+      ? t('calls.overlay.connecting')
+      : formatElapsed(elapsed)
 
   return createPortal(
     <div className="fixed inset-0 z-[60] bg-gray-900 dark:bg-amoled-bg flex flex-col">
@@ -252,10 +262,10 @@ export function CallOverlay() {
           <p className="text-[11px] text-white/60 inline-flex items-center gap-1">
             <Icon name="shield" className="w-3 h-3" />
             {!addressExposed && relayActive
-              ? 'Instradata via relay, indirizzo di rete non rivelato'
+              ? t('calls.overlay.routeRelayHidden')
               : relayActive
-              ? 'Instradata via relay, il tuo indirizzo era però già stato condiviso'
-              : 'Connessione diretta, il tuo indirizzo di rete è visibile al contatto'}
+              ? t('calls.overlay.routeRelayExposed')
+              : t('calls.overlay.routeDirect')}
           </p>
         </div>
       </div>
@@ -264,8 +274,8 @@ export function CallOverlay() {
       <div className="shrink-0 flex items-center justify-center gap-4 py-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))]">
         <button
           onClick={toggleMic}
-          title={micMuted ? 'Riattiva microfono' : 'Silenzia microfono'}
-          aria-label={micMuted ? 'Riattiva microfono' : 'Silenzia microfono'}
+          title={micMuted ? t('calls.overlay.micOn') : t('calls.overlay.micOff')}
+          aria-label={micMuted ? t('calls.overlay.micOn') : t('calls.overlay.micOff')}
           className={`w-12 h-12 rounded-full flex items-center justify-center transition-colors ${
             micMuted ? 'bg-white text-gray-900' : 'bg-white/10 text-white hover:bg-white/20'
           }`}
@@ -281,8 +291,8 @@ export function CallOverlay() {
           <button
             onClick={() => void toggleCamera()}
             disabled={videoBusy}
-            title={localVideo ? 'Spegni fotocamera' : 'Attiva fotocamera'}
-            aria-label={localVideo ? 'Spegni fotocamera' : 'Attiva fotocamera'}
+            title={localVideo ? t('calls.overlay.cameraOn') : t('calls.overlay.cameraOff')}
+            aria-label={localVideo ? t('calls.overlay.cameraOn') : t('calls.overlay.cameraOff')}
             aria-pressed={localVideo}
             className={`w-12 h-12 rounded-full flex items-center justify-center transition-colors disabled:opacity-50 ${
               localVideo ? 'bg-white text-gray-900' : 'bg-white/10 text-white hover:bg-white/20'
@@ -296,8 +306,8 @@ export function CallOverlay() {
 
         <button
           onClick={() => void hangup()}
-          title="Termina chiamata"
-          aria-label="Termina chiamata"
+          title={t('calls.overlay.hangup')}
+          aria-label={t('calls.overlay.hangup')}
           className="w-14 h-14 rounded-full bg-red-500 text-white flex items-center justify-center hover:bg-red-600 transition-colors"
         >
           <Icon name="phoneOff" className="w-6 h-6" />
