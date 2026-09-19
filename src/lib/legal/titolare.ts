@@ -110,3 +110,20 @@ export function bloccoDeploy(
     'nient\'altro da toccare.',
   ].join('\n')
 }
+
+/**
+ * `true` = Privacy, Termini e Sicurezza sono stati letti da un legale.
+ *
+ * Finche' e' `false` le tre pagine mostrano in testa che sono una BOZZA. Non
+ * e' pudore: il testo cita basi giuridiche (art. 6.1.b/c/f), qualifica
+ * Cloudflare e ACINQ come responsabili del trattamento e contiene una clausola
+ * di prevalenza linguistica. Sono tutte affermazioni che si possono verificare
+ * contro il codice — e lo sono state — ma non contro una norma: chi le legge
+ * deve sapere quale dei due controlli e' stato fatto.
+ *
+ * SEPARATO da `TITOLARE`, e non e' una complicazione gratuita. Sono due
+ * cancelli diversi: si puo' avere un indirizzo senza che un legale abbia letto
+ * niente, e in quel caso legarli farebbe sparire l'avviso mentendo. Il giorno
+ * in cui la revisione c'e' si mette `true` qui, e basta.
+ */
+export const REVISIONATE_DA_LEGALE = false

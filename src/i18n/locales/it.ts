@@ -734,6 +734,8 @@ export const it: Record<TranslationKey, TranslationValue> = {
   // dell’escaping in JSX, non una scelta di stile.
   'legal.skipToContent': 'Vai al contenuto',
   'legal.nav.main': 'Principale',
+  'legal.draft':
+    'Documento in [[bozza]]: il contenuto è stato verificato contro il funzionamento del servizio, ma non è ancora stato sottoposto a revisione legale.',
   'legal.lastUpdated': 'Ultimo aggiornamento: {date}',
   'legal.backHome': '← Torna alla home',
 

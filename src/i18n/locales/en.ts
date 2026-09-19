@@ -797,6 +797,8 @@ export const en = {
   // una clausola obbligatoria di tutte e tre le pagine, non una riga di stile.
   'legal.skipToContent': 'Skip to content',
   'legal.nav.main': 'Main',
+  'legal.draft':
+    'This document is a [[draft]]: its content has been checked against how the service actually works, but it has not yet been reviewed by a lawyer.',
   'legal.lastUpdated': 'Last updated: {date}',
   'legal.backHome': '← Back to home',
 

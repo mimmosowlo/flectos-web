@@ -2,6 +2,8 @@ import { Link } from 'react-router-dom'
 import { ThemeToggle } from '../ui/ThemeToggle'
 import { LocaleSwitcher } from '../ui/LocaleSwitcher'
 import { useTranslation } from '../../i18n'
+import { Trans } from '../../i18n/Trans'
+import { REVISIONATE_DA_LEGALE } from '../../lib/legal/titolare'
 import logoSvg from '../../assets/logo.svg'
 
 // Guscio comune alle pagine legali (/privacy, /terms, /security): header con
@@ -13,6 +15,11 @@ import logoSvg from '../../assets/logo.svg'
 // così l’etichetta è UNA chiave con il segnaposto e il mese non si traduce a
 // mano. La data è costruita a mezzanotte LOCALE, non UTC: con `Date.UTC` un
 // utente a ovest di Greenwich vedrebbe il mese precedente.
+// Il tratto marcato dell'avviso di bozza: grassetto, come nelle pagine.
+function Forte({ children }: { children: React.ReactNode }) {
+  return <strong>{children}</strong>
+}
+
 export function LegalLayout({ title, lastUpdated, children }: {
   title: string
   lastUpdated: Date
@@ -49,6 +56,21 @@ export function LegalLayout({ title, lastUpdated, children }: {
       <main id="contenuto" className="max-w-3xl mx-auto px-5 py-12">
         <h1 className="text-3xl font-bold mb-2">{title}</h1>
         <p className="text-sm text-gray-500 dark:text-gray-500 mb-8">{t('legal.lastUpdated', { date: data })}</p>
+        {/* L'avviso di bozza sta in TESTA e non in fondo: una pagina legale si
+            legge fino a dove serve, non fino in fondo, e chi si ferma a meta'
+            deve aver gia' visto che il testo non e' stato rivisto da un legale.
+            Sparisce mettendo `REVISIONATE_DA_LEGALE = true`, che e' un cancello
+            SUO: quello del titolare e' un'altra cosa (vedi il commento li'). */}
+        {!REVISIONATE_DA_LEGALE && (
+          <p
+            role="note"
+            className="mb-8 px-4 py-3 rounded-lg text-sm
+              bg-amber-50 text-amber-900 border border-amber-200
+              dark:bg-amber-950/40 dark:text-amber-200 dark:border-amber-900/60"
+          >
+            <Trans k="legal.draft" code={Forte} />
+          </p>
+        )}
         <div className="space-y-6 text-[15px] leading-relaxed text-gray-700 dark:text-gray-300
           [&_h2]:text-xl [&_h2]:font-semibold [&_h2]:text-gray-900 dark:[&_h2]:text-gray-100 [&_h2]:mt-8 [&_h2]:mb-2
           [&_a]:text-primary dark:[&_a]:text-purple-400 [&_a]:underline

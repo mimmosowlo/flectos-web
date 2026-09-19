@@ -11,7 +11,13 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { bloccoDeploy, RAMO_DI_PRODUZIONE, TITOLARE, type Titolare } from '../titolare'
+import {
+  bloccoDeploy,
+  RAMO_DI_PRODUZIONE,
+  REVISIONATE_DA_LEGALE,
+  TITOLARE,
+  type Titolare,
+} from '../titolare'
 
 const PRODUZIONE = { CF_PAGES: '1', CF_PAGES_BRANCH: RAMO_DI_PRODUZIONE }
 
@@ -80,6 +86,30 @@ describe('lo stato dichiarato e quello reale coincidono', () => {
         'PUNTI-DA-VALIDARE-legali.md e aggiorna questo test, che ora descrive ' +
         'uno stato che non esiste più.',
     ).toBe(true)
+  })
+
+  /**
+   * Due cancelli, non uno.
+   *
+   * Si puo' avere l'indirizzo del titolare senza che un legale abbia letto
+   * niente: legarli farebbe sparire l'avviso di bozza nel momento sbagliato,
+   * cioe' mentire con l'aria di aver fatto un passo avanti.
+   */
+  it('l’avviso di bozza non dipende dal titolare', () => {
+    expect(
+      REVISIONATE_DA_LEGALE,
+      'Se un legale ha letto Privacy, Termini e Sicurezza: metti true, togli i ' +
+        'punti 11/12/14 da PUNTI-DA-VALIDARE-legali.md e aggiorna questo test.',
+    ).toBe(false)
+  })
+
+  it('l’avviso di bozza è disegnato dal guscio delle pagine legali', () => {
+    const guscio = readFileSync(
+      fileURLToPath(new URL('../../../components/legal/LegalLayout.tsx', import.meta.url)),
+      'utf8',
+    )
+    expect(guscio).toContain('REVISIONATE_DA_LEGALE')
+    expect(guscio).toContain("k=\"legal.draft\"")
   })
 
   it('il plugin di build è agganciato in vite.config.ts', () => {
