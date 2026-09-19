@@ -64,6 +64,7 @@ describe('la tabella SEO combacia con index.html', () => {
     expect(it.noscriptBody).not.toBe(en.noscriptBody)
     expect(it.canonical).not.toBe(en.canonical)
     expect(it.lang).not.toBe(en.lang)
+    expect(it.ogLocale).not.toBe(en.ogLocale)
   })
 
   it('l’inglese non si riscrive: è già index.html', () => {
@@ -81,6 +82,22 @@ describe('la tabella SEO combacia con index.html', () => {
     // L'inglese non deve restare da nessuna parte nella testa.
     expect(it).not.toContain(`<title>${SEO.en.title}</title>`)
     expect(it).not.toContain(SEO.en.description)
+  })
+
+  /**
+   * `og:locale` si SCAMBIA con la sua alternativa.
+   *
+   * Il difetto da impedire non è una riga mancante: è una pagina che dichiara
+   * `og:locale` italiano e si tiene `og:locale:alternate` italiano, cioè dice
+   * di esistere due volte nella stessa lingua e mai in inglese. Un'anteprima
+   * che nessuno guarda finché non è già sbagliata ovunque.
+   */
+  it('og:locale e la sua alternativa si scambiano su /it/', () => {
+    const it = htmlLocalizzato(indexHtml, 'it')
+    expect(it).toContain(`<meta property="og:locale" content="${SEO.it.ogLocale}" />`)
+    expect(it).toContain(`<meta property="og:locale:alternate" content="${SEO.en.ogLocale}" />`)
+    expect(it).not.toContain(`<meta property="og:locale" content="${SEO.en.ogLocale}" />`)
+    expect(it).not.toContain(`<meta property="og:locale:alternate" content="${SEO.it.ogLocale}" />`)
   })
 
   /**

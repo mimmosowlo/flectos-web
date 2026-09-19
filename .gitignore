@@ -33,3 +33,12 @@ backup/
 
 # Screenshot delle verifiche e2e: si rigenerano a ogni run, non sono fonte.
 e2e/shots/
+
+# Configurazione wrangler LOCALE della root: serve solo a far girare in locale
+# le Functions e la suite `e2e/errori-api.mjs` (binding D1). Il progetto Pages
+# vero è configurato dal dashboard, e il modello versionato è
+# `wrangler.example.toml`. Committarne una copia significherebbe pubblicare un
+# `database_id` e far divergere due fonti di configurazione.
+# Solo la root: `workers/inbox/wrangler.toml` è tracciato ed è la config VERA
+# di quel Worker.
+/wrangler.toml

@@ -37,6 +37,20 @@ export const onRequest: PagesFunction = async (context) => {
     return context.next()
   }
 
+  // Un URL solo per pagina: `/it` va a `/it/`.
+  //
+  // Entrambi servirebbero lo stesso documento, e due URL con lo stesso
+  // contenuto sono due pagine che competono fra loro. Il canonical lo direbbe
+  // comunque, ma dirlo DOPO aver servito la pagina è un rimedio; un 308 lo
+  // dice prima e non lascia nascere la copia.
+  //
+  // 308 e non 301: conserva metodo e corpo per definizione, quindi non può
+  // trasformare in GET una richiesta che GET non era. Qui arrivano solo GET e
+  // HEAD, ma la scelta non dipende da un controllo fatto tre righe sopra.
+  if (!url.pathname.endsWith('/')) {
+    return Response.redirect(`${url.origin}${url.pathname}/${url.search}`, 308)
+  }
+
   // L'HTML della SPA si prende dal file statico, così la riscrittura non duplica
   // il documento né la logica che lo genera.
   const risposta = await context.env.ASSETS.fetch(

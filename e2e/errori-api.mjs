@@ -17,8 +17,9 @@
 // COME RIPRODURLO. Servono un server vero e una riga seminata, perché il caso da
 // verificare è un 409 che il server produce e il client non può prevedere.
 //
-//   1. un `wrangler.toml` temporaneo con il binding D1 (NON va committato: le
-//      istruzioni vere stanno in `wrangler.example.toml`), poi
+//   1. un `wrangler.toml` con il binding D1. Non si committa — la root è in
+//      `.gitignore` apposta, e il modello versionato è `wrangler.example.toml`
+//      — quindi si può tenere lì fra una sessione e l'altra. Poi:
 //        npx wrangler d1 migrations apply flectos-nip05 --local
 //   2. la prenotazione `pending` di un'ALTRA pubkey, sul nome del test:
 //        INSERT INTO names (name, pubkey_hex, status, tier, created_at,

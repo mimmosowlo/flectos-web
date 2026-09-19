@@ -100,7 +100,7 @@ const PAROLE_FUNZIONE =
  * parola sola ("Elimina", "Riprova"), che nessun'altra regola intercetta.
  */
 const PAROLE_DOMINIO =
-  /\b(messaggi|messaggio|utente|utenti|cartella|cartelle|impostazioni|impostazione|chiave|chiavi|identità|gruppo|gruppi|nome|nomi|giorno|giorni|settimana|settimane|mese|mesi|anno|anni|minuto|minuti|secondo|secondi|errore|errori|avviso|avvisi|attenzione|sicurezza|rubrica|rubriche|soprannome|soprannomi|allegato|allegati|allegata|allegate|notifica|notifiche|chiamata|chiamate|dispositivo|dispositivi|profilo|profili|copia|copiato|copiata|salva|salvato|salvata|chiudi|chiuso|annulla|elimina|eliminare|eliminato|conferma|confermare|caricamento|caricato|anteprima|destinatario|destinatari|mittente|mittenti|consegna|consegnato|consegnata|sostegno|donazione|donazioni|sessione|sessioni|accesso|verifica|verificare|registrazione|esposto|esposta|espone|cifratura|cifrato|cifrata|cifrati|cifrate|blocca|bloccare|bloccato|sblocca|silenzia|silenziare|archivia|archiviare|rimuovi|rimuovere|riprova|invia|inviare|inviato|inoltra|inoltrare|inoltro|reazione|reazioni|scadenza|scadenze|scaduto|scaduta|consenso|quota|disponibile|impossibile|fallito|fallita|falliti|riuscito|riuscita|valido|valida|richiesto|richiede|necessario|necessaria|configurato|configurata|configurazione|attivato|attivata|disattivato|disattivata|nascondi|mostra|apri|crea|aggiungi|modifica|gestisci|seleziona|condividi|scarica|carica|sostituisci|ripristina|annullare|chiudere|accettare|rifiutare|ignorare|suggerimento|benvenuto|nessuno|nessuna|nessun|cerca|cercare|cercato|pubblico|pubblica|pubblici|pubbliche|indipendente|indipendenti|nuovo|nuova|nuovi|nuove|pronto|pronta|connessione|connesso|disconnesso|ricevuto|ricevuta|letto|letta|attesa|salvataggio|incolla|condiviso|visibile|nascosto|nascosta|attivo|attiva|sicuro|sicura|torna|sposta|azioni|azione|elenco|elemento|elementi|titolo|soglia|esito|colonna|colonne|ordinare|ordina|deseleziona|selezionati|selezionato|scatta|esporta|soglia)\b/i
+  /\b(messaggi|messaggio|utente|utenti|cartella|cartelle|impostazioni|impostazione|chiave|chiavi|identità|gruppo|gruppi|nome|nomi|giorno|giorni|settimana|settimane|mese|mesi|anno|anni|minuto|minuti|secondo|secondi|errore|errori|avviso|avvisi|attenzione|sicurezza|rubrica|rubriche|soprannome|soprannomi|allegato|allegati|allegata|allegate|notifica|notifiche|chiamata|chiamate|dispositivo|dispositivi|profilo|profili|copia|copiato|copiata|salva|salvato|salvata|chiudi|chiuso|annulla|elimina|eliminare|eliminato|conferma|confermare|caricamento|caricato|anteprima|destinatario|destinatari|mittente|mittenti|consegna|consegnato|consegnata|sostegno|donazione|donazioni|sessione|sessioni|accesso|verifica|verificare|registrazione|esposto|esposta|espone|cifratura|cifrato|cifrata|cifrati|cifrate|blocca|bloccare|bloccato|sblocca|silenzia|silenziare|archivia|archiviare|rimuovi|rimuovere|riprova|invia|inviare|inviato|inoltra|inoltrare|inoltro|reazione|reazioni|scadenza|scadenze|scaduto|scaduta|consenso|quota|disponibile|impossibile|fallito|fallita|falliti|riuscito|riuscita|valido|valida|richiesto|richiede|necessario|necessaria|configurato|configurata|configurazione|attivato|attivata|disattivato|disattivata|nascondi|mostra|apri|crea|aggiungi|modifica|gestisci|seleziona|condividi|scarica|carica|sostituisci|ripristina|annullare|chiudere|accettare|rifiutare|ignorare|suggerimento|benvenuto|nessuno|nessuna|nessun|cerca|cercare|cercato|pubblico|pubblica|pubblici|pubbliche|indipendente|indipendenti|nuovo|nuova|nuovi|nuove|pronto|pronta|connessione|connesso|disconnesso|ricevuto|ricevuta|letto|letta|attesa|salvataggio|incolla|condiviso|visibile|nascosto|nascosta|attivo|attiva|sicuro|sicura|torna|sposta|azioni|azione|elenco|elemento|elementi|titolo|soglia|esito|colonna|colonne|ordinare|ordina|deseleziona|selezionati|selezionato|scatta|esporta|tocca|toccare|premi|premere|clicca|cliccare|trascina|trascinare|scorri|registrare|fermare|avviare|avvia|ferma|riprendere|riprendi|ricarica|ricaricare)\b/i
 
 /**
  * Riconosce una stringa che sembra testo utente italiano.
@@ -632,6 +632,14 @@ const NON_TRADURRE: Record<string, string> = {
   'functions/lib/pay/reminders.ts':
     'Stesso caso dei promemoria NIP-05, per gli abbonamenti: DM in uscita verso una lingua che il server non conosce.',
 
+  // ── File per le macchine, e guasti di build ──────────────────────────────
+  // La sitemap non la legge un utente: la legge un crawler, e il commento che
+  // porta dentro è rivolto a chi manutiene il repository. L'unica frase
+  // «utente» del file è il messaggio dell'eccezione, che scatta durante la
+  // build e finisce nel log di chi sta compilando.
+  'functions/lib/sitemap.ts':
+    'Commento del file XML generato (lo leggono i crawler e chi manutiene, non gli utenti) e messaggio di un\'eccezione che scatta a build time. Nessuna delle due stringhe raggiunge un browser.',
+
   // ── Errori interni, mai mostrati ─────────────────────────────────────────
   'functions/lib/push/webpush.ts':
     'Errore di configurazione dell\'operatore (chiave VAPID malformata): nessun percorso lo porta a schermo, e se comparisse sarebbe un guasto da leggere nei log, non da tradurre per l\'utente.',
@@ -939,6 +947,7 @@ describe('nessun testo utente italiano scritto nel codice', () => {
       'functions/lib/pay/reminders.ts',
       'functions/lib/push/webpush.ts',
       'functions/lib/reminders.ts',
+      'functions/lib/sitemap.ts',
       'workers/inbox/src/inbox.ts',
       'workers/inbox/src/index.ts',
     ])

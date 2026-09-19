@@ -1,6 +1,8 @@
+import { execFileSync } from 'node:child_process'
 import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
+import { generaSitemap } from './functions/lib/sitemap'
 
 // Dev-only: in `vite` (serve) il plugin React inietta script INLINE nell'HTML
 // (preamble Fast Refresh + client HMR). Il meta CSP di index.html ha
@@ -17,6 +19,59 @@ function relaxCspForDev(): Plugin {
       return html
         .replace("script-src 'self'", "script-src 'self' 'unsafe-inline'")
         .replace("connect-src 'self' wss: https:", "connect-src 'self' ws: wss: https:")
+    },
+  }
+}
+
+/**
+ * La data dell'ultimo commit, `YYYY-MM-DD`, per il `lastmod` della sitemap.
+ *
+ * Il commit e non `Date.now()`: `lastmod` dichiara quando è cambiato il
+ * CONTENUTO, e una build ripetuta a parità di codice non lo cambia. Con la data
+ * di build ogni deploy — anche un rollback, anche una rebuild a vuoto —
+ * direbbe a Google «ripassa, è cambiato tutto», e dopo qualche bugia la
+ * dichiarazione smette di essere creduta.
+ *
+ * `%cs` è la data del committer già nella forma breve che la specifica sitemap
+ * vuole, quindi non c'è nessuna conversione di fuso da sbagliare.
+ *
+ * Senza git (tarball, sandbox) si ripiega su oggi: è impreciso ma è la
+ * risposta meno sbagliata disponibile, e in quel caso sta comunque generando
+ * una build che non viene da un commit.
+ */
+function dataUltimoCommit(): string {
+  try {
+    return execFileSync('git', ['log', '-1', '--format=%cs'], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim()
+  } catch {
+    return new Date().toISOString().slice(0, 10)
+  }
+}
+
+/**
+ * Scrive `sitemap.xml` nella build, invece di copiarlo da `public/`.
+ *
+ * `generateBundle` e non una scrittura con `fs`: così il file passa dalla
+ * pipeline di Rollup come ogni altro asset, e Vite lo tratta come suo (lo
+ * conta nell'output, lo rimuove con `emptyOutDir`).
+ *
+ * `apply: 'build'` perché in `vite dev` non esiste un `dist` da scrivere: la
+ * sitemap serve a un crawler, e un crawler non passa dal server di sviluppo.
+ * La build del service worker (vite-plugin-pwa, `injectManifest`) ha i suoi
+ * plugin e non esegue questo, quindi non c'è nessuna seconda scrittura.
+ */
+function generateSitemap(): Plugin {
+  return {
+    name: 'flectos:sitemap',
+    apply: 'build',
+    generateBundle() {
+      this.emitFile({
+        type: 'asset',
+        fileName: 'sitemap.xml',
+        source: generaSitemap(dataUltimoCommit()),
+      })
     },
   }
 }
@@ -59,6 +114,7 @@ export default defineConfig(() => ({
   },
   plugins: [
     relaxCspForDev(),
+    generateSitemap(),
     react(),
     VitePWA({
       // 'prompt' (non 'autoUpdate', #15): a un nuovo deploy il SW resta in

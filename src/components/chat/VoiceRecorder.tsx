@@ -1,6 +1,6 @@
 import { useState, useRef } from 'react'
 import { Icon } from '../ui/Icon'
-import { t } from '../../i18n'
+import { t, useTranslation } from '../../i18n'
 import type { Messaggio } from '../../i18n/messaggio'
 
 interface Props {
@@ -35,6 +35,11 @@ export function VoiceRecorder({ onRecordingComplete, onError }: Props) {
   const mediaRecorder = useRef<MediaRecorder | null>(null)
   const chunks = useRef<Blob[]>([])
   const isStarting = useRef(false)
+  // `useTranslation` e non il `t` importato: l'etichetta del pulsante viene
+  // DISEGNATA, quindi deve cambiare quando cambia la lingua, senza ricaricare.
+  // Il `t` del modulo resta per `micErrorMessage`, che gira dentro un catch e
+  // non disegna niente.
+  const { t: tr } = useTranslation()
 
   const stop = () => {
     if (!mediaRecorder.current || mediaRecorder.current.state === 'inactive') return
@@ -109,7 +114,7 @@ export function VoiceRecorder({ onRecordingComplete, onError }: Props) {
           ? 'bg-red-500 animate-pulse text-white'
           : 'bg-gray-100 dark:bg-amoled-elevated text-gray-500 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-amoled-muted'
       }`}
-      aria-label={isRecording ? 'Tocca per fermare' : 'Tocca per registrare'}
+      aria-label={isRecording ? tr('chat.voice.stop') : tr('chat.voice.record')}
     >
       <Icon name="mic" className="w-5 h-5" />
     </button>

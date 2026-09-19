@@ -46,6 +46,14 @@
     <meta property="og:title" content="Flectos: private messaging, no account and no phone number" />
     <meta property="og:description" content="FLECTOS: private encrypted messaging on Nostr. No central server, no data collection." />
     <meta property="og:type" content="website" />
+    <!-- og:locale: la lingua di QUESTA pagina, `og:locale:alternate` le altre
+         disponibili. Le riscrive functions/_middleware.ts quando serve /it/,
+         scambiandole: una pagina che dichiara la lingua sbagliata manda
+         l'anteprima italiana ai crawler come se fosse inglese. Formato
+         `lingua_PAESE` con underscore: è quello che la specifica Open Graph
+         richiede, e non è lo stesso di `hreflang` (che usa `en`/`it`). -->
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:locale:alternate" content="it_IT" />
     <meta property="og:url" content="https://flectos.com/" />
     <meta property="og:site_name" content="FLECTOS" />
     <meta property="og:image" content="https://flectos.com/og-cover.png" />

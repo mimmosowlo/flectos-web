@@ -26,6 +26,13 @@ export interface HeadLocalizzata {
   noscriptBody: string
   /** URL canonico e `og:url` per questa lingua. */
   canonical: string
+  /**
+   * `og:locale` di questa lingua, nel formato `lingua_PAESE` della specifica
+   * Open Graph — che NON è il formato di `hreflang` (`it`, non `it_IT`).
+   * Averne due scritture diverse per la stessa lingua è scomodo ma è il
+   * contratto delle due specifiche, e uniformarle romperebbe l'una o l'altra.
+   */
+  ogLocale: string
 }
 
 const BASE = 'https://flectos.com'
@@ -43,6 +50,7 @@ export const SEO: Record<LinguaSeo, HeadLocalizzata> = {
     noscriptBody:
       'FLECTOS is a PWA: encrypting messages locally on your device needs JavaScript and the Web Crypto API. Enable JavaScript and reload the page.',
     canonical: `${BASE}/`,
+    ogLocale: 'en_US',
   },
   it: {
     lang: 'it',
@@ -55,6 +63,7 @@ export const SEO: Record<LinguaSeo, HeadLocalizzata> = {
     noscriptBody:
       'FLECTOS è una PWA: per cifrare i messaggi localmente sul tuo dispositivo servono JavaScript e Web Crypto API attivi. Abilita JavaScript e ricarica la pagina.',
     canonical: `${BASE}/it/`,
+    ogLocale: 'it_IT',
   },
 }
 
@@ -107,6 +116,25 @@ export function sostituzioniPer(lingua: LinguaSeo): Sostituzione[] {
     {
       da: `<meta property="og:url" content="${en.canonical}" />`,
       a: `<meta property="og:url" content="${a.canonical}" />`,
+      minimo: 1,
+    },
+    // og:locale — uno SCAMBIO, non due sostituzioni indipendenti: la lingua
+    // servita diventa quella principale e l'inglese scende fra le alternative.
+    //
+    // Funziona per costruzione anche con più di due lingue, e vale la pena
+    // vedere perché. `index.html` è la versione inglese, quindi elenca come
+    // alternative TUTTE le altre lingue. Servendo `/fr/`, la prima riga rende
+    // principale `fr_FR` e la seconda trasforma la sua vecchia riga di
+    // alternativa in `en_US`: le altre alternative (`it_IT`) restano dove
+    // sono, ed è giusto che restino. Nessun elenco da ricostruire a mano.
+    {
+      da: `<meta property="og:locale" content="${en.ogLocale}" />`,
+      a: `<meta property="og:locale" content="${a.ogLocale}" />`,
+      minimo: 1,
+    },
+    {
+      da: `<meta property="og:locale:alternate" content="${a.ogLocale}" />`,
+      a: `<meta property="og:locale:alternate" content="${en.ogLocale}" />`,
       minimo: 1,
     },
   ]

@@ -1434,6 +1434,8 @@ export const it: Record<TranslationKey, TranslationValue> = {
   'chat.mic.busy': 'Il microfono è occupato da un’altra app.',
   'chat.mic.unsupported': 'Impossibile avviare la registrazione su questo browser.',
   'chat.mic.notSupported': 'La registrazione vocale non è supportata su questo browser.',
+  'chat.voice.record': 'Tocca per registrare',
+  'chat.voice.stop': 'Tocca per fermare',
   'search.placeholder': 'Cerca nei messaggi…',
   'search.cancel': 'Annulla',
   'search.hint': 'Digita almeno un carattere per cercare tra i tuoi messaggi locali.',
@@ -1900,7 +1902,7 @@ export const it: Record<TranslationKey, TranslationValue> = {
   'drive.promptNewFolderName': 'Nuovo nome cartella',
   'drive.promptFolderName': 'Nome della cartella',
   'drive.resetConfirm':
-    'Ripristinare il Drive? L’indice attuale (non leggibile con questo accesso) verrà sostituito da un Drive vuoto. I file caricati a mano non saranno più elencati, ma la cartella «allegati» si ricostruisce da sola dalle chat.',
+    'Ripristinare il Drive? L’indice attuale (non leggibile con questo accesso) verrà sostituito da un Drive vuoto. I file caricati a mano non saranno più elencati, ma la cartella «allegati» si ricostruisce da sola dalle chat. Procedere?',
 
   'drive.kept': '«{name}» conservato nel Drive: non scadrà più.',
   'drive.uploaded': { one: '{count} caricato', other: '{count} caricati' },

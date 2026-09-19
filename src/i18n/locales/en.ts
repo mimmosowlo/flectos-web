@@ -1600,6 +1600,10 @@ export const en = {
   'chat.mic.busy': 'The microphone is in use by another app.',
   'chat.mic.unsupported': 'Recording could not start in this browser.',
   'chat.mic.notSupported': 'Voice recording is not supported in this browser.',
+  // Etichetta del pulsante del microfono, letta solo dallo screen reader:
+  // l'icona da sola non dice né cosa fa né in che stato è.
+  'chat.voice.record': 'Tap to record',
+  'chat.voice.stop': 'Tap to stop',
   // `search.*` e non `chat.*`: questo pannello cerca in tutti i messaggi, non
   // dentro una conversazione, ed è un'area a sé. `search.title` riusa
   // `chat.search.inMessages`, che rende le stesse parole con lo stesso senso.
@@ -2141,7 +2145,7 @@ export const en = {
   // nell'elenco, quindi in inglese la frase la descrive invece di darle un nome
   // che a schermo non compare.
   'drive.resetConfirm':
-    'Reset the Drive? The current index (unreadable with this sign-in) will be replaced by an empty Drive. Files you uploaded by hand will no longer be listed, but the chat attachments folder rebuilds itself from the chats.',
+    'Reset the Drive? The current index (unreadable with this sign-in) will be replaced by an empty Drive. Files you uploaded by hand will no longer be listed, but the chat attachments folder rebuilds itself from the chats. Proceed?',
 
   // Avvisi in fondo alla pagina (note).
   'drive.kept': '“{name}” kept in the Drive: it will no longer expire.',
