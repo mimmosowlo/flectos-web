@@ -216,7 +216,32 @@ export default defineConfig(() => ({
         // 2164,41 KiB con quella nuova (1200×630, 200 KiB) senza questa riga,
         // 1962 KiB con essa. Toglierla non rompe nulla offline: nessun percorso
         // dell'app la richiede, e resta raggiungibile via rete quando serve.
-        globIgnores: ['og-cover.png'],
+        globIgnores: [
+          'og-cover.png',
+          // Il gruppo `-resto` (cirillico, greco, vietnamita…) NON entra nel
+          // precache: si scarica su richiesta quando un messaggio lo richiede e
+          // resta nella cache HTTP (immutable). Costo: se un messaggio in quelle
+          // scritture viene RILETTO offline, cade sul font di sistema. In cambio il
+          // precache non porta 329 KiB di font che l'interfaccia non usa.
+          '**/Inter-*-resto.*.woff2',
+        ],
+        // Quali file NON vanno cache-bustati: hanno già l'hash del contenuto nel
+        // nome, quindi chiedergli `?__WB_REVISION__=…` vuol dire scavalcare la
+        // cache HTTP e riscaricarli subito dopo che la pagina li ha presi.
+        //
+        // Il default di vite-plugin-pwa è `/^assets\//` — il suo stesso assunto è
+        // che gli asset di Vite abbiano l'hash nel nome. Questa opzione SOSTITUISCE
+        // quel default invece di integrarlo: la prima versione di questa riga
+        // indicava solo i font, e gli asset hanno ripreso una revisione, cioè il
+        // service worker ha ripreso a riscaricare tutti i chunk a ogni prima
+        // visita (22 voci, ~1,6 MiB raw). Il default è quindi RIPORTATO qui
+        // dentro, e solo esteso ai font.
+        //
+        // Se il pattern non combacia l'errore è SILENZIOSO: nessun avviso, solo un
+        // download doppio. Va verificato con psi-flectos/verify-sw-cache.js, che
+        // pretende ZERO revisioni su ogni voce con l'hash nel nome E una revisione
+        // su ogni voce senza hash (altrimenti un file che cambia resta stantio).
+        dontCacheBustURLsMatching: /(^assets\/)|(\.[0-9a-f]{8}\.woff2$)/,
         // Non chiamiamo cleanupOutdatedCaches nel SW: le cache delle versioni precedenti
         // sopravvivono deliberatamente. Il route /assets/ le interroga con caches.match()
         // per servire chunk vecchi a pagine vecchie appena reclamate da clientsClaim().
