@@ -632,7 +632,7 @@ describe('budget di squilli per chiamante', () => {
 
     // E dopo il budget non deve partire NESSUNA sessione: niente squillo,
     // niente notifica. Se rispondessimo con un 25054 diremmo a chi chiama che
-    // il telefono e' acceso — un oracolo di presenza travestito da difesa.
+    // il telefono e' acceso, un oracolo di presenza travestito da difesa.
     const primaDeiRifiuti = published.length
     await useCallStore.getState().handleWrap(offerFrom(SELF_BASSA, 'call-budget-muto') as unknown as Event)
     expect(useCallStore.getState().session).toBeNull()
@@ -645,7 +645,7 @@ describe('budget di squilli per chiamante', () => {
     expect(useCallStore.getState().session).toBeNull() // PEER e' zittito
 
     // Un mittente DIVERSO: il budget e' per-chiamante, e zittire uno non deve
-    // zittire nessun altro — sarebbe una negazione di servizio regalata a chi
+    // zittire nessun altro, sarebbe una negazione di servizio regalata a chi
     // molesta.
     const ALTRO_PEER = '7'.repeat(64)
     await useCallStore.getState().handleWrap(
@@ -785,7 +785,7 @@ describe('segnali della chiamata in corso contro i filtri in ingresso', () => {
   })
 })
 
-// F-46 — la scheda chiusa lasciava il peer a parlare da solo.
+// F-46, la scheda chiusa lasciava il peer a parlare da solo.
 //
 // `teardown()` gira al cleanup di ChatLayout e su `pagehide`. Chiamava solo
 // `end()`, che spegne le nostre tracce e chiude la PeerConnection senza dire

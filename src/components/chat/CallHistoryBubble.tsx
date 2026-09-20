@@ -1,5 +1,6 @@
 import { Icon } from '../ui/Icon'
 import type { CallRecord } from '../../lib/calls/callHistory'
+import { t, useTranslation } from '../../i18n'
 
 // Riga di chiamata in linea nella conversazione. Stile "messaggio di sistema"
 // centrato, non una bolla: una chiamata non è un messaggio, e mescolarla alle
@@ -12,18 +13,21 @@ function formatDuration(sec: number): string {
 }
 
 function label(call: CallRecord): string {
-  const tipo = call.media === 'video' ? 'Videochiamata' : 'Chiamata'
+  const kind = call.media === 'video' ? t('calls.kind.video') : t('calls.kind.call')
   switch (call.outcome) {
     case 'answered':
-      return `${tipo} ${call.direction === 'out' ? 'in uscita' : 'in entrata'} · ${formatDuration(call.durationSec)}`
+      return t(call.direction === 'out' ? 'calls.history.answeredOut' : 'calls.history.answeredIn', {
+        kind,
+        duration: formatDuration(call.durationSec),
+      })
     case 'missed':
-      return call.direction === 'in' ? `${tipo} persa` : `${tipo} senza risposta`
+      return t(call.direction === 'in' ? 'calls.history.missedIn' : 'calls.history.missedOut', { kind })
     case 'declined':
-      return call.direction === 'in' ? `${tipo} rifiutata` : `${tipo} rifiutata dal destinatario`
+      return t(call.direction === 'in' ? 'calls.history.declinedIn' : 'calls.history.declinedOut', { kind })
     case 'cancelled':
-      return `${tipo} annullata`
+      return t('calls.history.cancelled', { kind })
     case 'failed':
-      return `${tipo} non riuscita`
+      return t('calls.history.failed', { kind })
   }
 }
 
@@ -34,25 +38,32 @@ function label(call: CallRecord): string {
  * che l'indirizzo sia rimasto nascosto: con politica `all` i candidate diretti
  * partono comunque durante la negoziazione, e se poi ICE sceglie la coppia relay
  * il traffico è instradato ma l'indirizzo è uscito da un pezzo. Questo tooltip
- * affermava il contrario in tutti i casi — l'ultima copia rimasta di una bugia
+ * affermava il contrario in tutti i casi, l'ultima copia rimasta di una bugia
  * già tolta dal resto della UI.
  */
 function titoloRelay(call: CallRecord): string {
   if (call.addressExposed === undefined) {
     // Record salvato prima che si registrasse l'esposizione: non si sa, e non
     // sapere non autorizza a rassicurare.
-    return 'Instradata via TURN'
+    return t('calls.history.relayUnknown')
   }
   return call.addressExposed
-    ? 'Instradata via TURN, ma il tuo indirizzo era già stato condiviso con il contatto'
-    : 'Instradata via TURN: il tuo indirizzo non è mai stato rivelato al contatto'
+    ? t('calls.history.relayExposed')
+    : t('calls.history.relayHidden')
 }
 
 export function CallHistoryBubble({ call }: { call: CallRecord }) {
+  // `locale` serve solo per l'ora, ma è anche ciò che iscrive il componente al
+  // cambio di lingua: senza, le etichette composte da `label()` — che usa il
+  // `t()` di modulo — non si aggiornerebbero.
+  const { locale } = useTranslation()
   // Solo le perse hanno rilievo cromatico: sono le uniche su cui l'utente
   // potrebbe voler agire. Le altre restano informazione di sfondo.
   const persa = call.outcome === 'missed' && call.direction === 'in'
-  const ora = new Date(call.startedAt * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  const ora = new Date(call.startedAt * 1000).toLocaleTimeString(locale, {
+    hour: '2-digit',
+    minute: '2-digit',
+  })
 
   return (
     <div className="flex justify-center my-2">

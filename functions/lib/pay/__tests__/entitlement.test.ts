@@ -1,4 +1,4 @@
-// Il gating decide chi accede: questi test bloccano le invarianti critiche —
+// Il gating decide chi accede: questi test bloccano le invarianti critiche - 
 // pending/expired non passano, il grace è time-based (indipendente dal cron) e
 // rispetta graceSec=0, il lifetime resta attivo. Sulla funzione pura, no DB.
 import { describe, it, expect } from 'vitest'
@@ -26,7 +26,7 @@ function row(over: Partial<EntitlementRow>): EntitlementRow {
   }
 }
 
-describe('evaluateEntitlement — accesso negato', () => {
+describe('evaluateEntitlement, accesso negato', () => {
   it('riga assente', () => {
     expect(evaluateEntitlement(null, 'blossom', NOW).active).toBe(false)
   })
@@ -41,7 +41,7 @@ describe('evaluateEntitlement — accesso negato', () => {
   })
 })
 
-describe('evaluateEntitlement — attivo', () => {
+describe('evaluateEntitlement, attivo', () => {
   it('paid_until futuro: attivo, non in grace, quota parametrica dai GB', () => {
     const r = evaluateEntitlement(row({ tier: '2gb_1y' }), 'blossom', NOW)
     expect(r.active).toBe(true)
@@ -56,7 +56,7 @@ describe('evaluateEntitlement — attivo', () => {
   })
 })
 
-describe('evaluateEntitlement — grace (time-based, indipendente dal cron)', () => {
+describe('evaluateEntitlement, grace (time-based, indipendente dal cron)', () => {
   it('blossom: appena oltre paid_until ma entro 7gg -> attivo + inGrace', () => {
     // status ancora 'active' (cron non ha girato): il grace si calcola comunque.
     const r = evaluateEntitlement(row({ paid_until: NOW - DAY }), 'blossom', NOW)

@@ -11,6 +11,8 @@ import {
   DONATION_MIN_SAT,
   DONATION_MAX_SAT,
 } from '../../lib/config/donation'
+import { useTranslation } from '../../i18n'
+import { useMessaggio } from '../../i18n/messaggio'
 
 // Modale "Sostieni Flectos".
 //
@@ -23,7 +25,12 @@ import {
 // locale) si degrada con eleganza all'indirizzo Lightning statico, sempre
 // disponibile in fondo come alternativa "manuale".
 
-const fmt = (sats: number) => sats.toLocaleString('it-IT')
+/**
+ * L'importo segue la lingua ATTIVA: `it` scrive 1.000, `en` scrive 1,000.
+ * Era fisso su 'it-IT', quindi la formattazione non seguiva la lingua scelta
+ * (GLOSSARIO-i18n.md §4.4).
+ */
+const fmt = (sats: number, locale: string) => sats.toLocaleString(locale)
 
 // QR riusabile: carica `qrcode` on-demand e ridisegna al cambio di dato/tema.
 function QrCanvas({ data, ariaLabel }: { data: string; ariaLabel: string }) {
@@ -34,7 +41,7 @@ function QrCanvas({ data, ariaLabel }: { data: string; ariaLabel: string }) {
     const isDark = theme === 'dark'
     // Nessuna guardia di annullamento: il canvas è catturato qui, e se la
     // finestra si chiude durante il caricamento del modulo si disegna su un
-    // elemento staccato dal documento — invisibile e innocuo.
+    // elemento staccato dal documento, invisibile e innocuo.
     void qrToCanvas(ref.current, data, {
       width: 200,
       margin: 2,
@@ -50,12 +57,13 @@ function QrCanvas({ data, ariaLabel }: { data: string; ariaLabel: string }) {
 type Copied = 'ln' | 'npub' | 'inv' | null
 
 export function DonateModal({ onClose }: { onClose: () => void }) {
+  const { t, locale } = useTranslation()
   // Importo selezionato in sats: da un preset o dal campo libero.
   const [amountSat, setAmountSat] = useState<number>(DONATION_PRESETS_SAT[0])
   const [custom, setCustom] = useState('')
   const [invoice, setInvoice] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useMessaggio()
   const [showAddress, setShowAddress] = useState(false)
   const [copied, setCopied] = useState<Copied>(null)
 
@@ -95,11 +103,14 @@ export function DonateModal({ onClose }: { onClose: () => void }) {
       const res = await fetch(`/api/lnurlp/callback?amount=${amountSat * 1000}`)
       const data = (await res.json()) as { pr?: string; status?: string; reason?: string }
       if (data.status === 'ERROR' || !data.pr) {
-        throw new Error(data.reason || 'Servizio momentaneamente non disponibile.')
+        const motivo = data.reason?.trim()
+        setError(motivo ? { testo: motivo } : { chiave: 'donate.errorUnavailable' })
+        setShowAddress(true) // offri subito la via manuale
+        return
       }
       setInvoice(data.pr)
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Impossibile generare la richiesta.')
+    } catch {
+      setError({ chiave: 'donate.errorGenerate' })
       setShowAddress(true) // offri subito la via manuale
     } finally {
       setLoading(false)
@@ -112,12 +123,10 @@ export function DonateModal({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <Modal onClose={onClose} title="Sostieni Flectos">
+    <Modal onClose={onClose} title={t('donate.title')}>
       <div className="p-6 space-y-5">
         <p className="text-sm text-gray-600 dark:text-gray-400 leading-relaxed">
-          Flectos è gratuito, senza pubblicità e senza raccolta dati. Se vuoi
-          sostenere lo sviluppo puoi inviare dei sats via Lightning: nessun
-          intermediario, arrivano direttamente al progetto.
+          {t('donate.intro')}
         </p>
 
         {/* ── Passo invoice: importo scelto, mostra il QR pagabile ─────────── */}
@@ -125,18 +134,18 @@ export function DonateModal({ onClose }: { onClose: () => void }) {
           <div className="flex flex-col items-center gap-3">
             <div className="flex items-center gap-2 text-sm">
               <span className="font-semibold text-gray-900 dark:text-gray-100">
-                {fmt(amountSat)} sats
+                {fmt(amountSat, locale)} sats
               </span>
               <button
                 onClick={reset}
                 className="text-xs text-primary dark:text-purple-400 hover:underline"
               >
-                Cambia importo
+                {t('donate.changeAmount')}
               </button>
             </div>
             <QrCanvas
               data={`lightning:${invoice}`}
-              ariaLabel={`QR dell'invoice da ${fmt(amountSat)} sats`}
+              ariaLabel={t('donate.qrInvoice', { amount: fmt(amountSat, locale) })}
             />
             <button
               onClick={() => copy(invoice, 'inv')}
@@ -147,18 +156,17 @@ export function DonateModal({ onClose }: { onClose: () => void }) {
                 {invoice.slice(0, 24)}…
               </span>
               <span className="text-xs text-primary dark:text-purple-400 shrink-0" aria-live="polite">
-                {copied === 'inv' ? 'Copiato!' : 'Copia'}
+                {copied === 'inv' ? t('donate.copied') : t('donate.copy')}
               </span>
             </button>
             <a
               href={`lightning:${invoice}`}
               className="w-full text-center px-6 py-3 rounded-xl bg-primary text-white font-medium hover:bg-primary-light transition-colors"
             >
-              Apri nel wallet
+              {t('donate.openWallet')}
             </a>
             <p className="text-xs text-center text-gray-400 dark:text-gray-500 leading-relaxed">
-              Dopo il pagamento puoi chiudere questa finestra. La richiesta
-              scade entro un’ora: se scade, rigenerala.
+              {t('donate.afterPayment')}
             </p>
           </div>
         ) : (
@@ -190,8 +198,8 @@ export function DonateModal({ onClose }: { onClose: () => void }) {
                 pattern="[0-9]*"
                 value={custom}
                 onChange={(e) => onCustom(e.target.value)}
-                placeholder="Altro importo"
-                aria-label="Importo personalizzato in sats"
+                placeholder={t('donate.customPlaceholder')}
+                aria-label={t('donate.customAria')}
                 className="flex-1 min-w-0 bg-transparent text-sm text-gray-800 dark:text-gray-200 outline-none placeholder:text-gray-400"
               />
               <span className="text-xs text-gray-400 shrink-0">sats</span>
@@ -199,7 +207,10 @@ export function DonateModal({ onClose }: { onClose: () => void }) {
 
             {usingCustom && !validAmount && (
               <p className="text-xs text-gray-400 dark:text-gray-500">
-                Importo tra {fmt(DONATION_MIN_SAT)} e {fmt(DONATION_MAX_SAT)} sats.
+                {t('donate.range', {
+                  min: fmt(DONATION_MIN_SAT, locale),
+                  max: fmt(DONATION_MAX_SAT, locale),
+                })}
               </p>
             )}
 
@@ -215,7 +226,11 @@ export function DonateModal({ onClose }: { onClose: () => void }) {
               disabled={!validAmount || loading}
               className="w-full px-6 py-3 rounded-xl bg-primary text-white font-medium hover:bg-primary-light transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >
-              {loading ? 'Genero la richiesta…' : validAmount ? `Dona ${fmt(amountSat)} sats` : 'Dona'}
+              {loading
+                ? t('donate.generating')
+                : validAmount
+                ? t('donate.donateAmount', { amount: fmt(amountSat, locale) })
+                : t('donate.donate')}
             </button>
           </div>
         )}
@@ -226,7 +241,7 @@ export function DonateModal({ onClose }: { onClose: () => void }) {
             onClick={() => setShowAddress((v) => !v)}
             className="text-xs text-gray-500 dark:text-gray-400 hover:underline"
           >
-            {showAddress ? 'Nascondi indirizzo' : 'Preferisci l’indirizzo Lightning?'}
+            {showAddress ? t('donate.hideAddress') : t('donate.preferAddress')}
           </button>
           {showAddress && (
             <div className="flex flex-col items-center gap-3 pt-3">
@@ -235,7 +250,7 @@ export function DonateModal({ onClose }: { onClose: () => void }) {
                   correttamente lo schema `lightning:`. */}
               <QrCanvas
                 data={DONATION_LN_ADDRESS}
-                ariaLabel={`QR dell'indirizzo Lightning ${DONATION_LN_ADDRESS}`}
+                ariaLabel={t('donate.qrAddress', { address: DONATION_LN_ADDRESS })}
               />
               <button
                 onClick={() => copy(DONATION_LN_ADDRESS, 'ln')}
@@ -246,7 +261,7 @@ export function DonateModal({ onClose }: { onClose: () => void }) {
                   {DONATION_LN_ADDRESS}
                 </span>
                 <span className="text-xs text-primary dark:text-purple-400 shrink-0" aria-live="polite">
-                  {copied === 'ln' ? 'Copiato!' : 'Copia'}
+                  {copied === 'ln' ? t('donate.copied') : t('donate.copy')}
                 </span>
               </button>
             </div>
@@ -256,23 +271,23 @@ export function DonateModal({ onClose }: { onClose: () => void }) {
         {/* ── Zap Nostr (solo se l'npub del servizio è configurato) ────────── */}
         {npub && (
           <div className="border-t border-gray-200 dark:border-amoled-border pt-4 space-y-2">
-            <h3 className="text-sm font-semibold text-gray-900 dark:text-gray-100">Sei su Nostr?</h3>
+            <h3 className="text-sm font-semibold text-gray-900 dark:text-gray-100">{t('donate.onNostr')}</h3>
             <p className="text-xs text-gray-500 dark:text-gray-400 leading-relaxed">
-              Zappa il profilo di Flectos dal tuo client preferito.
+              {t('donate.zap')}
             </p>
             <div className="flex flex-wrap items-center gap-2">
               <a
                 href={`nostr:${npub}`}
                 className="px-4 py-2 rounded-xl border border-gray-200 dark:border-amoled-border text-sm hover:bg-gray-50 dark:hover:bg-amoled-elevated transition-colors"
               >
-                Apri in un client Nostr
+                {t('donate.openClient')}
               </a>
               <button
                 onClick={() => copy(npub, 'npub')}
                 className="px-4 py-2 rounded-xl border border-gray-200 dark:border-amoled-border text-sm text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-amoled-elevated transition-colors"
                 title={npub}
               >
-                {copied === 'npub' ? 'Copiato!' : `Copia npub (${npubShort})`}
+                {copied === 'npub' ? t('donate.copied') : t('donate.copyNpub', { short: npubShort })}
               </button>
             </div>
           </div>

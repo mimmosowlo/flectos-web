@@ -1,6 +1,6 @@
 // F-43: la redazione dell'auth_url NIP-46 sostituiva il segreto con sé stesso
 // più un'ellissi. Il valore redatto finisce in debugStore.nip46Logs e da lì nel
-// bottone "Copia log" di SettingsPanel — cioè proprio dove un utente lo incolla
+// bottone "Copia log" di SettingsPanel, cioè proprio dove un utente lo incolla
 // a qualcun altro. Il test guarda l'unica cosa che conta: il segreto non deve
 // comparire nell'output.
 

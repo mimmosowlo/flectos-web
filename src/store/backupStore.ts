@@ -2,7 +2,7 @@ import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 
 // Stato del backup cifrato (Fase 2). `autoEnabled` è opt-in (default OFF): come
-// syncBlocks/syncContacts, caricare dati — pur cifrati — su un server è una scelta
+// syncBlocks/syncContacts, caricare dati, pur cifrati, su un server è una scelta
 // deliberata. Il progresso è PER-IDENTITÀ (lastBackupAt/changesSinceBackup per
 // pubkey): l'auto-trigger di un'identità non deve dipendere da un'altra.
 

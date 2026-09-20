@@ -4,7 +4,7 @@
 //
 // Fino a qui l'unico modo di sapere con chi si sta parlando erano il nome
 // visualizzato e il badge NIP-05. Entrambi vengono da un `kind:0`, cioè da un
-// evento che arriva dai relay — e il NIP-05 lo verifica il dominio DICHIARATO
+// evento che arriva dai relay, e il NIP-05 lo verifica il dominio DICHIARATO
 // dentro quell'evento, quindi chi controlla `attacker.com` ottiene un badge
 // verde per `alice@attacker.com`. Verificare gli eventi in arrivo (che ora si
 // fa) impedisce a un relay di manomettere il profilo di Alice, ma NON aiuta se
@@ -23,12 +23,12 @@
 //
 // COME È COSTRUITO
 //
-// SHA-256 delle due pubkey concatenate in ordine lessicografico — così i due
-// lati calcolano lo stesso valore senza doversi accordare su chi è "primo" — e
+// SHA-256 delle due pubkey concatenate in ordine lessicografico, così i due
+// lati calcolano lo stesso valore senza doversi accordare su chi è "primo", e
 // se ne prendono i primi 10 byte, cioè 80 bit. Non è la sicurezza di 256 bit:
 // è la soglia oltre la quale costruire una collisione mirata costa più di quel
 // che vale ingannare una singola conversazione, e sotto la quale il numero
-// diventa troppo lungo da leggere ad alta voce — che è l'unico modo in cui
+// diventa troppo lungo da leggere ad alta voce, che è l'unico modo in cui
 // verrà usato davvero. Un'impronta che nessuno confronta protegge zero.
 
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils.js'

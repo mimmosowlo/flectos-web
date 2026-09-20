@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
+import { t } from '../i18n'
 
 // Fix SEC-8: URL valido = wss: con hostname non vuoto. Blocca URL malformati,
 // localhost non è bloccato deliberatamente (relay self-hosted legittimi).
@@ -12,7 +13,7 @@ function isValidRelayUrl(url: string): boolean {
   }
 }
 
-// Relay default per NIP-17 (kind:1059) — selezionati per non richiedere AUTH
+// Relay default per NIP-17 (kind:1059), selezionati per non richiedere AUTH
 // e per copertura ampia. `nostr.wine` rimosso: AUTH challenge instabili e
 // re-fetch post-AUTH 0 eventi nei log → causa rumore senza valore aggiunto.
 export const DEFAULT_RELAYS = [
@@ -46,7 +47,7 @@ export const useRelayStore = create<RelayStore>()(persist(
   (set) => ({
     relays: DEFAULT_RELAYS,
     addRelay: (url) => {
-      if (!isValidRelayUrl(url)) throw new Error('URL relay non valido: richiesto wss://<hostname>')
+      if (!isValidRelayUrl(url)) throw new Error(t('relay.error.invalidUrl'))
       set((s) => ({ relays: [...new Set([...s.relays, url])] }))
     },
     removeRelay: (url) => set((s) => ({ relays: s.relays.filter(r => r !== url) })),
@@ -54,7 +55,7 @@ export const useRelayStore = create<RelayStore>()(persist(
   }),
   {
     name: 'nostr-relays',
-    // Fix SEC-12: ri-valida gli URL ripristinati da localStorage — un XSS o
+    // Fix SEC-12: ri-valida gli URL ripristinati da localStorage, un XSS o
     // un'estensione avrebbe potuto scrivere URL malevoli prima del caricamento.
     onRehydrateStorage: () => (state) => {
       if (!state) return

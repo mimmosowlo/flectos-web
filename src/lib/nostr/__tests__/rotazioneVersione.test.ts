@@ -2,11 +2,11 @@
 //
 // Il difetto: `_rotateKey` calcolava `version = (group.keyVersion ?? 1) + 1`, e
 // `group.keyVersion` lo aggiornavano i chiamanti con `updateGroup`, che scrive
-// solo nello store in memoria — non su Dexie. Dopo un reload il campo tornava al
+// solo nello store in memoria, non su Dexie. Dopo un reload il campo tornava al
 // valore persistito e la rotazione successiva rigenerava una versione GIÀ
 // ESISTENTE. Il ricevente la rifiutava come `duplicate-version` (giustamente), e
 // la rotazione non arrivava a nessuno: nessun errore, nessun segnale, e il
-// gruppo restava sulla chiave vecchia — cioè chi era stato rimosso continuava a
+// gruppo restava sulla chiave vecchia, cioè chi era stato rimosso continuava a
 // leggere.
 //
 // Qui si fissa la regola che rende impossibile il disaccordo: la versione nuova
@@ -36,7 +36,7 @@ describe('versione della chiave ruotata', () => {
     expect(prossimaVersione([1, 5])).toBe(6) // buchi: conta il massimo, non il numero
   })
 
-  it('ignora un campo sul gruppo rimasto indietro — era il bug', () => {
+  it('ignora un campo sul gruppo rimasto indietro, era il bug', () => {
     // Scenario reale: tre rotazioni fatte, poi un reload. `group.keyVersion`
     // torna a 1 perché non è mai stato persistito. Con la vecchia formula la
     // nuova versione sarebbe stata 2, cioè un duplicato.

@@ -24,6 +24,10 @@ import {
 } from '../../lib/nostr/nip05Register'
 import { Modal } from '../ui/Modal'
 import { Icon } from '../ui/Icon'
+import { LocaleSwitcher } from '../ui/LocaleSwitcher'
+import { useTranslation, type TranslationKey } from '../../i18n'
+import { useMessaggio, daErrore } from '../../i18n/messaggio'
+import { Trans } from '../../i18n/Trans'
 import logoSvg from '../../assets/logo.svg'
 
 const DOMAIN = 'flectos.com'
@@ -47,17 +51,42 @@ interface PaymentFlow {
   wouldExpireAt?: number | null
 }
 
+// Guscio della route pubblica /nip05. Il selettore di lingua sta in alto a
+// destra, fuori dalla scheda: la pagina è la stessa per chi arriva da un
+// risultato di ricerca in inglese, e deve poter passare all’italiano senza
+// tornare indietro. Non è dentro la modale (`variant === 'modal'`): lì l’utente
+// è già autenticato e la lingua si cambia dalle impostazioni.
+//
+// Il titolo della modale è il NOME DEL SERVIZIO (NIP-05 è termine di
+// protocollo, GLOSSARIO §1): resta identico in entrambe le lingue.
 function Shell({ children }: { children: React.ReactNode }) {
   return (
-    <div className="flex min-h-[100dvh] items-center justify-center bg-gray-50 dark:bg-amoled-bg p-6">
-      <div className="bg-white dark:bg-amoled-surface rounded-2xl shadow-xl w-full max-w-md p-6 space-y-5">
-        {children}
+    <div className="min-h-[100dvh] bg-gray-50 dark:bg-amoled-bg p-6">
+      <div className="w-full max-w-md mx-auto flex items-center justify-end pb-3">
+        <LocaleSwitcher />
+      </div>
+      <div className="flex justify-center">
+        <div className="bg-white dark:bg-amoled-surface rounded-2xl shadow-xl w-full max-w-md p-6 space-y-5">
+          {children}
+        </div>
       </div>
     </div>
   )
 }
 
 type Nip05Variant = 'page' | 'modal'
+
+// Come disegnare i tratti marcati `[[...]]` di `Trans` (vedi `i18n/Trans.tsx`).
+// `Mono` per i frammenti tecnici (nome@dominio, email, indirizzo di servizio):
+// niente `text-sm` come nella landing, che qui dentro un testo `text-xs`
+// ingrandirebbe il frammento invece di allinearlo.
+function Mono({ children }: { children: React.ReactNode }) {
+  return <span className="font-mono">{children}</span>
+}
+
+function Strong({ children }: { children: React.ReactNode }) {
+  return <span className="font-medium">{children}</span>
+}
 
 // Contenitore della pagina NIP-05: a tutto schermo (route pubblica /nip05) o
 // come modale dentro l'app (overlay sulla chat, riusa il Modal condiviso). Il
@@ -71,9 +100,10 @@ function Frame({
   onClose: () => void
   children: React.ReactNode
 }) {
+  const { t } = useTranslation()
   if (variant === 'modal') {
     return (
-      <Modal onClose={onClose} title="NIP-05 @flectos.com">
+      <Modal onClose={onClose} title={t('nip05.modal.title')}>
         <div className="p-6 space-y-5">{children}</div>
       </Modal>
     )
@@ -81,86 +111,115 @@ function Frame({
   return <Shell>{children}</Shell>
 }
 
-// Sezione espandibile "Come funziona e termini" — trasparenza sul servizio,
+// Sezione espandibile "Come funziona e termini", trasparenza sul servizio,
 // postura privacy-first, e mittente ufficiale dei reminder. <details> nativo:
 // accessibile da tastiera e screen reader senza stato React.
 function InfoTerms() {
+  const { t } = useTranslation()
   return (
     <details className="rounded-xl border border-gray-200 dark:border-amoled-muted bg-gray-50 dark:bg-amoled-elevated px-3 py-2 text-xs text-gray-500 dark:text-gray-400">
       <summary className="cursor-pointer select-none font-medium text-gray-600 dark:text-gray-300">
-        Come funziona e termini
+        {t('nip05.info.summary')}
       </summary>
       <div className="mt-2 space-y-2 leading-relaxed">
         <p>
-          <span className="font-medium text-gray-700 dark:text-gray-300">Cos'è.</span> Ottieni un
-          identificativo leggibile <span className="font-mono">nome@{DOMAIN}</span> legato alla tua chiave
-          Nostr, verificabile da qualsiasi client. Il nome è tuo (legato alla tua pubkey), ma è servito sul
-          dominio {DOMAIN}: stai usando un'identità su un dominio gestito da noi.
+          <span className="font-medium text-gray-700 dark:text-gray-300">{t('nip05.info.whatLead')}</span>{' '}
+          <Trans k="nip05.info.what" code={Mono} />
         </p>
         <p>
-          <span className="font-medium text-gray-700 dark:text-gray-300">Pagamento.</span> In sats via
-          Lightning. È una misura anti-spam, non un abbonamento: l'importo non è rimborsabile.
+          <span className="font-medium text-gray-700 dark:text-gray-300">{t('nip05.info.paymentLead')}</span>{' '}
+          {t('nip05.info.payment')}
         </p>
         <p>
-          <span className="font-medium text-gray-700 dark:text-gray-300">Durata e rinnovo.</span> Ogni nome
-          ha una scadenza (a vita = nessuna). Dopo la scadenza c'è un periodo in cui solo tu puoi rinnovarlo;
-          passato quello, il nome torna registrabile da chiunque.
+          <span className="font-medium text-gray-700 dark:text-gray-300">{t('nip05.info.durationLead')}</span>{' '}
+          {t('nip05.info.duration')}
         </p>
         <p>
-          <span className="font-medium text-gray-700 dark:text-gray-300">Revoca e ripristino.</span> Puoi
-          revocare un nome quando vuoi; per qualche giorno puoi ancora ripristinarlo, poi diventa libero per
-          tutti.
+          <span className="font-medium text-gray-700 dark:text-gray-300">{t('nip05.info.revokeLead')}</span>{' '}
+          {t('nip05.info.revoke')}
         </p>
         <p>
-          <span className="font-medium text-gray-700 dark:text-gray-300">Privacy.</span> Nessun dato
-          personale: registriamo solo la tua pubkey. Niente email, niente profilazione.
+          <span className="font-medium text-gray-700 dark:text-gray-300">{t('nip05.info.privacyLead')}</span>{' '}
+          {t('nip05.info.privacy')}
         </p>
         <p>
-          <span className="font-medium text-gray-700 dark:text-gray-300">Promemoria di scadenza.</span> Prima
-          della scadenza ricevi un avviso come messaggio privato cifrato (NIP-17), inviato{' '}
-          <span className="font-medium">esclusivamente</span> da questo account ufficiale:
+          <span className="font-medium text-gray-700 dark:text-gray-300">{t('nip05.info.remindersLead')}</span>{' '}
+          <Trans k="nip05.info.reminders" code={Strong} />
         </p>
         <p className="font-mono break-all text-purple-600 dark:text-purple-400">{SERVICE_NPUB}</p>
-        <p>Diffida di promemoria che arrivano da altri mittenti.</p>
+        <p>{t('nip05.info.distrust')}</p>
         <p className="text-gray-400 dark:text-gray-500">
-          Domande? <span className="font-mono">{SUPPORT_EMAIL}</span>
+          <Trans k="nip05.info.questions" vars={{ email: SUPPORT_EMAIL }} code={Mono} />
         </p>
       </div>
     </details>
   )
 }
 
-function fmtDate(sec: number): string {
-  return new Date(sec * 1000).toLocaleDateString('it-IT', { day: '2-digit', month: 'short', year: 'numeric' })
+// La data è una DATA, non una frase: la formatta `Intl` nella lingua corrente
+// (GLOSSARIO-i18n.md §4.4). Prima era fissa su `'it-IT'`, e in inglese avrebbe
+// continuato a scrivere i mesi in italiano.
+function fmtDate(sec: number, locale: string): string {
+  return new Date(sec * 1000).toLocaleDateString(locale, { day: '2-digit', month: 'short', year: 'numeric' })
 }
 
+/** La firma di `t`: serve a passare il traduttore alle funzioni pure. */
+type Traduttore = (key: TranslationKey, vars?: Record<string, string | number>) => string
+
 // Etichetta umana per stato + scadenza di una entry posseduta.
-function describeName(n: MyName): { label: string; tone: 'good' | 'warn' | 'bad' | 'muted' } {
+//
+// Riceve `t` e `locale` invece di leggerli dallo store: è una funzione pura
+// chiamata durante il render, quindi il cambio di lingua la attraversa
+// naturalmente. La data resta un VALORE formattato da `Intl`, non una frase
+// montata a mano (GLOSSARIO §4.4).
+function describeName(
+  n: MyName,
+  t: Traduttore,
+  locale: string,
+): { label: string; tone: 'good' | 'warn' | 'bad' | 'muted' } {
   switch (n.status) {
     case 'active':
       return n.tier === 'lifetime' || n.expires_at == null
-        ? { label: 'Attivo · a vita', tone: 'good' }
-        : { label: `Attivo · scade ${fmtDate(n.expires_at)}`, tone: 'good' }
+        ? { label: t('nip05.state.active.lifetime'), tone: 'good' }
+        : { label: t('nip05.state.active.expires', { date: fmtDate(n.expires_at, locale) }), tone: 'good' }
     case 'grace':
       return {
-        label: n.grace_until ? `Scaduto · rinnovabile fino al ${fmtDate(n.grace_until)}` : 'Scaduto · in grace',
+        label: n.grace_until
+          ? t('nip05.state.grace.until', { date: fmtDate(n.grace_until, locale) })
+          : t('nip05.state.grace'),
         tone: 'warn',
       }
     case 'pending': {
       const secsLeft = (n.reserved_until ?? 0) - Date.now() / 1000
       if (n.reserved_until && secsLeft > 0) {
         const mins = Math.max(1, Math.round(secsLeft / 60))
-        return { label: `In attesa di pagamento · scade tra ~${mins} min`, tone: 'muted' }
+        return { label: t('nip05.state.pending.expires', { minutes: mins }), tone: 'muted' }
       }
-      return { label: 'In attesa di pagamento', tone: 'muted' }
+      return { label: t('nip05.state.pending'), tone: 'muted' }
     }
     case 'revoked':
       return n.grace_until && n.grace_until > Date.now() / 1000
-        ? { label: `Revocato · ripristinabile fino al ${fmtDate(n.grace_until)}`, tone: 'bad' }
-        : { label: 'Revocato', tone: 'bad' }
+        ? { label: t('nip05.state.revoked.until', { date: fmtDate(n.grace_until, locale) }), tone: 'bad' }
+        : { label: t('nip05.state.revoked'), tone: 'bad' }
     default:
       return { label: n.status, tone: 'muted' }
   }
+}
+
+// Etichetta e suggerimento di un tier: il PREZZO e la durata restano in
+// `TIERS` (`nip05Register.ts`), qui si traduce solo ciò che si legge. La
+// chiave si mappa per id e non per posizione: riordinare o rinominare le
+// etichette italiane là dentro non rompe niente qui.
+const TIER_LABEL: Record<Tier, TranslationKey> = {
+  '1y': 'nip05.tier.1y',
+  '5y': 'nip05.tier.5y',
+  lifetime: 'nip05.tier.lifetime',
+}
+
+const TIER_HINT: Record<Tier, TranslationKey> = {
+  '1y': 'nip05.tier.1y.hint',
+  '5y': 'nip05.tier.5y.hint',
+  lifetime: 'nip05.tier.lifetime.hint',
 }
 
 const TONE_CLASS: Record<'good' | 'warn' | 'bad' | 'muted', string> = {
@@ -172,6 +231,7 @@ const TONE_CLASS: Record<'good' | 'warn' | 'bad' | 'muted', string> = {
 
 export function Nip05Page({ variant = 'page', onClose }: { variant?: Nip05Variant; onClose?: () => void } = {}) {
   const navigate = useNavigate()
+  const { t, locale } = useTranslation()
   const { isAuthenticated, publicKey, loginMethod, hasKey } = useAuthStore()
 
   // Chiusura: nel modale = onClose del parent; nella route = torna alla chat.
@@ -181,7 +241,7 @@ export function Nip05Page({ variant = 'page', onClose }: { variant?: Nip05Varian
   const [tier, setTier] = useState<Tier>('1y')
   const [availability, setAvailability] = useState<Availability>('idle')
   const [submitting, setSubmitting] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useMessaggio()
   const [flow, setFlow] = useState<PaymentFlow | null>(null)
   const [qr, setQr] = useState<string | null>(null)
   const [activated, setActivated] = useState(false)
@@ -191,14 +251,14 @@ export function Nip05Page({ variant = 'page', onClose }: { variant?: Nip05Varian
   // --- "I miei nomi" --------------------------------------------------------
   const [myNames, setMyNames] = useState<MyName[] | null>(null)
   const [namesLoading, setNamesLoading] = useState(false)
-  const [namesError, setNamesError] = useState<string | null>(null)
+  const [namesError, setNamesError] = useMessaggio()
   const [renewFor, setRenewFor] = useState<string | null>(null) // nome in fase di scelta tier
   const [renewTier, setRenewTier] = useState<Tier>('1y')
   const [revokeFor, setRevokeFor] = useState<string | null>(null) // nome in conferma revoca
   const [nip05For, setNip05For] = useState<string | null>(null) // nome in conferma "usa come NIP-05"
   const [busyName, setBusyName] = useState<string | null>(null) // nome con un'azione in corso
-  const [actionError, setActionError] = useState<string | null>(null)
-  const [actionNotice, setActionNotice] = useState<string | null>(null)
+  const [actionError, setActionError] = useMessaggio()
+  const [actionNotice, setActionNotice] = useMessaggio()
   // nip05 attualmente dichiarato nel profilo (kind:0) dell'utente, per sapere
   // quale nome è già "indossato" come identità. Best-effort, fetchato una volta.
   const [currentNip05, setCurrentNip05] = useState<string | null>(null)
@@ -215,11 +275,11 @@ export function Nip05Page({ variant = 'page', onClose }: { variant?: Nip05Varian
       const list = await listMyNames(loginMethod ?? 'generated')
       setMyNames(list)
     } catch (e) {
-      setNamesError(e instanceof Error ? e.message : 'Impossibile caricare i tuoi nomi.')
+      setNamesError(daErrore(e, 'nip05.error.loadNames'))
     } finally {
       setNamesLoading(false)
     }
-  }, [loginMethod, hasKey])
+  }, [loginMethod, hasKey, t])
 
   // Carica la lista quando l'utente è loggato e la chiave è pronta (e non siamo
   // in un flusso di pagamento).
@@ -286,7 +346,7 @@ export function Nip05Page({ variant = 'page', onClose }: { variant?: Nip05Varian
       setActivated(false)
       setFlow({ kind: 'reserve', name: r.name, payment: r.payment, deadline: r.reserved_until })
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Prenotazione non riuscita.')
+      setError(daErrore(e, 'nip05.error.reserve'))
     } finally {
       setSubmitting(false)
     }
@@ -307,7 +367,7 @@ export function Nip05Page({ variant = 'page', onClose }: { variant?: Nip05Varian
         wouldExpireAt: r.would_expire_at,
       })
     } catch (e) {
-      setActionError(e instanceof Error ? e.message : 'Rinnovo non riuscito.')
+      setActionError(daErrore(e, 'nip05.error.renew'))
     } finally {
       setBusyName(null)
     }
@@ -321,7 +381,7 @@ export function Nip05Page({ variant = 'page', onClose }: { variant?: Nip05Varian
       setRevokeFor(null)
       await loadNames()
     } catch (e) {
-      setActionError(e instanceof Error ? e.message : 'Revoca non riuscita.')
+      setActionError(daErrore(e, 'nip05.error.revoke'))
     } finally {
       setBusyName(null)
     }
@@ -334,9 +394,9 @@ export function Nip05Page({ variant = 'page', onClose }: { variant?: Nip05Varian
     try {
       await restoreName({ name: target, loginMethod: loginMethod ?? 'generated' })
       await loadNames()
-      setActionNotice(`${target}@${DOMAIN} ripristinato.`)
+      setActionNotice({ chiave: 'nip05.notice.restored', vars: { name: target, domain: DOMAIN } })
     } catch (e) {
-      setActionError(e instanceof Error ? e.message : 'Ripristino non riuscito.')
+      setActionError(daErrore(e, 'nip05.error.restore'))
     } finally {
       setBusyName(null)
     }
@@ -367,9 +427,9 @@ export function Nip05Page({ variant = 'page', onClose }: { variant?: Nip05Varian
         fetchedAt: Math.floor(Date.now() / 1000),
       })
       setNip05For(null)
-      setActionNotice(`${full} è ora il tuo NIP-05.`)
+      setActionNotice({ chiave: 'nip05.notice.set', vars: { name: target, domain: DOMAIN } })
     } catch (e) {
-      setActionError(e instanceof Error ? e.message : 'Impostazione del NIP-05 non riuscita.')
+      setActionError(daErrore(e, 'nip05.error.setNip05'))
     } finally {
       setBusyName(null)
     }
@@ -427,20 +487,20 @@ export function Nip05Page({ variant = 'page', onClose }: { variant?: Nip05Varian
         </div>
         <div className="text-center space-y-1">
           <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-100">
-            {renewed ? 'Nome rinnovato!' : 'Nome attivato!'}
+            {renewed ? t('nip05.done.renewed') : t('nip05.done.activated')}
           </h2>
           <p className="text-purple-600 dark:text-purple-400 font-mono text-sm break-all">
             {flow.name}@{DOMAIN}
           </p>
           <p className="text-sm text-gray-500 dark:text-gray-400">
-            {renewed ? 'La scadenza è stata estesa.' : 'Ora puoi usarlo come tuo identificativo NIP-05.'}
+            {renewed ? t('nip05.done.renewedBody') : t('nip05.done.activatedBody')}
           </p>
         </div>
         <button
           onClick={() => (isAuthenticated ? backToManage() : navigate('/login', { replace: true }))}
           className="w-full py-2.5 bg-purple-600 text-white rounded-xl text-sm font-medium hover:bg-purple-700 transition-colors"
         >
-          {isAuthenticated ? 'I miei nomi' : 'Accedi'}
+          {isAuthenticated ? t('nip05.done.myNames') : t('nip05.activated.signIn')}
         </button>
       </Frame>
     )
@@ -454,7 +514,7 @@ export function Nip05Page({ variant = 'page', onClose }: { variant?: Nip05Varian
       <Frame variant={variant} onClose={closeOrHome}>
         <div className="text-center space-y-1">
           <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-100">
-            {renewing ? 'Rinnovo in attesa' : 'Quasi fatto'}
+            {renewing ? t('nip05.pay.renewTitle') : t('nip05.pay.title')}
           </h2>
           <p className="text-purple-600 dark:text-purple-400 font-mono text-sm break-all">
             {flow.name}@{DOMAIN}
@@ -464,21 +524,31 @@ export function Nip05Page({ variant = 'page', onClose }: { variant?: Nip05Varian
         {bolt11 ? (
           <>
             <p className="text-sm text-gray-500 dark:text-gray-400 text-center">
-              Paga questa invoice Lightning
-              {flow.payment.amount_sat ? ` (${flow.payment.amount_sat.toLocaleString()} sat)` : ''} per
-              {renewing ? ' estendere il nome.' : ' attivare il nome.'}
+              <Trans
+                k="nip05.pay.invoice"
+                vars={{
+                  // Senza importo il tratto marcato resta vuoto: il marcatore
+                  // `[[]]` non esiste e viene stampato com’è, quindi la marca
+                  // va fuori solo quando c’è davvero qualcosa da mostrare.
+                  amount: flow.payment.amount_sat
+                    ? `(${flow.payment.amount_sat.toLocaleString()} sat)`
+                    : '',
+                }}
+                code={Mono}
+              />
+              {t(renewing ? 'nip05.pay.extend' : 'nip05.pay.activate')}
             </p>
             {qr && (
               <a
                 href={`lightning:${bolt11}`}
-                aria-label="Apri l'invoice nel wallet Lightning"
+                aria-label={t('nip05.pay.qrAria')}
                 className="block w-fit mx-auto rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500"
               >
-                <img src={qr} alt="QR dell'invoice Lightning" className="w-56 h-56 rounded-lg bg-white p-2" />
+                <img src={qr} alt={t('nip05.pay.qrAlt')} className="w-56 h-56 rounded-lg bg-white p-2" />
               </a>
             )}
             <p className="text-[11px] text-center text-gray-400 dark:text-gray-500">
-              Tocca il QR per aprire il wallet, oppure copia l'invoice qui sotto.
+              {t('nip05.pay.tapQr')}
             </p>
             <button
               onClick={async () => {
@@ -499,26 +569,29 @@ export function Nip05Page({ variant = 'page', onClose }: { variant?: Nip05Varian
               }`}
             >
               {invoiceCopied ? (
-                <span className="not-italic font-sans font-medium inline-flex items-center gap-1.5"><Icon name="check" className="w-4 h-4" /> Invoice copiata</span>
+                <span className="not-italic font-sans font-medium inline-flex items-center gap-1.5"><Icon name="check" className="w-4 h-4" /> {t('nip05.pay.copied')}</span>
               ) : (
                 <>
-                  {bolt11.slice(0, 28)}… <span className="not-italic">(copia)</span>
+                  {bolt11.slice(0, 28)}… <span className="not-italic">{t('nip05.pay.copy')}</span>
                 </>
               )}
             </button>
             <div className="flex items-center justify-center gap-2 text-sm text-gray-500 dark:text-gray-400">
               <div className="w-4 h-4 border-2 border-purple-600 border-t-transparent rounded-full animate-spin" aria-hidden="true" />
-              <span>In attesa del pagamento… (~{mins} min)</span>
+              <span>{t('nip05.pay.waiting', { minutes: mins })}</span>
             </div>
           </>
         ) : (
           <div className="rounded-xl bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800/40 p-3 text-sm text-amber-800 dark:text-amber-300 space-y-1">
             <p>
-              {renewing ? 'Rinnovo' : 'Prenotazione'} valido ancora{' '}
-              <span className="font-medium">~{mins} min</span>.
+              <Trans
+                k={renewing ? 'nip05.pay.pendingRenew' : 'nip05.pay.pendingReserve'}
+                vars={{ minutes: mins }}
+                code={Strong}
+              />
             </p>
             <p className="text-xs opacity-80">
-              Il pagamento Lightning non è ancora attivo: l'operazione resta in attesa e scade da sola.
+              {t('nip05.pay.inactive')}
             </p>
           </div>
         )}
@@ -527,7 +600,7 @@ export function Nip05Page({ variant = 'page', onClose }: { variant?: Nip05Varian
           onClick={() => (isAuthenticated ? backToManage() : navigate('/login', { replace: true }))}
           className="w-full py-2 text-xs text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
         >
-          {isAuthenticated ? 'Annulla e torna ai miei nomi' : 'Annulla e torna all\'app'}
+          {isAuthenticated ? t('nip05.pay.cancelToNames') : t('nip05.pay.cancelToApp')}
         </button>
       </Frame>
     )
@@ -540,18 +613,17 @@ export function Nip05Page({ variant = 'page', onClose }: { variant?: Nip05Varian
         <img src={logoSvg} alt="Flectos" className="w-10 h-10 mx-auto" />
         <div className="text-center space-y-1">
           <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-100">
-            Registra il tuo NIP-05
+            {t('nip05.title')}
           </h2>
           <p className="text-sm text-gray-500 dark:text-gray-400">
-            Ottieni <span className="font-mono">nome@{DOMAIN}</span> per la tua identità Nostr.
-            Serve la firma con la tua chiave: accedi per continuare.
+            <Trans k="nip05.activated" code={Mono} />
           </p>
         </div>
         <button
           onClick={() => navigate('/login')}
           className="w-full py-2.5 bg-purple-600 text-white rounded-xl text-sm font-medium hover:bg-purple-700 transition-colors"
         >
-          Accedi a Flectos
+          {t('nip05.activated.signIn')}
         </button>
         <InfoTerms />
       </Frame>
@@ -567,10 +639,14 @@ export function Nip05Page({ variant = 'page', onClose }: { variant?: Nip05Varian
       <div className="text-center space-y-1">
         <img src={logoSvg} alt="Flectos" className="w-10 h-10 mx-auto" />
         <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-100">
-          Registra il tuo NIP-05
+          {t('nip05.title')}
         </h2>
         <p className="text-sm text-gray-500 dark:text-gray-400">
-          Scegli il nome per la tua identità <span className="font-mono">@{DOMAIN}</span>.
+          <Trans
+            k="nip05.chooseName"
+            vars={{ domain: DOMAIN }}
+            code={Mono}
+          />
         </p>
       </div>
 
@@ -578,13 +654,13 @@ export function Nip05Page({ variant = 'page', onClose }: { variant?: Nip05Varian
       {(namesLoading || namesError || manageableNames.length > 0) && (
         <div className="space-y-2">
           <div className="flex items-center justify-between">
-            <label className="text-sm font-medium text-gray-700 dark:text-gray-300">I miei nomi</label>
+            <label className="text-sm font-medium text-gray-700 dark:text-gray-300">{t('nip05.names.title')}</label>
             <button
               onClick={() => void loadNames()}
               disabled={namesLoading}
               className="text-xs text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 disabled:opacity-50"
             >
-              {namesLoading ? 'Aggiorno…' : 'Aggiorna'}
+              {namesLoading ? t('nip05.names.refreshing') : t('nip05.names.refresh')}
             </button>
           </div>
 
@@ -619,7 +695,7 @@ export function Nip05Page({ variant = 'page', onClose }: { variant?: Nip05Varian
                 </div>
               ))}
             {manageableNames.map((n) => {
-              const d = describeName(n)
+              const d = describeName(n, t, locale)
               // I lifetime non si rinnovano (sono già permanenti): mostrano solo Revoca.
               const renewable = (n.status === 'active' || n.status === 'grace') && n.tier !== 'lifetime'
               const revocable = n.status !== 'revoked'
@@ -643,11 +719,11 @@ export function Nip05Page({ variant = 'page', onClose }: { variant?: Nip05Varian
                   </div>
                   <p className={`text-xs ${TONE_CLASS[d.tone]}`}>{d.label}</p>
                   {isCurrentNip05 && (
-                    <p className="text-[11px] text-purple-600 dark:text-purple-400">● È il tuo NIP-05 attuale</p>
+                    <p className="text-[11px] text-purple-600 dark:text-purple-400">{t('nip05.current')}</p>
                   )}
                   {n.status === 'pending' && (
                     <p className="text-[10px] text-gray-400 dark:text-gray-500">
-                      Scade da sola se non paghi, poi torna riprenotabile.
+                      {t('nip05.pending.hint')}
                     </p>
                   )}
 
@@ -655,22 +731,22 @@ export function Nip05Page({ variant = 'page', onClose }: { variant?: Nip05Varian
                   {renewFor === n.name ? (
                     <div className="space-y-2 pt-1">
                       <div className="grid grid-cols-3 gap-1.5">
-                        {TIERS.map((t) => (
+                        {TIERS.map((tier) => (
                           <button
-                            key={t.id}
+                            key={tier.id}
                             type="button"
-                            onClick={() => setRenewTier(t.id)}
+                            onClick={() => setRenewTier(tier.id)}
                             className={`rounded-lg border px-1 py-1.5 text-center transition-colors ${
-                              renewTier === t.id
+                              renewTier === tier.id
                                 ? 'border-purple-500 bg-purple-50 dark:bg-purple-900/20'
                                 : 'border-gray-200 dark:border-amoled-muted hover:bg-white dark:hover:bg-amoled-surface'
                             }`}
                           >
                             <span className="block text-xs font-medium text-gray-900 dark:text-gray-100">
-                              {t.label}
+                              {t(TIER_LABEL[tier.id])}
                             </span>
                             <span className="block text-[10px] font-medium text-purple-600 dark:text-purple-400">
-                              {t.priceSat.toLocaleString()} sat
+                              {t('nip05.sats', { amount: tier.priceSat.toLocaleString() })}
                             </span>
                           </button>
                         ))}
@@ -684,22 +760,25 @@ export function Nip05Page({ variant = 'page', onClose }: { variant?: Nip05Varian
                           {rowBusy && (
                             <span className="w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin" aria-hidden="true" />
                           )}
-                          Genera invoice
+                          {t('nip05.action.generateInvoice')}
                         </button>
                         <button
                           onClick={() => setRenewFor(null)}
                           disabled={rowBusy}
                           className="px-3 py-1.5 text-xs text-gray-500 dark:text-gray-400 hover:text-gray-700 disabled:opacity-50"
                         >
-                          Annulla
+                          {t('nip05.action.cancel')}
                         </button>
                       </div>
                     </div>
                   ) : revokeFor === n.name ? (
                     <div className="space-y-2 pt-1">
                       <p className="text-xs text-gray-600 dark:text-gray-400">
-                        Revocare <span className="font-mono">{n.name}@{DOMAIN}</span>? Sparirà dal nostr.json.
-                        Per qualche giorno potrai ri-registrarlo solo tu, poi tornerà libero per tutti. Non è rimborsabile.
+                        <Trans
+                          k="nip05.revoke.confirm"
+                          vars={{ name: n.name, domain: DOMAIN }}
+                          code={Mono}
+                        />
                       </p>
                       <div className="flex gap-2">
                         <button
@@ -710,22 +789,25 @@ export function Nip05Page({ variant = 'page', onClose }: { variant?: Nip05Varian
                           {rowBusy && (
                             <span className="w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin" aria-hidden="true" />
                           )}
-                          Conferma revoca
+                          {t('nip05.action.confirmRevoke')}
                         </button>
                         <button
                           onClick={() => setRevokeFor(null)}
                           disabled={rowBusy}
                           className="px-3 py-1.5 text-xs text-gray-500 dark:text-gray-400 hover:text-gray-700 disabled:opacity-50"
                         >
-                          Annulla
+                          {t('nip05.action.cancel')}
                         </button>
                       </div>
                     </div>
                   ) : nip05For === n.name ? (
                     <div className="space-y-2 pt-1">
                       <p className="text-xs text-gray-600 dark:text-gray-400">
-                        Impostare <span className="font-mono">{fullName}</span> come tuo identificativo
-                        NIP-05? Pubblica un aggiornamento del profilo (kind:0) sui tuoi relay.
+                        <Trans
+                          k="nip05.setNip05.confirm"
+                          vars={{ name: n.name, domain: DOMAIN }}
+                          code={Mono}
+                        />
                       </p>
                       <div className="flex gap-2">
                         <button
@@ -736,14 +818,14 @@ export function Nip05Page({ variant = 'page', onClose }: { variant?: Nip05Varian
                           {rowBusy && (
                             <span className="w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin" aria-hidden="true" />
                           )}
-                          Conferma
+                          {t('nip05.action.confirm')}
                         </button>
                         <button
                           onClick={() => setNip05For(null)}
                           disabled={rowBusy}
                           className="px-3 py-1.5 text-xs text-gray-500 dark:text-gray-400 hover:text-gray-700 disabled:opacity-50"
                         >
-                          Annulla
+                          {t('nip05.action.cancel')}
                         </button>
                       </div>
                     </div>
@@ -759,7 +841,7 @@ export function Nip05Page({ variant = 'page', onClose }: { variant?: Nip05Varian
                             {rowBusy && (
                               <span className="w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin" aria-hidden="true" />
                             )}
-                            Ripristina
+                            {t('nip05.action.restore')}
                           </button>
                         )}
                         {canSetNip05 && (
@@ -773,7 +855,7 @@ export function Nip05Page({ variant = 'page', onClose }: { variant?: Nip05Varian
                             }}
                             className="w-full py-1.5 border border-purple-500 text-purple-600 dark:text-purple-400 rounded-lg text-xs font-medium hover:bg-purple-50 dark:hover:bg-purple-900/20 transition-colors"
                           >
-                            Usa come mio NIP-05
+                            {t('nip05.action.setNip05')}
                           </button>
                         )}
                         {(renewable || revocable) && (
@@ -790,7 +872,7 @@ export function Nip05Page({ variant = 'page', onClose }: { variant?: Nip05Varian
                                 }}
                                 className="flex-1 py-1.5 border border-purple-500 text-purple-600 dark:text-purple-400 rounded-lg text-xs font-medium hover:bg-purple-50 dark:hover:bg-purple-900/20 transition-colors"
                               >
-                                Rinnova
+                                {t('nip05.action.renew')}
                               </button>
                             )}
                             {revocable && (
@@ -804,7 +886,7 @@ export function Nip05Page({ variant = 'page', onClose }: { variant?: Nip05Varian
                                 }}
                                 className="flex-1 py-1.5 border border-gray-200 dark:border-amoled-muted text-gray-500 dark:text-gray-400 rounded-lg text-xs font-medium hover:bg-white dark:hover:bg-amoled-surface transition-colors"
                               >
-                                Revoca
+                                {t('nip05.action.revoke')}
                               </button>
                             )}
                           </div>
@@ -823,13 +905,13 @@ export function Nip05Page({ variant = 'page', onClose }: { variant?: Nip05Varian
 
       <div className="space-y-2">
         <label className="text-sm font-medium text-gray-700 dark:text-gray-300">
-          {manageableNames.length > 0 ? 'Registra un altro nome' : 'Nome'}
+          {manageableNames.length > 0 ? t('nip05.anotherName.label') : t('nip05.name.label')}
         </label>
         <div className="flex items-center rounded-xl border border-gray-200 dark:border-amoled-muted bg-gray-50 dark:bg-amoled-elevated overflow-hidden focus-within:border-purple-500">
           <input
             value={rawName}
             onChange={(e) => setRawName(e.target.value)}
-            placeholder="mario"
+            placeholder={t('nip05.name.placeholder')}
             autoCapitalize="none"
             autoCorrect="off"
             spellCheck={false}
@@ -845,41 +927,41 @@ export function Nip05Page({ variant = 'page', onClose }: { variant?: Nip05Varian
           {formatError ? (
             <span className="text-red-600 dark:text-red-400">{formatError}</span>
           ) : availability === 'checking' ? (
-            <span className="text-gray-400">Controllo disponibilità…</span>
+            <span className="text-gray-400">{t('nip05.status.checking')}</span>
           ) : availability === 'reserved' ? (
-            <span className="text-red-600 dark:text-red-400">Nome riservato.</span>
+            <span className="text-red-600 dark:text-red-400">{t('nip05.status.reserved')}</span>
           ) : availability === 'taken' ? (
-            <span className="text-red-600 dark:text-red-400">Già registrato.</span>
+            <span className="text-red-600 dark:text-red-400">{t('nip05.status.taken')}</span>
           ) : availability === 'free' && name ? (
-            <span className="text-green-600 dark:text-green-400">Disponibile.</span>
+            <span className="text-green-600 dark:text-green-400">{t('nip05.status.free')}</span>
           ) : null}
         </div>
       </div>
 
       <div className="space-y-2">
-        <label className="text-sm font-medium text-gray-700 dark:text-gray-300">Durata</label>
+        <label className="text-sm font-medium text-gray-700 dark:text-gray-300">{t('nip05.duration.label')}</label>
         <div className="grid grid-cols-3 gap-2">
-          {TIERS.map((t) => (
+          {TIERS.map((info) => (
             <button
-              key={t.id}
+              key={info.id}
               type="button"
-              onClick={() => setTier(t.id)}
+              onClick={() => setTier(info.id)}
               className={`rounded-xl border px-2 py-2.5 text-center transition-colors ${
-                tier === t.id
+                tier === info.id
                   ? 'border-purple-500 bg-purple-50 dark:bg-purple-900/20'
                   : 'border-gray-200 dark:border-amoled-muted hover:bg-gray-50 dark:hover:bg-amoled-elevated'
               }`}
             >
-              <span className="block text-sm font-medium text-gray-900 dark:text-gray-100">{t.label}</span>
+              <span className="block text-sm font-medium text-gray-900 dark:text-gray-100">{t(TIER_LABEL[info.id])}</span>
               <span className="block text-[11px] font-medium text-purple-600 dark:text-purple-400 mt-0.5">
-                {t.priceSat.toLocaleString()} sat
+                {t('nip05.sats', { amount: info.priceSat.toLocaleString() })}
               </span>
-              <span className="block text-[10px] text-gray-400 dark:text-gray-500">{t.hint}</span>
+              <span className="block text-[10px] text-gray-400 dark:text-gray-500">{t(TIER_HINT[info.id])}</span>
             </button>
           ))}
         </div>
         <p className="text-[11px] text-gray-400 dark:text-gray-500">
-          Pagamento in sats via Lightning. Il nome si attiva subito dopo il pagamento.
+          {t('nip05.pay.method')}
         </p>
       </div>
 
@@ -890,7 +972,7 @@ export function Nip05Page({ variant = 'page', onClose }: { variant?: Nip05Varian
       )}
 
       {!canSign && (
-        <p className="text-xs text-gray-400 dark:text-gray-500 text-center">Attendo la chiave…</p>
+        <p className="text-xs text-gray-400 dark:text-gray-500 text-center">{t('nip05.waitingKey')}</p>
       )}
 
       <button
@@ -902,7 +984,7 @@ export function Nip05Page({ variant = 'page', onClose }: { variant?: Nip05Varian
         {submitting && (
           <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" aria-hidden="true" />
         )}
-        {submitting ? 'Firma e prenotazione…' : 'Prenota nome'}
+        {submitting ? t('nip05.action.reserving') : t('nip05.action.reserve')}
       </button>
 
       {variant === 'page' && (
@@ -910,7 +992,7 @@ export function Nip05Page({ variant = 'page', onClose }: { variant?: Nip05Varian
           onClick={closeOrHome}
           className="w-full py-2 text-xs text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
         >
-          Torna all'app
+          {t('nip05.backToApp')}
         </button>
       )}
     </Frame>

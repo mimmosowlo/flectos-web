@@ -9,6 +9,7 @@
 
 import { describe, it, expect } from 'vitest'
 import { esportaAccount, cancellaAccount } from '../account'
+import { CODICI } from '../codici'
 
 const PUBKEY = 'a'.repeat(64)
 const ALTRA = 'b'.repeat(64)
@@ -89,18 +90,26 @@ describe('esportaAccount', () => {
     }
   })
 
-  it('non usa SELECT * — le colonne sono scelte', async () => {
+  it('non usa SELECT *, le colonne sono scelte', async () => {
     const { db, eseguite } = fakeDb({})
     await esportaAccount(db, PUBKEY, 1000)
     expect(eseguite.some(s => s.includes('SELECT *'))).toBe(false)
   })
 
-  it('dichiara cosa NON contiene', async () => {
+  it('dichiara cosa NON contiene, con codici e non con frasi', async () => {
     const { db } = fakeDb({})
     const out = await esportaAccount(db, PUBKEY, 1000)
     expect(out.pubkey_hex).toBe(PUBKEY)
-    expect(out.note.length).toBeGreaterThan(0)
-    expect(out.note.join(' ')).toContain('messaggi')
+    // Le note sono CODICI STABILI, non frasi: la prosa vive nel dizionario del
+    // client, che è l'unico posto in cui esiste una traduzione. Confrontare una
+    // parola italiana qui legherebbe il test alla lingua dell'API, che è
+    // esattamente ciò che questo step ha tolto.
+    expect(out.note).toEqual([
+      CODICI.ACCOUNT_EXPORT_NOTE_MESSAGES,
+      CODICI.ACCOUNT_EXPORT_NOTE_BLOBS,
+      CODICI.ACCOUNT_EXPORT_NOTE_PUSH,
+      CODICI.ACCOUNT_EXPORT_NOTE_INBOX,
+    ])
   })
 })
 

@@ -12,7 +12,7 @@
 //
 // PREREQUISITO: il deploy puntato da BASE deve contenere le chiamate. Contro un
 // sito che non le ha, i pulsanti non esistono e i test falliscono per il motivo
-// sbagliato — la prima asserzione lo dice esplicitamente.
+// sbagliato, la prima asserzione lo dice esplicitamente.
 //
 // NOTA sui media: il browser parte con sorgenti sintetiche
 // (--use-fake-device-for-media-capture) e i permessi già concessi. Non serve
@@ -40,7 +40,7 @@ async function apriSessioni(browser, settingsA = APERTE, settingsB = APERTE) {
 // ─────────────────────────────────────────────────────────────────────────────
 
 async function testBase(browser) {
-  console.log('\n\x1b[1mCHIAMATA VOCALE — accettata e conclusa\x1b[0m')
+  console.log('\n\x1b[1mCHIAMATA VOCALE, accettata e conclusa\x1b[0m')
   const { A, B, sA, sB } = await apriSessioni(browser)
 
   await UI.apriChatPrivata(sA.page, B.npub)
@@ -63,7 +63,7 @@ async function testBase(browser) {
   // L'invariante di privacy più importante, verificata su un browser vero e non
   // su una PeerConnection finta: finché non si accetta, chi riceve non ne crea
   // nessuna. Se ne esistesse una, il chiamante avrebbe già l'indirizzo di
-  // qualcuno che non ha ancora risposto — e gli basterebbe riagganciare.
+  // qualcuno che non ha ancora risposto, e gli basterebbe riagganciare.
   const pcPrimaDellAccept = await sB.page.evaluate(() => window.__pcCount ?? 0)
   ok('nessuna PeerConnection sul chiamato mentre squilla', pcPrimaDellAccept === 0, `create: ${pcPrimaDellAccept}`)
 
@@ -130,7 +130,7 @@ async function testRifiuto(browser) {
 }
 
 async function testSpente(browser) {
-  console.log('\n\x1b[1mCHIAMATE SPENTE — silenzio totale\x1b[0m')
+  console.log('\n\x1b[1mCHIAMATE SPENTE, silenzio totale\x1b[0m')
   // B ha le chiamate spente: non deve squillare NÉ rispondere. Un reject
   // direbbe al chiamante che B è online, ed è esattamente ciò che spegnere le
   // chiamate deve negare.
@@ -154,7 +154,7 @@ async function testSpente(browser) {
 }
 
 async function testRubrica(browser) {
-  console.log('\n\x1b[1mFILTRO RUBRICA — il default\x1b[0m')
+  console.log('\n\x1b[1mFILTRO RUBRICA, il default\x1b[0m')
   // B lascia il default: chiamate accese ma solo dalla rubrica. A non è fra i
   // suoi contatti, quindi non deve succedere niente.
   const { B, sA, sB } = await apriSessioni(browser, APERTE, {
@@ -184,7 +184,7 @@ async function testRubrica(browser) {
  * veri si rinegozino a chiamata gia' stabilita.
  */
 async function testVideoSwitch(browser) {
-  console.log('\n\x1b[1mSWITCH VOCE ⇄ VIDEO — a chiamata in corso\x1b[0m')
+  console.log('\n\x1b[1mSWITCH VOCE ⇄ VIDEO, a chiamata in corso\x1b[0m')
   // videoCallsEnabled e' SPENTA di default, ed e' giusto cosi': senza, il
   // bottone fotocamera non compare e il video del peer non si mostra. Qui la si
   // accende da entrambe le parti, perche' e' proprio la funzione in prova.
@@ -217,7 +217,7 @@ async function testVideoSwitch(browser) {
   }
 
   // "Termina chiamata" compare gia' in 'connecting': il bottone fotocamera no,
-  // e a ragione — prima che ICE sia connesso non c'e' niente da rinegoziare.
+  // e a ragione, prima che ICE sia connesso non c'e' niente da rinegoziare.
   // Il timer che parte e' il segnale che lo stato e' davvero 'connected'.
   const attiva_ = await waitFor(async () =>
     (await sA.page.locator('text=/^\\d+:\\d{2}$/').first().isVisible().catch(() => false)) || null,

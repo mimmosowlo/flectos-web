@@ -63,7 +63,7 @@ export async function subscribeToPush(
   /**
    * true (default): questo dispositivo notifica SOLO l'identità attiva, e le
    * registrazioni precedenti sullo stesso endpoint vengono rimosse. false: ogni
-   * identità si somma — comodo, ma dice al gateway che condividono un dispositivo.
+   * identità si somma, comodo, ma dice al gateway che condividono un dispositivo.
    */
   exclusive = true,
 ): Promise<boolean> {
@@ -101,7 +101,7 @@ export async function unsubscribeFromPush(loginMethod: LoginMethod): Promise<voi
  *
  * Senza questo, la sottoscrizione restava legata alla PRIMA identità: le altre non
  * ricevevano nulla, e arrivavano invece notifiche generiche della prima mentre se ne
- * usava un'altra — impossibile capire per chi fossero.
+ * usava un'altra, impossibile capire per chi fossero.
  */
 export async function syncPushForActiveIdentity(
   loginMethod: LoginMethod,
@@ -114,7 +114,7 @@ export async function syncPushForActiveIdentity(
     const ok = await subscribeToPush(loginMethod, exclusive)
     if (!ok) {
       // Non e' innocuo: il gateway resta legato all'identita' PRECEDENTE, quindi
-      // continuano ad arrivare le sue notifiche mentre se ne usa un'altra — e il
+      // continuano ad arrivare le sue notifiche mentre se ne usa un'altra, e il
       // toggle in Impostazioni mostra "attivo", perche' guarda la subscription del
       // browser e non chi sia registrato sul server. Va detto, non ingoiato.
       console.warn('[push] riallineamento all\'identita\' attiva non riuscito: le notifiche potrebbero restare quelle dell\'identita\' precedente')

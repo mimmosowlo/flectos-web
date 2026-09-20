@@ -6,8 +6,8 @@ import { unlockWithPasskeyFor, hasPasskey, clearPasskey } from './passkey'
 // Passa a un altro account già noto SENZA cancellare i dati (il partizionamento del
 // DB li tiene separati per identità). Con passkey → sblocco biometrico mirato e
 // switch immediato. Senza passkey (nsec/generated non protetto, o signer remoto)
-// non possiamo recuperare la chiave in modo sicuro — nessuna nsec in chiaro su
-// disco — quindi ritorniamo 'needs-login' e il chiamante manda l'utente alla
+// non possiamo recuperare la chiave in modo sicuro, nessuna nsec in chiaro su
+// disco, quindi ritorniamo 'needs-login' e il chiamante manda l'utente alla
 // schermata di accesso per quell'identità.
 export async function switchToAccount(pubkey: string): Promise<'switched' | 'needs-login'> {
   if (useAuthStore.getState().publicKey === pubkey) return 'switched'

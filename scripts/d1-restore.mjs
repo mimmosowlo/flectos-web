@@ -17,7 +17,7 @@
 //
 // NOTA: il ripristino NON svuota il bersaglio. Un dump di D1 contiene
 // `CREATE TABLE` senza IF NOT EXISTS, quindi su un database già popolato
-// fallisce invece di mescolare i dati — che è il comportamento giusto.
+// fallisce invece di mescolare i dati, che è il comportamento giusto.
 // Per rifare la prova, cancella e ricrea il database di prova.
 
 import { execFileSync } from 'node:child_process'
@@ -106,7 +106,7 @@ if (existsSync(manifestPath)) {
   }
   console.log(`  manifest   verificato (${manifest.istante})`)
 } else {
-  console.log(`  manifest   ASSENTE — ripristino senza verifica di integrità`)
+  console.log(`  manifest   ASSENTE, ripristino senza verifica di integrità`)
 }
 
 console.log(`  database   ${db} (${locale ? 'LOCALE' : 'remoto'})`)

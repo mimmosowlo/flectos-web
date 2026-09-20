@@ -39,7 +39,7 @@
 
   html, body, #root {
     height: 100%;
-    /* dvh: dynamic viewport height — si aggiorna quando la tastiera Android appare/sparisce */
+    /* dvh: dynamic viewport height, si aggiorna quando la tastiera Android appare/sparisce */
     /* Fallback a 100% per browser vecchi che non supportano dvh */
     height: 100dvh;
     margin: 0;
@@ -96,7 +96,7 @@ summary::-webkit-details-marker {
   display: none;
 }
 
-/* Landing — bagliore radiale dietro l'hero.
+/* Landing, bagliore radiale dietro l'hero.
    Light: alone viola caldo (mood "Umano"). Dark: near-black con alone freddo
    (mood "Orbitale"). Gradiente CSS locale: nessun asset esterno, dentro la CSP. */
 .hero-glow {

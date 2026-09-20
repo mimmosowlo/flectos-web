@@ -1,4 +1,4 @@
-# Backup del database NIP-05 (D1) — la copia che sopravvive a Cloudflare.
+# Backup del database NIP-05 (D1), la copia che sopravvive a Cloudflare.
 #
 # SPENTO per default, e la ragione non e' pigrizia.
 #
@@ -55,7 +55,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ ! -f ops/backup-cert.pem ]; then
-            echo "::error::manca ops/backup-cert.pem — vedi RUNBOOK-backup-d1.md"
+            echo "::error::manca ops/backup-cert.pem, vedi RUNBOOK-backup-d1.md"
             exit 1
           fi
 
@@ -77,7 +77,7 @@ jobs:
         run: |
           set -euo pipefail
           if ls backup/*.sql >/dev/null 2>&1; then
-            echo "::error::trovato un dump IN CHIARO in backup/ — non carico nulla"
+            echo "::error::trovato un dump IN CHIARO in backup/, non carico nulla"
             exit 1
           fi
 
@@ -94,4 +94,4 @@ jobs:
       # ripristina (servirebbe un token in scrittura), ma ricorda che la prova
       # va fatta a mano: vedi RUNBOOK-backup-d1.md, "Prova di ripristino".
       - name: Promemoria
-        run: echo "Backup fatto. La PROVA DI RIPRISTINO resta trimestrale e manuale — RUNBOOK-backup-d1.md"
+        run: echo "Backup fatto. La PROVA DI RIPRISTINO resta trimestrale e manuale, RUNBOOK-backup-d1.md"

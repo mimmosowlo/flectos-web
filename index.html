@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="it">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
 
@@ -10,7 +10,7 @@
          same-origin, consentito dalla CSP script-src 'self'. -->
     <script src="/theme-init.js"></script>
 
-    <!-- Fix SEC-3: Content Security Policy — difesa in profondità contro XSS -->
+    <!-- Fix SEC-3: Content Security Policy, difesa in profondità contro XSS -->
     <meta http-equiv="Content-Security-Policy" content="
       default-src 'self';
       script-src 'self';
@@ -27,27 +27,47 @@
     " />
 
     <!-- SEO & descrizione -->
-    <meta name="description" content="FLECTOS — Messaggistica privata cifrata su Nostr. Nessun server centrale, nessuna raccolta dati." />
+    <meta name="description" content="FLECTOS: private encrypted messaging on Nostr. No central server, no data collection." />
     <link rel="canonical" href="https://flectos.com/" />
+    <!-- hreflang: `/` è la versione inglese ed è anche il canonical (evita un
+         canonical che punta a un URL diverso da quello servito); `/it/` è
+         l'italiana. `x-default` dice cosa servire a chi non corrisponde a
+         nessuna delle due. I tag li aggiorna anche functions/_middleware.ts
+         quando la pagina viene servita da `/it/`, così ognuna dichiara sé
+         stessa come canonical e non solo la inglese. -->
+    <link rel="alternate" hreflang="en" href="https://flectos.com/" />
+    <link rel="alternate" hreflang="it" href="https://flectos.com/it/" />
+    <link rel="alternate" hreflang="x-default" href="https://flectos.com/" />
 
     <!-- Open Graph (preview link su WhatsApp, Telegram, social) -->
     <!-- og:title NON è decorativo: in chat è l'unica riga di testo che si legge.
          Finché diceva "FLECTOS" ogni condivisione sprecava l'unico spazio
          disponibile per dire cos'è. La stessa value proposition della landing. -->
-    <meta property="og:title" content="Flectos — Messaggistica privata, senza account e senza numero" />
-    <meta property="og:description" content="Messaggistica privata cifrata su Nostr. Nessun server centrale, nessuna raccolta dati." />
+    <meta property="og:title" content="Flectos: private messaging, no account and no phone number" />
+    <meta property="og:description" content="FLECTOS: private encrypted messaging on Nostr. No central server, no data collection." />
     <meta property="og:type" content="website" />
+    <!-- og:locale: la lingua di QUESTA pagina, `og:locale:alternate` le altre
+         disponibili. Le riscrive functions/_middleware.ts quando serve /it/,
+         scambiandole: una pagina che dichiara la lingua sbagliata manda
+         l'anteprima italiana ai crawler come se fosse inglese. Formato
+         `lingua_PAESE` con underscore: è quello che la specifica Open Graph
+         richiede, e non è lo stesso di `hreflang` (che usa `en`/`it`). -->
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:locale:alternate" content="it_IT" />
     <meta property="og:url" content="https://flectos.com/" />
     <meta property="og:site_name" content="FLECTOS" />
     <meta property="og:image" content="https://flectos.com/og-cover.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="FLECTOS — messaggistica privata cifrata su Nostr" />
+    <!-- Stessa regola del title: qui niente "su Nostr". L'alt non si vede
+         finché l'immagine carica; quando non carica (anteprime di testo, client
+         che bloccano le immagini, screen reader) è l'unica cosa che si legge. -->
+    <meta property="og:image:alt" content="Flectos, private and encrypted messaging, with no account and no phone number" />
 
     <!-- Twitter Card -->
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="Flectos — Messaggistica privata, senza account e senza numero" />
-    <meta name="twitter:description" content="Messaggistica privata cifrata su Nostr. Nessun server centrale, nessuna raccolta dati." />
+    <meta name="twitter:title" content="Flectos: private messaging, no account and no phone number" />
+    <meta name="twitter:description" content="FLECTOS: private encrypted messaging on Nostr. No central server, no data collection." />
     <meta name="twitter:image" content="https://flectos.com/og-cover.png" />
 
     <!-- PWA: manifest e theme color -->
@@ -65,7 +85,7 @@
     <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32x32.png" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
 
-    <!-- Fix SEC-6: font servito localmente (rimosso Google Fonts — nessuna dipendenza CDN esterna) -->
+    <!-- Fix SEC-6: font servito localmente (rimosso Google Fonts, nessuna dipendenza CDN esterna) -->
 
     <!-- Structured data (schema.org): rich result Google. È un data block, non
          JS eseguibile → non è soggetto a CSP script-src 'self'. -->
@@ -77,7 +97,7 @@
       "applicationCategory": "CommunicationApplication",
       "operatingSystem": "Web",
       "url": "https://flectos.com/",
-      "description": "Messaggistica privata cifrata su Nostr. Nessun server centrale, nessuna raccolta dati.",
+      "description": "FLECTOS: private encrypted messaging on Nostr. No central server, no data collection.",
       "isAccessibleForFree": true,
       "offers": { "@type": "Offer", "price": "0", "priceCurrency": "EUR" },
       "softwareLicense": "https://opensource.org/licenses/MIT"
@@ -87,15 +107,15 @@
     <!-- Il titolo è la prima riga che si legge in un risultato di ricerca e in
          una scheda del browser: "FLECTOS" da solo non diceva niente a chi non
          conosce già il nome. -->
-    <title>Flectos — Messaggistica privata e cifrata, senza account né numero</title>
+    <title>Flectos: private encrypted messaging, with no account and no phone number</title>
   </head>
   <body>
     <div id="root">
       <noscript>
         <div style="max-width: 32rem; margin: 4rem auto; padding: 2rem; text-align: center; color: #fff; background: #000; font-family: system-ui, sans-serif;">
           <h1 style="color: #6B21A8;">FLECTOS</h1>
-          <p>Messaggistica privata cifrata su Nostr.</p>
-          <p>FLECTOS è una PWA: per cifrare i messaggi localmente sul tuo dispositivo servono JavaScript e Web Crypto API attivi. Abilita JavaScript e ricarica la pagina.</p>
+          <p>Private encrypted messaging on Nostr.</p>
+          <p>FLECTOS is a PWA: encrypting messages locally on your device needs JavaScript and the Web Crypto API. Enable JavaScript and reload the page.</p>
         </div>
       </noscript>
     </div>

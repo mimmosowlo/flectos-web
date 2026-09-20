@@ -1,4 +1,4 @@
-// verifyNip05 — copertura della distinzione fra "il server ha detto no" (false,
+// verifyNip05, copertura della distinzione fra "il server ha detto no" (false,
 // definitivo) e "il server è temporaneamente fuori uso" (null, da ritentare).
 //
 // Il bug era: 5xx e 429 venivano trattati come false → la cache profilo
@@ -22,7 +22,7 @@ function stubResponse(status: number, body: unknown = '') {
   }) as Response))
 }
 
-describe('verifyNip05 — esito del server', () => {
+describe('verifyNip05, esito del server', () => {
   it('200 con name che matcha → true', async () => {
     stubResponse(200, { names: { alice: HEX } })
     expect(await verifyNip05(NIP05, HEX)).toBe(true)

@@ -10,6 +10,7 @@ import { syncPushForActiveIdentity } from '../lib/push/pushClient'
 import { cancelBackgroundProfileRetries } from '../lib/nostr/profile'
 import { useSettingsStore } from './settingsStore'
 import { clearIceCache } from '../lib/calls/iceServers'
+import { t } from '../i18n'
 
 export type LoginMethod = 'generated' | 'nsec' | 'nip07' | 'nip46'
 
@@ -29,7 +30,7 @@ interface AuthStore extends AuthState {
 
 // Un accesso attraversa due risorse che possono cedere per conto loro: il Worker
 // crypto (che custodisce la privkey) e IndexedDB. Quando cedono, l'utente deve
-// sapere QUALE — "non riesco ad accedere" lo manda a ricontrollare all'infinito
+// sapere QUALE, "non riesco ad accedere" lo manda a ricontrollare all'infinito
 // una nsec che è giusta.
 async function step<T>(what: string, run: () => Promise<T>): Promise<T> {
   try {
@@ -41,19 +42,21 @@ async function step<T>(what: string, run: () => Promise<T>): Promise<T> {
 
 // Apertura di IndexedDB con guardia sul tempo. Un upgrade di schema bloccato da
 // un'altra connessione non produce un errore: la open resta appesa e basta, e su
-// WebKit succede più che altrove. Senza guardia il login non fallisce — non
+// WebKit succede più che altrove. Senza guardia il login non fallisce, non
 // finisce, che dall'esterno è indistinguibile dal non aver premuto il pulsante.
 const DB_OPEN_TIMEOUT_MS = 15_000
 
 function openDbGuarded(pubkey: string): Promise<void> {
   return new Promise((resolve, reject) => {
-    const t = setTimeout(
-      () => reject(new Error(`nessuna risposta dopo ${DB_OPEN_TIMEOUT_MS / 1000}s (un'altra scheda di Flectos aperta?)`)),
+    // `timer` e non `t`: nel modulo `t` è la funzione di traduzione, e una
+    // variabile locale con lo stesso nome la oscurerebbe dentro questa funzione.
+    const timer = setTimeout(
+      () => reject(new Error(t('auth.error.dbOpenTimeout', { seconds: DB_OPEN_TIMEOUT_MS / 1000 }))),
       DB_OPEN_TIMEOUT_MS,
     )
     openDbForIdentity(pubkey).then(
-      () => { clearTimeout(t); resolve() },
-      (e) => { clearTimeout(t); reject(e) },
+      () => { clearTimeout(timer); resolve() },
+      (e) => { clearTimeout(timer); reject(e) },
     )
   })
 }
@@ -74,7 +77,7 @@ export const useAuthStore = create<AuthStore>()(
         // "da chiamare al cambio identità" e nessuno lo faceva.
         clearIceCache()
         const pk = state.privateKey
-        if (pk) await step('Chiave non impostata', () => storeKeyBytes(pk))
+        if (pk) await step(t('auth.error.keyNotSet'), () => storeKeyBytes(pk))
         // Attiva il DB partizionato dell'identità PRIMA di segnalare l'auth, così le
         // query di ChatLayout colpiscono già il DB giusto (e non quello precedente).
         await step('Archivio locale non aperto', () => openDbGuarded(state.publicKey))
@@ -91,7 +94,7 @@ export const useAuthStore = create<AuthStore>()(
         // publicKey era ancora la precedente: encryptedStorage namespacizza le
         // chiavi di storage per identità (#14), quindi quel primo giro rilegge
         // lo scope SBAGLIATO. Senza questo secondo flush, al cambio identità
-        // blockStore resta con la lista di chi c'era prima — cioè `isBlocked`
+        // blockStore resta con la lista di chi c'era prima, cioè `isBlocked`
         // risponde di no per tutti i bloccati della nuova (F-41). Per NIP-07 e
         // NIP-46 (nessuna privkey locale, quindi nessun storeKeyBytes) questo
         // è per giunta l'unico flush del login.
@@ -107,7 +110,7 @@ export const useAuthStore = create<AuthStore>()(
       },
 
       restorePrivateKey: async (privateKey) => {
-        await step('Chiave non impostata', () => storeKeyBytes(privateKey))
+        await step(t('auth.error.keyNotSet'), () => storeKeyBytes(privateKey))
         const pk = get().publicKey
         if (pk) await step('Archivio locale non aperto', () => openDbGuarded(pk))
         set({ needsPrivateKey: false, hasKey: true })
@@ -121,13 +124,13 @@ export const useAuthStore = create<AuthStore>()(
         // Revoca i blob dei media decifrati in sessione: sono plaintext in memoria,
         // non devono sopravvivere al cambio identità.
         revokeAllDecryptedMedia()
-        // Bozze messaggi (#15): plaintext in sessionStorage — svuotale al logout
+        // Bozze messaggi (#15): plaintext in sessionStorage, svuotale al logout
         // così non restano leggibili su un tab riaperto/condiviso.
         for (const k of Object.keys(sessionStorage)) {
           if (k.startsWith('draft:')) sessionStorage.removeItem(k)
         }
         // Cancella i retry profilo schedulati: dopo il logout il loro effetto
-        // (aggiornare il profileStore) non ha più senso — l'utente potrebbe
+        // (aggiornare il profileStore) non ha più senso, l'utente potrebbe
         // loggarsi con un'altra identità e il vecchio retry riempirebbe
         // silenziosamente lo store con dati di un altro account.
         cancelBackgroundProfileRetries()
@@ -154,7 +157,7 @@ export const useAuthStore = create<AuthStore>()(
       partialize: (state) => ({
         publicKey: state.publicKey,
         loginMethod: state.loginMethod,
-        // privateKey ESCLUSA intenzionalmente — hasKey non persiste (viene ricaricato al login)
+        // privateKey ESCLUSA intenzionalmente, hasKey non persiste (viene ricaricato al login)
       }),
       onRehydrateStorage: () => (state) => {
         if (!state || !state.publicKey) return

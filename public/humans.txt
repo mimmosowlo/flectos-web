@@ -1,7 +1,7 @@
 /* TEAM */
   Maintainer: mimmosowlo
   Contact: privacy@flectos.com
-  Source: https://github.com/mimmosowlo/flectos-web
+  Source: codice sorgente rilasciato sotto licenza MIT (repository non pubblico)
 
 /* SITE */
   Standards: HTML5, CSS3, TypeScript

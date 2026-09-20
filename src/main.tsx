@@ -4,6 +4,21 @@ import './lib/silenceConsole'
 // Subito dopo: registra la default Trusted Types policy PRIMA che qualsiasi
 // modulo crei un worker o registri il service worker (sink TrustedScriptURL).
 import './lib/trustedTypes'
+// E subito dopo ancora lo store della lingua. L'import è per il suo EFFETTO, non
+// per i suoi export: assegna `<html lang>` dalla lingua rilevata ed è l'unico
+// punto che lo fa. Importarlo pigramente — succedeva, perché il primo modulo che
+// lo tirava dentro era ChatLayout, lazy — lasciava landing e login con il
+// `lang="it"` scritto in index.html: uno screen reader leggeva l'inglese con la
+// pronuncia italiana, e la lingua salvata non veniva applicata.
+//
+// Va dopo silenceConsole (che silenzia i log in PROD) e dopo trustedTypes, e
+// PRIMA di React: `lang` corretto prima del primo paint evita che lo screen
+// reader annunci la lingua sbagliata e poi la corregga.
+import './store/localeStore'
+import { t } from './i18n'
+// L'elenco dei percorsi sta in un file suo perche' un test possa confrontarlo
+// con `public/_redirects`: erano due elenchi scritti a mano, e hanno finito per divergere.
+import { combacia } from './lib/routing/percorsiHash'
 
 import React from 'react'
 import ReactDOM from 'react-dom/client'
@@ -63,7 +78,7 @@ if (effectiveDark) {
 }
 
 function renderErrorScreen(title: string, detail: string): void {
-  // textContent al posto di innerHTML — nessun rischio di XSS da messaggi
+  // textContent al posto di innerHTML, nessun rischio di XSS da messaggi
   // di errore che contengono accidentalmente markup HTML.
   document.body.replaceChildren()
   const wrapper = document.createElement('div')
@@ -78,8 +93,8 @@ function renderErrorScreen(title: string, detail: string): void {
 }
 
 // Recupero da "SyntaxError: Unexpected EOF" su un chunk JS. Due cause possibili,
-// entrambe gestite qui dalla PAGINA (l'entry chunk gira sempre — sta eseguendo
-// questo handler — quindi può ripararsi anche se un chunk SUCCESSIVO è rotto):
+// entrambe gestite qui dalla PAGINA (l'entry chunk gira sempre, sta eseguendo
+// questo handler, quindi può ripararsi anche se un chunk SUCCESSIVO è rotto):
 //
 //  1) Chunk TRONCATO in transito (stream Brotli/HTTP-2 interrotto su rete
 //     mobile): transitorio, un reload ri-scarica il chunk integro.
@@ -163,10 +178,10 @@ window.addEventListener('error', (e) => {
   if (looksLikeTruncatedChunk && tryRecoverFromChunkError()) return
 
   const where = isSafariDocUrlBug
-    ? `(Safari riporta URL documento — la fonte reale potrebbe essere un bundle JS)\n${e.filename} : ${e.lineno}:${e.colno}`
+    ? `${t('app.fatal.safariDocUrl')}\n${e.filename} : ${e.lineno}:${e.colno}`
     : `${e.filename} : ${e.lineno}:${e.colno}`
   renderErrorScreen(
-    'Errore globale',
+    t('app.fatal.globalError'),
     `${e.message}\n${where}\n${e.error?.stack ?? ''}\n\nUA: ${navigator.userAgent}`
   )
 })
@@ -210,7 +225,7 @@ window.addEventListener('unhandledrejection', (e) => {
 })
 
 // Vite preload errors (chunk lazy-load fallito): tipicamente accade quando un
-// deploy esce mentre la pagina è aperta — l'HTML in memoria punta a chunk con
+// deploy esce mentre la pagina è aperta, l'HTML in memoria punta a chunk con
 // hash ormai morti (il server risponde 404 grazie a public/_redirects, non più
 // 200+HTML → niente "SyntaxError: Unexpected EOF"). Preveniamo il throw globale
 // e ricarichiamo UNA volta: la navigation rivalida l'index.html (Cache-Control:
@@ -237,7 +252,7 @@ class ErrorBoundary extends React.Component<
     if (this.state.error) {
       return (
         <div style={{ padding: 32, fontFamily: 'monospace', color: 'red', background: 'white' }}>
-          <h2>Errore React</h2>
+          <h2>{t('app.fatal.reactError')}</h2>
           <pre style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
             {this.state.error.message}
             {'\n\n'}
@@ -252,7 +267,7 @@ class ErrorBoundary extends React.Component<
 
 // Un link in forma di PATH (`/privacy`) invece che di HASH (`/#/privacy`)
 // arrivava fin qui e non falliva: `_redirects` serve index.html con 200, e
-// HashRouter — che guarda solo `location.hash` — trovandolo vuoto rendeva la
+// HashRouter, che guarda solo `location.hash`, trovandolo vuoto rendeva la
 // home. Risultato: `https://flectos.com/privacy` rispondeva 200 e mostrava la
 // chat, non l'informativa. Un regolatore, una scheda di uno store o una mail
 // che usa la forma con path finisce sulla schermata sbagliata mentre tutto
@@ -261,13 +276,9 @@ class ErrorBoundary extends React.Component<
 // Qui la URL viene riscritta nella forma con hash prima del render, così è
 // HashRouter a instradare. `replace` e non `assign`: il back del browser non
 // deve rimbalzare fra le due forme.
-const PERCORSI_HASH = ['/login', '/drive', '/group/join', '/nip05', '/admin/reminders', '/privacy', '/terms', '/s/']
 if (!window.location.hash) {
   const percorso = window.location.pathname
-  const daRiscrivere = PERCORSI_HASH.some(
-    (r) => percorso === r || percorso.startsWith(r === '/s/' ? r : r + '/'),
-  )
-  if (daRiscrivere) {
+  if (combacia(percorso)) {
     window.location.replace(`${window.location.origin}/#${percorso}${window.location.search}`)
   }
 }

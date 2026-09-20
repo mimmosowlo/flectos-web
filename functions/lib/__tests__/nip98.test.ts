@@ -10,6 +10,7 @@
 import { describe, it, expect } from 'vitest'
 import { finalizeEvent, generateSecretKey, getPublicKey } from 'nostr-tools'
 import { verifyNip98, sha256Hex } from '../nip98'
+import { CODICI } from '../codici'
 
 const SK = generateSecretKey()
 const PK = getPublicKey(SK)
@@ -44,7 +45,7 @@ async function header(over: {
 const URL_ALICE = 'https://flectos.com/api/nip05/reminders-log?name=alice'
 const URL_BOB = 'https://flectos.com/api/nip05/reminders-log?name=bob'
 
-describe('NIP-98 — richiesta legittima', () => {
+describe('NIP-98, richiesta legittima', () => {
   it('accetta e restituisce la pubkey del firmatario', async () => {
     const r = await verifyNip98(await header(), URL_ALICE, 'GET', '', NOW)
     expect(r.ok).toBe(true)
@@ -63,18 +64,18 @@ describe('NIP-98 — richiesta legittima', () => {
   })
 })
 
-describe('NIP-98 — la query fa parte della firma (F-56)', () => {
+describe('NIP-98, la query fa parte della firma (F-56)', () => {
   it('una firma per ?name=alice NON vale per ?name=bob', async () => {
     // Il cuore del finding: senza questo controllo, un header catturato apriva
     // ogni altro nome per tutta la finestra di freschezza.
     const r = await verifyNip98(await header({ url: URL_ALICE }), URL_BOB, 'GET', '', NOW)
-    expect(r).toMatchObject({ ok: false, code: 'url_mismatch' })
+    expect(r).toMatchObject({ ok: false, code: CODICI.AUTH_URL_MISMATCH })
   })
 
   it('una firma con query non vale per lo stesso percorso senza query', async () => {
     const nuda = 'https://flectos.com/api/nip05/reminders-log'
     const r = await verifyNip98(await header({ url: URL_ALICE }), nuda, 'GET', '', NOW)
-    expect(r).toMatchObject({ ok: false, code: 'url_mismatch' })
+    expect(r).toMatchObject({ ok: false, code: CODICI.AUTH_URL_MISMATCH })
   })
 
   it('gli stessi parametri in ordine diverso sono richieste diverse', async () => {
@@ -83,7 +84,7 @@ describe('NIP-98 — la query fa parte della firma (F-56)', () => {
     const a = 'https://flectos.com/api/nip05/reminders-log?name=alice&limit=10'
     const b = 'https://flectos.com/api/nip05/reminders-log?limit=10&name=alice'
     const r = await verifyNip98(await header({ url: a }), b, 'GET', '', NOW)
-    expect(r).toMatchObject({ ok: false, code: 'url_mismatch' })
+    expect(r).toMatchObject({ ok: false, code: CODICI.AUTH_URL_MISMATCH })
   })
 
   it('con la query identica passa', async () => {
@@ -92,22 +93,27 @@ describe('NIP-98 — la query fa parte della firma (F-56)', () => {
   })
 })
 
-describe('NIP-98 — rifiuti', () => {
+describe('NIP-98, rifiuti', () => {
   it('header assente', async () => {
-    expect(await verifyNip98(null, URL_ALICE, 'GET', '', NOW)).toMatchObject({ code: 'missing_header' })
+    expect(await verifyNip98(null, URL_ALICE, 'GET', '', NOW)).toMatchObject({ code: CODICI.AUTH_MISSING_HEADER })
   })
 
   it('schema sbagliato', async () => {
-    expect(await verifyNip98('Bearer abc', URL_ALICE, 'GET', '', NOW)).toMatchObject({ code: 'malformed' })
+    expect(await verifyNip98('Bearer abc', URL_ALICE, 'GET', '', NOW)).toMatchObject({ code: CODICI.AUTH_MALFORMED })
   })
 
   it('base64 non decodificabile', async () => {
-    expect(await verifyNip98('Nostr !!!', URL_ALICE, 'GET', '', NOW)).toMatchObject({ code: 'malformed' })
+    // Codice DIVERSO da quello dello schema sbagliato: prima erano lo stesso
+    // `malformed` con due frasi diverse, e un codice che copre due frasi non è
+    // traducibile.
+    expect(await verifyNip98('Nostr !!!', URL_ALICE, 'GET', '', NOW)).toMatchObject({ code: CODICI.AUTH_EVENT_UNDECODABLE })
   })
 
   it('kind diverso da 27235', async () => {
     const r = await verifyNip98(await header({ kind: 1 }), URL_ALICE, 'GET', '', NOW)
-    expect(r).toMatchObject({ code: 'bad_kind' })
+    // `dettaglio` porta il kind atteso: il codice dice COSA è andato storto, il
+    // dettaglio COSA ci si aspettava, e la frase li unisce lato client.
+    expect(r).toMatchObject({ code: CODICI.AUTH_BAD_KIND, dettaglio: '27235' })
   })
 
   it('firma manomessa', async () => {
@@ -115,7 +121,7 @@ describe('NIP-98 — rifiuti', () => {
     const ev = JSON.parse(atob(h.slice(6)))
     ev.sig = ev.sig.slice(0, -2) + (ev.sig.endsWith('00') ? '11' : '00')
     const r = await verifyNip98('Nostr ' + btoa(JSON.stringify(ev)), URL_ALICE, 'GET', '', NOW)
-    expect(r).toMatchObject({ code: 'bad_signature' })
+    expect(r).toMatchObject({ code: CODICI.AUTH_BAD_SIGNATURE })
   })
 
   it.each([
@@ -123,12 +129,12 @@ describe('NIP-98 — rifiuti', () => {
     ['troppo nel futuro', NOW + 120],
   ])('firma %s', async (_caso, createdAt) => {
     const r = await verifyNip98(await header({ createdAt }), URL_ALICE, 'GET', '', NOW)
-    expect(r).toMatchObject({ code: 'stale' })
+    expect(r).toMatchObject({ code: CODICI.AUTH_STALE })
   })
 
   it('metodo diverso', async () => {
     const r = await verifyNip98(await header({ method: 'GET' }), URL_ALICE, 'POST', '', NOW)
-    expect(r).toMatchObject({ code: 'method_mismatch' })
+    expect(r).toMatchObject({ code: CODICI.AUTH_METHOD_MISMATCH })
   })
 
   it('host diverso', async () => {
@@ -136,7 +142,7 @@ describe('NIP-98 — rifiuti', () => {
       await header({ url: 'https://altro.example/api/nip05/reminders-log?name=alice' }),
       URL_ALICE, 'GET', '', NOW,
     )
-    expect(r).toMatchObject({ code: 'url_mismatch' })
+    expect(r).toMatchObject({ code: CODICI.AUTH_URL_MISMATCH })
   })
 
   it('body diverso da quello firmato', async () => {
@@ -144,7 +150,7 @@ describe('NIP-98 — rifiuti', () => {
     // varrebbe per rinnovare un nome diverso.
     const h = await header({ url: 'https://flectos.com/api/nip05/renew', method: 'POST', body: '{"name":"alice"}' })
     const r = await verifyNip98(h, 'https://flectos.com/api/nip05/renew', 'POST', '{"name":"bob"}', NOW)
-    expect(r).toMatchObject({ code: 'payload_mismatch' })
+    expect(r).toMatchObject({ code: CODICI.AUTH_PAYLOAD_MISMATCH })
   })
 
   it('tag payload assente', async () => {
@@ -154,6 +160,6 @@ describe('NIP-98 — rifiuti', () => {
     // Rifirmato: senza, fallirebbe prima sulla firma e il test non direbbe nulla.
     const rifirmato = finalizeEvent({ kind: ev.kind, created_at: ev.created_at, tags: ev.tags, content: ev.content }, SK)
     const r = await verifyNip98('Nostr ' + btoa(JSON.stringify(rifirmato)), URL_ALICE, 'GET', '', NOW)
-    expect(r).toMatchObject({ code: 'payload_mismatch' })
+    expect(r).toMatchObject({ code: CODICI.AUTH_PAYLOAD_MISMATCH })
   })
 })

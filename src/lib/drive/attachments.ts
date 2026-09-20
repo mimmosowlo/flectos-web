@@ -112,7 +112,7 @@ export async function indexChatAttachments(m: DriveManifest): Promise<DriveManif
 /**
  * Applica la retention: rimuove dal manifest gli allegati scaduti e prova a
  * cancellare i blob su Blossom (best-effort: pieno sugli inviati, silenziosamente
- * a vuoto sui ricevuti — non sono nostri). Il msgId resta in attachmentSeen, così
+ * a vuoto sui ricevuti, non sono nostri). Il msgId resta in attachmentSeen, così
  * l'allegato non "resuscita" se il messaggio ri-sincronizza. Ritorna il nuovo
  * manifest (identico se non c'era nulla da purgare).
  */

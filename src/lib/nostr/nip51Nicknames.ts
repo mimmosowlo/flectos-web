@@ -1,4 +1,4 @@
-// Sync cross-device dei soprannomi (nickname per-contatto) — CIFRATO verso sé.
+// Sync cross-device dei soprannomi (nickname per-contatto), CIFRATO verso sé.
 //
 // I nickname sono petname privati (come li vedi TU quel contatto): non devono
 // finire in chiaro sui relay. Li mettiamo in una mappa { <pubkey_hex>: <nome> }
@@ -18,6 +18,7 @@ import { useNicknameStore } from '../../store/nicknameStore'
 import { useReplaceableSyncStore } from '../../store/replaceableSyncStore'
 import { signEventAny, encryptSelf, decryptSelf } from './nip51Mute'
 import type { LoginMethod } from '../../store/authStore'
+import { t } from '../../i18n'
 
 const NICKNAMES_KIND = 30078
 const NICKNAMES_D = 'flectos/nicknames'
@@ -40,7 +41,7 @@ export async function publishNicknames(
   loginMethod: LoginMethod
 ): Promise<void> {
   const relays = useRelayStore.getState().relays
-  if (relays.length === 0) throw new Error('Nessun relay configurato.')
+  if (relays.length === 0) throw new Error(t('errors.noRelay'))
 
   const content = await encryptSelf(JSON.stringify(sanitizeNicknames(nicknames)), pubkey, loginMethod)
   const tmpl: EventTemplate = {
@@ -55,7 +56,7 @@ export async function publishNicknames(
   try {
     const results = await Promise.allSettled(pool.publish(relays, signed))
     if (!results.some((r) => r.status === 'fulfilled')) {
-      throw new Error('Nessun relay ha accettato i soprannomi.')
+      throw new Error(t('errors.noRelayAccepted.nicknames'))
     }
   } finally {
     pool.close(relays)
@@ -82,7 +83,7 @@ export async function fetchNicknames(
       '#d': [NICKNAMES_D],
     })
     if (!ev) return null
-    // Anti-rollback (fix F4): come la mute list — un relay può ri-servire una
+    // Anti-rollback (fix F4): come la mute list, un relay può ri-servire una
     // vecchia versione firmata del replaceable. Solo versioni strettamente nuove.
     const syncKey = `${pubkey}:${NICKNAMES_KIND}:${NICKNAMES_D}`
     const sync = useReplaceableSyncStore.getState()
@@ -92,7 +93,7 @@ export async function fetchNicknames(
       return {}
     }
     if (ev.content.includes('?iv=')) {
-      console.debug('[nip51] nickname in NIP-04 legacy — ignorati (solo NIP-44)')
+      console.debug('[nip51] nickname in NIP-04 legacy, ignorati (solo NIP-44)')
       return null
     }
     const plaintext = await decryptSelf(ev.content, pubkey, loginMethod)

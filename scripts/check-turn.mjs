@@ -3,12 +3,12 @@
 //
 // Due controlli distinti, perché falliscono per motivi diversi:
 //
-//   1. CREDENZIALI — chiede a Cloudflare di generare credenziali effimere con la
+//   1. CREDENZIALI, chiede a Cloudflare di generare credenziali effimere con la
 //      nostra TURN key. Se fallisce qui, il problema è la key o il token.
-//   2. ALLOCAZIONE — apre una vera allocazione TURN sulla 3478/udp con quelle
+//   2. ALLOCAZIONE, apre una vera allocazione TURN sulla 3478/udp con quelle
 //      credenziali (RFC 5766: Allocate → 401 con realm/nonce → Allocate firmato
 //      con MESSAGE-INTEGRITY). Se il primo passa e questo no, le credenziali
-//      sono valide ma il traffico UDP non esce da questa rete — che è
+//      sono valide ma il traffico UDP non esce da questa rete, che è
 //      esattamente il guasto che altrimenti si scopre come "le chiamate non si
 //      agganciano e non si sa perché".
 //

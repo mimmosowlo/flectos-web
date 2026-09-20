@@ -9,7 +9,7 @@ declare const self: ServiceWorkerGlobalScope & {
 }
 
 // Use our own PrecacheController instance (not the workbox default singleton)
-// so we can register install but NOT activate — workbox's activate deletes old
+// so we can register install but NOT activate, workbox's activate deletes old
 // cache entries, which is the root cause of "HTML served as JS → SyntaxError"
 // on iOS 18.7 PWA when new SW claims old pages still referencing old-hash URLs.
 const controller = new PrecacheController()
@@ -81,7 +81,7 @@ registerRoute(
   // `sameOrigin` non era nel match: la regola valeva anche per un
   // `https://qualunque.host/assets/x.js`, che sarebbe stato risolto da
   // `caches.match()` prima della rete. Nessuna cache contiene voci
-  // cross-origin, quindi non era sfruttabile — ma una regola che copre origini
+  // cross-origin, quindi non era sfruttabile, ma una regola che copre origini
   // che non ci riguardano e' superficie che non serve a niente.
   ({ url, sameOrigin }: { url: URL; sameOrigin: boolean }) =>
     sameOrigin && url.pathname.startsWith('/assets/'),
@@ -89,7 +89,7 @@ registerRoute(
     const cached = await caches.match(request)
     // Guard anti-veleno: una voce in cache con content-type HTML è spazzatura
     // dell'era pre-fix (URL di asset che un tempo rispondeva 200+index.html).
-    // Non va MAI servita come script — darebbe "SyntaxError: Unexpected EOF".
+    // Non va MAI servita come script, darebbe "SyntaxError: Unexpected EOF".
     // La ignoriamo e andiamo in rete (che ora restituisce 404 sui chunk morti).
     if (cached && !(cached.headers.get('content-type') ?? '').includes('text/html')) {
       return cached
@@ -115,12 +115,12 @@ registerRoute(
   controller.strategy
 )
 
-// Nostr relay WebSockets — never cache
+// Nostr relay WebSockets, never cache
 registerRoute(/^wss?:\/\/.*/i, new NetworkOnly(), 'GET')
 
 // RIMOSSA: cache dei profili Nostr, `/^https:\/\/.*\/profile/`.
 //
-// Non ha mai intercettato nulla — i profili sono kind:0 che arrivano dai relay
+// Non ha mai intercettato nulla, i profili sono kind:0 che arrivano dai relay
 // via WebSocket, non c'e' un solo GET verso un percorso `/profile` in tutto il
 // progetto. Intanto pero' la regola copriva QUALSIASI origine: bastava che il
 // percorso contenesse `/profile` perche' la risposta di un host di terzi
@@ -128,18 +128,103 @@ registerRoute(/^wss?:\/\/.*/i, new NetworkOnly(), 'GET')
 // raggiungibile (`script-src 'self'` impedisce di richiedere script altrove),
 // ma e' una regola larga che non serviva a niente: meglio non averla.
 
+// --- Lingua della notifica di push ------------------------------------------
+//
+// Il corpo della notifica è l'UNICA stringa utente che vive fuori dal documento,
+// e ha due vincoli che la rendono diversa da tutte le altre.
+//
+// 1. Un service worker NON può importare `src/i18n`: tirerebbe dentro React,
+//    zustand e `localStorage` — che nei worker non esiste nemmeno. E non c'è
+//    nessun DOM da cui leggere la lingua.
+// 2. Il push è VUOTO per costruzione (nessun contenuto passa dal gateway), quindi
+//    il testo non può arrivare dal server. È una scelta di privacy, non una
+//    limitazione da aggirare: il gateway non deve sapere cosa ci scriviamo.
+//
+// Soluzione: la lingua la manda l'app (`store/localeStore.ts`) con un
+// `postMessage`, e qui restano due stringhe in linea. Sono due, e resteranno
+// poche: se un giorno diventassero molte, la risposta non è allungare questo
+// elenco ma spostare il testo nel main thread, che la traduzione ce l'ha.
+//
+// PERCHÉ INDEXEDDB E NON UNA VARIABILE. Un push sveglia il service worker dal
+// nulla: al primo push dopo ogni sfratto la memoria è vuota, quindi una
+// variabile in memoria darebbe la lingua predefinita quasi sempre — cioè
+// esattamente nei casi in cui la notifica serve. Serve una memoria che
+// sopravviva allo spegnimento, e nei worker l'unica disponibile è IndexedDB.
+//
+// Un database a parte (`flectos-sw`) e non quello dell'app: il service worker
+// non deve conoscere lo schema di Dexie, e non deve poterlo corrompere.
+const MESSAGGI_PUSH: Record<string, string> = {
+  en: 'New message',
+  it: 'Nuovo messaggio',
+}
+const LINGUA_PREDEFINITA = 'en'
+const DB_SW = 'flectos-sw'
+const STORE_SW = 'preferenze'
+const CHIAVE_LINGUA = 'lingua'
+
+let linguaInMemoria: string | null = null
+
+function apriDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const richiesta = indexedDB.open(DB_SW, 1)
+    richiesta.onupgradeneeded = () => {
+      if (!richiesta.result.objectStoreNames.contains(STORE_SW)) {
+        richiesta.result.createObjectStore(STORE_SW)
+      }
+    }
+    richiesta.onsuccess = () => resolve(richiesta.result)
+    richiesta.onerror = () => reject(richiesta.error)
+  })
+}
+
+/** La lingua salvata, o quella predefinita. Non lancia mai: una notifica in
+ *  inglese è meglio di nessuna notifica. */
+async function leggiLingua(): Promise<string> {
+  if (linguaInMemoria) return linguaInMemoria
+  try {
+    const db = await apriDb()
+    const valore = await new Promise<string | undefined>((resolve, reject) => {
+      const tx = db.transaction(STORE_SW, 'readonly').objectStore(STORE_SW).get(CHIAVE_LINGUA)
+      tx.onsuccess = () => resolve(tx.result as string | undefined)
+      tx.onerror = () => reject(tx.error)
+    })
+    db.close()
+    linguaInMemoria = valore ?? LINGUA_PREDEFINITA
+    return linguaInMemoria
+  } catch {
+    return LINGUA_PREDEFINITA
+  }
+}
+
+self.addEventListener('message', (event) => {
+  const dati = (event as ExtendableMessageEvent).data as
+    | { tipo?: string; valore?: unknown }
+    | undefined
+  if (dati?.tipo !== 'lingua' || typeof dati.valore !== 'string') return
+  linguaInMemoria = dati.valore
+  void apriDb()
+    .then((db) => {
+      const tx = db.transaction(STORE_SW, 'readwrite')
+      tx.objectStore(STORE_SW).put(dati.valore, CHIAVE_LINGUA)
+      tx.oncomplete = () => db.close()
+    })
+    .catch(() => { /* senza persistenza resta la memoria: la notifica esce comunque */ })
+})
+
 // --- Web Push (Fase 3): sveglia l'app quando arriva un gift wrap ---
 // Il push è VUOTO per costruzione (nessun contenuto passa dal gateway): mostriamo
 // una notifica generica. L'app, aperta dal click, tira i gift wrap dai relay e
 // decifra localmente. userVisibleOnly richiede una notifica per ogni push.
 self.addEventListener('push', (event: PushEvent) => {
   event.waitUntil(
-    self.registration.showNotification('Flectos', {
-      body: 'Nuovo messaggio',
-      icon: '/icons/icon-192.png',
-      badge: '/icons/icon-192.png',
-      tag: 'flectos-push', // raggruppa i wake ravvicinati
-    })
+    leggiLingua().then((lingua) =>
+      self.registration.showNotification('Flectos', {
+        body: MESSAGGI_PUSH[lingua] ?? MESSAGGI_PUSH[LINGUA_PREDEFINITA],
+        icon: '/icons/icon-192.png',
+        badge: '/icons/icon-192.png',
+        tag: 'flectos-push', // raggruppa i wake ravvicinati
+      }),
+    ),
   )
 })
 
@@ -187,7 +272,7 @@ self.addEventListener('notificationclick', (event: NotificationEvent) => {
       // App chiusa, oppure una scheda che non ha ancora un ascoltatore (appena
       // riesumata, o in fase di avvio): il postMessage andrebbe nel vuoto. Si
       // tiene da parte la conversazione e la pagina viene a chiederla quando è
-      // pronta — vedi il messaggio 'pending-conversation'.
+      // pronta, vedi il messaggio 'pending-conversation'.
       conversazionePendente = conversationId ?? null
       await self.clients.openWindow('/')
     })()

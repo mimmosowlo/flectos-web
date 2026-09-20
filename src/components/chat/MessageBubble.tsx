@@ -2,7 +2,8 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { copyText } from '../../lib/clipboard'
 import { format } from 'date-fns'
-import { it } from 'date-fns/locale'
+// Le due lingue di date-fns: l'orario era formattato sempre in italiano.
+import { enUS as dataEn, it as dataIt } from 'date-fns/locale'
 import type { DecryptedMessage } from '../../types/nostr'
 import { parseGeoUri } from '../../lib/geo/geohash'
 import { decryptMediaToObjectUrl } from '../../lib/media/mediaCrypto'
@@ -10,6 +11,8 @@ import { LocationCard } from './LocationCard'
 import { DriveShareCard, parseShareMessage } from './DriveShareCard'
 import { Icon } from '../ui/Icon'
 import { DeliveryDetails } from './DeliveryDetails'
+import { useTranslation } from '../../i18n'
+import { useMessaggio, daErrore } from '../../i18n/messaggio'
 
 const MarkdownMessage = lazy(() => import('./MarkdownMessage'))
 
@@ -58,12 +61,13 @@ function fileNameFromUrl(url: string): string {
 // IP leak tramite tracking pixel inviati da mittenti malevoli.
 // L'utente decide esplicitamente se caricare ogni immagine.
 function InlineImage({ src, alt }: { src?: string; alt?: string }) {
+  const { t } = useTranslation()
   const [loaded, setLoaded] = useState(false)
 
   if (!src || !isSafeUrl(src)) {
     return (
       <span className="inline-flex items-center gap-1 text-xs italic text-gray-400 dark:text-gray-600">
-        <Icon name="image" className="w-3.5 h-3.5" /> [immagine rimossa]
+        <Icon name="image" className="w-3.5 h-3.5" /> {t('chat.bubble.imageRemoved')}
       </span>
     )
   }
@@ -74,7 +78,7 @@ function InlineImage({ src, alt }: { src?: string; alt?: string }) {
         className="inline-flex items-center gap-1 text-xs text-purple-500 dark:text-purple-400 underline underline-offset-2 hover:text-purple-700 dark:hover:text-purple-300 transition-colors"
         title={src}
       >
-        <Icon name="image" className="w-3.5 h-3.5" /> Carica immagine
+        <Icon name="image" className="w-3.5 h-3.5" /> {t('chat.bubble.loadImage')}
       </button>
     )
   }
@@ -89,8 +93,15 @@ function InlineImage({ src, alt }: { src?: string; alt?: string }) {
 }
 
 export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey, onForward, onDelete, onReply, onReact, onDeleteForEveryone, onRetry, grouped }: Props) {
+  const { t, locale } = useTranslation()
   const { content, createdAt, isOwn, mediaUrl, mediaType, id, mediaKey, mediaNonce, mediaHash, mediaMime } = message
-  const time = format(createdAt * 1000, 'HH:mm', { locale: it })
+  // 24 ore in italiano, 12 con AM/PM in inglese (GLOSSARIO-i18n.md §4.4: la
+  // variante scelta è en-US). Il formato è una proprietà della LINGUA, non del
+  // messaggio: `HH:mm` in un'interfaccia inglese si legge, ma non è la forma
+  // che un anglofono si aspetta.
+  const time = format(createdAt * 1000, locale === 'it' ? 'HH:mm' : 'h:mm a', {
+    locale: locale === 'it' ? dataIt : dataEn,
+  })
 
   const [menuPos, setMenuPos] = useState<{ x: number; y: number } | null>(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
@@ -203,14 +214,16 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
   // sottostanti (<img>/<audio>/<video>/<a>) ricevono il blob: URL decifrato.
   const isEncryptedMedia = Boolean(remoteMediaUrl && mediaKey && mediaNonce)
   const [decryptedUrl, setDecryptedUrl] = useState<string | null>(null)
-  const [mediaError, setMediaError] = useState<string | null>(null)
+  const [mediaError, setMediaError] = useMessaggio()
   useEffect(() => {
     if (!isEncryptedMedia || !mediaConsented || decryptedUrl) return
     let cancelled = false
     decryptMediaToObjectUrl(remoteMediaUrl!, mediaKey!, mediaNonce!, mediaHash ?? '', mediaMime ?? '')
       .then(url => { if (!cancelled) setDecryptedUrl(url) })
       .catch(e => {
-        if (!cancelled) setMediaError(e instanceof Error ? e.message : 'Decrittazione media fallita')
+        if (!cancelled) setMediaError(
+          daErrore(e, 'chat.bubble.decryptFailed'),
+        )
       })
     return () => { cancelled = true }
   }, [isEncryptedMedia, mediaConsented, decryptedUrl, remoteMediaUrl, mediaKey, mediaNonce, mediaHash, mediaMime])
@@ -290,12 +303,12 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
         onTouchEnd={handleTouchEnd}
         onTouchMove={handleTouchEnd}
       >
-        {/* Bottone opzioni — lato sinistro per i messaggi propri */}
+        {/* Bottone opzioni, lato sinistro per i messaggi propri */}
         {isOwn && (
           <button
             onClick={handleOptionsButton}
             className="self-center mr-1 w-6 h-6 rounded-md flex items-center justify-center text-gray-400 dark:text-gray-600 opacity-0 group-hover:opacity-100 focus:opacity-100 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-all shrink-0"
-            aria-label="Opzioni messaggio"
+            aria-label={t('chat.bubble.options')}
             aria-haspopup="true"
             aria-expanded={!!menuPos}
           >
@@ -343,7 +356,7 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
             </div>
           ) : mediaPending ? (
             <span className="flex items-center gap-1.5 text-xs italic text-gray-400 dark:text-gray-500 mb-2 animate-pulse">
-              <Icon name="lock" className="w-3.5 h-3.5 shrink-0" /> Decifro l'allegato…
+              <Icon name="lock" className="w-3.5 h-3.5 shrink-0" /> {t('chat.bubble.decrypting')}
             </span>
           ) : null}
           {/* Consenso per media E2EE non ancora decifrati (messaggi ricevuti) */}
@@ -352,7 +365,16 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
               onClick={() => setMediaConsented(true)}
               className="inline-flex items-center gap-1.5 text-xs text-purple-500 dark:text-purple-400 underline underline-offset-2 hover:text-purple-700 dark:hover:text-purple-300 transition-colors mb-2"
             >
-              <Icon name="lock" className="w-3.5 h-3.5 shrink-0" /> {mediaType === 'image' ? 'Carica immagine' : mediaType === 'audio' ? 'Carica audio' : mediaType === 'video' ? 'Carica video' : 'Scarica allegato'} (cifrato)
+              <Icon name="lock" className="w-3.5 h-3.5 shrink-0" />{' '}
+              {t(
+                mediaType === 'image'
+                  ? 'chat.bubble.loadEncrypted.image'
+                  : mediaType === 'audio'
+                    ? 'chat.bubble.loadEncrypted.audio'
+                    : mediaType === 'video'
+                      ? 'chat.bubble.loadEncrypted.video'
+                      : 'chat.bubble.loadEncrypted.file',
+              )}
             </button>
           )}
 
@@ -366,7 +388,7 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
               // navigazione top-level e mostriamo solo <img> (mai attivo).
               <img
                 src={safeMediaUrl}
-                alt="immagine"
+                alt={t('chat.media.image')}
                 referrerPolicy="no-referrer"
                 onClick={() => setLightbox(true)}
                 className="rounded-lg mb-2 max-w-full cursor-zoom-in hover:opacity-90 transition-opacity"
@@ -377,7 +399,7 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
                 className="inline-flex items-center gap-1 text-xs text-purple-500 dark:text-purple-400 underline underline-offset-2 hover:text-purple-700 dark:hover:text-purple-300 transition-colors mb-2"
                 title={safeMediaUrl}
               >
-                <Icon name="image" className="w-3.5 h-3.5" /> Carica immagine
+                <Icon name="image" className="w-3.5 h-3.5" /> {t('chat.bubble.loadImage')}
               </button>
             )
           )}
@@ -391,7 +413,7 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
                 onClick={() => setMediaConsented(true)}
                 className="inline-flex items-center gap-1.5 text-xs text-purple-500 dark:text-purple-400 underline underline-offset-2 hover:text-purple-700 dark:hover:text-purple-300 transition-colors mb-2"
               >
-                <Icon name="music" className="w-3.5 h-3.5" /> Carica audio
+                <Icon name="music" className="w-3.5 h-3.5" /> {t('chat.bubble.loadAudio')}
               </button>
             )
           )}
@@ -410,7 +432,7 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
                 onClick={() => setMediaConsented(true)}
                 className="inline-flex items-center gap-1.5 text-xs text-purple-500 dark:text-purple-400 underline underline-offset-2 hover:text-purple-700 dark:hover:text-purple-300 transition-colors mb-2"
               >
-                <Icon name="video" className="w-3.5 h-3.5" /> Carica video
+                <Icon name="video" className="w-3.5 h-3.5" /> {t('chat.bubble.loadVideo')}
               </button>
             )
           )}
@@ -436,13 +458,13 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
             </a>
           )}
 
-          {/* URL non valido — solo per media legacy in chiaro. Per i media cifrati
+          {/* URL non valido, solo per media legacy in chiaro. Per i media cifrati
               safeMediaUrl è null anche solo perché non ancora decifrato/consentito:
               in quel caso lo stato è già mostrato da consenso/spinner/errore sopra,
               e questo messaggio sarebbe fuorviante. */}
           {mediaUrl && !safeMediaUrl && !isEncryptedMedia && (
             <span className="block text-xs italic text-gray-400 dark:text-gray-600 mb-2">
-              [media rimosso: URL non valido]
+              {t('chat.bubble.mediaRemoved')}
             </span>
           )}
 
@@ -468,7 +490,7 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
           {/* Orario + stato invio. La spunta singola = "inviato": un messaggio
               proprio presente qui è già stato accettato da almeno un relay
               (publish risolve sull'OK NIP-01, o è tornato via echo del relay).
-              "Consegnato/letto" richiederebbe ricevute applicative — fuori scope. */}
+              "Consegnato/letto" richiederebbe ricevute applicative, fuori scope. */}
           <p className={`text-xs mt-1 text-right flex items-center justify-end gap-1 ${
             isOwn ? 'text-purple-100' : 'text-gray-500 dark:text-gray-400'
           }`}>
@@ -478,13 +500,13 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
                 <button
                   onClick={onRetry}
                   className="inline-flex items-center gap-1 font-medium text-red-200 hover:text-white transition-colors"
-                  title="Invio fallito — tocca per riprovare"
-                  aria-label="Invio fallito, riprova"
+                  title={t('chat.bubble.retryTitle')}
+                  aria-label={t('chat.bubble.retryAria')}
                 >
-                  <Icon name="alert" className="w-3.5 h-3.5" /> Riprova
+                  <Icon name="alert" className="w-3.5 h-3.5" /> {t('chat.bubble.retry')}
                 </button>
               ) : (
-                <span aria-label="Inviato" title="Inviato" className="leading-none">
+                <span aria-label={t('chat.bubble.sent')} title={t('chat.bubble.sent')} className="leading-none">
                   <Icon name="check" className="w-3.5 h-3.5" />
                 </span>
               )
@@ -497,7 +519,11 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
               {reactionEntries.map(([sender, emoji]) => (
                 <span
                   key={sender}
-                  title={sender === myPubkey ? 'La tua reazione' : 'Reazione del contatto'}
+                  title={t(
+                    sender === myPubkey
+                      ? 'chat.bubble.reaction.mine'
+                      : 'chat.bubble.reaction.contact',
+                  )}
                   className={`inline-flex items-center rounded-full px-1.5 py-0.5 text-xs leading-none ${
                     sender === myPubkey
                       ? (isOwn ? 'bg-purple-700/50' : 'bg-purple-100 dark:bg-purple-900/40')
@@ -511,12 +537,12 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
           )}
         </div>
 
-        {/* Bottone opzioni — lato destro per i messaggi altrui */}
+        {/* Bottone opzioni, lato destro per i messaggi altrui */}
         {!isOwn && (
           <button
             onClick={handleOptionsButton}
             className="self-center ml-1 w-6 h-6 rounded-md flex items-center justify-center text-gray-400 dark:text-gray-600 opacity-0 group-hover:opacity-100 focus:opacity-100 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-all shrink-0"
-            aria-label="Opzioni messaggio"
+            aria-label={t('chat.bubble.options')}
             aria-haspopup="true"
             aria-expanded={!!menuPos}
           >
@@ -527,7 +553,7 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
 
       {/* Context menu. Portal su document.body: il container dei messaggi ha
           `contain: layout` (perf digitazione), che lo rende containing block per
-          i discendenti position:fixed — senza portal, menu/modali/lightbox vengono
+          i discendenti position:fixed, senza portal, menu/modali/lightbox vengono
           posizionati rispetto al contenuto scrollato, quindi FUORI schermo (la
           chat è sempre scrollata in fondo). Stessa ragione per DeliveryDetails e
           lightbox qui sotto. Non rimuovere il portal. */}
@@ -547,7 +573,7 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
                   key={emoji}
                   onClick={() => handleReactClick(emoji)}
                   className="w-8 h-8 rounded-full text-lg flex items-center justify-center hover:bg-gray-100 dark:hover:bg-amoled-muted transition-colors"
-                  aria-label={`Reagisci con ${emoji}`}
+                  aria-label={t('chat.bubble.reactWith', { emoji })}
                 >
                   {emoji}
                 </button>
@@ -559,7 +585,7 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
             className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-amoled-muted transition-colors text-left"
           >
             <Icon name="link" className="w-4 h-4 shrink-0" />
-            <span>Dettagli consegna</span>
+            <span>{t('chat.bubble.delivery')}</span>
           </button>
           {content && (
             <button
@@ -567,7 +593,7 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
               className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-amoled-muted transition-colors text-left"
             >
               <Icon name="copy" className="w-4 h-4 shrink-0" />
-              <span>Copia testo</span>
+              <span>{t('chat.bubble.copyText')}</span>
             </button>
           )}
           {hasReply && (
@@ -576,7 +602,7 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
               className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-amoled-muted transition-colors text-left"
             >
               <Icon name="reply" className="w-4 h-4 shrink-0" />
-              <span>Rispondi</span>
+              <span>{t('chat.bubble.reply')}</span>
             </button>
           )}
           {hasForward && (
@@ -585,7 +611,7 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
               className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-amoled-muted transition-colors text-left"
             >
               <Icon name="forward" className="w-4 h-4 shrink-0" />
-              <span>Inoltra</span>
+              <span>{t('chat.bubble.forward')}</span>
             </button>
           )}
           {hasDelete && (
@@ -593,19 +619,19 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
               <div className="my-1 border-t border-gray-100 dark:border-amoled-border" />
               {confirmDelete ? (
                 <div className="px-4 py-3 space-y-2">
-                  <p className="text-xs text-gray-500 dark:text-gray-400">Eliminare dal dispositivo?</p>
+                  <p className="text-xs text-gray-500 dark:text-gray-400">{t('chat.bubble.deleteConfirm')}</p>
                   <div className="flex gap-2">
                     <button
                       onClick={handleDelete}
                       className="flex-1 py-1.5 text-xs rounded-lg bg-red-500 text-white hover:bg-red-600 active:bg-red-700 transition-colors font-medium"
                     >
-                      Elimina
+                      {t('chat.bubble.delete')}
                     </button>
                     <button
                       onClick={() => setConfirmDelete(false)}
                       className="flex-1 py-1.5 text-xs rounded-lg bg-gray-100 dark:bg-amoled-muted text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-amoled-border transition-colors"
                     >
-                      Annulla
+                      {t('chat.bubble.cancel')}
                     </button>
                   </div>
                 </div>
@@ -615,7 +641,7 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
                   className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors text-left"
                 >
                   <Icon name="trash" className="w-4 h-4 shrink-0" />
-                  <span>Elimina</span>
+                  <span>{t('chat.bubble.delete')}</span>
                 </button>
               )}
             </>
@@ -623,11 +649,11 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
           {hasDeleteEveryone && (
             <button
               onClick={handleDeleteForEveryone}
-              title="Chiede al destinatario di eliminare la sua copia. Non è garantito."
+              title={t('chat.bubble.deleteEveryone.title')}
               className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors text-left"
             >
               <Icon name="trash" className="w-4 h-4 shrink-0" />
-              <span>Elimina per tutti</span>
+              <span>{t('chat.bubble.deleteEveryone')}</span>
             </button>
           )}
         </div>,
@@ -647,12 +673,12 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
         <div
           onClick={() => setLightbox(false)}
           role="dialog"
-          aria-label="Immagine ingrandita"
+          aria-label={t('chat.bubble.lightbox')}
           className="fixed inset-0 z-[60] bg-black/85 flex items-center justify-center p-4 cursor-zoom-out"
         >
           <img
             src={safeMediaUrl}
-            alt="immagine"
+            alt={t('chat.media.image')}
             referrerPolicy="no-referrer"
             className="max-w-full max-h-full object-contain rounded-lg"
           />

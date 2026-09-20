@@ -1,4 +1,4 @@
-// POST /api/entitlement/ln-webhook — notifica di pagamento da phoenixd per gli
+// POST /api/entitlement/ln-webhook, notifica di pagamento da phoenixd per gli
 // entitlement generici. Come per NIP-05: solo un TRIGGER, la verità è phoenixd
 // (settleGeneric ri-verifica). Un webhook falso non può attivare nulla.
 // Spec: design interno Fase 0 (payment rail generico) §7.

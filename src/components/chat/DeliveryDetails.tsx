@@ -1,4 +1,5 @@
 import { useDeliveryTraceStore } from '../../store/deliveryTraceStore'
+import { useTranslation } from '../../i18n'
 
 interface Props {
   /** id del messaggio così com'è salvato in chat. */
@@ -13,11 +14,12 @@ const short = (url: string) => url.replace(/^wss:\/\//, '').replace(/\/$/, '')
  * Dove è passato questo messaggio: su quali relay è stato pubblicato e con che
  * esito, e da quali è arrivato.
  *
- * Risponde a una domanda che altrimenti richiede la console del browser — "è
- * finito sull'inbox del destinatario?" — e che senza risposta rende un push
+ * Risponde a una domanda che altrimenti richiede la console del browser, "è
+ * finito sull'inbox del destinatario?", e che senza risposta rende un push
  * mancante indistinguibile da un relay che ha rifiutato in silenzio.
  */
 export function DeliveryDetails({ messageId, isOwn, onClose }: Props) {
+  const { t } = useTranslation()
   // Sottoscritto allo store: la traccia si popola quando i relay rispondono, cioè
   // spesso DOPO l'apertura del pannello. Leggendola una volta sola resterebbe vuota.
   const traces = useDeliveryTraceStore((s) => s.traces)
@@ -41,26 +43,25 @@ export function DeliveryDetails({ messageId, isOwn, onClose }: Props) {
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between mb-4">
-          <h3 className="font-semibold text-gray-900 dark:text-gray-100">Dettagli consegna</h3>
+          <h3 className="font-semibold text-gray-900 dark:text-gray-100">{t('chat.delivery.title')}</h3>
           <button
             onClick={onClose}
             className="text-sm text-gray-500 hover:text-gray-800 dark:hover:text-gray-200"
           >
-            Chiudi
+            {t('chat.action.close')}
           </button>
         </div>
 
         {isOwn && (
           <section className="mb-5">
             <h4 className="text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400 mb-2">
-              DM-relay del destinatario
+              {t('chat.delivery.dmRelays')}
             </h4>
             {!trace?.discovery ? (
-              <p className="text-sm text-gray-500 dark:text-gray-400">Nessun dato.</p>
+              <p className="text-sm text-gray-500 dark:text-gray-400">{t('chat.delivery.noData')}</p>
             ) : trace.discovery.relays.length === 0 ? (
               <p className="text-sm text-amber-600">
-                Nessuno trovato — {trace.discovery.source}. Il messaggio è partito solo sui
-                tuoi relay: se il destinatario ha un inbox, non lo riceverà lì.
+                {t('chat.delivery.noneFound', { source: trace.discovery.source })}
               </p>
             ) : (
               <ul className="space-y-1 mb-1">
@@ -77,12 +78,14 @@ export function DeliveryDetails({ messageId, isOwn, onClose }: Props) {
         {isOwn && (
           <section className="mb-5">
             <h4 className="text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400 mb-2">
-              Pubblicato su {sent.length > 0 && `— ${accepted}/${sent.length} accettato`}
+              {t('chat.delivery.published')}
+              {sent.length > 0
+                ? ` ${t('chat.delivery.accepted', { accepted, total: sent.length })}`
+                : ''}
             </h4>
             {sent.length === 0 ? (
               <p className="text-sm text-gray-500 dark:text-gray-400">
-                Nessun dato: il messaggio è stato inviato prima che l'app venisse aperta,
-                oppure i relay non hanno ancora risposto.
+                {t('chat.delivery.noDataSent')}
               </p>
             ) : (
               <ul className="space-y-1.5">
@@ -108,13 +111,13 @@ export function DeliveryDetails({ messageId, isOwn, onClose }: Props) {
 
         <section>
           <h4 className="text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400 mb-2">
-            Ricevuto da
+            {t('chat.delivery.receivedBy')}
           </h4>
           {seen.length === 0 ? (
             <p className="text-sm text-gray-500 dark:text-gray-400">
               {isOwn
-                ? 'La copia per te non è ancora tornata indietro dai relay.'
-                : 'Nessun dato: il messaggio era già in archivio locale da una sessione precedente.'}
+                ? t('chat.delivery.copyNotBack')
+                : t('chat.delivery.noDataLocal')}
             </p>
           ) : (
             <ul className="space-y-1.5">
@@ -128,7 +131,7 @@ export function DeliveryDetails({ messageId, isOwn, onClose }: Props) {
         </section>
 
         <p className="mt-5 text-xs text-gray-400 dark:text-gray-500">
-          Le tracce vivono solo in memoria e si azzerano ricaricando la pagina.
+          {t('chat.delivery.tracesInMemory')}
         </p>
       </div>
     </div>

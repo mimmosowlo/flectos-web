@@ -1,4 +1,4 @@
-// POST /api/lnurlp/settled — webhook phoenixd per le donazioni-zap.
+// POST /api/lnurlp/settled, webhook phoenixd per le donazioni-zap.
 // Quando un'invoice di donazione viene pagata, firma e pubblica la zap receipt
 // (kind:9735) sui relay del zap request. Vedi NIP-57.
 //
@@ -44,7 +44,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   // Ci interessano solo i pagamenti che sono zap in attesa di receipt.
   // OGNI invoice di donazione (anche "nuda") chiama questo webhook: se la tabella
   // zap_pending non c'è (migration 0006 non applicata) o il DB è momentaneamente
-  // giù, non facciamo saltare il webhook a ogni pagamento — logghiamo e usciamo
+  // giù, non facciamo saltare il webhook a ogni pagamento, logghiamo e usciamo
   // in modo gestito. Le donazioni non-zap non hanno comunque nulla da fare qui.
   let row: ZapPendingRow | null
   try {

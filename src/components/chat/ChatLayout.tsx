@@ -37,7 +37,7 @@ import { useHiddenMessagesStore } from '../../store/hiddenMessagesStore'
  * (il mittente non conosce ancora l'id dei gift wrap, diverso per ogni
  * destinatario), mentre l'eco che torna dai relay arriva con l'id dell'evento.
  * Controllando solo msg.id il proprio messaggio riappariva al reload, mentre
- * quello altrui — che ha un id solo — restava nascosto.
+ * quello altrui, che ha un id solo, restava nascosto.
  */
 function isNascosto(owner: string, id: string, rumorId?: string): boolean {
   const { isHidden } = useHiddenMessagesStore.getState()
@@ -66,6 +66,7 @@ import { ContactsPanel } from './ContactsPanel'
 import { IdentityPanel } from '../auth/IdentityPanel'
 import { Nip05Page } from '../nip05/Nip05Page'
 import { SettingsPanel } from '../settings/SettingsPanel'
+import { useTranslation } from '../../i18n'
 import { SearchPanel } from '../search/SearchPanel'
 import { Icon } from '../ui/Icon'
 import { RelayStatusBar } from '../ui/RelayStatusBar'
@@ -91,6 +92,7 @@ function mediaTypeFromMime(mime: string): 'image' | 'audio' | 'video' | 'file' {
 }
 
 export function ChatLayout() {
+  const { t } = useTranslation()
   useAutoBackup() // Fase 2: conta le modifiche + valuta l'auto-backup (opt-in)
   const navigate = useNavigate()
   const { publicKey, hasKey, loginMethod, needsPrivateKey } = useAuthStore()
@@ -116,7 +118,7 @@ export function ChatLayout() {
   const callSubRef = useRef<{ close: () => void } | null>(null)
   const monitorRef = useRef<RelayMonitor | null>(null)
   // Traccia l'identità attiva per resettare gli store in-memory quando cambia
-  // (switch multi-account / logout) — vedi effetto subscription.
+  // (switch multi-account / logout), vedi effetto subscription.
   const prevPubkeyRef = useRef<string | undefined>(undefined)
 
   // S31 FIX RICEZIONE LIVE: onEvent come ref stabile invece di useCallback.
@@ -139,7 +141,7 @@ export function ChatLayout() {
   // poteva crescerlo all'infinito con kind:1060 su groupId la cui member list o
   // chiave non arriverà mai. Due limiti: per-gruppo (oltre il quale si scarta il
   // più vecchio, tenendo i recenti) e totale (oltre il quale si scarta il nuovo
-  // — un attaccante può usare infiniti groupId diversi, il solo cap per-gruppo
+  //, un attaccante può usare infiniti groupId diversi, il solo cap per-gruppo
   // non basta). Il caso legittimo (eventi in attesa di chiave/lista) resta
   // nell'ordine delle decine, i cap sono molto più larghi.
   const MAX_PENDING_PER_GROUP = 200
@@ -224,8 +226,8 @@ export function ChatLayout() {
     }
     // Il gruppo è ora nostro: qualsiasi invito pendente per esso non ha più senso.
     // Serve soprattutto sugli ALTRI dispositivi, dove il gruppo entra via self-copy
-    // (vedi handleAcceptGroupInvite): senza questo l'invito dell'invitante —
-    // ancora sui relay — resterebbe visibile lì anche dopo l'accettazione altrove.
+    // (vedi handleAcceptGroupInvite): senza questo l'invito dell'invitante - 
+    // ancora sui relay, resterebbe visibile lì anche dopo l'accettazione altrove.
     await deletePendingGroupInvitesForGroup(keyRecord.groupId)
     removePendingGroupInvitesForGroup(keyRecord.groupId)
     flushPendingGroupEvents(keyRecord.groupId)
@@ -234,7 +236,7 @@ export function ChatLayout() {
   // Consenso esplicito dall'UI (sezione inviti della lista conversazioni).
   // Accetta: salva chiave + crea il gruppo come da flusso precedente. Se il
   // gruppo è entrato nel frattempo (altro invito accettato, self-copy), la chiave
-  // ripassa da evaluateIncomingGroupKey — le regole anti-overwrite restano valide.
+  // ripassa da evaluateIncomingGroupKey, le regole anti-overwrite restano valide.
   const handleAcceptGroupInvite = async (invite: PendingGroupInvite) => {
     if (!publicKey) return
     // Accettare un invito è un re-join esplicito: azzera l'eventuale tombstone
@@ -287,7 +289,7 @@ export function ChatLayout() {
     removePendingGroupInvite(invite.groupId, invite.senderPubkey)
   }
 
-  // Rifiuta: scarta l'invito e segna la coppia gruppo+mittente come rifiutata —
+  // Rifiuta: scarta l'invito e segna la coppia gruppo+mittente come rifiutata - 
   // il gift wrap resta sui relay e verrebbe ri-consegnato ad ogni reload, senza
   // il tombstone l'invito riapparirebbe in loop.
   const handleDeclineGroupInvite = async (invite: PendingGroupInvite) => {
@@ -297,13 +299,13 @@ export function ChatLayout() {
     removePendingGroupInvite(invite.groupId, invite.senderPubkey)
   }
 
-  // Fase 4 — riconciliazione all'avvio: l'entitlement inbox è server-side (per-pubkey)
+  // Fase 4, riconciliazione all'avvio: l'entitlement inbox è server-side (per-pubkey)
   // ma `dmRelayExtras` è locale. Su un nuovo dispositivo va popolato qui, altrimenti
   // l'inbox non compare nella lista relay e il reader non parte finché non si aprono
   // le Impostazioni. Aggiunge/toglie l'inbox dai dmRelayExtras secondo l'entitlement.
   // `needsPrivateKey` fra le dipendenze: dopo un reload la pagina si riapre con
   // la pubkey ma senza chiave, e la verifica dell'entitlement e' firmata
-  // (NIP-98) — partire subito significa fallire e non ritentare mai piu'.
+  // (NIP-98), partire subito significa fallire e non ritentare mai piu'.
   useEffect(() => {
     if (needsPrivateKey) return
     if (publicKey && loginMethod) void reconcileInboxMembership(publicKey, loginMethod)
@@ -319,7 +321,7 @@ export function ChatLayout() {
     // Non connettersi prima di avere la chiave: l'inbox richiede AUTH NIP-42, e
     // la sfida arriva UNA volta sola all'apertura della WebSocket. Partendo
     // pre-sblocco la firma falliva, la connessione restava aperta e muta, e
-    // `needsPrivateKey` non era fra le dipendenze — quindi lo sblocco non la
+    // `needsPrivateKey` non era fra le dipendenze, quindi lo sblocco non la
     // faceva ripartire. Risultato: dopo ogni reload l'inbox restava gialla e
     // i gift wrap conservati non venivano mai richiesti.
     if (needsPrivateKey) return
@@ -345,7 +347,9 @@ export function ChatLayout() {
   const { theme, toggleTheme } = useThemeStore()
   // Profilo/nome propri per il trigger "account" nell'header sidebar.
   const ownProfile = useProfileStore((s) => (publicKey ? s.profiles[publicKey] : undefined))
-  const ownName = publicKey ? resolveDisplayName(null, ownProfile ?? null, publicKey) : 'La mia identità'
+  const ownName = publicKey
+    ? resolveDisplayName(null, ownProfile ?? null, publicKey)
+    : t('auth.identity.title')
   const [showIdentity, setShowIdentity] = useState(false)
   const [showNip05, setShowNip05] = useState(false)
   const [showContacts, setShowContacts] = useState(false)
@@ -379,7 +383,7 @@ export function ChatLayout() {
         return
       }
       // Fix SEC-11: valida che conversationId sia una pubkey hex valida prima
-      // di aggiornare lo stato — previene injection via CustomEvent da script esterni.
+      // di aggiornare lo stato, previene injection via CustomEvent da script esterni.
       if (!/^[0-9a-f]{64}$/.test(conversationId)) return
       const conv = useChatStore.getState().conversations.find(c => c.contactPubkey === conversationId)
       setInitialUnreadCount(conv?.unreadCount ?? 0)
@@ -390,10 +394,10 @@ export function ChatLayout() {
     return () => window.removeEventListener('nostr:open-conversation', handler)
   }, [setActiveConversation])
 
-  // Aggiorna il ref ad ogni render — vede sempre lo state corrente
+  // Aggiorna il ref ad ogni render, vede sempre lo state corrente
   onEventRef.current = async (event: Event) => {
     if (!hasKey && !isRemoteLogin(loginMethod ?? 'generated')) {
-      console.warn('[onEvent] nessuna chiave disponibile — evento ignorato')
+      console.warn('[onEvent] nessuna chiave disponibile, evento ignorato')
       return
     }
     try {
@@ -428,10 +432,10 @@ export function ChatLayout() {
           for (const k of ordered) {
             try { content = decryptGroupMessage(event.content, k.keyHex); break } catch { /* prova la prossima versione */ }
           }
-          if (content == null) throw new Error('nessuna versione di chiave decifra l\'evento')
+          if (content == null) throw new Error("nessuna versione di chiave decifra l'evento")
 
           // Trust della membership (fix F1): decifrare il kind:1060 prova solo il
-          // POSSESSO di una group key — un ex-membro che ha conservato la vecchia
+          // POSSESSO di una group key, un ex-membro che ha conservato la vecchia
           // chiave potrebbe altrimenti scrivere nel gruppo per sempre (spam,
           // impersonificazione). Si accetta solo se event.pubkey è un membro
           // CORRENTE nella lista locale; i propri eventi sempre accettati.
@@ -508,7 +512,7 @@ export function ChatLayout() {
           }
           // Eliminato in locale su questo dispositivo: il gift wrap resta sui relay e
           // senza questa guardia tornerebbe alla prima ri-consegna. Vedi
-          // hiddenMessagesStore — e' una scelta locale, non un kind:5.
+          // hiddenMessagesStore, e' una scelta locale, non un kind:5.
           if (publicKey && isNascosto(publicKey, msg.id, msg.rumorId)) return
           await saveMessage(msg)
           addGroupMessage(msg)
@@ -517,7 +521,7 @@ export function ChatLayout() {
             const grp = useGroupStore.getState().groups.find(g => g.groupId === groupId)
             const profile = useProfileStore.getState().getProfile(event.pubkey)
             const senderName = resolveDisplayName(useNicknameStore.getState().getNickname(event.pubkey), profile, event.pubkey)
-            const preview = parsed.file ? 'Allegato' : parsed.text
+            const preview = parsed.file ? t('chat.attachment') : parsed.text
             showMessageNotification({
               senderPubkey: event.pubkey,
               displayName: grp?.name ?? groupId.slice(0, 8),
@@ -560,7 +564,7 @@ export function ChatLayout() {
           const currentMembers = await getMembersForGroup(groupId)
           const isFromAdmin = currentMembers.some(m => m.pubkey === event.pubkey && m.role === 'admin')
           if (!isFromAdmin) return
-          // Anti-rollback (fix F4): il 39101 è addressable/replaceable — un relay
+          // Anti-rollback (fix F4): il 39101 è addressable/replaceable, un relay
           // può ri-servire una VECCHIA versione firmata (es. pre-rimozione) e il
           // client la ri-applicherebbe. Si adotta solo se più nuova dell'ultima
           // applicata per questa coppia gruppo+kind.
@@ -574,7 +578,7 @@ export function ChatLayout() {
             .map((m: { pubkey: string; role?: string }) => ({ pubkey: m.pubkey.toLowerCase(), role: (m.role === 'admin' ? 'admin' : 'member') as GroupRole }))
           if (members.length === 0) return
           const now = Math.floor(Date.now() / 1000)
-          // Replace-style (fix F2): la lista dell'admin è lo STATO COMPLETO — i
+          // Replace-style (fix F2): la lista dell'admin è lo STATO COMPLETO, i
           // membri locali non confermati vengono rimossi, altrimenti una rimozione
           // non si propagherebbe mai (upsert è add-only).
           await replaceGroupMembers(groupId, members.map(m => ({ groupId, pubkey: m.pubkey, role: m.role, addedAt: now })))
@@ -615,7 +619,7 @@ export function ChatLayout() {
           const isFromAdmin = currentMembers.some(m => m.pubkey === event.pubkey && m.role === 'admin')
           if (!isFromAdmin) return
           // Anti-rollback (fix F4): come il 39101, si adotta solo la versione
-          // strettamente più nuova per questa coppia gruppo+kind — un relay può
+          // strettamente più nuova per questa coppia gruppo+kind, un relay può
           // ri-servire una vecchia versione firmata dei metadata.
           const syncKey = groupReplaceableKey(groupId, 39100)
           const sync = useReplaceableSyncStore.getState()
@@ -647,13 +651,13 @@ export function ChatLayout() {
       const cached = await getMessageById(event.id)
       if (cached?.rumorId) return
 
-      console.debug('[onEvent] tentativo unwrap — event.id:', event.id.slice(0, 8))
+      console.debug('[onEvent] tentativo unwrap, event.id:', event.id.slice(0, 8))
       const { kind: rumorKind, content, senderPubkey, createdAt, rumorId, replyToId, groupId, recipientPubkey, file } =
         await unwrapGiftWrapAny(event, loginMethod ?? 'generated')
-      console.debug('[onEvent] unwrap ok — sender:', senderPubkey.slice(0, 8), 'group:', groupId ?? 'DM')
+      console.debug('[onEvent] unwrap ok, sender:', senderPubkey.slice(0, 8), 'group:', groupId ?? 'DM')
 
-      // Block locale: scarta tutto ciò che arriva da un mittente bloccato — DM,
-      // messaggi di gruppo Tipo A e inviti — prima di persistere o notificare.
+      // Block locale: scarta tutto ciò che arriva da un mittente bloccato, DM,
+      // messaggi di gruppo Tipo A e inviti, prima di persistere o notificare.
       // Le self-copy (senderPubkey === publicKey) non vengono mai filtrate.
       if (publicKey && senderPubkey !== publicKey &&
           useBlockStore.getState().isBlocked(publicKey, senderPubkey)) {
@@ -663,7 +667,7 @@ export function ChatLayout() {
 
       // Trust della membership Tipo A (fix F2): un rumor con tag ["g"] (messaggio o
       // controllo kind:7/5) da un mittente fuori dalla member list locale viene
-      // rifiutato — stessa logica dei kind:1060 (fix F1). Un ex-membro rimosso non
+      // rifiutato, stessa logica dei kind:1060 (fix F1). Un ex-membro rimosso non
       // riceve più i wrap dagli altri membri, ma senza questo gate potrebbe ancora
       // scrivere direttamente a noi. I payload di controllo gruppo (group_key,
       // group_invite, join_request) NON hanno tag ["g"] e non passano da qui.
@@ -695,7 +699,7 @@ export function ChatLayout() {
           if (content) useReactionStore.getState().setReaction(targetRumorId, senderPubkey, content, createdAt)
           return
         }
-        // kind:5 — elimina per tutti (best-effort). Solo l'AUTORE del messaggio può
+        // kind:5, elimina per tutti (best-effort). Solo l'AUTORE del messaggio può
         // eliminarlo: verifichiamo senderPubkey del delete == autore del target.
         const target = await getMessageByRumorId(targetRumorId)
         if (target && target.senderPubkey === senderPubkey) {
@@ -785,7 +789,7 @@ export function ChatLayout() {
         }
         // Eliminato in locale su questo dispositivo: il gift wrap resta sui relay e
         // senza questa guardia tornerebbe alla prima ri-consegna. Vedi
-        // hiddenMessagesStore — e' una scelta locale, non un kind:5.
+        // hiddenMessagesStore, e' una scelta locale, non un kind:5.
         if (publicKey && isNascosto(publicKey, msg.id, msg.rumorId)) return
         await saveMessage(msg)
         addGroupMessage(msg)
@@ -925,7 +929,7 @@ export function ChatLayout() {
               // Provvisoria SOLO se la lista non e' arrivata (invito vecchio): li'
               // conosciamo davvero solo {invitante, noi} e i messaggi degli altri
               // vanno messi in attesa. Se la lista c'e', e' completa e il gate puo'
-              // lavorare subito — vedi initialMembersForInvite sul perche' non la
+              // lavorare subito, vedi initialMembersForInvite sul perche' non la
               // trattiamo piu' come non fidata.
               membersProvisional: !incoming || incoming.length === 0,
               createdAt: now, lastMessageAt: now, unreadCount: 0
@@ -939,13 +943,13 @@ export function ChatLayout() {
           } else if (existing?.removed) {
             // Siamo stati rimossi da questo gruppo: gli inviti VECCHI restano sui
             // relay e vengono ri-consegnati al reload. Applicarli rimetterebbe la
-            // lista membri com'era prima della rimozione — la sidebar tornava a
+            // lista membri com'era prima della rimozione, la sidebar tornava a
             // mostrare il conteggio vecchio, in contraddizione con l'avviso in chat.
             // Stessa logica del tombstone leftGroups per chi esce di sua volonta'.
             return
           } else if (existing && incoming && incoming.length && publicKey) {
             // Aggiornamento (addMember, rimozione o rinomina/foto): applichiamo
-            // lista + metadata SOLO se il mittente è admin del gruppo — un membro
+            // lista + metadata SOLO se il mittente è admin del gruppo, un membro
             // qualsiasi non può riscrivere membership/metadata altrui (anti-spoofing).
             const currentMembers = await getMembersForGroup(payload.groupId)
             const isFromAdmin = currentMembers.some(m => m.pubkey === senderPubkey && m.role === 'admin')
@@ -955,7 +959,7 @@ export function ChatLayout() {
               const picture = incomingPicture === undefined ? existing.picture
                 : incomingPicture === null ? undefined
                 : incomingPicture
-              // Replace-style (fix F2): la lista dell'admin è lo STATO COMPLETO —
+              // Replace-style (fix F2): la lista dell'admin è lo STATO COMPLETO - 
               // i membri locali non confermati vengono rimossi (è l'unico modo in
               // cui una rimozione si propaga ai membri restanti).
               await replaceGroupMembers(payload.groupId, incoming.map(m => ({ groupId: payload.groupId, pubkey: m.pubkey, role: m.role, addedAt: now })))
@@ -1005,7 +1009,7 @@ export function ChatLayout() {
         // Un membro comunica che sta uscendo. Lo gestisce solo l'admin, e la
         // risposta è la stessa della rimozione: fuori dalla lista e, nel Tipo B,
         // rotazione della chiave. Senza rotazione l'ex membro continuerebbe a
-        // decifrare tutto il traffico successivo — è esattamente la proprietà
+        // decifrare tutto il traffico successivo, è esattamente la proprietà
         // che la rotazione esiste per garantire.
         //
         // Non serve verificare che il mittente sia admin: sta parlando di SE
@@ -1077,7 +1081,7 @@ export function ChatLayout() {
                 showMessageNotification({
                   senderPubkey,
                   displayName: group.name,
-                  messagePreview: `Richiesta di accesso da ${shortPubkey(senderPubkey)}`,
+                  messagePreview: t('chat.joinRequest', { name: shortPubkey(senderPubkey) }),
                   conversationId: payload.groupId
                 })
               }
@@ -1093,7 +1097,7 @@ export function ChatLayout() {
         // IN CHAT. Non è teorico: `group_leave` è appena stato aggiunto, e ogni
         // client non ancora aggiornato che lo riceve vedrebbe comparire
         // `{"type":"group_leave",...}` in una conversazione. Lo stesso varrà per
-        // qualunque tipo futuro — ed è ciò che rende possibile aggiornare le due
+        // qualunque tipo futuro, ed è ciò che rende possibile aggiornare le due
         // piattaforme in momenti diversi senza sporcare le chat di nessuno.
         //
         // La forma `{type, groupId}` è l'involucro dei nostri payload di
@@ -1103,13 +1107,13 @@ export function ChatLayout() {
           console.debug('[onEvent] payload di controllo sconosciuto, ignorato:', payload.type)
           return
         }
-      } catch { /* non è JSON — cade nel path DM normale */ }
+      } catch { /* non è JSON, cade nel path DM normale */ }
 
       // DM normale
       const isOwn = senderPubkey === publicKey
       // Self-copy: il destinatario reale arriva dal tag "p" DEL RUMOR (cifrato),
       // estratto in unwrap. Il fallback sul vecchio tag esterno "intended" serve
-      // solo per gli eventi storici pre-fix già pubblicati sui relay — i nuovi
+      // solo per gli eventi storici pre-fix già pubblicati sui relay, i nuovi
       // wrap non lo contengono più (era un leak di metadata in chiaro).
       const conversationId = isOwn
         ? (recipientPubkey ?? event.tags.find(t => t[0] === 'intended')?.[1] ?? senderPubkey)
@@ -1143,7 +1147,7 @@ export function ChatLayout() {
       }
       // Eliminato in locale su questo dispositivo: il gift wrap resta sui relay e
       // senza questa guardia tornerebbe alla prima ri-consegna. Vedi
-      // hiddenMessagesStore — e' una scelta locale, non un kind:5.
+      // hiddenMessagesStore, e' una scelta locale, non un kind:5.
       if (publicKey && isNascosto(publicKey, msg.id, msg.rumorId)) return
       await saveMessage(msg)
       addMessage(msg)
@@ -1168,7 +1172,7 @@ export function ChatLayout() {
         showMessageNotification({
           senderPubkey,
           displayName,
-          messagePreview: file ? 'Allegato' : content,
+          messagePreview: file ? t('chat.attachment') : content,
           conversationId,
         })
       }
@@ -1179,7 +1183,7 @@ export function ChatLayout() {
 
   useEffect(() => {
     // Reset dello stato in-memory al cambio identità (switch multi-account o logout):
-    // il DB è ora partizionato per identità, ma chatStore/groupStore sono singleton —
+    // il DB è ora partizionato per identità, ma chatStore/groupStore sono singleton - 
     // senza reset, conversazioni e gruppi dell'identità precedente resterebbero
     // visibili finché non vengono sovrascritti dal caricamento del nuovo DB.
     if (prevPubkeyRef.current !== publicKey) {
@@ -1194,7 +1198,7 @@ export function ChatLayout() {
     // BUG-25 FIX (S25): non aprire la subscription finché la chiave privata
     // non è disponibile per i login che la richiedono.
     if (!isRemoteLogin(loginMethod ?? 'generated') && !hasKey) {
-      console.debug('[ChatLayout] in attesa della chiave privata — subscription sospesa')
+      console.debug('[ChatLayout] in attesa della chiave privata, subscription sospesa')
       return
     }
 
@@ -1214,7 +1218,7 @@ export function ChatLayout() {
     // Chiamate (NIP-AC). Sta dentro QUESTO effetto e non in uno suo perché il
     // client vive qui: un effetto separato con le stesse dipendenze correrebbe
     // contro la sua creazione e la sua distruzione.
-    // ChatLayout non sa cosa contengano i 21059 — decifra e decide callStore.
+    // ChatLayout non sa cosa contengano i 21059, decifra e decide callStore.
     useCallStore.getState().configure({
       selfPubkey: publicKey,
       loginMethod: loginMethod ?? 'generated',
@@ -1222,7 +1226,7 @@ export function ChatLayout() {
       publishToOwnDevices: (wrap) => client.publishToOwnDevices(wrap),
       // Scoperta dei DM-relay del peer, non bloccante: riempie la cache che
       // publishCallSignal legge, e con essa l'inbox del destinatario. Fallire
-      // non ha conseguenze — si resta sui relay generici, come prima.
+      // non ha conseguenze, si resta sui relay generici, come prima.
       warmPeerRelays: (peer) => {
         void client.fetchDmRelays(peer).catch(() => {})
       },
@@ -1241,14 +1245,14 @@ export function ChatLayout() {
     //
     // `pagehide` e non `beforeunload`: quest'ultimo non e' affidabile su mobile,
     // dove la pagina viene scaricata senza passarci. Il teardown non attende
-    // nulla — il saluto e' gia' cifrato e pronto — perche' dopo questo handler
+    // nulla, il saluto e' gia' cifrato e pronto, perche' dopo questo handler
     // non c'e' piu' un turno di event loop garantito.
     const salutaEChiudi = (e: PageTransitionEvent) => {
       // `persisted` true = la pagina entra nella bfcache e PUO' tornare. Su
       // mobile succede a ogni cambio di app: chiudere li' ucciderebbe una
       // chiamata viva per un gesto che non la termina affatto, e lascerebbe la
       // UI azzerata al ritorno. Se la pagina viene poi scartata davvero, il peer
-      // ricade sul timeout ICE — cioe' il comportamento che c'era prima di
+      // ricade sul timeout ICE, cioe' il comportamento che c'era prima di
       // questo codice, quindi nessuna regressione.
       if (e.persisted) return
       useCallStore.getState().teardown()
@@ -1317,7 +1321,7 @@ export function ChatLayout() {
         // Filtra i messaggi di gruppo (conversationId = UUID, non pubkey valida)
         // altrimenti nip19.npubEncode() lancia un'eccezione nel rendering.
         // unreadCount: badge dei non letti col principio "ultimo inviato" (calcolato
-        // dalla history, così sopravvive ai reload — coerente col separatore in chat).
+        // dalla history, così sopravvive ai reload, coerente col separatore in chat).
         const convs = summaries
           .filter(s => !s.lastMessage.groupId)
           .map(s => ({
@@ -1329,7 +1333,7 @@ export function ChatLayout() {
 
         if (cancelled) return
 
-        console.debug('[ChatLayout] apertura subscription senza since — recupero storia completa')
+        console.debug('[ChatLayout] apertura subscription senza since, recupero storia completa')
 
         client.subscribeToMessages(publicKey, onEventStable, 0).then((sub) => {
           if (cancelled) { sub.close(); return }
@@ -1356,7 +1360,7 @@ export function ChatLayout() {
           const key = await getCurrentGroupKey(g.groupId)
           if (key) setGroupKey(key)
         } catch {
-          // key non disponibile — verrà recuperata al prossimo messaggio kind:1060
+          // key non disponibile, verrà recuperata al prossimo messaggio kind:1060
         }
       }
       // La subscription kind:1060 NON si apre più qui: la gestisce l'effect
@@ -1436,7 +1440,7 @@ export function ChatLayout() {
   // BUG-RECONNECT FIX: riconnessione periodica mentre la tab è visibile.
   // nostr-tools SimplePool NON ri-invia le REQ quando un WebSocket si riconnette:
   // se la connessione cade (glitch di rete, browser power-saving), la subscription
-  // diventa "fantasma" — nessun errore, zero messaggi — finché non si fa logout+login.
+  // diventa "fantasma", nessun errore, zero messaggi, finché non si fa logout+login.
   // Ogni 5 minuti (con tab visibile) chiudiamo la sub corrente e la riapriamo con
   // since = now - 48h (finestra NIP-59) per recuperare i messaggi persi.
   // existsById scarta i vecchi già in DB, _isDuplicateLive scarta i duplicati in-memory.
@@ -1447,7 +1451,7 @@ export function ChatLayout() {
       if (!isRemoteLogin(loginMethod ?? 'generated') && !hasKey) return
       if (document.visibilityState !== 'visible') return // gestito da visibilitychange
 
-      console.debug('[ChatLayout] reconnect periodico — riapertura subscription')
+      console.debug('[ChatLayout] reconnect periodico, riapertura subscription')
       subRef.current?.close()
       subRef.current = null
       groupSubRef.current?.close()
@@ -1467,7 +1471,7 @@ export function ChatLayout() {
     return () => clearInterval(id)
   }, [publicKey, hasKey, loginMethod, onEventStable]) // eslint-disable-line
 
-  // S35: Foreground recovery — riapre la subscription quando la pagina
+  // S35: Foreground recovery, riapre la subscription quando la pagina
   // torna visibile dopo essere stata in background.
   // I browser possono sospendere/chiudere i WebSocket inattivi in background.
   // SimplePool non gestisce la riconnessione autonoma: la subscription
@@ -1481,7 +1485,7 @@ export function ChatLayout() {
       if (!clientRef.current || !publicKey) return
       if (!isRemoteLogin(loginMethod ?? 'generated') && !hasKey) return
 
-      console.debug('[ChatLayout] foreground recovery — riapertura subscription')
+      console.debug('[ChatLayout] foreground recovery, riapertura subscription')
       subRef.current?.close()
       subRef.current = null
       groupSubRef.current?.close()
@@ -1636,7 +1640,7 @@ export function ChatLayout() {
           <div className="flex items-center justify-between gap-2">
             <button
               onClick={() => setShowAccountMenu((v) => !v)}
-              aria-label="Menu account"
+              aria-label={t('chat.accountMenu')}
               aria-expanded={showAccountMenu}
               className="flex items-center gap-2 min-w-0 rounded-xl pl-1 pr-2 py-1 hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors"
             >
@@ -1647,16 +1651,16 @@ export function ChatLayout() {
             <div className="flex items-center gap-1 shrink-0">
               <button
                 onClick={() => setShowSearch(true)}
-                title="Cerca nei messaggi"
-                aria-label="Cerca nei messaggi"
+                title={t('chat.search.inMessages')}
+                aria-label={t('chat.search.inMessages')}
                 className="w-10 h-10 rounded-xl text-gray-500 dark:text-gray-400 flex items-center justify-center hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors"
               >
                 <Icon name="search" className="w-5 h-5" />
               </button>
               <button
                 onClick={() => setShowNewChat(true)}
-                title="Nuova conversazione"
-                aria-label="Avvia nuova conversazione"
+                title={t('chat.newConversation')}
+                aria-label={t('chat.newConversation.long')}
                 className="w-10 h-10 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg flex items-center justify-center hover:brightness-110 transition shadow-sm shadow-purple-600/30"
               >
                 <Icon name="plus" className="w-5 h-5" />
@@ -1673,21 +1677,25 @@ export function ChatLayout() {
           {showAccountMenu && (
             <div className="absolute left-3 top-full mt-1 z-40 w-60 bg-white dark:bg-amoled-elevated border border-gray-200 dark:border-amoled-border rounded-2xl shadow-xl py-1.5">
               <button onClick={() => { setShowAccountMenu(false); setShowIdentity(true) }} className="w-full flex items-center gap-3 px-3.5 py-2.5 text-sm text-left text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-amoled-muted transition-colors">
-                <Icon name="id" className="w-[18px] h-[18px] text-gray-400" /> La mia identità
+                <Icon name="id" className="w-[18px] h-[18px] text-gray-400" />{' '}
+                {t('auth.identity.title')}
               </button>
               <button onClick={() => { setShowAccountMenu(false); navigate('/drive') }} className="w-full flex items-center gap-3 px-3.5 py-2.5 text-sm text-left text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-amoled-muted transition-colors">
-                <Icon name="clip" className="w-[18px] h-[18px] text-gray-400" /> File (Drive)
+                <Icon name="clip" className="w-[18px] h-[18px] text-gray-400" />{' '}
+                {t('chat.menu.drive')}
               </button>
               <button onClick={() => { setShowAccountMenu(false); setShowContacts(true) }} className="w-full flex items-center gap-3 px-3.5 py-2.5 text-sm text-left text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-amoled-muted transition-colors">
-                <Icon name="contacts" className="w-[18px] h-[18px] text-gray-400" /> Rubrica
+                <Icon name="contacts" className="w-[18px] h-[18px] text-gray-400" />{' '}
+                {t('chat.menu.contacts')}
               </button>
               <button onClick={() => { setShowAccountMenu(false); setShowSettings(true) }} className="w-full flex items-center gap-3 px-3.5 py-2.5 text-sm text-left text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-amoled-muted transition-colors">
-                <Icon name="gear" className="w-[18px] h-[18px] text-gray-400" /> Impostazioni
+                <Icon name="gear" className="w-[18px] h-[18px] text-gray-400" />{' '}
+                {t('settings.title')}
               </button>
               <div className="h-px bg-gray-100 dark:bg-amoled-border mx-2 my-1" />
               <button onClick={() => toggleTheme()} className="w-full flex items-center gap-3 px-3.5 py-2.5 text-sm text-left text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-amoled-muted transition-colors">
                 <svg viewBox="0 0 24 24" className="w-[18px] h-[18px] text-gray-400" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8z" /></svg>
-                Tema {theme === 'dark' ? 'chiaro' : 'scuro'}
+                {t(theme === 'dark' ? 'chat.menu.themeLight' : 'chat.menu.themeDark')}
               </button>
             </div>
           )}
@@ -1739,16 +1747,18 @@ export function ChatLayout() {
               <div className="w-16 h-16 rounded-2xl bg-[#f3eeff] dark:bg-purple-500/10 text-primary dark:text-purple-300 flex items-center justify-center">
                 <Icon name="chat" className="w-8 h-8" />
               </div>
-              <p className="font-medium text-gray-600 dark:text-gray-400">Nessuna conversazione aperta</p>
+              <p className="font-medium text-gray-600 dark:text-gray-400">
+                {t('chat.noOpenConversation')}
+              </p>
               <p className="text-sm text-gray-400 dark:text-gray-600">
-                Seleziona una chat dalla lista o iniziane una nuova.
+                {t('chat.selectConversation')}
               </p>
               <button
                 onClick={() => setShowNewChat(true)}
                 className="mt-2 inline-flex items-center gap-1.5 px-5 py-2 bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg rounded-xl text-sm hover:brightness-110 transition font-medium"
               >
                 <Icon name="plus" className="w-4 h-4" />
-                Nuova chat
+                {t('chat.newChat')}
               </button>
             </div>
           </div>

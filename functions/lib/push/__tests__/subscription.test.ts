@@ -38,7 +38,7 @@ describe('parsePushSubscription', () => {
   })
 })
 
-// F-60 — l'endpoint push e' un URL scelto da chi chiama, e il gateway ci fara'
+// F-60, l'endpoint push e' un URL scelto da chi chiama, e il gateway ci fara'
 // POST sopra a ogni notifica. Lo schema https da solo non basta: `https://127.0.0.1`
 // lo soddisfa. La guardia SSRF esisteva gia' (scritta per /blossom/mirror) e
 // semplicemente non era cablata qui.

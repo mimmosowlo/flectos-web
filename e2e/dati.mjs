@@ -34,7 +34,7 @@ async function apriDrive(page) {
 /**
  * Il backup è cifrato col nsec: ripristinarlo su un dispositivo NUOVO con la
  * stessa identità deve restituire le conversazioni. È l'unico modo per
- * verificarlo davvero — un ripristino sullo stesso browser troverebbe i dati
+ * verificarlo davvero, un ripristino sullo stesso browser troverebbe i dati
  * già lì e non proverebbe nulla.
  */
 async function testBackup(browser) {
@@ -66,7 +66,7 @@ async function testBackup(browser) {
   // LIMITE DICHIARATO: un dispositivo nuovo NON parte vuoto. I gift wrap restano
   // sui relay, quindi le conversazioni si ricostruiscono da sole. Questo test
   // verifica che backup e ripristino si COMPLETINO senza errori e che i dati
-  // siano presenti dopo — non puo' distinguere "ripristinato dal backup" da
+  // siano presenti dopo, non puo' distinguere "ripristinato dal backup" da
   // "riscaricato dai relay". Per distinguerli servirebbe un dato che vive SOLO
   // nel backup e non sui relay.
   const sA2 = await openSession(browser, A)
@@ -96,7 +96,7 @@ async function testBackup(browser) {
 
 /**
  * Drive: caricare un file, vederlo in elenco, e ritrovarlo su un dispositivo
- * NUOVO con la stessa identità — il manifest vive sui relay, quindi è il caso
+ * NUOVO con la stessa identità, il manifest vive sui relay, quindi è il caso
  * che dimostra che il file non è solo locale.
  */
 async function testDrive(browser) {

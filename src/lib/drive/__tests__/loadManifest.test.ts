@@ -70,7 +70,7 @@ beforeEach(() => {
   vi.mocked(publishDrivePointer).mockClear()
 })
 
-describe('loadManifest — rollback (L2)', () => {
+describe('loadManifest, rollback (L2)', () => {
   it('usa il corrente quando è leggibile', async () => {
     const good = addEntry(emptyManifest(), { id: 'x', name: 'f', folder: '/', size: 1, mime: 't', createdAt: 1, key: 'k', chunks: [{ sha256: 'c'.repeat(64), size: 1 }] })
     blobs.set(CUR, await encrypted(good))
@@ -114,7 +114,7 @@ describe('loadManifest — rollback (L2)', () => {
   })
 })
 
-describe('putManifest — verify-before-commit (L1)', () => {
+describe('putManifest, verify-before-commit (L1)', () => {
   const m = addEntry(emptyManifest(), { id: 'z', name: 'h', folder: '/', size: 1, mime: 't', createdAt: 1, key: 'k', chunks: [] })
 
   it('scrittura sana: verifica ok → pubblica il puntatore', async () => {

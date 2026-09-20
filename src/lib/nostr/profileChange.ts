@@ -6,13 +6,15 @@
 // un'altra dentro l'app. Se cambiano tutti insieme, o cambiano in modo da
 // somigliare a qualcun altro, l'utente non ha modo di accorgersene: la
 // conversazione continua con lo stesso identificatore, e i messaggi restano
-// perfettamente cifrati — verso chi ha preso il posto.
+// perfettamente cifrati, verso chi ha preso il posto.
 //
 // Il numero di sicurezza (safetyNumber.ts) e' il rimedio quando l'utente
 // sospetta. Questo modulo serve a dargli il motivo di sospettare.
 //
 // Funzione PURA: decide soltanto se un cambiamento merita di essere mostrato.
 // Chi la chiama si occupa di ricordarlo e di mostrarlo.
+
+import { t, type TranslationKey } from '../../i18n'
 
 /** Il campo che e' cambiato. `nome` copre sia `name` che `display_name`. */
 export type CampoIdentita = 'nome' | 'foto' | 'nip05'
@@ -48,7 +50,7 @@ function testo(v: string | undefined): string {
  * L'ultimo punto e' una scelta prudente e non ovvia: "alice" e "Alice" sono
  * visivamente equivalenti e segnalarli sarebbe rumore, ma un attaccante puo'
  * usare caratteri che SEMBRANO uguali senza esserlo. Quelli qui risultano
- * diversi, quindi vengono segnalati — ed e' giusto cosi'.
+ * diversi, quindi vengono segnalati, ed e' giusto cosi'.
  */
 export function rilevaCambioIdentita(
   precedente: { display_name?: string; name?: string; picture?: string; nip05?: string } | null | undefined,
@@ -69,8 +71,8 @@ export function rilevaCambioIdentita(
     out.push({ campo: 'foto', prima: fotoPrima, dopo: fotoDopo })
   }
 
-  // Il NIP-05 e' l'appiglio che sembra piu' autorevole degli altri — ha una
-  // spunta — e proprio per questo un suo cambio va detto.
+  // Il NIP-05 e' l'appiglio che sembra piu' autorevole degli altri, ha una
+  // spunta, e proprio per questo un suo cambio va detto.
   const nip05Prima = testo(precedente.nip05).toLowerCase()
   const nip05Dopo = testo(nuovo.nip05).toLowerCase()
   if (nip05Prima && nip05Dopo && nip05Prima !== nip05Dopo) {
@@ -80,16 +82,47 @@ export function rilevaCambioIdentita(
   return out
 }
 
-/** Frase pronta per la UI. Al singolare o al plurale, senza incollare stringhe altrove. */
+/** I nomi dei campi, come chiavi di dizionario. */
+const NOME_CAMPO: Record<CampoIdentita, TranslationKey> = {
+  nome: 'identity.field.nome',
+  foto: 'identity.field.foto',
+  nip05: 'identity.field.nip05',
+}
+
+/** La descrizione di un cambio, come CHIAVI e non come frase già composta. */
+export interface CambioDescritto {
+  /** Le chiavi dei campi cambiati, nell'ordine in cui vanno elencati. */
+  campi: TranslationKey[]
+  /** Quanti campi: decide la forma plurale e l'accordo del verbo. */
+  count: number
+}
+
+/**
+ * Descrive il cambio in forma STRUTTURATA.
+ *
+ * Restituisce chiavi e non testo, per due ragioni. La prima è che questa
+ * funzione è pura e non deve dipendere dalla lingua per essere verificabile:
+ * un test che confronta una frase italiana si rompe a ogni ritocco di copy,
+ * anche quando il comportamento è rimasto giusto. La seconda è che chi mostra
+ * la frase la compone con `t()` al momento del render, così segue la lingua
+ * corrente invece di quella attiva quando il cambio è stato rilevato.
+ */
+export function descriviCambioStrutturato(cambi: CambioIdentita[]): CambioDescritto | null {
+  if (cambi.length === 0) return null
+  return { campi: cambi.map((c) => NOME_CAMPO[c.campo]), count: cambi.length }
+}
+
+/** Unisce i nomi dei campi con la congiunzione della lingua corrente. */
+function unisciCampi(campi: TranslationKey[]): string {
+  const nomi = campi.map((k) => t(k))
+  if (nomi.length === 1) return nomi[0]
+  const ultimo = nomi[nomi.length - 1]
+  return `${nomi.slice(0, -1).join(', ')}${t('identity.change.and')}${ultimo}`
+}
+
+/** Frase pronta per la UI, composta alla chiamata nella lingua corrente. */
 export function descriviCambio(cambi: CambioIdentita[]): string {
-  const nomi: Record<CampoIdentita, string> = {
-    nome: 'il nome',
-    foto: "l'immagine del profilo",
-    nip05: "l'identificatore verificato",
-  }
-  const elenco = cambi.map((c) => nomi[c.campo])
-  if (elenco.length === 0) return ''
-  if (elenco.length === 1) return `È cambiato ${elenco[0]}.`
-  const ultimo = elenco.pop() as string
-  return `Sono cambiati ${elenco.join(', ')} e ${ultimo}.`
+  const d = descriviCambioStrutturato(cambi)
+  if (!d) return ''
+  return t('identity.change', { count: d.count, fields: unisciCampi(d.campi) })
 }

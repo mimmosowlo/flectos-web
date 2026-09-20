@@ -1,12 +1,13 @@
 // Verifica NIP-98 (HTTP Auth, kind:27235) lato server per autenticare le
 // operazioni firmate del servizio NIP-05 (reserve/renew/revoke).
 // Spec NIP-98: https://github.com/nostr-protocol/nips/blob/master/98.md
-// Decisione di design: vedi nota dell'Architect — NIP-98 invece di un kind
+// Decisione di design: vedi nota dell'Architect: NIP-98 invece di un kind
 // custom, così il client riusa i signer esistenti (NIP-07/46/passkey) e la
 // firma è legata a URL + metodo + hash del body (anti-replay/anti-sostituzione).
 
 import { verifyEvent } from 'nostr-tools'
 import type { Event } from 'nostr-tools'
+import { CODICI } from './codici'
 
 const NIP98_KIND = 27235
 
@@ -14,19 +15,33 @@ const NIP98_KIND = 27235
 // per ridurre la superficie di replay (rinforzata dal dedup dell'event.id).
 const FRESHNESS_WINDOW_SEC = 60
 
+/**
+ * Esito della verifica.
+ *
+ * `code` è un codice STABILE di `codici.ts`, non una frase: l'API lo restituisce
+ * al client, che lo traduce con il proprio dizionario. Prima qui viaggiava un
+ * `message` italiano, che finiva a schermo anche per un utente inglese.
+ *
+ * `dettaglio` porta il valore che la frase deve interpolare (il kind atteso),
+ * quando ce n'è uno: separato dal codice perché il codice dev'essere confrontabile
+ * e identico fra le lingue, il valore no.
+ */
 export type Nip98Result =
   | { ok: true; event: Event; pubkey: string }
-  | { ok: false; code: Nip98ErrorCode; message: string }
+  | { ok: false; code: Nip98ErrorCode; dettaglio?: string }
 
+/** I codici che questa verifica può produrre. Unione stretta: un codice di
+ *  un'altra area non compila. */
 export type Nip98ErrorCode =
-  | 'missing_header'
-  | 'malformed'
-  | 'bad_kind'
-  | 'bad_signature'
-  | 'stale'
-  | 'url_mismatch'
-  | 'method_mismatch'
-  | 'payload_mismatch'
+  | typeof CODICI.AUTH_MISSING_HEADER
+  | typeof CODICI.AUTH_MALFORMED
+  | typeof CODICI.AUTH_EVENT_UNDECODABLE
+  | typeof CODICI.AUTH_BAD_KIND
+  | typeof CODICI.AUTH_BAD_SIGNATURE
+  | typeof CODICI.AUTH_STALE
+  | typeof CODICI.AUTH_URL_MISMATCH
+  | typeof CODICI.AUTH_METHOD_MISMATCH
+  | typeof CODICI.AUTH_PAYLOAD_MISMATCH
 
 function tagValue(event: Event, name: string): string | undefined {
   const tag = event.tags.find((t) => t[0] === name)
@@ -43,7 +58,7 @@ export async function sha256Hex(input: string): Promise<string> {
 /**
  * Confronta due URL: host, pathname (senza slash finale) E query.
  *
- * La query faceva parte del confronto solo per omissione — veniva ignorata, e
+ * La query faceva parte del confronto solo per omissione, veniva ignorata, e
  * l'effetto era che una firma catturata restava spendibile, per tutta la
  * finestra di freschezza, su QUALUNQUE parametro dello stesso percorso. Su
  * `/api/nip05/reminders-log`, che filtra per `name`, quello significa leggere
@@ -90,12 +105,12 @@ export async function verifyNip98(
   now: number,
 ): Promise<Nip98Result> {
   if (!authHeader) {
-    return { ok: false, code: 'missing_header', message: 'Header Authorization NIP-98 mancante.' }
+    return { ok: false, code: CODICI.AUTH_MISSING_HEADER }
   }
 
   const match = /^Nostr\s+(.+)$/i.exec(authHeader.trim())
   if (!match) {
-    return { ok: false, code: 'malformed', message: 'Authorization deve essere nel formato "Nostr <base64>".' }
+    return { ok: false, code: CODICI.AUTH_MALFORMED }
   }
 
   let event: Event
@@ -103,30 +118,30 @@ export async function verifyNip98(
     const json = atob(match[1].trim())
     event = JSON.parse(json) as Event
   } catch {
-    return { ok: false, code: 'malformed', message: 'Evento NIP-98 non decodificabile (base64/JSON).' }
+    return { ok: false, code: CODICI.AUTH_EVENT_UNDECODABLE }
   }
 
   if (event.kind !== NIP98_KIND) {
-    return { ok: false, code: 'bad_kind', message: `Kind atteso ${NIP98_KIND} (NIP-98).` }
+    return { ok: false, code: CODICI.AUTH_BAD_KIND, dettaglio: String(NIP98_KIND) }
   }
 
   // verifyEvent ricalcola l'id e verifica la firma Schnorr: copre integrità+firma.
   if (!verifyEvent(event)) {
-    return { ok: false, code: 'bad_signature', message: 'Firma dell\'evento NIP-98 non valida.' }
+    return { ok: false, code: CODICI.AUTH_BAD_SIGNATURE }
   }
 
   if (Math.abs(now - event.created_at) > FRESHNESS_WINDOW_SEC) {
-    return { ok: false, code: 'stale', message: 'Evento di auth scaduto o non ancora valido (timestamp).' }
+    return { ok: false, code: CODICI.AUTH_STALE }
   }
 
   const uTag = tagValue(event, 'u')
   if (!uTag || !sameUrl(uTag, requestUrl)) {
-    return { ok: false, code: 'url_mismatch', message: 'Il tag "u" non corrisponde all\'endpoint.' }
+    return { ok: false, code: CODICI.AUTH_URL_MISMATCH }
   }
 
   const methodTag = tagValue(event, 'method')
   if (!methodTag || methodTag.toUpperCase() !== method.toUpperCase()) {
-    return { ok: false, code: 'method_mismatch', message: 'Il tag "method" non corrisponde.' }
+    return { ok: false, code: CODICI.AUTH_METHOD_MISMATCH }
   }
 
   // payload è obbligatorio qui (anche se NIP-98 lo rende opzionale): lega la
@@ -134,7 +149,7 @@ export async function verifyNip98(
   const payloadTag = tagValue(event, 'payload')
   const bodyHash = await sha256Hex(rawBody)
   if (!payloadTag || payloadTag.toLowerCase() !== bodyHash) {
-    return { ok: false, code: 'payload_mismatch', message: 'Il tag "payload" non corrisponde all\'hash del body.' }
+    return { ok: false, code: CODICI.AUTH_PAYLOAD_MISMATCH }
   }
 
   return { ok: true, event, pubkey: event.pubkey.toLowerCase() }

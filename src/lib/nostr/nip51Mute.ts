@@ -1,7 +1,7 @@
-// Mute list NIP-51 (kind:10000) — sync cross-device CIFRATO della block list.
+// Mute list NIP-51 (kind:10000), sync cross-device CIFRATO della block list.
 //
 // Privacy (postura stretta): i pubkey bloccati NON vanno mai nei tag pubblici
-// dell'evento — rivelerebbero al mondo chi blocchi. Vengono messi in un array di
+// dell'evento, rivelerebbero al mondo chi blocchi. Vengono messi in un array di
 // tag `[["p", <hex>], ...]` stringificato e cifrato NIP-44 con la PROPRIA chiave
 // (self-encrypt: shared key da own pub+priv), nel campo `content`. I tag pubblici
 // restano vuoti. Solo il titolare può leggere la lista. Vedi NIP-51.
@@ -15,7 +15,7 @@
 //
 // Interop: scriviamo/leggiamo SOLO NIP-44. Una mute list scritta in NIP-04 da un
 // altro client (rilevabile dall'`?iv=` nel ciphertext) viene ignorata in lettura
-// invece di far fallire il pull — la chiave privata vive nel worker che espone
+// invece di far fallire il pull, la chiave privata vive nel worker che espone
 // solo NIP-44, e NIP-04 è AEAD rotto che non vogliamo reintrodurre.
 
 import { SimplePool, type EventTemplate, type Event } from 'nostr-tools'
@@ -26,6 +26,7 @@ import { useReplaceableSyncStore } from '../../store/replaceableSyncStore'
 import { getCryptoWorker } from '../crypto/workerClient'
 import { getSigner, getFreshNip46Signer } from './remoteSigner'
 import type { LoginMethod } from '../../store/authStore'
+import { t } from '../../i18n'
 
 const MUTE_KIND = 10000
 
@@ -60,7 +61,7 @@ export async function publishMuteList(
   loginMethod: LoginMethod
 ): Promise<void> {
   const relays = useRelayStore.getState().relays
-  if (relays.length === 0) throw new Error('Nessun relay configurato.')
+  if (relays.length === 0) throw new Error(t('errors.noRelay'))
 
   const privateTags = blocked.map((p) => ['p', p])
   const content = await encryptSelf(JSON.stringify(privateTags), pubkey, loginMethod)
@@ -77,7 +78,7 @@ export async function publishMuteList(
   try {
     const results = await Promise.allSettled(pool.publish(relays, signed))
     if (!results.some((r) => r.status === 'fulfilled')) {
-      throw new Error('Nessun relay ha accettato la mute list.')
+      throw new Error(t('errors.noRelayAccepted.mute'))
     }
   } finally {
     pool.close(relays)
@@ -102,7 +103,7 @@ export async function fetchMuteList(
   try {
     const ev = await pool.get(relays, { kinds: [MUTE_KIND], authors: [pubkey] })
     if (!ev) return null
-    // Anti-rollback (fix F4): il kind:10000 è replaceable — un relay può
+    // Anti-rollback (fix F4): il kind:10000 è replaceable, un relay può
     // ri-servire una VECCHIA versione firmata (es. con un blocco già annullato).
     // Si adotta solo se strettamente più nuova dell'ultima applicata (persistito).
     const syncKey = `${pubkey}:${MUTE_KIND}`
@@ -115,7 +116,7 @@ export async function fetchMuteList(
 
     // NIP-04 legacy: non lo decifriamo (worker solo NIP-44). Ignora, non fallire.
     if (ev.content.includes('?iv=')) {
-      console.debug('[nip51] mute list in NIP-04 legacy — ignorata (solo NIP-44)')
+      console.debug('[nip51] mute list in NIP-04 legacy, ignorata (solo NIP-44)')
       return null
     }
 
@@ -151,7 +152,7 @@ export function pushMuteList(pubkey: string, loginMethod: LoginMethod): void {
 /**
  * Transizione all'ATTIVAZIONE del sync: unisce la lista locale con quella remota
  * (UNION) e ripubblica il risultato. Necessario perché un push secco da un device
- * con lista locale vuota azzererebbe la lista remota di un altro dispositivo — e al
+ * con lista locale vuota azzererebbe la lista remota di un altro dispositivo, e al
  * login successivo quel device perderebbe tutti i blocchi. L'union non perde nulla.
  * Aggiorna anche lo stato locale col risultato. Fire-and-forget lato chiamante.
  */

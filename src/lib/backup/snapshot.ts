@@ -1,7 +1,7 @@
 // Snapshot cifrato del DB per il backup multi-device (Fase 2). PURO e testabile:
 // serializza le tabelle Dexie in un oggetto, lo cifra AES-GCM con la DB-key
 // (stessa che cifra i messaggi), e viceversa. Il server Blossom riceve solo il
-// blob binario opaco (IV || ciphertext) — mai plaintext (Classe A).
+// blob binario opaco (IV || ciphertext), mai plaintext (Classe A).
 // Spec: design interno Fase 2 (backup & sync) §1.
 
 // Versione del FORMATO di backup (indipendente da dbVersion dello schema Dexie).

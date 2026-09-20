@@ -3,7 +3,7 @@ import { persist } from 'zustand/middleware'
 
 export const DEFAULT_UPLOAD_SERVER = 'https://nostr.build/api/v2/upload/files'
 // Server Blossom per i MEDIA CIFRATI (E2EE) E il backup: di default il Blossom di
-// FLECTOS (stesso origin, path /blossom) — così i blob restano sulla nostra infra
+// FLECTOS (stesso origin, path /blossom), così i blob restano sulla nostra infra
 // e i media guidano l'upsell della quota. Cambiabile in Impostazioni (no lock-in).
 // Gli utenti esistenti con un valore già salvato lo mantengono finché non resettano.
 export const DEFAULT_BLOSSOM_SERVER =
@@ -38,12 +38,12 @@ interface SettingsState {
   //
   // Separato da `dmRelayExtras` perché risponde a un'altra domanda: quello dice
   // dov'è l'inbox adesso, questo dice che l'utente non la vuole. Senza la
-  // distinzione, spegnerla non serviva a niente — `reconcileInboxMembership`
+  // distinzione, spegnerla non serviva a niente, `reconcileInboxMembership`
   // la rimetteva dentro a ogni avvio vedendo l'entitlement attivo. Un
   // entitlement attivo dice che l'utente PUÒ usare l'inbox, non che la VUOLE.
   //
   // Per pubkey e NON globale: `dmRelayExtras` è globale, e lo era per sbaglio
-  // — ci restavano gli inbox di altre identità, che finivano nel kind:10050
+  //, ci restavano gli inbox di altre identità, che finivano nel kind:10050
   // collegandole fra loro (vedi il commento in inbox.ts). Qui non si ripete.
   inboxOptOut: Record<string, boolean>
   // Sync cross-device della block list via NIP-51 kind:10000 cifrato (opt-in,
@@ -75,7 +75,7 @@ interface SettingsState {
   // Chiamate voce. DEFAULT OFF, ed è una scelta di privacy, non di prudenza:
   // finché è spento nessuno può far squillare il tuo device, e quindi nessuno
   // può usare una chiamata come sonda di presenza. Gli offer entranti vengono
-  // ignorati senza nemmeno un reject — un reject confermerebbe che sei online.
+  // ignorati senza nemmeno un reject, un reject confermerebbe che sei online.
   callsEnabled: boolean
   // Videochiamate. DEFAULT OFF e subordinato a callsEnabled. Spento: il pulsante
   // video non compare e una chiamata video in arrivo viene gestita come vocale
@@ -83,7 +83,7 @@ interface SettingsState {
   videoCallsEnabled: boolean
   // Da chi si accettano le chiamate. 'contacts' di default: con le chiamate
   // accese, chiunque conosca la tua pubkey potrebbe altrimenti far squillare il
-  // tuo dispositivo e capire dalla risposta se sei online — una sonda di
+  // tuo dispositivo e capire dalla risposta se sei online, una sonda di
   // presenza gratuita. Non esiste un'opzione "nessuno": quella è già spegnere
   // callsEnabled, e due interruttori per lo stesso stato mentono all'utente.
   callsAllowFrom: 'contacts' | 'everyone'
@@ -94,7 +94,7 @@ interface SettingsState {
   //
   // Spegnibile: chi preferisce la connessione diretta anche con gli sconosciuti
   // deve poterla scegliere. E se un relay non è disponibile (nessun piano, o
-  // nessun TURN proprio) la chiamata parte comunque in diretta — questa opzione
+  // nessun TURN proprio) la chiamata parte comunque in diretta, questa opzione
   // non ha mai il potere di impedire una chiamata, solo di instradarla meglio.
   //
   // Implicata da callsForceRelay: "sempre" comprende gli sconosciuti, e lasciare
@@ -105,7 +105,7 @@ interface SettingsState {
   // l'unica difesa contro il leak dell'indirizzo IP verso il peer, perché un ICE
   // candidate contiene IP e porta e NIP-AC non prevede alcuna offuscazione.
   // Costo: latenza più alta e tutto il traffico passa dal TURN. Richiede un TURN
-  // disponibile — senza, il toggle non ha effetto e la UI lo mostra disabilitato.
+  // disponibile, senza, il toggle non ha effetto e la UI lo mostra disabilitato.
   callsForceRelay: boolean
   // Il TURN dell'utente (url/username/credential) NON sta più qui: è una
   // credenziale, e questo store persiste in chiaro. Vive in turnOverrideStore,

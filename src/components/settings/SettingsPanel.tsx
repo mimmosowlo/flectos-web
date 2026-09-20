@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { copyText } from '../../lib/clipboard'
 import { Modal } from '../ui/Modal'
 import { Icon } from '../ui/Icon'
@@ -10,6 +10,7 @@ import { CallsSection } from './CallsSection'
 import { PostureBanner } from './PostureBanner'
 import { isThirdPartyUpload } from '../../lib/settings/privacyPosture'
 import { SettingRow, SettingSwitch, SettingGroup } from './SettingControls'
+import { LanguageSection } from './LanguageSection'
 import { PushToggle } from './PushToggle'
 import { useNotificationStore } from '../../store/notificationStore'
 import { useSettingsStore, DEFAULT_UPLOAD_SERVER, DEFAULT_BLOSSOM_SERVER } from '../../store/settingsStore'
@@ -31,14 +32,22 @@ import { nip19 } from 'nostr-tools'
 import { isRemoteLogin } from '../../lib/nostr/remoteSigner'
 import { useDebugStore } from '../../store/debugStore'
 import { useDriveStore } from '../../store/driveStore'
+import { useTranslation, type TranslationKey } from '../../i18n'
+import { useMessaggio, daErrore } from '../../i18n/messaggio'
+import { Trans } from '../../i18n/Trans'
 
 interface SettingsPanelProps {
   onClose: () => void
 }
 
+/** Come disegnare i tratti marcati `[[...]]` di `Trans` (vedi `i18n/Trans.tsx`). */
+function Bold({ children }: { children: ReactNode }) {
+  return <b>{children}</b>
+}
+
 // ToggleRow è stato rimosso: era un <label> attorno a dei <div> con onClick,
 // senza alcun <input>. Non raggiungibile da tastiera, senza role="switch" né
-// aria-checked, e con un <label> che non etichettava nulla — per tutto il
+// aria-checked, e con un <label> che non etichettava nulla, per tutto il
 // pannello. Sostituito da SettingSwitch/SettingRow in SettingControls.tsx, che
 // disegnano la pillola sopra un checkbox nativo.
 
@@ -69,6 +78,7 @@ function SectionHead({
 }
 
 function Nip46LogPanel() {
+  const { t } = useTranslation()
   const { nip46Logs, clearNip46 } = useDebugStore()
   const [copied, setCopied] = useState(false)
 
@@ -88,19 +98,19 @@ function Nip46LogPanel() {
           onClick={copy}
           className="flex-1 py-1.5 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium hover:brightness-110 transition"
         >
-          {copied ? 'Copiato!' : 'Copia log'}
+          {copied ? t('settings.nip46.copied') : t('settings.nip46.copy')}
         </button>
         <button
           onClick={clearNip46}
           className="flex-1 py-1.5 rounded-xl border border-gray-200 dark:border-amoled-border text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-amoled-elevated text-sm transition-colors"
         >
-          Pulisci
+          {t('settings.nip46.clear')}
         </button>
       </div>
       <div className="max-h-52 overflow-y-auto bg-gray-50 dark:bg-amoled-elevated rounded-xl p-2 space-y-0.5">
         {nip46Logs.length === 0 ? (
           <p className="text-xs text-gray-400 dark:text-gray-600 text-center py-3">
-            Nessun log — invia un messaggio per catturare la traccia NIP-46
+            {t('settings.nip46.empty')}
           </p>
         ) : (
           nip46Logs.map((l, i) => (
@@ -125,8 +135,9 @@ function Nip46LogPanel() {
 }
 
 // Elenco degli utenti bloccati localmente, con sblocco. Il block è locale a
-// questo device (mai pubblicato sui relay) — vedi blockStore.
+// questo device (mai pubblicato sui relay), vedi blockStore.
 function BlockedUsersSection() {
+  const { t } = useTranslation()
   const publicKey = useAuthStore((s) => s.publicKey)
   const loginMethod = useAuthStore((s) => s.loginMethod)
   // Mappa stabile + derivazione in render (un selettore `?? []` → loop React #185).
@@ -147,9 +158,9 @@ function BlockedUsersSection() {
 
   return (
     <div className="border-t border-gray-100 dark:border-amoled-border pt-5">
-      <SectionHead icon="ban" label="Utenti bloccati" tone="danger" />
+      <SectionHead icon="ban" label={t('settings.blocked.title')} tone="danger" />
       <p className="text-xs text-gray-400 dark:text-gray-600 mb-3">
-        Il blocco è locale a questo dispositivo e non viene pubblicato sui relay.
+        {t('settings.blocked.note')}
       </p>
       <ul className="space-y-2">
         {blocked.map((pubkey) => {
@@ -166,7 +177,7 @@ function BlockedUsersSection() {
                 onClick={() => handleUnblock(pubkey)}
                 className="shrink-0 px-3 py-1.5 text-xs rounded-lg bg-gray-100 dark:bg-amoled-muted text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-amoled-border transition-colors font-medium"
               >
-                Sblocca
+                {t('settings.blocked.unblock')}
               </button>
             </li>
           )
@@ -180,21 +191,22 @@ type SettingsTab = 'privacy' | 'chiamate' | 'rete' | 'spazio' | 'info'
 // L'ordine è quello in cui la riga di postura elenca le tab (TAB_ORDER in
 // lib/settings/privacyPosture): chi legge "in Privacy e Chiamate" ritrova le
 // linguette nella stessa sequenza.
-const SETTINGS_TABS: { id: SettingsTab; label: string }[] = [
-  { id: 'privacy', label: 'Privacy' },
-  { id: 'chiamate', label: 'Chiamate' },
-  { id: 'rete', label: 'Rete' },
-  { id: 'spazio', label: 'Spazio' },
-  { id: 'info', label: 'Info' },
+const SETTINGS_TABS: { id: SettingsTab; labelKey: TranslationKey }[] = [
+  { id: 'privacy', labelKey: 'settings.tab.privacy' },
+  { id: 'chiamate', labelKey: 'settings.tab.calls' },
+  { id: 'rete', labelKey: 'settings.tab.network' },
+  { id: 'spazio', labelKey: 'settings.tab.storage' },
+  { id: 'info', labelKey: 'settings.tab.about' },
 ]
 
 export function SettingsPanel({ onClose }: SettingsPanelProps) {
+  const { t } = useTranslation()
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('privacy')
   const [npubCopiato, setNpubCopiato] = useState(false)
   const [wipeInCorso, setWipeInCorso] = useState(false)
-  const [wipeEsito, setWipeEsito] = useState<string | null>(null)
+  const [wipeEsito, setWipeEsito] = useMessaggio()
   const [accountBusy, setAccountBusy] = useState<'export' | 'delete' | null>(null)
-  const [accountEsito, setAccountEsito] = useState<string | null>(null)
+  const [accountEsito, setAccountEsito] = useMessaggio()
   const { enabled, setEnabled, showPreview, setShowPreview } = useNotificationStore()
   const { permissionStatus, requestPermission, canNotify } = useNotifications()
   const { showExternalAvatars, setShowExternalAvatars, showConversationPreview, setShowConversationPreview, uploadServer, setUploadServer, resetUploadServer, blossomServer, setBlossomServer, resetBlossomServer, syncBlocks, setSyncBlocks, syncContacts, setSyncContacts, syncNicknames, setSyncNicknames, encryptAtRestRemote, setEncryptAtRestRemote, relayDiscovery, setRelayDiscovery, attachmentRetentionDays, setAttachmentRetentionDays } = useSettingsStore()
@@ -213,30 +225,30 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
   }
 
   return (
-    <Modal onClose={onClose} title="Impostazioni" maxWidth="max-w-md" minHeight="min-h-[70dvh]">
+    <Modal onClose={onClose} title={t('settings.title')} maxWidth="max-w-md" minHeight="min-h-[70dvh]">
       {/* Tab segmentati: raggruppano le sezioni → scroll per pagina più corto */}
       <div className="px-5 pt-3">
         {/* Cinque tab su uno schermo da 360px non ci stanno comprimendole: le
             etichette diventerebbero illeggibili. Meglio lasciarle leggibili e
             farle scorrere. `min-h-[36px]` con il padding porta il bersaglio di
-            tocco sopra i 44px richiesti da iOS e Android — prima era ~30px. */}
+            tocco sopra i 44px richiesti da iOS e Android, prima era ~30px. */}
         <div
           role="tablist"
           className="flex gap-1 p-1 rounded-xl bg-[#f3eeff] dark:bg-amoled-elevated text-[13px] font-medium overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         >
-          {SETTINGS_TABS.map((t) => (
+          {SETTINGS_TABS.map((tab) => (
             <button
-              key={t.id}
+              key={tab.id}
               role="tab"
-              aria-selected={settingsTab === t.id}
-              onClick={() => setSettingsTab(t.id)}
+              aria-selected={settingsTab === tab.id}
+              onClick={() => setSettingsTab(tab.id)}
               className={`flex-1 shrink-0 whitespace-nowrap min-h-[36px] py-2 px-3 rounded-lg transition-all ${
-                settingsTab === t.id
+                settingsTab === tab.id
                   ? 'bg-white dark:bg-amoled-surface shadow text-primary dark:text-purple-300'
                   : 'text-gray-500 dark:text-gray-500 hover:text-gray-700 dark:hover:text-gray-300'
               }`}
             >
-              {t.label}
+              {t(tab.labelKey)}
             </button>
           ))}
         </div>
@@ -252,7 +264,7 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
           {/* Sezione Relay */}
           {settingsTab === 'rete' && (
           <div className="w-full min-w-0">
-            <SectionHead icon="plug" label="Relay" />
+            <SectionHead icon="plug" label={t('settings.relays.section')} />
             <RelayManager />
           </div>
           )}
@@ -260,17 +272,17 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
           {/* Sezione Notifiche */}
           {settingsTab === 'rete' && (
           <div className="border-t border-gray-100 dark:border-amoled-border pt-5">
-            <SectionHead icon="bell" label="Notifiche" />
+            <SectionHead icon="bell" label={t('settings.notifications.title')} />
 
             {permissionStatus === 'unsupported' && (
               <p className="text-xs text-gray-400 dark:text-gray-600">
-                Le notifiche non sono supportate su questo browser.
+                {t('settings.notifications.unsupported')}
               </p>
             )}
 
             {permissionStatus === 'denied' && (
               <p className="text-xs text-red-400 mb-2">
-                Notifiche bloccate. Per abilitarle, modifica i permessi nelle impostazioni del browser.
+                {t('settings.notifications.denied')}
               </p>
             )}
 
@@ -279,16 +291,16 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
                 onClick={requestPermission}
                 className="w-full mb-3 py-2 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium hover:brightness-110 transition"
               >
-                Chiedi permesso notifiche
+                {t('settings.notifications.request')}
               </button>
             )}
 
             {canNotify && (
               <div>
                 <SettingRow
-                  title="Notifiche dei messaggi"
+                  title={t('settings.notifications.messages')}
                   control={
-                    <SettingSwitch label="Notifiche dei messaggi" checked={enabled} onChange={setEnabled} />
+                    <SettingSwitch label={t('settings.notifications.messages')} checked={enabled} onChange={setEnabled} />
                   }
                 />
                 {/* Stessa classe dell'anteprima in elenco, ma qui il testo finisce
@@ -296,16 +308,16 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
                     altrimenti la protezione dipende da quale schermata si apre. */}
                 {enabled && (
                   <SettingRow
-                    title="Testo del messaggio nella notifica"
+                    title={t('settings.notifications.preview.title')}
                     description={
                       showPreview
-                        ? 'Il messaggio compare sulla schermata di blocco.'
-                        : 'La notifica dice solo «Nuovo messaggio».'
+                        ? t('settings.notifications.preview.on')
+                        : t('settings.notifications.preview.off')
                     }
                     exposes={showPreview}
                     control={
                       <SettingSwitch
-                        label="Testo del messaggio nella notifica"
+                        label={t('settings.notifications.preview.title')}
                         checked={showPreview}
                         onChange={setShowPreview}
                       />
@@ -338,21 +350,21 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
                 categoria di scelta. */}
 
             <SettingGroup
-              title="Cosa possono sapere gli altri"
-              subtitle="Informazioni che escono da questo dispositivo verso persone o server esterni."
+              title={t('settings.privacy.whatOthersKnow.title')}
+              subtitle={t('settings.privacy.whatOthersKnow.subtitle')}
             >
               <SettingRow
-                title="Carica avatar da URL esterne"
+                title={t('settings.privacy.avatars.title')}
                 description={
                   showExternalAvatars
-                    ? 'Il server che ospita l’immagine vede il tuo indirizzo di rete.'
-                    : 'Nessun server esterno viene contattato per le immagini.'
+                    ? t('settings.privacy.avatars.on')
+                    : t('settings.privacy.avatars.off')
                 }
-                why="Un avatar remoto è un'immagine scaricata dal server di chi l'ha pubblicata: aprendo una chat, quel server registra il tuo indirizzo IP e l'orario. Spento, gli avatar esterni non vengono caricati e al loro posto compare l'iniziale."
+                why={t('settings.privacy.avatars.why')}
                 exposes={showExternalAvatars}
                 control={
                   <SettingSwitch
-                    label="Carica avatar da URL esterne"
+                    label={t('settings.privacy.avatars.title')}
                     checked={showExternalAvatars}
                     onChange={setShowExternalAvatars}
                   />
@@ -360,17 +372,17 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
               />
 
               <SettingRow
-                title="Cerca profili sui relay altrui"
+                title={t('settings.privacy.relayDiscovery.title')}
                 description={
                   relayDiscovery
-                    ? 'Flectos contatta anche i relay annunciati dagli altri utenti.'
-                    : 'Flectos usa solo i relay che conosci già.'
+                    ? t('settings.privacy.relayDiscovery.on')
+                    : t('settings.privacy.relayDiscovery.off')
                 }
-                why="Per caricare un profilo, Flectos può interrogare i relay che quella persona dichiara nel proprio NIP-65. Chi volesse rilevare il tuo indirizzo IP può dichiarare un relay che controlla: gli basta che tu apra la sua chat. Spento, si usano solo relay noti. L'invio dei messaggi non cambia in nessuno dei due casi."
+                why={t('settings.privacy.relayDiscovery.why')}
                 exposes={relayDiscovery}
                 control={
                   <SettingSwitch
-                    label="Cerca profili sui relay altrui"
+                    label={t('settings.privacy.relayDiscovery.title')}
                     checked={relayDiscovery}
                     onChange={setRelayDiscovery}
                   />
@@ -381,16 +393,16 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
             {/* Il sottotitolo dice UNA volta quello che prima tre paragrafi
                 ripetevano tre volte: cifrato, leggibile solo dal proprietario. */}
             <SettingGroup
-              title="Cosa finisce sui relay"
-              subtitle="Sempre cifrato e leggibile solo da te. Serve a ritrovare le stesse cose sugli altri tuoi dispositivi."
+              title={t('settings.privacy.onRelays.title')}
+              subtitle={t('settings.privacy.onRelays.subtitle')}
             >
               <SettingRow
-                title="Rubrica"
-                description={syncContacts ? 'Sincronizzata.' : 'Resta solo su questo dispositivo.'}
-                why="Pubblica una rubrica cifrata (NIP-51 kind:30000). Non usa la contact list pubblica di Nostr: il tuo grafo sociale non diventa leggibile da nessuno."
+                title={t('settings.privacy.contacts.title')}
+                description={syncContacts ? t('settings.privacy.contacts.synced') : t('settings.privacy.contacts.localOnly')}
+                why={t('settings.privacy.contacts.why')}
                 control={
                   <SettingSwitch
-                    label="Sincronizza la rubrica"
+                    label={t('settings.privacy.contacts.switch')}
                     checked={syncContacts}
                     onChange={(v) => {
                       setSyncContacts(v)
@@ -404,12 +416,12 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
               />
 
               <SettingRow
-                title="Soprannomi"
-                description={syncNicknames ? 'Sincronizzati.' : 'Restano solo su questo dispositivo.'}
-                why="Pubblica una mappa cifrata dei soprannomi (NIP-78). All'attivazione unisce quelli locali con quelli già sincronizzati, invece di sovrascriverli."
+                title={t('settings.privacy.nicknames.title')}
+                description={syncNicknames ? t('settings.privacy.nicknames.synced') : t('settings.privacy.nicknames.localOnly')}
+                why={t('settings.privacy.nicknames.why')}
                 control={
                   <SettingSwitch
-                    label="Sincronizza i soprannomi"
+                    label={t('settings.privacy.nicknames.switch')}
                     checked={syncNicknames}
                     onChange={(v) => {
                       setSyncNicknames(v)
@@ -423,12 +435,12 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
               />
 
               <SettingRow
-                title="Elenco dei bloccati"
-                description={syncBlocks ? 'Sincronizzato.' : 'Resta solo su questo dispositivo.'}
-                why="Pubblica la lista dei blocchi cifrata (NIP-51 kind:10000). Con una postura di privacy stretta si può preferire che nemmeno una lista cifrata esista sui relay: in quel caso lascia spento."
+                title={t('settings.privacy.blocklist.title')}
+                description={syncBlocks ? t('settings.privacy.blocklist.synced') : t('settings.privacy.blocklist.localOnly')}
+                why={t('settings.privacy.blocklist.why')}
                 control={
                   <SettingSwitch
-                    label="Sincronizza l’elenco dei bloccati"
+                    label={t('settings.privacy.blocklist.switch')}
                     checked={syncBlocks}
                     onChange={(v) => {
                       setSyncBlocks(v)
@@ -442,18 +454,18 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
               />
             </SettingGroup>
 
-            <SettingGroup title="Solo su questo dispositivo">
+            <SettingGroup title={t('settings.privacy.deviceOnly.title')}>
               <SettingRow
-                title="Anteprima dei messaggi in elenco"
+                title={t('settings.privacy.preview.title')}
                 description={
                   showConversationPreview
-                    ? 'Chi guarda lo schermo legge l’ultimo messaggio senza aprire la chat.'
-                    : 'L’ultimo messaggio appare come •••'
+                    ? t('settings.privacy.preview.on')
+                    : t('settings.privacy.preview.off')
                 }
                 exposes={showConversationPreview}
                 control={
                   <SettingSwitch
-                    label="Anteprima dei messaggi in elenco"
+                    label={t('settings.privacy.preview.title')}
                     checked={showConversationPreview}
                     onChange={setShowConversationPreview}
                   />
@@ -462,17 +474,17 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
 
               {isRemoteLogin(loginMethod ?? 'generated') && (
                 <SettingRow
-                  title="Cifra i dati anche con signer esterno"
+                  title={t('settings.privacy.encryptRemote.title')}
                   description={
                     encryptAtRestRemote
-                      ? 'Attivo. Richiede una conferma del signer all’avvio.'
-                      : 'I dati locali sono in chiaro su questo dispositivo.'
+                      ? t('settings.privacy.encryptRemote.on')
+                      : t('settings.privacy.encryptRemote.off')
                   }
-                  why="Cifra messaggi e metadati in IndexedDB con una chiave custodita cifrata dal tuo signer NIP-07 o NIP-46. Disattivandolo, i dati vengono riportati in chiaro: chi accede al dispositivo può leggerli senza il signer."
+                  why={t('settings.privacy.encryptRemote.why')}
                   exposes={!encryptAtRestRemote}
                   control={
                     <SettingSwitch
-                      label="Cifra i dati anche con signer esterno"
+                      label={t('settings.privacy.encryptRemote.title')}
                       checked={encryptAtRestRemote}
                       onChange={(v) => {
                         if (!publicKey) return
@@ -502,28 +514,28 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
                   parte. Qui è un'azione esplicita, non un effetto collaterale
                   del logout. */}
               <SettingRow
-                title="Elimina i dati locali di questa identità"
-                description="Messaggi, gruppi, chiavi di gruppo, inviti e storico chiamate salvati su questo dispositivo."
-                why="Il logout lascia i dati in locale per non doverli riscaricare al rientro. Questa azione li rimuove davvero. Messaggi e gruppi si ricostruiscono dai relay al prossimo accesso; lo storico chiamate no, è solo locale. L'identità e la chiave non vengono toccate."
+                title={t('settings.privacy.wipe.title')}
+                description={t('settings.privacy.wipe.description')}
+                why={t('settings.privacy.wipe.why')}
                 control={
                   <button
                     type="button"
                     disabled={wipeInCorso}
                     onClick={async () => {
-                      if (!confirm('Eliminare messaggi, gruppi e storico chiamate salvati su questo dispositivo?\n\nL\'identità resta. Messaggi e gruppi si ricostruiscono dai relay; lo storico chiamate no.')) return
+                      if (!confirm(t('settings.privacy.wipe.confirm'))) return
                       setWipeInCorso(true)
                       try {
                         await deleteAllData()
-                        setWipeEsito('Dati locali eliminati.')
+                        setWipeEsito({ chiave: 'settings.privacy.wipe.done' })
                       } catch (e) {
-                        setWipeEsito(e instanceof Error ? e.message : 'Eliminazione fallita.')
+                        setWipeEsito(daErrore(e, 'settings.privacy.wipe.failed'))
                       } finally {
                         setWipeInCorso(false)
                       }
                     }}
                     className="px-3 py-1.5 rounded-lg text-xs font-medium border border-red-300 dark:border-red-500/40 text-red-700 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10 disabled:opacity-50 transition-colors"
                   >
-                    {wipeInCorso ? 'Elimino…' : 'Elimina'}
+                    {wipeInCorso ? t('settings.privacy.wipe.busy') : t('settings.delete')}
                   </button>
                 }
               />
@@ -532,14 +544,14 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
               )}
 
               {/* I due precedenti riguardano il DISPOSITIVO. Questi riguardano
-                  ciò che tiene l'OPERATORE — registro NIP-05, abbonamenti con i
-                  riferimenti di pagamento, dispositivi push — che l'utente non
+                  ciò che tiene l'OPERATORE, registro NIP-05, abbonamenti con i
+                  riferimenti di pagamento, dispositivi push, che l'utente non
                   poteva né vedere né togliere: c'era solo un indirizzo email.
                   Sono GDPR Art. 20 e Art. 17. */}
               <SettingRow
-                title="Scarica i dati che conserviamo su di te"
-                description="Nomi NIP-05, abbonamenti, elenco dei file caricati, dispositivi per le notifiche."
-                why="Sono i dati che stanno sui nostri server, diversi dal backup (che esporta i tuoi dati locali cifrati). I messaggi non ci sono perché non li abbiamo mai avuti in chiaro."
+                title={t('settings.privacy.export.title')}
+                description={t('settings.privacy.export.description')}
+                why={t('settings.privacy.export.why')}
                 control={
                   <button
                     type="button"
@@ -549,53 +561,53 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
                       try {
                         const dati = await esportaAccount(loginMethod ?? 'generated')
                         scaricaJson(`flectos-export-${new Date().toISOString().slice(0, 10)}.json`, dati)
-                        setAccountEsito('Export scaricato.')
+                        setAccountEsito({ chiave: 'settings.privacy.export.done' })
                       } catch (e) {
-                        setAccountEsito(e instanceof Error ? e.message : 'Export fallito.')
+                        setAccountEsito(daErrore(e, 'settings.privacy.export.failed'))
                       } finally {
                         setAccountBusy(null)
                       }
                     }}
                     className="px-3 py-1.5 rounded-lg text-xs font-medium border border-gray-300 dark:border-amoled-border text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-amoled-elevated disabled:opacity-50 transition-colors"
                   >
-                    {accountBusy === 'export' ? 'Preparo…' : 'Scarica'}
+                    {accountBusy === 'export' ? t('settings.privacy.export.busy') : t('settings.privacy.export.button')}
                   </button>
                 }
               />
 
               <SettingRow
-                title="Elimina i dati che conserviamo su di te"
-                description="Irreversibile. I nomi NIP-05 vengono revocati e gli abbonamenti attivi rimossi, senza rimborso."
-                why="Rimuove dai nostri server registro dei nomi, abbonamenti (riferimenti di pagamento compresi), file caricati e dispositivi per le notifiche. La tua identità Nostr e i messaggi non sono coinvolti: non sono mai stati nostri. Prima di procedere ti viene scaricata una copia."
+                title={t('settings.privacy.accountDelete.title')}
+                description={t('settings.privacy.accountDelete.description')}
+                why={t('settings.privacy.accountDelete.why')}
                 exposes={false}
                 control={
                   <button
                     type="button"
                     disabled={accountBusy !== null}
                     onClick={async () => {
-                      if (!confirm(
-                        'Eliminare tutto ciò che i server di Flectos conservano su di te?\n\n' +
-                        'I nomi NIP-05 vengono REVOCATI e gli abbonamenti attivi rimossi, senza rimborso. ' +
-                        'L\'operazione è irreversibile.\n\nTi verrà scaricata una copia finale dei dati.'
-                      )) return
+                      if (!confirm(t('settings.privacy.accountDelete.confirm'))) return
                       setAccountBusy('delete'); setAccountEsito(null)
                       try {
                         const esito = await eliminaAccount(loginMethod ?? 'generated')
-                        scaricaJson(`flectos-copia-finale-${new Date().toISOString().slice(0, 10)}.json`, esito.copia_finale)
+                        scaricaJson(`flectos-final-copy-${new Date().toISOString().slice(0, 10)}.json`, esito.copia_finale)
                         const c = esito.cancellato
                         setAccountEsito(
-                          `Fatto: ${c.nip05_revocati} nomi revocati, ${c.entitlements_rimossi} abbonamenti, ` +
-                          `${c.blob_rimossi} file, ${c.push_rimossi} dispositivi. Copia finale scaricata.`
+                          { chiave: 'settings.privacy.accountDelete.done', vars: {
+                            names: c.nip05_revocati,
+                            subs: c.entitlements_rimossi,
+                            files: c.blob_rimossi,
+                            devices: c.push_rimossi,
+                          } }
                         )
                       } catch (e) {
-                        setAccountEsito(e instanceof Error ? e.message : 'Eliminazione fallita.')
+                        setAccountEsito(daErrore(e, 'settings.privacy.accountDelete.failed'))
                       } finally {
                         setAccountBusy(null)
                       }
                     }}
                     className="px-3 py-1.5 rounded-lg text-xs font-medium border border-red-300 dark:border-red-500/40 text-red-700 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10 disabled:opacity-50 transition-colors"
                   >
-                    {accountBusy === 'delete' ? 'Elimino…' : 'Elimina'}
+                    {accountBusy === 'delete' ? t('settings.privacy.wipe.busy') : t('settings.delete')}
                   </button>
                 }
               />
@@ -607,7 +619,7 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
           )}
 
           {/* Le chiamate hanno una tab propria: non sono un'impostazione di
-              privacy, sono una funzione CHE HA impostazioni di privacy — come
+              privacy, sono una funzione CHE HA impostazioni di privacy, come
               l'inbox sta in Rete. In Privacy erano cinque controlli più un form
               e un banner d'acquisto, l'unico elemento commerciale in una pagina
               fatta di protezioni. */}
@@ -618,11 +630,11 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
           {/* Sezione Media */}
           {settingsTab === 'spazio' && (
           <div className="border-t border-gray-100 dark:border-amoled-border pt-5">
-            <SectionHead icon="image" label="Media" />
+            <SectionHead icon="image" label={t('settings.media.title')} />
             {/* È l'unico posto dell'app dove qualcosa esce NON cifrato, e finora
                 non era segnalato in alcun modo. Marcato solo quando il server è
                 di terzi: chi se lo self-hosta carica comunque in chiaro, ma verso
-                una macchina sua — chiamarla esposizione verso estranei sarebbe
+                una macchina sua, chiamarla esposizione verso estranei sarebbe
                 falso, e un marcatore che grida sempre smette di essere letto. */}
             <div className={`space-y-2 ${
               isThirdPartyUpload(uploadServer, typeof window !== 'undefined' ? window.location.origin : '')
@@ -630,16 +642,15 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
                 : ''
             }`}>
               <label className="text-sm text-gray-700 dark:text-gray-300 flex items-center gap-2 flex-wrap">
-                Server per i media pubblici
+                {t('settings.media.upload.label')}
                 {isThirdPartyUpload(uploadServer, typeof window !== 'undefined' ? window.location.origin : '') && (
                   <span className="text-[10px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-400">
-                    ti espone
+                    {t('settings.exposes.badge')}
                   </span>
                 )}
               </label>
               <p className="text-xs text-gray-500 dark:text-gray-500 -mt-1">
-                Foto dei gruppi e avatar salgono <b>in chiaro</b>. Gli allegati delle chat no:
-                quelli sono cifrati e vanno su Blossom.
+                <Trans k="settings.media.upload.note" code={Bold} />
               </p>
               <input
                 type="url"
@@ -663,7 +674,7 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
                   }}
                   className="flex-1 py-1.5 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium hover:brightness-110 transition"
                 >
-                  Salva
+                  {t('settings.save')}
                 </button>
                 <button
                   onClick={() => {
@@ -672,15 +683,15 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
                   }}
                   className="flex-1 py-1.5 rounded-xl border border-gray-200 dark:border-amoled-border text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-amoled-elevated text-sm transition-colors"
                 >
-                  Ripristina
+                  {t('settings.reset')}
                 </button>
               </div>
 
               <label className="text-sm text-gray-700 dark:text-gray-300 block pt-3">
-                Server Blossom
+                {t('settings.media.blossom.label')}
               </label>
               <p className="text-xs text-gray-400 dark:text-gray-600 -mt-1">
-                Media CIFRATI end-to-end delle chat (il server vede solo ciphertext).
+                {t('settings.media.blossom.note')}
               </p>
               <input
                 type="url"
@@ -704,7 +715,7 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
                   }}
                   className="flex-1 py-1.5 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium hover:brightness-110 transition"
                 >
-                  Salva
+                  {t('settings.save')}
                 </button>
                 <button
                   onClick={() => {
@@ -713,17 +724,16 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
                   }}
                   className="flex-1 py-1.5 rounded-xl border border-gray-200 dark:border-amoled-border text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-amoled-elevated text-sm transition-colors"
                 >
-                  Ripristina
+                  {t('settings.reset')}
                 </button>
               </div>
 
               {/* Retention allegati chat: cartella /allegati del Drive */}
               <label className="text-sm text-gray-700 dark:text-gray-300 block pt-4">
-                Conserva gli allegati delle chat per
+                {t('settings.media.retention.label')}
               </label>
               <p className="text-xs text-gray-400 dark:text-gray-600 -mt-1">
-                Trascorso il periodo, gli allegati (inviati e ricevuti) vengono eliminati dalla
-                cartella <b>allegati</b> del Drive e da Blossom. Il conteggio parte dalla data del messaggio.
+                <Trans k="settings.media.retention.note" code={Bold} />
               </p>
               <div className="flex items-center gap-2 pt-1">
                 <input
@@ -738,7 +748,7 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
                   }}
                   className="w-24 rounded-xl border border-gray-200 dark:border-amoled-border px-3 py-2 text-sm bg-white dark:bg-amoled-elevated text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-primary"
                 />
-                <span className="text-sm text-gray-500 dark:text-gray-400">giorni</span>
+                <span className="text-sm text-gray-500 dark:text-gray-400">{t('settings.media.retention.days')}</span>
               </div>
               <div className="flex flex-wrap gap-2 pt-1">
                 {[90, 180, 360, 0].map((d) => (
@@ -751,13 +761,12 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
                         : 'border-gray-200 dark:border-amoled-border text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-amoled-elevated'
                     }`}
                   >
-                    {d === 0 ? 'Mai' : d}
+                    {d === 0 ? t('settings.media.retention.never') : d}
                   </button>
                 ))}
               </div>
               <p className="text-xs text-gray-400 dark:text-gray-600 pt-1">
-                I file caricati direttamente nel Drive non scadono mai. Sposta un allegato fuori
-                dalla cartella <b>allegati</b> (“Conserva nel Drive”) per tenerlo per sempre.
+                <Trans k="settings.media.retention.note2" code={Bold} />
               </p>
             </div>
           </div>
@@ -767,12 +776,19 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
           {settingsTab === 'info' && (
           <div className="space-y-5">
 
-            <SettingGroup title="La tua identità">
+            {/* La lingua sta in cima a "Info" perché è una preferenza
+                dell'utente, non un'informazione sull'account. È anche l'unica
+                sezione già bilingue: le sue stringhe passano da `t()` dal
+                primo giorno, perché un selettore di lingua che si legge solo
+                in italiano non serve a chi l'italiano non lo legge. */}
+            <LanguageSection />
+
+            <SettingGroup title={t('settings.identity.title')}>
               <SettingRow
-                title="Chiave pubblica"
+                title={t('settings.identity.publicKey')}
                 description={
                   <span className="font-mono break-all">
-                    {publicKey ? nip19.npubEncode(publicKey) : '—'}
+                    {publicKey ? nip19.npubEncode(publicKey) : '-'}
                   </span>
                 }
                 control={
@@ -786,20 +802,20 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
                       }
                     }}
                     className="shrink-0 w-11 h-11 rounded-lg flex items-center justify-center text-gray-400 dark:text-gray-500 hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors"
-                    aria-label="Copia la chiave pubblica"
+                    aria-label={t('settings.identity.copyPublicKey')}
                   >
                     <Icon name={npubCopiato ? 'check' : 'copy'} className="w-[18px] h-[18px]" />
                   </button>
                 }
               />
               <SettingRow
-                title="Come accedi"
+                title={t('settings.identity.login.title')}
                 description={
                   loginMethod === 'nip07'
-                    ? 'Estensione del browser (NIP-07). La chiave privata non entra mai in Flectos.'
+                    ? t('settings.identity.login.nip07')
                     : loginMethod === 'nip46'
-                    ? 'Signer remoto (NIP-46). La chiave privata resta nel tuo bunker.'
-                    : 'Chiave sul dispositivo. Non viene mai inviata a nessuno.'
+                    ? t('settings.identity.login.nip46')
+                    : t('settings.identity.login.local')
                 }
               />
             </SettingGroup>
@@ -809,20 +825,20 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
                 configurare niente. In un'app che vive di fiducia, l'elenco delle
                 garanzie vale quanto quello dei rischi. */}
             <SettingGroup
-              title="Cosa è protetto comunque"
-              subtitle="Garanzie che non dipendono da nessuna impostazione."
+              title={t('settings.protected.title')}
+              subtitle={t('settings.protected.subtitle')}
             >
               <SettingRow
-                title="Messaggi e chiamate"
-                description="Cifrati end-to-end. I relay vedono solo un involucro: non il testo, non chi scrive a chi."
+                title={t('settings.protected.messages.title')}
+                description={t('settings.protected.messages.body')}
               />
               <SettingRow
-                title="Allegati"
-                description="Cifrati su questo dispositivo prima di partire. Il server di archiviazione conserva byte che non può leggere."
+                title={t('settings.protected.attachments.title')}
+                description={t('settings.protected.attachments.body')}
               />
               <SettingRow
-                title="Identità"
-                description="Nessun numero di telefono, nessuna email. La tua identità è una chiave, e la generi tu."
+                title={t('settings.protected.identity.title')}
+                description={t('settings.protected.identity.body')}
               />
             </SettingGroup>
           </div>
@@ -830,10 +846,9 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
 
           {settingsTab === 'info' && loginMethod === 'nip46' && (
             <div className="border-t border-gray-100 dark:border-amoled-border pt-5">
-              <SectionHead icon="search" label="Debug NIP-46" />
+              <SectionHead icon="search" label={t('settings.nip46.title')} />
               <p className="text-xs text-gray-400 dark:text-gray-600 mb-3">
-                Log in tempo reale delle operazioni del signer. I più recenti in cima.
-                Invia un messaggio, poi copia la traccia qui sotto.
+                {t('settings.nip46.note')}
               </p>
               <Nip46LogPanel />
             </div>
@@ -842,14 +857,13 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
           {/* Sostieni il progetto */}
           {settingsTab === 'info' && (
           <div className="border-t border-gray-100 dark:border-amoled-border pt-5">
-            <SectionHead icon="bolt" label="Sostieni Flectos" tone="warn" />
+            <SectionHead icon="bolt" label={t('settings.support.title')} tone="warn" />
             <p className="text-xs text-gray-400 dark:text-gray-600 mb-3">
-              Flectos è gratuito e senza pubblicità. Se ti è utile, puoi sostenerlo
-              con dei sats via Lightning.
+              {t('settings.support.body')}
             </p>
             <DonateButton className="w-full inline-flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium hover:brightness-110 transition">
               <Icon name="bolt" className="w-4 h-4" />
-              Sostieni con dei sats
+              {t('settings.support.button')}
             </DonateButton>
           </div>
           )}

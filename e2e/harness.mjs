@@ -21,7 +21,7 @@ let failed = 0
 
 export function ok(name, cond, extra = '') {
   if (cond) { passed++; console.log(`  \x1b[32m✓\x1b[0m ${name}`) }
-  else { failed++; console.log(`  \x1b[31m✗\x1b[0m ${name}${extra ? ' — ' + extra : ''}`) }
+  else { failed++; console.log(`  \x1b[31m✗\x1b[0m ${name}${extra ? ', ' + extra : ''}`) }
   return cond
 }
 
@@ -79,6 +79,22 @@ export async function openSession(browser, identity, opts = {}) {
       try { localStorage.setItem('nostr-settings', v) } catch { /* storage negato */ }
     }, payload)
   }
+  /**
+   * Lingua seminata PRIMA che l'app parta.
+   *
+   * Serve perché altrimenti la lingua la decide il sistema che esegue i test:
+   * su una macchina italiana l'app parte in italiano, su una inglese in
+   * inglese. I test che selezionano «Impostazioni» o «Menu account» per nome
+   * passerebbero o fallirebbero a seconda di dove girano — il difetto peggiore
+   * per un test: verde in locale, rosso altrove, per un motivo che non c'entra
+   * con il codice.
+   */
+  if (opts.locale) {
+    const payload = JSON.stringify({ state: { locale: opts.locale, isManual: true }, version: 0 })
+    await ctx.addInitScript((v) => {
+      try { localStorage.setItem('nostr-locale', v) } catch { /* storage negato */ }
+    }, payload)
+  }
   const page = await ctx.newPage()
   const errors = []
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()) })
@@ -99,7 +115,7 @@ export async function openSession(browser, identity, opts = {}) {
  * Si passa esplicitamente da /#/login invece di ricaricare in-place: su rotte
  * diverse dalla chat (Drive, Impostazioni) la schermata di rientro cambia, e un
  * reload cieco lasciava il test appeso su un campo che non esisteva.
- * localStorage e IndexedDB sopravvivono comunque — è quello che i test sulla
+ * localStorage e IndexedDB sopravvivono comunque, è quello che i test sulla
  * persistenza devono verificare.
  */
 export async function reloadSession(s) {

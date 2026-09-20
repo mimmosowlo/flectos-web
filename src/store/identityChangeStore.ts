@@ -15,7 +15,7 @@ import type { CambioIdentita } from '../lib/nostr/profileChange'
 
 export interface CambioInSospeso {
   cambi: CambioIdentita[]
-  /** unix seconds — serve alla UI per dire "quando". */
+  /** unix seconds, serve alla UI per dire "quando". */
   quando: number
 }
 

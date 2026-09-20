@@ -16,7 +16,7 @@ function verifySealSchnorr(seal: Event): boolean {
   // `kind === 13` non è un dettaglio formale: tutto l'argomento per cui NON
   // ricalcoliamo l'id (vedi sopra) vale perché il contenuto di un seal è
   // ciphertext AEAD che solo la chiave del firmatario può produrre. Su un
-  // evento in CHIARO lo stesso argomento crolla — id e firma si possono
+  // evento in CHIARO lo stesso argomento crolla, id e firma si possono
   // riusare cambiando content e tag. Accettando qui un kind qualsiasi si
   // aprirebbe quella porta. Android questo controllo ce l'ha già.
   if (seal.kind !== 13) return false
@@ -149,22 +149,22 @@ export function expirationWrapTags(expiration?: number): string[][] {
 //
 // PRIVACY: i tag del kind:1059 contengono SOLO ["p", destinatario-del-wrap], come da
 // NIP-59. Il vecchio tag ["intended", ...] sulle self-copy esponeva in chiaro sui relay
-// il destinatario reale della conversazione (grafo sociale queryabile con #p) — rimosso.
+// il destinatario reale della conversazione (grafo sociale queryabile con #p), rimosso.
 // L'informazione vive già nel tag "p" del rumor, che è cifrato.
 export async function createSingleGiftWrapWorker(
   rumorJson: string,
   recipientPubkeyHex: string,
   wrapTags: string[][] = []
 ): Promise<Event> {
-  // Seal (kind:13) — cifra e firma tramite Worker (la privkey non lascia mai il Worker)
+  // Seal (kind:13), cifra e firma tramite Worker (la privkey non lascia mai il Worker)
   const sealContent = await getCryptoWorker().nip44Encrypt(rumorJson, recipientPubkeyHex)
   const seal = await getCryptoWorker().signEvent(
     { kind: 13, content: sealContent, created_at: randomTimestamp(), tags: [] }
   )
 
-  // Gift Wrap (kind:1059) — chiave effimera monouso (non è l'identità dell'utente).
+  // Gift Wrap (kind:1059), chiave effimera monouso (non è l'identità dell'utente).
   // wrapTags: tag NIP-40 ["expiration", ...] per i messaggi effimeri (visibili al
-  // relay, ma non rivelano nulla di sensibile — solo che il wrap scade).
+  // relay, ma non rivelano nulla di sensibile, solo che il wrap scade).
   const ephemeralKey = generateSecretKey()
   const ephemeralConvKey = getConversationKey(ephemeralKey, recipientPubkeyHex)
   const wrapContent = encrypt(JSON.stringify(seal), ephemeralConvKey)
@@ -217,7 +217,7 @@ export async function createGiftWrap(
 function parseRumor(seal: Event, rumorJson: string): UnwrappedMessage {
   const rumor = JSON.parse(rumorJson)
 
-  // Fix SEC-7: valida kind e coerenza pubkey; l'id è opzionale (rumor non firmato) —
+  // Fix SEC-7: valida kind e coerenza pubkey; l'id è opzionale (rumor non firmato) - 
   // lo verifichiamo solo se presente per compatibilità con client che non lo impostano.
   // 14 testo, 15 file, 7 reazione (NIP-25), 5 delete (NIP-09). Vedi docs/wire-format.md.
   if (rumor.kind !== 14 && rumor.kind !== 15 && rumor.kind !== 7 && rumor.kind !== 5) {
@@ -263,20 +263,20 @@ export async function unwrapGiftWrap(event: Event): Promise<UnwrappedMessage> {
   return parseRumor(seal, rumorJson)
 }
 
-// Unwrap con NIP-07 (loginMethod: "nip07") — usa window.nostr.nip44.decrypt
+// Unwrap con NIP-07 (loginMethod: "nip07"), usa window.nostr.nip44.decrypt
 // Il Gift Wrap è cifrato con chiave effimera → dobbiamo delegare la decrittazione all'estensione
 export async function unwrapGiftWrapNip07(
   event: Event,
   signer: NostrSigner
 ): Promise<UnwrappedMessage> {
-  // Step 1: decifra il Gift Wrap (kind:1059) — chiave effimera come pubkey mittente
+  // Step 1: decifra il Gift Wrap (kind:1059), chiave effimera come pubkey mittente
   const sealJson = await signer.nip44.decrypt(event.pubkey, event.content)
   const seal: Event = JSON.parse(sealJson)
 
   // Fix SEC-1: verifica firma Schnorr del Seal prima di fidarsi del mittente
   if (!verifySealSchnorr(seal)) throw new Error('Firma Seal non valida')
 
-  // Step 2: decifra il Seal (kind:13) — pubkey del mittente reale
+  // Step 2: decifra il Seal (kind:13), pubkey del mittente reale
   const rumorJson = await signer.nip44.decrypt(seal.pubkey, seal.content)
   return parseRumor(seal, rumorJson)
 }

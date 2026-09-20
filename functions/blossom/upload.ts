@@ -1,4 +1,4 @@
-// /blossom/upload — preflight (HEAD, BUD-06) e upload (PUT, BUD-02).
+// /blossom/upload, preflight (HEAD, BUD-06) e upload (PUT, BUD-02).
 //
 // HEAD: il client chiede "posso caricare N byte con hash X?" PRIMA di mandare il
 // body. Il server controlla cap per-blob e quota (gating Fase 0) e risponde 200
@@ -15,14 +15,22 @@ import { verifyBlossomAuth } from '../lib/blossom/auth'
 import { resolveBlossomQuota, getBlobUsage, ownsBlob, insertBlobOwnership, countOwners } from '../lib/blossom/blobs'
 import {
   checkAndRecordUploadRate, uploadRateMax, uploadRateWindowSec,
-  getFreeBytesTotal, globalFreeCapBytes, recordBlobBilling,
+  getFreeBytesTotal, globalFreeCapBytes, recordBlobBilling, LARGE_BLOB_MIN_BYTES,
+  largeUploadRateMax,
 } from '../lib/blossom/limits'
 import { safeBlobMime } from '../lib/blossom/mime'
 import { fixedLengthBody, isOverLength } from '../lib/blossom/stream'
+import { CODICI } from '../lib/codici'
+import { corpoErrore } from '../lib/errore'
+import { checkAndRecordRate } from '../lib/ratelimit'
 
-function json(body: unknown, status: number, reason?: string): Response {
+function json(body: unknown, status: number, reason?: string, retryAfterSec?: number): Response {
   const headers = withCors({ 'Content-Type': 'application/json' })
   if (reason) headers.set('X-Reason', reason)
+  // `Retry-After` dice al client QUANTO aspettare: senza, l'unica alternativa
+  // sensata era fallire e lasciare all'utente un «riprova più tardi» che non
+  // diceva né quando né perché.
+  if (retryAfterSec !== undefined) headers.set('Retry-After', String(retryAfterSec))
   return new Response(JSON.stringify(body), { status, headers })
 }
 
@@ -41,7 +49,7 @@ async function preflightUpload(request: Request, env: Env): Promise<Response> {
   }
   const now = nowSec()
   const auth = verifyBlossomAuth(request.headers.get('Authorization'), { verb: 'upload', now, blobHash: xHash })
-  if (!auth.ok) return json({ error: auth.code, message: auth.message }, 401, 'auth')
+  if (!auth.ok) return json(corpoErrore(auth.code, auth.dettaglio), 401, 'auth')
 
   // Header assente ⇒ `Number(null)` sarebbe 0, e un preflight "0 byte" passa
   // ogni controllo dicendo al client "vai pure" a prescindere dalla quota.
@@ -80,7 +88,7 @@ async function putUpload(request: Request, env: Env): Promise<Response> {
   // L'hash atteso è il tag `x` dell'evento firmato: verifichiamo l'auth (verb
   // upload) e lo estraiamo. R2 poi garantirà che i byte corrispondano a `x`.
   const auth = verifyBlossomAuth(request.headers.get('Authorization'), { verb: 'upload', now })
-  if (!auth.ok) return json({ error: auth.code, message: auth.message }, 401, 'auth')
+  if (!auth.ok) return json(corpoErrore(auth.code, auth.dettaglio), 401, 'auth')
 
   const xHash = auth.event.tags.find((t) => t[0] === 'x')?.[1]?.toLowerCase()
   if (!xHash || !HEX64.test(xHash)) {
@@ -124,9 +132,36 @@ async function putUpload(request: Request, env: Env): Promise<Response> {
     if (hasDeclaredLen && declaredLen > cap) {
       return json({ error: 'quota_exceeded', quota: quotaBytes, used: usage }, 402, 'quota_exceeded')
     }
-    // Rate-limit anti-churn per-pubkey.
-    if (!(await checkAndRecordUploadRate(env.DB, pubkey, now, uploadRateMax(env), uploadRateWindowSec(env)))) {
-      return json({ error: 'rate_limited', message: 'Troppi upload, riprova più tardi.' }, 429, 'rate_limited')
+    // Rate-limit anti-churn per-pubkey: SOLO per i blob piccoli (vedi
+    // LARGE_BLOB_MIN_BYTES). I chunk di un file grande non sono churn — per
+    // ripeterne tanti bisogna spedire davvero quei byte sulla propria rete — e
+    // contarli faceva fallire a metà un upload da 1,55 GB: ~50 chunk contro un
+    // tetto pensato per gli oggetti minuscoli. Una lunghezza ignota non è
+    // classificabile e viene contata (prudente): quel caso esce comunque 411
+    // più sotto.
+    if (!hasDeclaredLen || declaredLen < LARGE_BLOB_MIN_BYTES) {
+      const esito = await checkAndRecordUploadRate(env.DB, pubkey, now, uploadRateMax(env), uploadRateWindowSec(env))
+      if (!esito.ok) {
+        return json(corpoErrore(CODICI.BLOSSOM_UPLOAD_RATE_LIMITED), 429, 'rate_limited', esito.retryAfterSec)
+      }
+    } else if (
+      // I grandi non passano dal freno anti-churn, ma un tetto ce l'hanno:
+      // «non contarli come churn» e «non avere alcun tetto» non sono la stessa
+      // cosa, e le chiavi sono gratis. 2000/ora non lo tocca nessun uso reale
+      // (il piano da 100 GB fa ~3200 chunk in tutto, non all'ora); lo tocca solo
+      // chi cicla upload/delete. Vedi `largeUploadRateMax`.
+      !(await checkAndRecordRate(
+        env.DB,
+        {
+          bucket: 'blossom_large',
+          subject: pubkey,
+          max: largeUploadRateMax(env),
+          windowSec: uploadRateWindowSec(env),
+        },
+        now,
+      ))
+    ) {
+      return json(corpoErrore(CODICI.BLOSSOM_UPLOAD_RATE_LIMITED), 429, 'rate_limited', uploadRateWindowSec(env))
     }
     // Cap globale del free tier: solo per un blob DISTINTO (nuovo su R2) di una
     // pubkey free. I paganti (trial/GB) non sono soggetti al cap free.
@@ -137,7 +172,7 @@ async function putUpload(request: Request, env: Env): Promise<Response> {
       // Pool già pieno, oppure lo riempirebbe la dimensione dichiarata. Con
       // lunghezza ignota resta il tetto sullo stream a fare da rete.
       if (freeTotal >= freeCap || (hasDeclaredLen && freeTotal + declaredLen > freeCap)) {
-        return json({ error: 'free_tier_full', message: 'Spazio free esaurito: passa al trial.' }, 507, 'free_tier_full')
+        return json(corpoErrore(CODICI.BLOSSOM_FREE_TIER_FULL), 507, 'free_tier_full')
       }
     }
   }

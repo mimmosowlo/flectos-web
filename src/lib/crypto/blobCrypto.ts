@@ -3,6 +3,8 @@
 // Usati per: il manifest del drive (cifrato con la DB-key) e i singoli file
 // (cifrati con una chiave per-file, così un file si può condividere da solo).
 
+import { t } from '../../i18n'
+
 const IV_LEN = 12
 
 export async function encryptBytes(data: Uint8Array, key: CryptoKey): Promise<Uint8Array> {
@@ -15,7 +17,7 @@ export async function encryptBytes(data: Uint8Array, key: CryptoKey): Promise<Ui
 }
 
 export async function decryptBytes(bytes: Uint8Array, key: CryptoKey): Promise<Uint8Array> {
-  if (bytes.length <= IV_LEN) throw new Error('blob cifrato troppo corto')
+  if (bytes.length <= IV_LEN) throw new Error(t('crypto.error.blobTooShort'))
   const iv = bytes.slice(0, IV_LEN)
   const ct = bytes.slice(IV_LEN)
   const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: iv as BufferSource }, key, ct as BufferSource)

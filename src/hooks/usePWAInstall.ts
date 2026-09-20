@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react'
 
-// Il browser non espone questo tipo — lo estendiamo manualmente
+// Il browser non espone questo tipo, lo estendiamo manualmente
 interface BeforeInstallPromptEvent extends Event {
   prompt(): Promise<void>
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>
@@ -28,7 +28,7 @@ export function usePWAInstall(): UsePWAInstallReturn {
     mq.addEventListener('change', handleMqChange)
 
     // Cattura il prompt prima che il browser lo mostri automaticamente.
-    // Chiamando e.preventDefault() lo "congela" — possiamo mostrarlo quando vogliamo.
+    // Chiamando e.preventDefault() lo "congela", possiamo mostrarlo quando vogliamo.
     const handleBeforeInstall = (e: Event) => {
       e.preventDefault()
       setDeferredPrompt(e as BeforeInstallPromptEvent)

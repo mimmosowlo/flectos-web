@@ -48,7 +48,7 @@ export const useChatStore = create<ChatStore>((set) => ({
     const currentActive = state.activeConversation
 
     // FIX S32: non retrocedere lastMessage se arriva un messaggio con createdAt minore.
-    // Con NIP-17 i messaggi storici possono arrivare fuori ordine — usiamo sempre
+    // Con NIP-17 i messaggi storici possono arrivare fuori ordine, usiamo sempre
     // il messaggio con il createdAt più alto come lastMessage.
     const currentLastTs = existing?.lastMessage?.createdAt ?? 0
     const newLastMessage = msg.createdAt >= currentLastTs

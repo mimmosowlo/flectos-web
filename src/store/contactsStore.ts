@@ -3,7 +3,7 @@ import { persist, createJSONStorage } from 'zustand/middleware'
 import { createEncryptedStorage } from '../lib/crypto/encryptedStorage'
 import { registerRehydrate } from '../lib/crypto/dbKeyEvents'
 
-// Rubrica contatti — SOLO locale a questo device (come blockStore, mai pubblicata
+// Rubrica contatti, SOLO locale a questo device (come blockStore, mai pubblicata
 // sui relay in questa fase). Salvare un contatto non deve rivelare il tuo grafo
 // sociale: per questo NON usiamo una contact list NIP-02 kind:3 (che è pubblica e
 // mostrerebbe al mondo con chi parli). Il sync cross-device cifrato (NIP-51
@@ -19,7 +19,7 @@ interface ContactsStore {
   removeContact: (owner: string, target: string) => void
   isContact: (owner: string, target: string) => boolean
   listContacts: (owner: string) => string[]
-  // Rimpiazza l'intera rubrica di un'identità — per un futuro pull da NIP-51.
+  // Rimpiazza l'intera rubrica di un'identità, per un futuro pull da NIP-51.
   setContacts: (owner: string, list: string[]) => void
 }
 

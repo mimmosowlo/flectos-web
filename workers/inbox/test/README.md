@@ -13,7 +13,7 @@ rate-limit smette di contare.
 ## Come si esegue
 
 Il gate dell'entitlement legge il D1, quindi il database locale va popolato
-prima — altrimenti l'EVENT viene rifiutato con `restricted: inbox non attivo`.
+prima, altrimenti l'EVENT viene rifiutato con `restricted: inbox non attivo`.
 
 ```sh
 # 1. la pubkey usata dal test (chiave fissa, deterministica)
@@ -32,17 +32,17 @@ npx wrangler dev --port 8787 --local
 npm run test:e2e
 ```
 
-## `inbox-f31.mjs` — il tetto per-inbox
+## `inbox-f31.mjs`, il tetto per-inbox
 
 Riproduce F-31: il rate-limit per-connessione si aggira aprendo più
 connessioni. Il test ne apre 8, ognuna resta esattamente dentro il proprio
-limite (20 eventi in 10 s), e insieme provano a scriverne 160 — oltre il tetto
+limite (20 eventi in 10 s), e insieme provano a scriverne 160, oltre il tetto
 per-inbox di 120/minuto. I wrap sono firmati con chiavi **effimere**, come vuole
 NIP-59: è per questo che una quota per-mittente non è applicabile e serve un
 tetto condiviso nel Durable Object.
 
 Esito atteso: 120 accettati, il resto rifiutato con `inbox troppo sollecitata`,
-e **zero** rifiuti dal limite per-connessione — cioè la prova che da sole quelle
+e **zero** rifiuti dal limite per-connessione, cioè la prova che da sole quelle
 connessioni sarebbero passate tutte.
 
 ```sh

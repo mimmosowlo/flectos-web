@@ -2,16 +2,17 @@ import { generateSecretKey, getPublicKey, nip19 } from 'nostr-tools'
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils.js'
 import { getCryptoWorker } from './workerClient'
 import { flushDbKeyReady } from './dbKeyEvents'
+import { t } from '../../i18n'
 
 // Chiave AES-GCM-256 derivata dalla privkey tramite HKDF nel Worker.
-// Non estraibile (extractable: false) — il browser la tiene in KeyStore nativo.
+// Non estraibile (extractable: false), il browser la tiene in KeyStore nativo.
 let _dbKey: CryptoKey | null = null
 
 export async function storeKeyBytes(privkeyHex: string): Promise<void> {
   await getCryptoWorker().storeKey(privkeyHex)
   _dbKey = await getCryptoWorker().deriveDbKey()
   // La DB key è ora disponibile: ricarica gli store cifrati at-rest (che all'import
-  // non potevano decifrarsi) — vedi encryptedStorage.
+  // non potevano decifrarsi), vedi encryptedStorage.
   flushDbKeyReady()
 }
 
@@ -32,7 +33,7 @@ export function getDbKey(): CryptoKey | null {
 // remoti (#12): la key è casuale e custodita cifrata verso sé dal signer, non
 // derivata da una privkey locale. Non estraibile.
 export async function setDbKeyFromRawHex(hex: string): Promise<void> {
-  if (!/^[0-9a-f]{64}$/.test(hex)) throw new Error('DB key non valida (attesi 32 byte hex)')
+  if (!/^[0-9a-f]{64}$/.test(hex)) throw new Error(t('auth.error.dbKeyInvalid'))
   _dbKey = await crypto.subtle.importKey('raw', new Uint8Array(hexToBytes(hex)), { name: 'AES-GCM' }, false, ['encrypt', 'decrypt'])
   flushDbKeyReady()
 }
@@ -58,8 +59,8 @@ export function privateKeyToPublicKey(privateKeyHex: string): string {
 
 export function importFromNsec(nsec: string): string {
   const decoded = nip19.decode(nsec)
-  if (decoded.type !== 'nsec') throw new Error('Formato non valido')
-  if (decoded.data.length !== 32) throw new Error('Chiave privata corrotta: lunghezza errata')
+  if (decoded.type !== 'nsec') throw new Error(t('auth.error.formatInvalid'))
+  if (decoded.data.length !== 32) throw new Error(t('auth.error.privKeyCorrupted'))
   return bytesToHex(decoded.data)
 }
 
@@ -68,10 +69,10 @@ export function exportToNsec(privateKeyHex: string): string {
 }
 
 export async function loginWithExtension(): Promise<string> {
-  if (!window.nostr) throw new Error('Nessuna estensione Nostr trovata')
+  if (!window.nostr) throw new Error(t('auth.error.noNostrExtension'))
   const pubkey = await window.nostr.getPublicKey()
   if (!/^[0-9a-f]{64}$/i.test(pubkey)) {
-    throw new Error('Pubkey non valida ricevuta dall\'estensione (atteso 64 hex)')
+    throw new Error(t('auth.error.pubkeyFromExtensionInvalid'))
   }
   return pubkey
 }

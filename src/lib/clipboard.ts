@@ -1,7 +1,7 @@
 // Copia testo negli appunti in modo robusto e cross-browser.
 //
 // `navigator.clipboard.writeText` NON è universale: richiede un secure context
-// (HTTPS/localhost) ed è assente o bloccato in vari contesti — Safari datati,
+// (HTTPS/localhost) ed è assente o bloccato in vari contesti, Safari datati,
 // browser in-app/WebView (Instagram, Telegram, ecc.), o quando il documento ha
 // perso il focus (tipico su Firefox). In quei casi la copia fallisce
 // silenziosamente e l'utente non vede nulla copiato. Qui proviamo la Clipboard

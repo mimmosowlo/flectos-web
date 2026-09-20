@@ -1,4 +1,4 @@
-// POST /api/nip05/reserve — prenotazione a tempo di un nome NIP-05.
+// POST /api/nip05/reserve, prenotazione a tempo di un nome NIP-05.
 // Spec: "PROGETTO-NIP05-FLECTOS.md" §5, §7.2, §8.
 //
 // Flusso: verifica NIP-98 (firma del titolare) -> valida nome/charset/riservati
@@ -12,6 +12,8 @@ import { verifyNip98 } from '../../lib/nip98'
 import { phoenixdConfigured, phoenixd, priceForTier } from '../../lib/lightning'
 import { buildExternalId } from '../../lib/pay/externalId'
 import { checkAndRecordRate, clientIp, posInt } from '../../lib/ratelimit'
+import { CODICI, type CodiceApi } from '../../lib/codici'
+import { corpoErrore } from '../../lib/errore'
 
 // TTL della prenotazione. ~15 min: andrà allineato alla scadenza dell'invoice
 // LNURL quando si sceglie il provider (nodo aperto §12).
@@ -32,8 +34,8 @@ function json(body: unknown, status: number): Response {
   })
 }
 
-function err(code: string, message: string, status: number): Response {
-  return json({ error: code, message }, status)
+function err(code: CodiceApi, status: number, dettaglio?: string): Response {
+  return json(corpoErrore(code, dettaglio), status)
 }
 
 export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
@@ -44,46 +46,48 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   try {
     parsed = JSON.parse(rawBody) as ReserveBody
   } catch {
-    return err('bad_body', 'Body JSON non valido.', 400)
+    return err(CODICI.REQUEST_BODY_INVALID, 400)
   }
 
   // --- validazione campi -----------------------------------------------------
   if (typeof parsed.name !== 'string' || typeof parsed.pubkey_hex !== 'string') {
-    return err('bad_body', 'Campi "name" e "pubkey_hex" obbligatori.', 400)
+    return err(CODICI.REQUEST_NAME_AND_PUBKEY_REQUIRED, 400)
   }
   if (typeof parsed.tier !== 'string' || !VALID_TIERS.has(parsed.tier)) {
-    return err('bad_tier', 'Tier non valido (atteso 1y | 5y | lifetime).', 422)
+    return err(CODICI.NIP05_TIER_INVALID, 422)
   }
   const tier = parsed.tier as Tier
 
   const pubkey = parsed.pubkey_hex.toLowerCase()
   if (!isValidPubkeyHex(pubkey)) {
-    return err('bad_pubkey', 'pubkey_hex deve essere hex lowercase di 64 caratteri.', 422)
+    return err(CODICI.NIP05_PUBKEY_INVALID, 422)
   }
 
   const name = normalizeName(parsed.name)
   const nameCheck = validateName(name)
   if (!nameCheck.ok) {
     // reserved -> 409 (conflitto di policy); errori di formato -> 422.
-    const status = nameCheck.code === 'reserved' ? 409 : 422
-    return err(`name_${nameCheck.code}`, nameCheck.message, status)
+    // Il confronto è sul CODICE e non su una stringa di comodo: se il codice
+    // cambia, questo ramo smette di compilare invece di sbagliare in silenzio.
+    const status = nameCheck.code === CODICI.NIP05_NAME_RESERVED ? 409 : 422
+    return err(nameCheck.code, status, nameCheck.dettaglio)
   }
 
   // --- firma NIP-98 (prova di possesso della pubkey) -------------------------
   const now = nowSec()
   const auth = await verifyNip98(request.headers.get('Authorization'), request.url, 'POST', rawBody, now)
   if (!auth.ok) {
-    return err(`auth_${auth.code}`, auth.message, 401)
+    return err(auth.code, 401, auth.dettaglio)
   }
   // La firma deve provenire ESATTAMENTE dalla pubkey che si vuole registrare.
   if (auth.pubkey !== pubkey) {
-    return err('auth_pubkey_mismatch', 'La firma non corrisponde alla pubkey indicata.', 401)
+    return err(CODICI.AUTH_PUBKEY_MISMATCH, 401)
   }
 
   // Anti-replay: la firma vale una volta sola.
   const fresh = await consumeAuthEvent(env.DB, auth.event.id, now)
   if (!fresh) {
-    return err('auth_replay', 'Evento di auth già utilizzato.', 401)
+    return err(CODICI.AUTH_REPLAY, 401)
   }
 
   // Freno allo squatting. Ogni prenotazione blocca il nome per TUTTI per 15
@@ -100,7 +104,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   ]
   for (const limite of limiti) {
     if (!(await checkAndRecordRate(env.DB, limite, now))) {
-      return err('rate_limited', 'Troppe prenotazioni, riprova più tardi.', 429)
+      return err(CODICI.NIP05_RESERVE_RATE_LIMITED, 429)
     }
   }
 
@@ -112,11 +116,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
     .bind(pubkey, now)
     .first<{ n: number }>()
   if ((pendenti?.n ?? 0) >= posInt(env.NIP05_PENDING_MAX, 3)) {
-    return err(
-      'too_many_pending',
-      'Hai troppe prenotazioni in attesa di pagamento: completane una o aspetta che scadano.',
-      429,
-    )
+    return err(CODICI.NIP05_TOO_MANY_PENDING, 429)
   }
 
   // --- unicità / stato corrente del nome -------------------------------------
@@ -139,7 +139,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
       existing.grace_until !== null &&
       existing.grace_until <= now
     if (!reclaimablePending && !revokedOwnerWindow && !revokedFreed) {
-      return err('name_taken', 'Questo nome è già registrato o prenotato.', 409)
+      return err(CODICI.NIP05_NAME_TAKEN, 409)
     }
   }
 
@@ -163,11 +163,11 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
       invoiceId = inv.paymentHash
       payment = { provider: 'phoenixd', bolt11: inv.bolt11, amount_sat: inv.amountSat, payment_hash: inv.paymentHash }
     } catch {
-      return err('ln_unavailable', 'Pagamento momentaneamente non disponibile, riprova tra poco.', 503)
+      return err(CODICI.PAY_UNAVAILABLE, 503)
     }
   } else {
     invoiceId = `stub_${crypto.randomUUID()}`
-    payment = { provider: 'stub', invoice_id: invoiceId, note: 'Lightning non ancora configurato.' }
+    payment = { provider: 'stub', invoice_id: invoiceId, note: 'stub' }
   }
 
   if (!existing) {

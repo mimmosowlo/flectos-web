@@ -8,12 +8,13 @@
 //
 // Le due operazioni condividono l'elenco delle tabelle di proposito. Tenerle
 // separate significherebbe che prima o poi si aggiunge una tabella, la si
-// include nell'export e ci si dimentica della cancellazione — cioè si finisce
+// include nell'export e ci si dimentica della cancellazione, cioè si finisce
 // per dire all'utente che un dato esiste senza dargli modo di rimuoverlo.
 
 import type { Env } from './db'
 import { countOwners } from './blossom/blobs'
 import { releaseBlobBilling } from './blossom/limits'
+import { CODICI } from './codici'
 
 /** Tutto ciò che il servizio conserva su una pubkey. */
 export interface AccountExport {
@@ -23,7 +24,7 @@ export interface AccountExport {
   nip05: unknown[]
   /** Abbonamenti ai servizi (blossom/inbox/push), riferimenti di pagamento inclusi. */
   entitlements: unknown[]
-  /** Blob posseduti: hash, dimensione, tipo. NON il contenuto — è ciphertext che solo tu puoi leggere. */
+  /** Blob posseduti: hash, dimensione, tipo. NON il contenuto, è ciphertext che solo tu puoi leggere. */
   blob: unknown[]
   /** Dispositivi registrati per le notifiche push. */
   push: unknown[]
@@ -79,11 +80,13 @@ export async function esportaAccount(db: D1Database, pubkey: string, now: number
          FROM reminder_log WHERE pubkey_hex = ? ORDER BY sent_at`,
       pubkey,
     ),
+    // CODICI, non frasi: l'export lo scarica anche un utente inglese, e la
+    // prosa vive nel dizionario del client. Vedi `codici.ts`.
     note: [
-      'I messaggi non sono qui perché non sono mai stati qui: il server non li riceve in chiaro e non ha modo di decifrarli.',
-      'Il contenuto dei blob non è incluso: è ciphertext, e si scarica da /blossom/<sha256> con la chiave che hai solo tu.',
-      'Le chiavi p256dh/auth delle notifiche push sono omesse: sono segreti del tuo browser, non dati che ti riguardano.',
-      'I gift wrap eventualmente in attesa nel tuo inbox relay stanno in un servizio separato e scadono da soli.',
+      CODICI.ACCOUNT_EXPORT_NOTE_MESSAGES,
+      CODICI.ACCOUNT_EXPORT_NOTE_BLOBS,
+      CODICI.ACCOUNT_EXPORT_NOTE_PUSH,
+      CODICI.ACCOUNT_EXPORT_NOTE_INBOX,
     ],
   }
 }
@@ -110,7 +113,7 @@ export interface EsitoCancellazione {
  * un nome scade. Il legame nome→pubkey sparisce comunque dalla riga.
  *
  * Sui BLOB si rimuove la proprietà, e l'oggetto R2 si cancella solo se non
- * resta nessun altro proprietario — la deduplica è per hash, quindi cancellare
+ * resta nessun altro proprietario, la deduplica è per hash, quindi cancellare
  * l'oggetto a prescindere toglierebbe il file anche a chi ha caricato lo stesso
  * contenuto.
  */
@@ -151,7 +154,7 @@ export async function cancellaAccount(
   const reminder = await db.prepare('DELETE FROM reminder_log WHERE pubkey_hex = ?').bind(pubkey).run()
   // Le due tabelle di housekeeping non sono dati dell'utente: sono contatori
   // anti-abuso. Vanno ripulite, ma un problema qui NON deve far fallire la
-  // cancellazione — che è il diritto dell'utente e la parte irreversibile
+  // cancellazione, che è il diritto dell'utente e la parte irreversibile
   // dell'operazione, per giunta già eseguita sopra. In particolare
   // `rate_limit_log` arriva con la migrazione 0013: se il codice va in
   // produzione prima che la migrazione sia applicata, senza questa protezione

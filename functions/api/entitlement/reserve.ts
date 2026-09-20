@@ -1,4 +1,4 @@
-// POST /api/entitlement/reserve — prenota un servizio a pagamento (generico).
+// POST /api/entitlement/reserve, prenota un servizio a pagamento (generico).
 // Body { service, tier }, firmato NIP-98 dalla pubkey. Rispecchia nip05/reserve
 // ma senza layer nomi: la chiave è (pubkey, service).
 // Spec: design interno Fase 0 (payment rail generico) §7.
@@ -9,6 +9,8 @@ import { phoenixdConfigured, phoenixd } from '../../lib/lightning'
 import { isService, getTierDef, tierToPaidUntil } from '../../lib/pay/services'
 import { createEntitlementInvoice } from '../../lib/pay/invoice'
 import { getEntitlement, reservePaidEntitlement, grantFreeEntitlement } from '../../lib/pay/entitlement'
+import { CODICI, type CodiceApi } from '../../lib/codici'
+import { corpoErrore } from '../../lib/errore'
 
 // TTL prenotazione = scadenza invoice.
 const RESERVE_TTL_SEC = 15 * 60
@@ -16,8 +18,8 @@ const RESERVE_TTL_SEC = 15 * 60
 function json(body: unknown, status: number): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 }
-function err(code: string, message: string, status: number): Response {
-  return json({ error: code, message }, status)
+function err(code: CodiceApi, status: number, dettaglio?: string): Response {
+  return json(corpoErrore(code, dettaglio), status)
 }
 
 export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
@@ -27,13 +29,13 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   try {
     parsed = JSON.parse(rawBody)
   } catch {
-    return err('bad_body', 'Body JSON non valido.', 400)
+    return err(CODICI.REQUEST_BODY_INVALID, 400)
   }
   if (typeof parsed.service !== 'string' || !isService(parsed.service)) {
-    return err('bad_service', 'Service non valido (atteso blossom | inbox | push).', 422)
+    return err(CODICI.ENTITLEMENT_SERVICE_INVALID, 422)
   }
   if (typeof parsed.tier !== 'string' || !getTierDef(parsed.service, parsed.tier)) {
-    return err('bad_tier', 'Tier non valido per questo servizio.', 422)
+    return err(CODICI.ENTITLEMENT_TIER_INVALID, 422)
   }
   const service = parsed.service
   const tier = parsed.tier
@@ -41,20 +43,20 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   const now = nowSec()
   const auth = await verifyNip98(request.headers.get('Authorization'), request.url, 'POST', rawBody, now)
   if (!auth.ok) {
-    return err(`auth_${auth.code}`, auth.message, 401)
+    return err(auth.code, 401, auth.dettaglio)
   }
   const pubkey = auth.pubkey
 
   // Già attivo o in grace: si rinnova, non si ri-prenota (eviterebbe il declassamento).
   const existing = await getEntitlement(env.DB, pubkey, service)
   if (existing && (existing.status === 'active' || existing.status === 'grace')) {
-    return err('already_active', 'Servizio già attivo: usa /api/entitlement/renew.', 409)
+    return err(CODICI.ENTITLEMENT_ALREADY_ACTIVE, 409)
   }
 
   // Anti-replay: la firma vale una volta sola.
   const fresh = await consumeAuthEvent(env.DB, auth.event.id, now)
   if (!fresh) {
-    return err('auth_replay', 'Evento di auth già utilizzato.', 401)
+    return err(CODICI.AUTH_REPLAY, 401)
   }
 
   const def = getTierDef(service, tier)!
@@ -81,15 +83,15 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
         webhookUrl: `${origin}/api/entitlement/ln-webhook`,
         expirySeconds: RESERVE_TTL_SEC,
       })
-      if (!inv) return err('bad_tier', 'Tier non acquistabile.', 422)
+      if (!inv) return err(CODICI.PAY_TIER_NOT_PURCHASABLE, 422)
       invoiceId = inv.paymentHash
       payment = { provider: 'phoenixd', bolt11: inv.bolt11, amount_sat: inv.amountSat, payment_hash: inv.paymentHash }
     } catch {
-      return err('ln_unavailable', 'Pagamento momentaneamente non disponibile, riprova tra poco.', 503)
+      return err(CODICI.PAY_UNAVAILABLE, 503)
     }
   } else {
     invoiceId = `stub_${crypto.randomUUID()}`
-    payment = { provider: 'stub', invoice_id: invoiceId, note: 'Lightning non ancora configurato.' }
+    payment = { provider: 'stub', invoice_id: invoiceId, note: 'stub' }
   }
 
   const reservedUntil = now + RESERVE_TTL_SEC

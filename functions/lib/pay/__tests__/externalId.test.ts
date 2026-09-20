@@ -15,7 +15,7 @@ describe('buildExternalId', () => {
   })
 })
 
-describe('parseExternalId — nip05', () => {
+describe('parseExternalId, nip05', () => {
   it('legacy a 3 parti (invoice in volo)', () => {
     expect(parseExternalId('flectos:alice:5y')).toEqual({ service: 'nip05', name: 'alice', tier: '5y' })
   })
@@ -33,7 +33,7 @@ describe('parseExternalId — nip05', () => {
   })
 })
 
-describe('parseExternalId — service pubkey-scoped', () => {
+describe('parseExternalId, service pubkey-scoped', () => {
   it('blossom/inbox/push con pubkey hex64 e tier', () => {
     expect(parseExternalId(`flectos:blossom:${PK}:base`)).toEqual({ service: 'blossom', pubkey: PK, tier: 'base' })
     expect(parseExternalId(`flectos:inbox:${PK}:base_1m`)).toEqual({ service: 'inbox', pubkey: PK, tier: 'base_1m' })
@@ -56,7 +56,7 @@ describe('parseExternalId — service pubkey-scoped', () => {
   })
 })
 
-describe('parseExternalId — casi limite e disambiguazione', () => {
+describe('parseExternalId, casi limite e disambiguazione', () => {
   it('nome NIP-05 uguale a un service resta nip05 (3 parti vs 4)', () => {
     // Legacy: name="inbox" è un nome NIP-05, NON il service inbox.
     expect(parseExternalId('flectos:inbox:1y')).toEqual({ service: 'nip05', name: 'inbox', tier: '1y' })

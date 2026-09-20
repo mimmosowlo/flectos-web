@@ -6,7 +6,7 @@
 // documento top-level. E `/blossom` è STESSO ORIGIN dell'app (settingsStore.ts),
 // quindi un blob servito con `Content-Type: text/html` esegue script con
 // l'origine di Flectos: localStorage, IndexedDB e cryptoWorker dell'utente.
-// `script-src 'self'` non aiuta — il blob *è* 'self'.
+// `script-src 'self'` non aiuta, il blob *è* 'self'.
 //
 // Difesa alla sorgente: il Content-Type dichiarato dall'uploader (input non
 // fidato: chiunque abbia una chiave Nostr può caricare) viene ridotto al più
@@ -43,10 +43,10 @@ export function safeBlobMime(declared: string | null | undefined): string {
 /**
  * Applica a una risposta di retrieval le due difese contro l'XSS same-origin:
  *
- * 1. `Content-Type` sempre riscritto dall'allowlist — mai il valore grezzo che
+ * 1. `Content-Type` sempre riscritto dall'allowlist, mai il valore grezzo che
  *    R2 ha memorizzato al momento dell'upload (i blob già in R2 con un tipo
  *    ostile vengono bonificati alla lettura, senza migrazione).
- * 2. `Content-Disposition: attachment` — il browser scarica invece di
+ * 2. `Content-Disposition: attachment`, il browser scarica invece di
  *    renderizzare. Vale SOLO per la navigazione top-level: `fetch()`, `<img>`,
  *    `<video>` e `<audio>` ignorano l'header, quindi il rendering in-app (che
  *    passa comunque da blob: decifrati) non cambia di una virgola.

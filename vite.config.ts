@@ -1,6 +1,9 @@
+import { execFileSync } from 'node:child_process'
 import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
+import { generaSitemap } from './functions/lib/sitemap'
+import { bloccoDeploy } from './src/lib/legal/titolare'
 
 // Dev-only: in `vite` (serve) il plugin React inietta script INLINE nell'HTML
 // (preamble Fast Refresh + client HMR). Il meta CSP di index.html ha
@@ -17,6 +20,124 @@ function relaxCspForDev(): Plugin {
       return html
         .replace("script-src 'self'", "script-src 'self' 'unsafe-inline'")
         .replace("connect-src 'self' wss: https:", "connect-src 'self' ws: wss: https:")
+    },
+  }
+}
+
+/**
+ * La data dell'ultimo commit, `YYYY-MM-DD`, per il `lastmod` della sitemap.
+ *
+ * Il commit e non `Date.now()`: `lastmod` dichiara quando è cambiato il
+ * CONTENUTO, e una build ripetuta a parità di codice non lo cambia. Con la data
+ * di build ogni deploy — anche un rollback, anche una rebuild a vuoto —
+ * direbbe a Google «ripassa, è cambiato tutto», e dopo qualche bugia la
+ * dichiarazione smette di essere creduta.
+ *
+ * `%cs` è la data del committer già nella forma breve che la specifica sitemap
+ * vuole, quindi non c'è nessuna conversione di fuso da sbagliare.
+ *
+ * Senza git (tarball, sandbox) si ripiega su oggi: è impreciso ma è la
+ * risposta meno sbagliata disponibile, e in quel caso sta comunque generando
+ * una build che non viene da un commit.
+ */
+function dataUltimoCommit(): string {
+  try {
+    return execFileSync('git', ['log', '-1', '--format=%cs'], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim()
+  } catch {
+    return new Date().toISOString().slice(0, 10)
+  }
+}
+
+/**
+ * Scrive `sitemap.xml` nella build, invece di copiarlo da `public/`.
+ *
+ * `generateBundle` e non una scrittura con `fs`: così il file passa dalla
+ * pipeline di Rollup come ogni altro asset, e Vite lo tratta come suo (lo
+ * conta nell'output, lo rimuove con `emptyOutDir`).
+ *
+ * `apply: 'build'` perché in `vite dev` non esiste un `dist` da scrivere: la
+ * sitemap serve a un crawler, e un crawler non passa dal server di sviluppo.
+ * La build del service worker (vite-plugin-pwa, `injectManifest`) ha i suoi
+ * plugin e non esegue questo, quindi non c'è nessuna seconda scrittura.
+ */
+function generateSitemap(): Plugin {
+  return {
+    name: 'flectos:sitemap',
+    apply: 'build',
+    generateBundle() {
+      this.emitFile({
+        type: 'asset',
+        fileName: 'sitemap.xml',
+        source: generaSitemap(dataUltimoCommit()),
+      })
+    },
+  }
+}
+
+/**
+ * Adatta le opzioni di output della build del service worker all'API corrente di
+ * Rolldown.
+ *
+ * Il warning è questo, una volta per build:
+ *
+ *   WARN  inlineDynamicImports option is deprecated, please use
+ *         `codeSplitting: false` instead.
+ *
+ * Non è una svista nostra: `vite-plugin-pwa` 1.3.0 — l'ultima — scrive
+ * `inlineDynamicImports: true` sull'output della build del SW, e quel ramo del
+ * plugin SOSTITUISCE l'oggetto `output` invece di fondarlo, quindi un
+ * `output.codeSplitting` messo da noi in `build.rollupOptions` verrebbe
+ * scartato. E non si arriva nemmeno da lì: la build del SW gira con
+ * `configFile: false` e `plugins: buildPlugins.vite`, cioè in una config che con
+ * il progetto non condivide niente. Verificato: un plugin dichiarato nei
+ * `plugins` normali non riceve nessun `configResolved` per quella build.
+ *
+ * L'aggancio previsto esiste però, ed è `buildPlugins.vite` del plugin PWA —
+ * l'opzione documentata «per aggiungere plugin alla build del service worker».
+ * Qui sotto è registrato lì, non fra i plugin dell'app.
+ *
+ * La sostituzione è quella che indica la deprecazione stessa: `codeSplitting:
+ * false` fa esattamente ciò che faceva `inlineDynamicImports: true` — un file
+ * solo, gli import dinamici inline. L'output non cambia: `dist/sw.js` resta byte
+ * per byte lo stesso (verificato con sha256, precache a 45 voci), e se
+ * `inlineDynamicImports` non c'è — cioè quando vite-plugin-pwa si sarà
+ * aggiornato — questo plugin non tocca niente.
+ */
+function swCodeSplittingCompat(): Plugin {
+  return {
+    name: 'flectos:sw-codesplitting',
+    config(config) {
+      const out = config.build?.rollupOptions?.output
+      if (!out || Array.isArray(out)) return
+      if (out.inlineDynamicImports === undefined) return
+      delete out.inlineDynamicImports
+      out.codeSplitting = false
+    },
+  }
+}
+
+/**
+ * Ferma la build di PRODUZIONE finché il titolare del trattamento non è
+ * dichiarato.
+ *
+ * `buildStart` e non `closeBundle`: fallire all'inizio costa due secondi,
+ * fallire alla fine costa l'intera build e sembra un guasto invece di un
+ * cancello.
+ *
+ * Il criterio e il messaggio stanno in `src/lib/legal/titolare.ts`, che è il
+ * file da modificare per sbloccare: qui c'è solo l'aggancio, così il test può
+ * provare la regola senza far girare Vite.
+ */
+function bloccaSenzaTitolare(): Plugin {
+  return {
+    name: 'flectos:titolare',
+    apply: 'build',
+    buildStart() {
+      const messaggio = bloccoDeploy(process.env)
+      if (messaggio !== null) this.error(messaggio)
     },
   }
 }
@@ -59,6 +180,8 @@ export default defineConfig(() => ({
   },
   plugins: [
     relaxCspForDev(),
+    bloccaSenzaTitolare(),
+    generateSitemap(),
     react(),
     VitePWA({
       // 'prompt' (non 'autoUpdate', #15): a un nuovo deploy il SW resta in
@@ -66,7 +189,7 @@ export default defineConfig(() => ({
       // di ricaricare di nascosto perdendo il contesto di una conversazione.
       // L'attivazione parte da updateSW(true) → messaggio SKIP_WAITING al SW.
       registerType: 'prompt',
-      // Usiamo public/manifest.json statico — più controllo, zero duplicazione
+      // Usiamo public/manifest.json statico, più controllo, zero duplicazione
       manifest: false,
       // injectManifest: il SW è scritto da noi in src/sw.ts e ha controllo totale
       // del lifecycle (skipWaiting, clientsClaim, routing). generateSW forzava
@@ -77,8 +200,23 @@ export default defineConfig(() => ({
       srcDir: 'src',
       filename: 'sw.ts',
       injectManifest: {
+        // Il SW si costruisce in una config a parte, che non vede né questa
+        // config né i plugin del progetto: `buildPlugins` è l'unico aggancio, e
+        // sta QUI dentro, non al livello di sopra (`injectManifest:
+        // Partial<CustomInjectManifestOptions>`).
+        buildPlugins: {
+          vite: [swCodeSplittingCompat()],
+        },
         // Stessa lista di generateSW: pre-cача shell + tutti gli asset statici
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
+        // `og-cover.png` fuori dal precache: è l'anteprima del link condiviso, la
+        // leggono WhatsApp, Telegram e i crawler dall'esterno. L'app non la mostra
+        // mai, quindi nel precache era 82 KiB scaricati da ogni installazione e
+        // mai usati. Misurato il 16/09/2026: 2046,29 KiB con la vecchia cover,
+        // 2164,41 KiB con quella nuova (1200×630, 200 KiB) senza questa riga,
+        // 1962 KiB con essa. Toglierla non rompe nulla offline: nessun percorso
+        // dell'app la richiede, e resta raggiungibile via rete quando serve.
+        globIgnores: ['og-cover.png'],
         // Non chiamiamo cleanupOutdatedCaches nel SW: le cache delle versioni precedenti
         // sopravvivono deliberatamente. Il route /assets/ le interroga con caches.match()
         // per servire chunk vecchi a pagine vecchie appena reclamate da clientsClaim().

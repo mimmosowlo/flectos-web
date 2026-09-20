@@ -2,8 +2,8 @@
 //
 // R2 accetta soltanto stream di lunghezza NOTA. `request.body` ce l'ha (gliela
 // da' il Content-Length), ma `pipeThrough(new TransformStream(...))` la perde:
-// `bucket.put` lancia allora un TypeError — "Provided readable stream must have
-// a known length" — che il chiamante scambiava per byte non corrispondenti
+// `bucket.put` lancia allora un TypeError, "Provided readable stream must have
+// a known length", che il chiamante scambiava per byte non corrispondenti
 // all'hash. Risultato: OGNI upload valido rifiutato con 400 hash_mismatch.
 // Regressione entrata col cap sullo stream (#19 su mirror, F-08 su upload).
 //
@@ -20,7 +20,7 @@ export interface FixedBody {
 /**
  * Incanala `body` in uno stream di lunghezza dichiarata `length`, pronto per R2.
  *
- * Il pump gira in parallelo alla put — deve, altrimenti si blocca: R2 legge
+ * Il pump gira in parallelo alla put, deve, altrimenti si blocca: R2 legge
  * mentre noi scriviamo. L'errore non va perso ma nemmeno lanciato qui, o
  * diventerebbe un rifiuto non gestito: lo si raccoglie in `drained`.
  */

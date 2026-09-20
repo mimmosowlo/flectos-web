@@ -10,6 +10,7 @@ import { encryptJson, decryptJson, importKeyB64, generateFileKey, exportKeyB64 }
 import { uploadBlobBlossom, deleteBlobBlossom } from '../nostr/blossom'
 import { useAuthStore } from '../../store/authStore'
 import type { DriveEntry, DriveChunk } from './manifest'
+import { t } from '../../i18n'
 
 const SHARE_TYPE = 'application/vnd.flectos.drive-share'
 export const SHARE_VERSION = 2 // v2: chiave di share dedicata; il descriptor porta la chiave del file
@@ -62,13 +63,13 @@ export async function revokeShare(sha: string, server: string): Promise<void> {
  */
 export async function resolveShare(sha: string, keyUrl: string, server: string): Promise<{ desc: ShareDescriptor; keyB64: string }> {
   // Parametri dal link non fidati: valida forma dell'hash e scheme del server.
-  if (!/^[0-9a-f]{64}$/i.test(sha) || !/^https:\/\//i.test(server)) throw new Error('Link di condivisione non valido.')
+  if (!/^[0-9a-f]{64}$/i.test(sha) || !/^https:\/\//i.test(server)) throw new Error(t('drive.error.shareLinkInvalid'))
   const shareKey = await importKeyB64(urlToB64(keyUrl))
   const res = await fetch(`${server.replace(/\/+$/, '')}/${sha}`)
   if (!res.ok) throw new Error('Condivisione non trovata o revocata.')
   const desc = await decryptJson<ShareDescriptor>(new Uint8Array(await res.arrayBuffer()), shareKey)
   if (!desc || desc.v !== SHARE_VERSION || !Array.isArray(desc.chunks) || typeof desc.name !== 'string' || typeof desc.fileKey !== 'string') {
-    throw new Error('Condivisione non valida.')
+    throw new Error(t('drive.error.shareInvalid'))
   }
   return { desc, keyB64: desc.fileKey } // keyB64 = chiave del file, per i chunk
 }

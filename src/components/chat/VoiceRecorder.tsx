@@ -1,13 +1,17 @@
 import { useState, useRef } from 'react'
 import { Icon } from '../ui/Icon'
+import { t, useTranslation } from '../../i18n'
+import type { Messaggio } from '../../i18n/messaggio'
 
 interface Props {
   onRecordingComplete: (file: File) => void
   /** Notifica un errore leggibile (permesso negato, niente mic, non supportato…). */
-  onError?: (message: string) => void
+  onError?: (messaggio: Messaggio) => void
 }
 
 // Traduce l'errore di getUserMedia/MediaRecorder in un messaggio per l'utente. I
+// messaggi vivono nel dizionario: qui resta solo la MAPPATURA fra nome
+// dell'errore e testo, che è la cosa che i test devono difendere. I
 // nomi seguono la spec (NotAllowedError, NotFoundError, …); il default copre i casi
 // non standard (WebView, TypeError da mediaDevices assente).
 export function micErrorMessage(err: unknown): string {
@@ -15,14 +19,14 @@ export function micErrorMessage(err: unknown): string {
   switch (name) {
     case 'NotAllowedError':
     case 'SecurityError':
-      return 'Permesso microfono negato. Consenti l’accesso al microfono per registrare.'
+      return t('chat.mic.denied')
     case 'NotFoundError':
     case 'OverconstrainedError':
-      return 'Nessun microfono disponibile.'
+      return t('chat.mic.notFound')
     case 'NotReadableError':
-      return 'Il microfono è occupato da un’altra app.'
+      return t('chat.mic.busy')
     default:
-      return 'Impossibile avviare la registrazione su questo browser.'
+      return t('chat.mic.unsupported')
   }
 }
 
@@ -31,6 +35,11 @@ export function VoiceRecorder({ onRecordingComplete, onError }: Props) {
   const mediaRecorder = useRef<MediaRecorder | null>(null)
   const chunks = useRef<Blob[]>([])
   const isStarting = useRef(false)
+  // `useTranslation` e non il `t` importato: l'etichetta del pulsante viene
+  // DISEGNATA, quindi deve cambiare quando cambia la lingua, senza ricaricare.
+  // Il `t` del modulo resta per `micErrorMessage`, che gira dentro un catch e
+  // non disegna niente.
+  const { t: tr } = useTranslation()
 
   const stop = () => {
     if (!mediaRecorder.current || mediaRecorder.current.state === 'inactive') return
@@ -43,7 +52,7 @@ export function VoiceRecorder({ onRecordingComplete, onError }: Props) {
     // Feature-detection: secure context assente o browser che non espone le API
     // (vecchi WebView) → messaggio esplicito invece di un TypeError silenzioso.
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
-      onError?.('La registrazione vocale non è supportata su questo browser.')
+      onError?.({ chiave: 'chat.mic.notSupported' })
       return
     }
     isStarting.current = true
@@ -51,7 +60,7 @@ export function VoiceRecorder({ onRecordingComplete, onError }: Props) {
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: true })
 
-      // Rilevamento progressivo mimeType — Safari non supporta webm
+      // Rilevamento progressivo mimeType, Safari non supporta webm
       const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
         ? 'audio/webm;codecs=opus'
         : MediaRecorder.isTypeSupported('audio/mp4')
@@ -83,7 +92,7 @@ export function VoiceRecorder({ onRecordingComplete, onError }: Props) {
     } catch (err) {
       stream?.getTracks().forEach(t => t.stop())
       console.error('MediaRecorder errore:', err)
-      onError?.(micErrorMessage(err))
+      onError?.({ testo: micErrorMessage(err) })
     } finally {
       isStarting.current = false
     }
@@ -105,7 +114,7 @@ export function VoiceRecorder({ onRecordingComplete, onError }: Props) {
           ? 'bg-red-500 animate-pulse text-white'
           : 'bg-gray-100 dark:bg-amoled-elevated text-gray-500 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-amoled-muted'
       }`}
-      aria-label={isRecording ? 'Tocca per fermare' : 'Tocca per registrare'}
+      aria-label={isRecording ? tr('chat.voice.stop') : tr('chat.voice.record')}
     >
       <Icon name="mic" className="w-5 h-5" />
     </button>

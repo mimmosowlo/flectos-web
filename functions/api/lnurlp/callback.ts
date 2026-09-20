@@ -83,7 +83,7 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
   // --- crea l'invoice ---------------------------------------------------------
   const now = nowSec()
 
-  // Endpoint non autenticato — e non può esserlo: LNURL è un protocollo aperto,
+  // Endpoint non autenticato, e non può esserlo: LNURL è un protocollo aperto,
   // chi paga non ha un'identità da presentare. Ogni hit però crea una invoice
   // VERA su phoenixd, quindi senza freno un ciclo di richieste riempie il nodo
   // di invoice non pagate. Il soggetto è l'IP: è tutto ciò che si ha.

@@ -28,6 +28,8 @@ import type { DecryptedMessage } from '../../types/nostr'
 import type { LoginMethod } from '../../lib/nostr/nip17Group'
 import type { FileMeta } from '../../lib/nostr/nip17'
 import { GroupAvatar } from '../ui/GroupAvatar'
+import { useTranslation, type TranslationKey } from '../../i18n'
+import { useMessaggio, daErrore } from '../../i18n/messaggio'
 
 interface Props {
   groupId: string
@@ -37,11 +39,14 @@ interface Props {
 }
 
 // Durate del timer effimero di gruppo (NIP-40). 0 = disattivato.
-const GROUP_EPHEMERAL_OPTIONS: { label: string; seconds: number }[] = [
-  { label: 'Disattivato', seconds: 0 },
-  { label: '1 ora', seconds: 3600 },
-  { label: '1 giorno', seconds: 86400 },
-  { label: '1 settimana', seconds: 604800 },
+// Le etichette sono CHIAVI e non frasi: sono a livello di modulo, quindi non
+// possono chiamare un hook, e riusano `chat.timer.*`, che rende le stesse
+// durate con lo stesso senso nella chat privata.
+const GROUP_EPHEMERAL_OPTIONS: { label: TranslationKey; seconds: number }[] = [
+  { label: 'chat.timer.off', seconds: 0 },
+  { label: 'chat.timer.1h', seconds: 3600 },
+  { label: 'chat.timer.1d', seconds: 86400 },
+  { label: 'chat.timer.1w', seconds: 604800 },
 ]
 
 // Mappa {sender: {emoji, ts}} → {sender: emoji} per MessageBubble.
@@ -75,6 +80,7 @@ function DateSep({ timestamp }: { timestamp: number }) {
 }
 
 export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: Props) {
+  const { t } = useTranslation()
   const { publicKey } = useAuthStore()
   const { groups, groupMessages, setGroupMessages, addGroupMessage, upsertGroupConversation, removeGroupMessage, groupKeys } = useGroupStore()
   const { conversations, addMessage, upsertConversation } = useChatStore()
@@ -98,7 +104,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
   const [replyTo, setReplyTo] = useState<DecryptedMessage | null>(null)
   const [forwardContent, setForwardContent] = useState<string | null>(null)
   const [forwardToast, setForwardToast] = useState(false)
-  const [sendError, setSendError] = useState<string | null>(null)
+  const [sendError, setSendError] = useMessaggio()
   const [optimisticText, setOptimisticText] = useState<string | null>(null)
   const [optimisticRumorId, setOptimisticRumorId] = useState<string | null>(null)
   const [showInfo, setShowInfo] = useState(false)
@@ -119,11 +125,11 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
   }, [msgs])
   const citedAuthorLabel = (msg: DecryptedMessage): string | undefined => {
     if (msg.replyToContent == null || msg.replyToIsOwn == null) return undefined
-    if (msg.replyToIsOwn) return 'Tu'
+    if (msg.replyToIsOwn) return t('chat.you')
     const author = msg.replyToId ? authorByRumorId.get(msg.replyToId) : undefined
     // Citato non piu' in memoria (scrollato via, o arrivato prima di noi): meglio
     // un'etichetta generica che un nome sbagliato.
-    return author ? resolveSenderName(author) : 'Messaggio citato'
+    return author ? resolveSenderName(author) : t('chat.quotedMessage')
   }
   const groupKey = groupKeys[groupId]
 
@@ -202,7 +208,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
         await Promise.all(wraps.map(w => nostrClient.publish(w)))
       } else {
         const key = groupKey ?? await getCurrentGroupKey(groupId)
-        if (!key) throw new Error('Nessuna group key disponibile')
+        if (!key) throw new Error(t('chat.group.noKey'))
         const event = await buildAndPublishGroupEvent(
           encodeGroupControl('reaction', target, emoji), groupId, key.keyHex, loginMethod, key.keyVersion
         )
@@ -248,13 +254,13 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
       forwardDone()
     } catch (e) {
       console.error('Inoltro a contatto fallito:', e)
-      setSendError(e instanceof Error ? e.message : 'Inoltro fallito')
+      setSendError(daErrore(e, 'chat.forward.failed'))
     }
   }
 
   /**
    * Inoltro a un ALTRO gruppo. Il testo riparte da zero come messaggio nuovo di
-   * quel gruppo: niente citazione, niente riferimento all'origine. E' voluto —
+   * quel gruppo: niente citazione, niente riferimento all'origine. E' voluto - 
    * portarsi dietro il gruppo di provenienza direbbe al destinatario dove
    * eravamo, ed e' un metadato che non gli spetta.
    */
@@ -284,7 +290,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
         await Promise.all(wraps.map(w => nostrClient.publish(w)))
       } else {
         const key = await getCurrentGroupKey(targetGroupId)
-        if (!key) throw new Error('Nessuna group key disponibile')
+        if (!key) throw new Error(t('chat.group.noKey'))
         const event = await buildAndPublishGroupEvent(
           forwardContent, targetGroupId, key.keyHex, loginMethod, key.keyVersion
         )
@@ -305,7 +311,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
       forwardDone()
     } catch (e) {
       console.error('Inoltro a gruppo fallito:', e)
-      setSendError(e instanceof Error ? e.message : 'Inoltro fallito')
+      setSendError(daErrore(e, 'chat.forward.failed'))
     }
   }
 
@@ -316,7 +322,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
     //
     // Si nascondono ENTRAMBI gli id, e serve davvero: i PROPRI messaggi di gruppo
     // vengono salvati all'invio con id = rumorId, mentre l'eco che torna dai relay
-    // sarebbe salvata con l'id del gift wrap. Due id per lo stesso messaggio —
+    // sarebbe salvata con l'id del gift wrap. Due id per lo stesso messaggio - 
     // nascondendone uno solo, il proprio messaggio riappariva al reload mentre
     // quello altrui (che ha un id solo) restava nascosto.
     if (publicKey) {
@@ -343,7 +349,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
         await Promise.all(wraps.map(w => nostrClient.publish(w)))
       } else {
         const key = groupKey ?? await getCurrentGroupKey(groupId)
-        if (!key) throw new Error('Nessuna group key disponibile')
+        if (!key) throw new Error(t('chat.group.noKey'))
         const event = await buildAndPublishGroupEvent(
           encodeGroupControl('delete', message.id), groupId, key.keyHex, loginMethod, key.keyVersion
         )
@@ -402,7 +408,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
       } else {
         // Tipo B: kind:1060
         const key = groupKey ?? await getCurrentGroupKey(groupId)
-        if (!key) throw new Error('Nessuna group key disponibile')
+        if (!key) throw new Error(t('chat.group.noKey'))
         // buildAndPublishGroupEvent firma soltanto (la publish è separata, sotto).
         const event = await buildAndPublishGroupEvent(content, groupId, key.keyHex, loginMethod, key.keyVersion, expiration)
         const msg: DecryptedMessage = {
@@ -430,17 +436,17 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
         setOptimisticText(null)
         // Publish in background: il messaggio è già salvato e mostrato. publish()
         // attende TUTTI i relay (Promise.allSettled) e il kind:1060 non standard
-        // può essere lento — non blocchiamo la UI su questo.
+        // può essere lento, non blocchiamo la UI su questo.
         nostrClient?.publishGroupEvent(event as any)?.catch(err => { // eslint-disable-line
           console.warn('[GroupChatWindow] publish kind:1060 fallita:', err)
-          setSendError('Invio ai relay non riuscito, riprova')
+          setSendError({ chiave: 'chat.error.relayFailed' })
         })
         return
       }
       setOptimisticText(null)
       setOptimisticRumorId(null)
     } catch (e) {
-      setSendError(e instanceof Error ? e.message : 'Invio fallito')
+      setSendError(daErrore(e, 'chat.error.sendFailed'))
       setOptimisticText(null)
     }
   }
@@ -481,8 +487,8 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
         await Promise.all(wraps.map(w => nostrClient?.publish(w)))
       } else {
         const key = groupKey ?? await getCurrentGroupKey(groupId)
-        if (!key) throw new Error('Nessuna group key disponibile')
-        if (!meta) throw new Error('Media non cifrato')
+        if (!key) throw new Error(t('chat.group.noKey'))
+        if (!meta) throw new Error(t('chat.error.mediaNotEncrypted'))
         const envelope = encodeGroupFileContent(mediaUrl, meta)
         const event = await buildAndPublishGroupEvent(envelope, groupId, key.keyHex, loginMethod, key.keyVersion, expiration)
         const msg: DecryptedMessage = {
@@ -494,18 +500,18 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
         upsertGroupConversation(msg)
         nostrClient?.publishGroupEvent(event as any)?.catch(err => { // eslint-disable-line
           console.warn('[GroupChatWindow] publish media kind:1060 fallita:', err)
-          setSendError('Invio ai relay non riuscito, riprova')
+          setSendError({ chiave: 'chat.error.relayFailed' })
         })
       }
     } catch (e) {
-      setSendError(e instanceof Error ? e.message : 'Invio media fallito')
+      setSendError(daErrore(e, 'chat.error.mediaSendFailed'))
     }
   }
 
   if (!group) {
     return (
       <div className="flex-1 flex items-center justify-center text-gray-400 dark:text-gray-600">
-        Gruppo non trovato
+        {t('chat.group.notFound')}
       </div>
     )
   }
@@ -516,7 +522,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
       {/* Header */}
       <div className="flex items-center gap-3 px-4 py-3 border-b border-gray-200 dark:border-amoled-border bg-white dark:bg-amoled-surface shrink-0">
         {onBack && (
-          <button onClick={onBack} aria-label="Torna alla lista" className="w-8 h-8 flex items-center justify-center rounded-lg text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors md:hidden">
+          <button onClick={onBack} aria-label={t('chat.backToList')} className="w-8 h-8 flex items-center justify-center rounded-lg text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors md:hidden">
             <Icon name="back" className="w-5 h-5" />
           </button>
         )}
@@ -524,13 +530,16 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
         <div className="flex-1 min-w-0">
           <p className="font-semibold text-gray-900 dark:text-gray-100 text-sm truncate">{group.name}</p>
           <p className="text-xs text-gray-400 dark:text-gray-500">
-            {group.members.length} membri · {group.groupType === 'small' ? 'NIP-17' : 'Chiave simmetrica'}
+            {t('chat.group.meta', {
+              members: t('chat.group.members', { count: group.members.length }),
+              access: group.groupType === 'small' ? t('chat.group.typeNip17') : t('chat.group.key'),
+            })}
           </p>
         </div>
         <div className="relative">
           <button
             onClick={() => setShowTimerMenu(v => !v)}
-            title="Messaggi effimeri"
+            title={t('chat.timer.title')}
             className={`w-8 h-8 flex items-center justify-center rounded-lg transition-colors ${
               ephemeralSeconds > 0 ? 'text-primary bg-primary/10' : 'text-gray-500 hover:bg-gray-100 dark:hover:bg-amoled-elevated'
             }`}
@@ -551,7 +560,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
                   }`}
                 >
                   {ephemeralSeconds === opt.seconds && <Icon name="check" className="w-3.5 h-3.5 shrink-0" />}
-                  {opt.label}
+                  {t(opt.label)}
                 </button>
               ))}
             </div>
@@ -560,7 +569,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
         <button
           onClick={() => setShowInfo(true)}
           className="w-8 h-8 flex items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors"
-          title="Info gruppo"
+          title={t('chat.groupInfo.title')}
         >
           ℹ️
         </button>
@@ -580,9 +589,9 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
             <div className="w-14 h-14 rounded-2xl bg-[#f3eeff] dark:bg-purple-500/10 text-primary dark:text-purple-300 flex items-center justify-center">
               <Icon name="chat" className="w-7 h-7" />
             </div>
-            <p className="text-sm text-center text-gray-600 dark:text-gray-300">Nessun messaggio nel gruppo.<br />Scrivi il primo!</p>
+            <p className="text-sm text-center text-gray-600 dark:text-gray-300">{t('chat.group.noMessages')}<br />{t('chat.group.writeFirst')}</p>
             <p className="text-xs text-center inline-flex items-center gap-1.5 text-gray-500 dark:text-gray-500">
-              <Icon name="lock" className="w-3.5 h-3.5" /> I messaggi del gruppo sono cifrati
+              <Icon name="lock" className="w-3.5 h-3.5" /> {t('chat.group.encrypted')}
             </p>
           </div>
         ) : (
@@ -654,13 +663,13 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
 
       {group?.removed ? (
         // Prende il POSTO dell'input invece di limitarsi a disabilitarlo: un campo
-        // grigio non spiega niente, ed era proprio l'ambiguità da togliere — prima il
+        // grigio non spiega niente, ed era proprio l'ambiguità da togliere, prima il
         // messaggio partiva, gli altri lo scartavano in silenzio e qui non compariva
         // alcun errore. Lo storico resta: sono anche messaggi nostri.
         <div className="px-4 py-3.5 bg-gray-50 dark:bg-amoled-elevated border-t border-gray-100 dark:border-amoled-border shrink-0 flex items-center gap-2.5">
           <Icon name="alert" className="w-4 h-4 text-gray-400 dark:text-gray-600 shrink-0" />
           <p className="text-xs text-gray-500 dark:text-gray-400">
-            Non fai più parte di questo gruppo. Puoi ancora leggere i messaggi.
+            {t('chat.group.removed')}
           </p>
         </div>
       ) : (
@@ -669,7 +678,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
           onSendMedia={handleSendMedia}
           encryptMedia
           replyTo={replyTo}
-          replyToSenderLabel={replyTo ? (replyTo.isOwn ? 'Tu' : resolveSenderName(replyTo.senderPubkey)) : null}
+          replyToSenderLabel={replyTo ? (replyTo.isOwn ? t('chat.you') : resolveSenderName(replyTo.senderPubkey)) : null}
           onCancelReply={() => setReplyTo(null)}
         />
       )}
@@ -680,20 +689,20 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
       {forwardToast && (
         <div className="absolute bottom-24 left-1/2 -translate-x-1/2 px-3 py-1.5 rounded-full bg-green-50 dark:bg-green-950/40 border border-green-200 dark:border-green-900/40 shadow-sm">
           <p className="text-xs text-green-600 dark:text-green-400 flex items-center gap-1.5">
-            <Icon name="forward" className="w-3.5 h-3.5" /> Messaggio inoltrato
+            <Icon name="forward" className="w-3.5 h-3.5" /> {t('chat.forwarded')}
           </p>
         </div>
       )}
 
       {forwardContent !== null && (
-        <Modal onClose={() => setForwardContent(null)} title="Inoltra a…">
+        <Modal onClose={() => setForwardContent(null)} title={t('chat.forward.title')}>
           <div>
             {conversations.length === 0 && groups.filter(g => g.groupId !== groupId).length === 0 && (
-              <p className="text-sm text-gray-400 text-center py-8">Nessuna destinazione disponibile.</p>
+              <p className="text-sm text-gray-400 text-center py-8">{t('chat.forward.empty')}</p>
             )}
 
             {groups.filter(g => g.groupId !== groupId && !g.removed).length > 0 && (
-              <p className="px-4 pt-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-gray-400 dark:text-gray-600">Gruppi</p>
+              <p className="px-4 pt-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-gray-400 dark:text-gray-600">{t('chat.section.groups')}</p>
             )}
             {groups.filter(g => g.groupId !== groupId && !g.removed).map(g => (
               <button

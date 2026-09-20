@@ -12,8 +12,13 @@ import {
 import { connectBunker, startNostrConnect } from '../../lib/nostr/remoteSigner'
 import { isPasskeySupported, unlockWithPasskey, enrollPasskey } from '../../lib/auth/passkey'
 import { ThemeToggle } from '../ui/ThemeToggle'
+import { LocaleSwitcher } from '../ui/LocaleSwitcher'
 import { Icon } from '../ui/Icon'
+import { useTranslation } from '../../i18n'
+import { useMessaggio, daErrore } from '../../i18n/messaggio'
+import { Trans } from '../../i18n/Trans'
 import logoSvg from '../../assets/logo.svg'
+import type { ReactNode } from 'react'
 
 // Restyle: stesso linguaggio visivo della landing (hero-glow + orbitale tenue,
 // pulsanti a gradiente, icone SVG al posto delle emoji). NESSUNA modifica alla
@@ -36,6 +41,13 @@ const FIELD =
   'bg-white dark:bg-amoled-elevated text-gray-900 dark:text-gray-100 ' +
   'placeholder:text-gray-400 dark:placeholder:text-gray-600 ' +
   'focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary'
+
+// Come disegnare i tratti marcati `[[...]]` di `Trans` (vedi `i18n/Trans.tsx`).
+// In questa schermata i tratti sono tutti grassetto: `Trans` accetta UN solo
+// componente per chiave, quindi i pochi `<em>` di prima diventano `<strong>`.
+function Forte({ children }: { children: ReactNode }) {
+  return <strong>{children}</strong>
+}
 
 // Anelli orbitali del logo come motivo di sfondo (tenue in light, marcato in dark).
 function OrbitBackdrop() {
@@ -82,12 +94,13 @@ interface BackupScreenProps {
 }
 
 function BackupScreen({ publicKey, privateKey, onConfirm, onBack }: BackupScreenProps) {
+  const { t } = useTranslation()
   const nsec = exportToNsec(privateKey)
   const [nsecVisible, setNsecVisible] = useState(false)
   const [copied, setCopied] = useState(false)
   const [confirmed, setConfirmed] = useState(false)
   const [enrolling, setEnrolling] = useState(false)
-  const [enrollError, setEnrollError] = useState<string | null>(null)
+  const [enrollError, setEnrollError] = useMessaggio()
 
   // Attiva la passkey (Face ID/impronta) per questa nuova identità, poi entra.
   // Il salvataggio della nsec resta comunque richiesto (la passkey non sostituisce il
@@ -99,7 +112,7 @@ function BackupScreen({ publicKey, privateKey, onConfirm, onBack }: BackupScreen
       await enrollPasskey(publicKey, 'generated', privateKey)
       onConfirm()
     } catch (e: unknown) {
-      setEnrollError(e instanceof Error ? e.message : 'Attivazione passkey fallita')
+      setEnrollError(daErrore(e, 'auth.backup.enrollFailed'))
     } finally {
       setEnrolling(false)
     }
@@ -117,16 +130,16 @@ function BackupScreen({ publicKey, privateKey, onConfirm, onBack }: BackupScreen
         <button
           onClick={onBack}
           className="p-1.5 -ml-1.5 rounded-lg text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors"
-          aria-label="Indietro"
+          aria-label={t('auth.backup.back')}
         >
           <Icon name="back" className="w-5 h-5" />
         </button>
-        <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-100">Salva la tua chiave privata</h2>
+        <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-100">{t('auth.backup.title')}</h2>
       </div>
 
       {/* Indicatore di percorso: la creazione identità è un flusso in 2 passi */}
       <div className="flex items-center gap-2 text-xs font-semibold text-gray-500 dark:text-gray-400">
-        Passo 2 di 2
+        {t('auth.backup.step')}
         <span className="flex gap-1" aria-hidden="true">
           <span className="w-5 h-1 rounded-full bg-primary dark:bg-purple-500" />
           <span className="w-5 h-1 rounded-full bg-primary dark:bg-purple-500" />
@@ -136,16 +149,16 @@ function BackupScreen({ publicKey, privateKey, onConfirm, onBack }: BackupScreen
       <div className="rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/50 px-4 py-3 flex gap-3">
         <Icon name="alert" className="w-5 h-5 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
         <div className="space-y-1">
-          <p className="text-sm font-semibold text-amber-800 dark:text-amber-300">Questa chiave non viene salvata sul dispositivo</p>
+          <p className="text-sm font-semibold text-amber-800 dark:text-amber-300">{t('auth.backup.warning.title')}</p>
           <p className="text-xs text-amber-700 dark:text-amber-400">
-            Se la perdi, <strong>non potrai più accedere ai tuoi messaggi</strong>. Copiala ora in un gestore di password.
+            <Trans k="auth.backup.warning.body" code={Forte} />
           </p>
         </div>
       </div>
 
       <div className="space-y-2">
         <label className="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wide">
-          Chiave privata (nsec)
+          {t('auth.backup.label')}
         </label>
         <div className="relative">
           <code className="block w-full bg-red-50 dark:bg-red-950/20 border border-red-200 dark:border-red-900/40 rounded-xl px-4 py-3 pr-24 text-xs break-all text-red-800 dark:text-red-300 font-mono leading-relaxed select-all">
@@ -156,10 +169,10 @@ function BackupScreen({ publicKey, privateKey, onConfirm, onBack }: BackupScreen
               type="button"
               onClick={() => setNsecVisible(v => !v)}
               className="inline-flex items-center gap-1 px-2 py-1 bg-gray-100 dark:bg-amoled-elevated text-gray-600 dark:text-gray-300 text-xs rounded-lg hover:bg-gray-200 dark:hover:bg-amoled-muted transition-colors"
-              aria-label={nsecVisible ? 'Nascondi chiave' : 'Mostra chiave'}
+              aria-label={nsecVisible ? t('auth.backup.hideKey') : t('auth.backup.showKey')}
             >
               <Icon name={nsecVisible ? 'eyeOff' : 'eye'} className="w-3.5 h-3.5" />
-              {nsecVisible ? 'Nascondi' : 'Mostra'}
+              {nsecVisible ? t('auth.backup.hide') : t('auth.backup.show')}
             </button>
             <button
               type="button"
@@ -167,7 +180,7 @@ function BackupScreen({ publicKey, privateKey, onConfirm, onBack }: BackupScreen
               className="inline-flex items-center gap-1 px-2 py-1 bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-300 text-xs rounded-lg hover:bg-red-200 dark:hover:bg-red-900/50 transition-colors"
             >
               <Icon name={copied ? 'check' : 'copy'} className="w-3.5 h-3.5" />
-              {copied ? 'Copiata' : 'Copia'}
+              {copied ? t('auth.backup.copied') : t('auth.backup.copy')}
             </button>
           </div>
         </div>
@@ -181,7 +194,7 @@ function BackupScreen({ publicKey, privateKey, onConfirm, onBack }: BackupScreen
           className="mt-0.5 shrink-0 w-4 h-4 accent-purple-600 cursor-pointer"
         />
         <span className="text-sm text-gray-700 dark:text-gray-300">
-          Ho salvato la chiave privata in un posto sicuro e capisco che non è recuperabile.
+          {t('auth.backup.confirm')}
         </span>
       </label>
 
@@ -195,12 +208,12 @@ function BackupScreen({ publicKey, privateKey, onConfirm, onBack }: BackupScreen
             {enrolling ? (
               <>
                 <span className="inline-block w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                Attivazione…
+                {t('auth.backup.activating')}
               </>
             ) : (
               <>
                 <Icon name="fingerprint" className="w-5 h-5" />
-                Proteggi con biometria e entra
+                {t('auth.backup.protect')}
               </>
             )}
           </button>
@@ -209,7 +222,7 @@ function BackupScreen({ publicKey, privateKey, onConfirm, onBack }: BackupScreen
             disabled={!confirmed || enrolling}
             className="w-full py-2 text-sm text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
           >
-            Entra senza passkey
+            {t('auth.backup.skip')}
           </button>
           {enrollError && <p className="text-xs text-red-500 text-center">{enrollError}</p>}
         </div>
@@ -219,7 +232,7 @@ function BackupScreen({ publicKey, privateKey, onConfirm, onBack }: BackupScreen
           disabled={!confirmed}
           className={BTN_PRIMARY}
         >
-          Entra in Flectos
+          {t('auth.backup.enter')}
         </button>
       )}
     </div>
@@ -227,10 +240,11 @@ function BackupScreen({ publicKey, privateKey, onConfirm, onBack }: BackupScreen
 }
 
 export function LoginScreen() {
+  const { t } = useTranslation()
   const setAuth = useAuthStore((s) => s.setAuth)
   const [nsecInput, setNsecInput] = useState('')
   const [nsecVisible, setNsecVisible] = useState(false)
-  const [error, setError] = useState('')
+  const [error, setError] = useMessaggio()
   const [isLoading, setIsLoading] = useState(false)
   const [tab, setTab] = useState<'new' | 'import' | 'extension' | 'remote'>('new')
   const [pendingAuth, setPendingAuth] = useState<{ publicKey: string; privateKey: string } | null>(null)
@@ -246,13 +260,13 @@ export function LoginScreen() {
 
   // Login a sessione fredda: sblocca una nsec protetta da passkey col biometrico.
   const handleBiometricLogin = async () => {
-    setError('')
+    setError(null)
     setBiometricLoading(true)
     try {
       const { pubkey, privkeyHex, loginMethod } = await unlockWithPasskey()
       await setAuth({ publicKey: pubkey, privateKey: privkeyHex, loginMethod })
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : 'Sblocco biometrico fallito')
+      setError(daErrore(e, 'auth.biometric.failed'))
     } finally {
       setBiometricLoading(false)
     }
@@ -268,12 +282,12 @@ export function LoginScreen() {
   // resta sulla stessa schermata e non vede nessun motivo.
   const handleConfirmBackup = async () => {
     if (!pendingAuth) return
-    setError('')
+    setError(null)
     setIsLoading(true)
     try {
       await setAuth({ publicKey: pendingAuth.publicKey, privateKey: pendingAuth.privateKey, loginMethod: 'generated' })
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : 'Accesso non riuscito')
+      setError(daErrore(e, 'auth.error.access'))
     } finally {
       setIsLoading(false)
     }
@@ -290,18 +304,18 @@ export function LoginScreen() {
       privkey = importFromNsec(nsecInput.trim())
       pubkey = privateKeyToPublicKey(privkey)
     } catch {
-      setError('nsec non valido. Controlla e riprova.')
+      setError({ chiave: 'auth.import.invalid' })
       return
     }
     // Da qui in poi la nsec è valida: un errore NON è più colpa di quello che
     // l'utente ha incollato, e dirgli "nsec non valida" lo manderebbe a
     // ricontrollare all'infinito una chiave giusta.
-    setError('')
+    setError(null)
     setIsLoading(true)
     try {
       await setAuth({ publicKey: pubkey, privateKey: privkey, loginMethod: 'nsec' })
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : 'Accesso non riuscito')
+      setError(daErrore(e, 'auth.error.access'))
     } finally {
       setIsLoading(false)
     }
@@ -313,21 +327,21 @@ export function LoginScreen() {
       const pubkey = await loginWithExtension()
       await setAuth({ publicKey: pubkey, privateKey: null, loginMethod: 'nip07' })
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : 'Errore estensione')
+      setError(daErrore(e, 'auth.extension.failed'))
     } finally {
       setIsLoading(false)
     }
   }
 
-  // NIP-46 — flusso bunker:// (incolla l'URI/NIP-05 del signer).
+  // NIP-46, flusso bunker:// (incolla l'URI/NIP-05 del signer).
   const handleConnectBunker = async () => {
     setIsLoading(true)
-    setError('')
+    setError(null)
     try {
       const pubkey = await connectBunker(bunkerInput)
       await setAuth({ publicKey: pubkey, privateKey: null, loginMethod: 'nip46' })
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : 'Connessione al signer fallita')
+      setError(daErrore(e, 'auth.remote.connectFailed'))
     } finally {
       setIsLoading(false)
     }
@@ -341,9 +355,9 @@ export function LoginScreen() {
     setTimeout(() => setCopiedUri(false), 2000)
   }
 
-  // NIP-46 — flusso nostrconnect:// (flectos genera l'URI, il signer si collega).
+  // NIP-46, flusso nostrconnect:// (flectos genera l'URI, il signer si collega).
   const handleNostrConnect = async () => {
-    setError('')
+    setError(null)
     setNip46Waiting(true)
     try {
       const { uri, connected } = startNostrConnect()
@@ -355,7 +369,7 @@ export function LoginScreen() {
       const pubkey = await connected
       await setAuth({ publicKey: pubkey, privateKey: null, loginMethod: 'nip46' })
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : 'Connessione nostrconnect fallita')
+      setError(daErrore(e, 'auth.remote.connectFailedNostr'))
       setNip46Uri(null)
       setNip46Qr(null)
     } finally {
@@ -375,14 +389,21 @@ export function LoginScreen() {
     >
       <OrbitBackdrop />
 
-      {/* Toggle tema — accessibile pre-login. top include l'inset per non finire sotto il notch. */}
-      <div className="absolute right-4 z-10" style={{ top: 'calc(1rem + env(safe-area-inset-top))' }}>
+      {/* Selettore lingua e toggle tema, accessibili PRE-login: chi non capisce
+          l'inglese deve poter cambiare lingua senza dover prima leggere un campo.
+          Stesso contenitore e stessa safe-area del tema, così su notch iOS non
+          finiscono sotto la status bar. */}
+      <div
+        className="absolute right-4 z-10 flex items-center gap-2"
+        style={{ top: 'calc(1rem + env(safe-area-inset-top))' }}
+      >
+        <LocaleSwitcher />
         <ThemeToggle />
       </div>
 
       <div className="relative z-[1] min-h-full flex items-center justify-center gap-10 p-4">
 
-      {/* Pannello brand — solo desktop (≥md): riempie lo spazio vuoto e rinforza il
+      {/* Pannello brand, solo desktop (≥md): riempie lo spazio vuoto e rinforza il
           value-prop al momento dell'accesso. Su mobile resta solo la card. */}
       <aside className="hidden md:flex flex-col gap-7 w-72 shrink-0">
         <div className="flex items-center gap-2.5">
@@ -390,25 +411,25 @@ export function LoginScreen() {
           <span className="font-bold tracking-wide text-gray-900 dark:text-gray-100">FLECTOS</span>
         </div>
         <h2 className="text-3xl font-bold leading-tight text-gray-900 dark:text-gray-100">
-          Parla libero,<br /><span className="text-primary-light">resta invisibile</span>
+          {t('auth.brand.taglineLead')}<br /><span className="text-primary-light">{t('auth.brand.taglineAccent')}</span>
         </h2>
         <ul className="space-y-4">
           <li className="flex items-center gap-3 text-sm text-gray-600 dark:text-gray-300">
             <span className="w-8 h-8 rounded-lg bg-white/70 dark:bg-purple-500/10 text-primary dark:text-purple-300 flex items-center justify-center shrink-0"><Icon name="lock" className="w-4 h-4" /></span>
-            Cifratura end-to-end (NIP-17)
+            {t('auth.brand.e2e')}
           </li>
           <li className="flex items-center gap-3 text-sm text-gray-600 dark:text-gray-300">
             <span className="w-8 h-8 rounded-lg bg-white/70 dark:bg-purple-500/10 text-primary dark:text-purple-300 flex items-center justify-center shrink-0"><Icon name="network" className="w-4 h-4" /></span>
-            Nessun server centrale
+            {t('auth.brand.noServer')}
           </li>
           <li className="flex items-center gap-3 text-sm text-gray-600 dark:text-gray-300">
             <span className="w-8 h-8 rounded-lg bg-white/70 dark:bg-purple-500/10 text-primary dark:text-purple-300 flex items-center justify-center shrink-0"><Icon name="shield" className="w-4 h-4" /></span>
-            Nessun numero, nessun dato personale
+            {t('auth.brand.noPersonal')}
           </li>
         </ul>
       </aside>
 
-      {/* Schermata backup nsec — appare dopo "Genera nuova identità" */}
+      {/* Schermata backup nsec, appare dopo "Genera nuova identità" */}
       {pendingAuth ? (
         <BackupScreen
           publicKey={pendingAuth.publicKey}
@@ -421,27 +442,22 @@ export function LoginScreen() {
           <div className="text-center mb-8">
             <img src={logoSvg} alt="" aria-hidden="true" className="w-16 h-16 mx-auto mb-3 rounded-2xl" />
             <h1 className="text-2xl font-bold tracking-wide text-gray-900 dark:text-gray-100">FLECTOS</h1>
-            <p className="text-gray-500 dark:text-gray-500 text-sm mt-1">Messaggistica privata, nessun server centrale</p>
+            <p className="text-gray-500 dark:text-gray-500 text-sm mt-1">{t('auth.subtitle')}</p>
           </div>
 
           {/* Onboarding: spiega il modello d'identità a chi non conosce Nostr */}
           <div className="mb-6">
-            <HelpDisclosure summary="Nuovo su Flectos? Come funziona l'accesso">
+            <HelpDisclosure summary={t('auth.help.summary')}>
               <p>
-                Su Flectos non c'è registrazione: niente email, niente numero di telefono.
-                La tua identità è una <strong>chiave crittografica</strong> che vive sul tuo
-                dispositivo. La chiave <em>pubblica</em> (npub) è come il tuo indirizzo, da
-                condividere; la chiave <em>privata</em> (nsec) è la password segreta che apre
-                il tuo account — non condividerla con nessuno.
+                <Trans k="auth.help.body" code={Forte} />
               </p>
               <p>
-                Se è la prima volta scegli <strong>Nuova</strong> e generi le chiavi in un
-                istante. Se hai già un'identità Nostr, usa una delle altre opzioni qui sotto.
+                <Trans k="auth.help.firstTime" code={Forte} />
               </p>
             </HelpDisclosure>
           </div>
 
-          {/* Sblocco biometrico — solo se c'è almeno una passkey registrata su questo device */}
+          {/* Sblocco biometrico, solo se c'è almeno una passkey registrata su questo device */}
           {canBiometric && (
             <div className="mb-6 space-y-3">
               <button
@@ -452,18 +468,18 @@ export function LoginScreen() {
                 {biometricLoading ? (
                   <>
                     <span className="inline-block w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                    Sblocco…
+                    {t('auth.biometric.unlocking')}
                   </>
                 ) : (
                   <>
                     <Icon name="fingerprint" className="w-5 h-5" />
-                    Entra con passkey
+                    {t('auth.biometric.enter')}
                   </>
                 )}
               </button>
               <div className="flex items-center gap-3 text-xs text-gray-400 dark:text-gray-600">
                 <span className="flex-1 h-px bg-[#ece4fb] dark:bg-amoled-border" />
-                oppure accedi con un altro metodo
+                {t('auth.biometric.orOther')}
                 <span className="flex-1 h-px bg-[#ece4fb] dark:bg-amoled-border" />
               </div>
             </div>
@@ -471,17 +487,17 @@ export function LoginScreen() {
 
           {/* Tab selector */}
           <div className="flex rounded-xl bg-[#f3eeff] dark:bg-amoled-elevated p-1 mb-6 text-sm font-medium">
-            {(['new', 'import', 'extension', 'remote'] as const).map((t) => (
+            {(['new', 'import', 'extension', 'remote'] as const).map((id) => (
               <button
-                key={t}
-                onClick={() => { setTab(t); setError(''); setIsLoading(false) }}
+                key={id}
+                onClick={() => { setTab(id); setError(null); setIsLoading(false) }}
                 className={`flex-1 py-1.5 px-1 rounded-lg transition-all ${
-                  tab === t
+                  tab === id
                     ? 'bg-white dark:bg-amoled-surface shadow text-primary dark:text-purple-400'
                     : 'text-gray-500 dark:text-gray-500 hover:text-gray-700 dark:hover:text-gray-300'
                 }`}
               >
-                {t === 'new' ? 'Nuova' : t === 'import' ? 'Chiave' : t === 'extension' ? 'Estensione' : 'Remoto'}
+                {id === 'new' ? t('auth.tab.new') : id === 'import' ? t('auth.tab.import') : id === 'extension' ? t('auth.tab.extension') : t('auth.tab.remote')}
               </button>
             ))}
           </div>
@@ -490,21 +506,19 @@ export function LoginScreen() {
           {tab === 'new' && (
             <div className="space-y-4">
               <p className="text-sm text-gray-600 dark:text-gray-400">
-                Genera una nuova coppia di chiavi. Prima di entrare dovrai salvare la chiave privata (nsec) — <strong>non è recuperabile</strong>.
+                <Trans k="auth.new.body" code={Forte} />
               </p>
-              <HelpDisclosure summary="Cosa significa “coppia di chiavi”?">
+              <HelpDisclosure summary={t('auth.new.help.summary')}>
                 <p>
-                  Flectos crea due chiavi legate tra loro: <strong>npub</strong> (pubblica, il
-                  tuo identificativo da condividere) e <strong>nsec</strong> (privata, segreta).
+                  <Trans k="auth.new.help.body" code={Forte} />
                 </p>
                 <p>
-                  Nessuno può recuperarle per te: se perdi la nsec perdi l'accesso ai messaggi.
-                  Per questo, subito dopo, ti chiediamo di salvarla in un gestore di password.
+                  {t('auth.new.help.warning')}
                 </p>
               </HelpDisclosure>
               <button onClick={handleGenerate} className={BTN_PRIMARY}>
                 <Icon name="plus" className="w-5 h-5" />
-                Genera nuova identità
+                {t('auth.new.generate')}
               </button>
             </div>
           )}
@@ -512,28 +526,25 @@ export function LoginScreen() {
           {tab === 'import' && (
             <div className="space-y-4">
               <p className="text-sm text-gray-600 dark:text-gray-400">
-                Hai già un'identità Nostr? Incolla la tua chiave privata (nsec) per accedere.
+                {t('auth.import.body')}
               </p>
-              <HelpDisclosure summary="Cos'è la nsec? È sicuro incollarla qui?">
+              <HelpDisclosure summary={t('auth.import.help.summary')}>
                 <p>
-                  La <strong>nsec</strong> è la tua chiave privata, quella che inizia con
-                  “nsec1…”. Equivale alla password del tuo account Nostr.
+                  <Trans k="auth.import.help.body" code={Forte} />
                 </p>
                 <p>
-                  Resta solo sul tuo dispositivo e non viene inviata a nessun server. Incollala
-                  solo su siti di cui ti fidi: chiunque la ottenga può impersonarti. Se preferisci
-                  non digitarla, usa un'estensione o un signer remoto (tab “Estensione” e “Remoto”).
+                  {t('auth.import.help.privacy')}
                 </p>
               </HelpDisclosure>
               {/* Input nsec con toggle visibilità */}
               <div className="relative">
-                <label htmlFor="login-nsec" className="sr-only">Chiave privata (nsec)</label>
+                <label htmlFor="login-nsec" className="sr-only">{t('auth.import.keyLabel')}</label>
                 <input
                   id="login-nsec"
                   type={nsecVisible ? 'text' : 'password'}
-                  placeholder="nsec1..."
+                  placeholder={t('auth.import.placeholder')}
                   value={nsecInput}
-                  onChange={(e) => { setNsecInput(e.target.value); setError('') }}
+                  onChange={(e) => { setNsecInput(e.target.value); setError(null) }}
                   onKeyDown={(e) => { if (e.key === 'Enter' && nsecInput.trim()) handleImport() }}
                   className={`${FIELD} pr-12`}
                   autoComplete="off"
@@ -543,14 +554,14 @@ export function LoginScreen() {
                   type="button"
                   onClick={() => setNsecVisible(v => !v)}
                   tabIndex={-1}
-                  aria-label={nsecVisible ? 'Nascondi chiave' : 'Mostra chiave'}
+                  aria-label={nsecVisible ? t('auth.backup.hideKey') : t('auth.backup.showKey')}
                   className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
                 >
                   <Icon name={nsecVisible ? 'eyeOff' : 'eye'} className="w-5 h-5" />
                 </button>
               </div>
               <button onClick={handleImport} disabled={!nsecInput.trim() || isLoading} className={BTN_PRIMARY}>
-                {isLoading ? 'Accesso in corso…' : 'Accedi'}
+                {isLoading ? t('auth.import.loading') : t('auth.import.submit')}
               </button>
             </div>
           )}
@@ -558,29 +569,26 @@ export function LoginScreen() {
           {tab === 'extension' && (
             <div className="space-y-4">
               <p className="text-sm text-gray-600 dark:text-gray-400">
-                Usa Alby, nos2x o un'altra estensione NIP-07. La chiave privata non entra mai nell'app.
+                {t('auth.extension.body')}
               </p>
-              <HelpDisclosure summary="Cos'è un'estensione NIP-07?">
+              <HelpDisclosure summary={t('auth.extension.help.summary')}>
                 <p>
-                  È un componente aggiuntivo del browser (es. <strong>Alby</strong> o
-                  <strong> nos2x</strong>) che custodisce la tua chiave e firma gli accessi al
-                  posto tuo.
+                  <Trans k="auth.extension.help.body" code={Forte} />
                 </p>
                 <p>
-                  Il vantaggio: la chiave privata resta nell'estensione e Flectos non la vede
-                  mai. È il metodo consigliato su desktop se hai già un'estensione installata.
+                  {t('auth.extension.help.advice')}
                 </p>
               </HelpDisclosure>
               <button onClick={handleExtension} disabled={isLoading} className={BTN_PRIMARY}>
                 {isLoading ? (
                   <>
                     <span className="inline-block w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                    Connessione…
+                    {t('auth.connecting')}
                   </>
                 ) : (
                   <>
                     <Icon name="puzzle" className="w-5 h-5" />
-                    Connetti estensione
+                    {t('auth.extension.connect')}
                   </>
                 )}
               </button>
@@ -590,30 +598,26 @@ export function LoginScreen() {
           {tab === 'remote' && (
             <div className="space-y-4">
               <p className="text-sm text-gray-600 dark:text-gray-400">
-                Firma da remoto con un signer NIP-46 (nsec.app, Amber, nsecbunker…). La chiave privata resta nel signer. L'affidabilità dipende dal signer: alcuni (es. nsec.app) possono essere intermittenti. Su iOS web valuta lo sblocco con passkey.
+                {t('auth.remote.body')}
               </p>
-              <HelpDisclosure summary="Cos'è un signer remoto (NIP-46)?">
+              <HelpDisclosure summary={t('auth.remote.help.summary')}>
                 <p>
-                  Un <strong>signer</strong> è un'app o un servizio (es. <strong>Amber</strong> su
-                  Android, <strong>nsec.app</strong> sul web) che conserva la tua chiave e
-                  approva gli accessi da remoto. Flectos non vede mai la chiave.
+                  <Trans k="auth.remote.help.body" code={Forte} />
                 </p>
                 <p>
-                  Hai due modi: incollare il codice <strong>bunker://</strong> (o un indirizzo
-                  tipo nome@dominio) fornito dal signer, oppure generare un codice
-                  <strong> nostrconnect</strong> qui e autorizzarlo dal signer.
+                  <Trans k="auth.remote.help.how" code={Forte} />
                 </p>
               </HelpDisclosure>
 
               {/* Flusso bunker:// (incolla URI o NIP-05) */}
               <div className="space-y-2">
-                <label htmlFor="login-bunker" className="sr-only">URI bunker o indirizzo NIP-05 del signer</label>
+                <label htmlFor="login-bunker" className="sr-only">{t('auth.remote.bunker.label')}</label>
                 <input
                   id="login-bunker"
                   type="text"
-                  placeholder="bunker://… oppure nome@dominio"
+                  placeholder={t('auth.remote.bunker.placeholder')}
                   value={bunkerInput}
-                  onChange={(e) => { setBunkerInput(e.target.value); setError('') }}
+                  onChange={(e) => { setBunkerInput(e.target.value); setError(null) }}
                   onKeyDown={(e) => { if (e.key === 'Enter' && bunkerInput.trim()) handleConnectBunker() }}
                   className={FIELD}
                   autoComplete="off"
@@ -624,13 +628,13 @@ export function LoginScreen() {
                   disabled={!bunkerInput.trim() || isLoading}
                   className={BTN_PRIMARY}
                 >
-                  {isLoading ? 'Connessione…' : 'Connetti con bunker'}
+                  {isLoading ? t('auth.connecting') : t('auth.remote.bunker.connect')}
                 </button>
               </div>
 
               <div className="flex items-center gap-3 text-xs text-gray-400 dark:text-gray-600">
                 <span className="flex-1 h-px bg-[#ece4fb] dark:bg-amoled-border" />
-                oppure
+                {t('auth.remote.or')}
                 <span className="flex-1 h-px bg-[#ece4fb] dark:bg-amoled-border" />
               </div>
 
@@ -642,20 +646,20 @@ export function LoginScreen() {
                   className="w-full inline-flex items-center justify-center gap-2 py-3 border border-primary text-primary dark:text-purple-400 rounded-xl font-medium hover:bg-primary/5 transition-colors disabled:opacity-50"
                 >
                   <Icon name="link" className="w-5 h-5" />
-                  Genera codice nostrconnect
+                  {t('auth.remote.generate')}
                 </button>
               ) : (
                 <div className="space-y-3 text-center">
                   <p className="text-xs text-gray-500 dark:text-gray-400">
-                    Autorizza nel tuo signer. Sullo stesso telefono usa il pulsante; da un altro dispositivo inquadra il QR.
+                    {t('auth.remote.authorize')}
                   </p>
                   {/* Pulsante principale: su iOS stesso-device apre il signer via deep link */}
                   <a href={nip46Uri} className={BTN_PRIMARY}>
-                    Apri nel signer
+                    {t('auth.remote.openInSigner')}
                   </a>
                   {nip46Qr && (
                     <a href={nip46Uri} className="block">
-                      <img src={nip46Qr} alt="QR nostrconnect" className="mx-auto w-44 h-44 rounded-lg bg-white p-2" />
+                      <img src={nip46Qr} alt={t('auth.remote.qrAlt')} className="mx-auto w-44 h-44 rounded-lg bg-white p-2" />
                     </a>
                   )}
                   <button
@@ -663,7 +667,7 @@ export function LoginScreen() {
                     className="w-full inline-flex items-center justify-center gap-1.5 py-2 bg-gray-100 dark:bg-amoled-elevated text-gray-700 dark:text-gray-300 rounded-lg text-sm font-medium hover:bg-gray-200 dark:hover:bg-amoled-muted transition-colors"
                   >
                     <Icon name={copiedUri ? 'check' : 'copy'} className="w-4 h-4" />
-                    {copiedUri ? 'Copiato' : 'Copia codice'}
+                    {copiedUri ? t('auth.copied') : t('auth.remote.copyCode')}
                   </button>
                   {/* URL selezionabile: ultimo fallback se la copia non funziona */}
                   <code className="block w-full bg-gray-50 dark:bg-amoled-elevated border border-gray-200 dark:border-amoled-border rounded-lg px-3 py-2 text-xs break-all text-gray-500 dark:text-gray-400 font-mono select-all text-left">
@@ -671,7 +675,7 @@ export function LoginScreen() {
                   </code>
                   <p className="text-xs text-gray-500 dark:text-gray-400 flex items-center gap-2 justify-center">
                     <span className="inline-block w-3 h-3 border-2 border-gray-400 border-t-transparent rounded-full animate-spin" />
-                    In attesa del signer…
+                    {t('auth.remote.waiting')}
                   </p>
                 </div>
               )}

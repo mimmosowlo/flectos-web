@@ -3,7 +3,7 @@
 // POST /api/nip05/reserve (prenotazione firmata NIP-98).
 //
 // La firma riusa i builder NIP-98 già presenti per gli upload NIP-96
-// (createNip98AuthEvent / createNip98AuthEventNip07) — kind:27235, tag u/method/
+// (createNip98AuthEvent / createNip98AuthEventNip07): kind:27235, tag u/method/
 // payload, base64 standard via btoa, lato server verificati con verifyEvent.
 
 import { bytesToHex } from '@noble/hashes/utils.js'
@@ -14,6 +14,8 @@ import {
 } from './nip96'
 import { getSigner, getFreshNip46Signer } from './remoteSigner'
 import type { LoginMethod } from '../../store/authStore'
+import { t } from '../../i18n'
+import { erroreHttpApi } from '../api/errori'
 
 // Charset/lunghezze allineati a functions/lib/names.ts (server = fonte di verità,
 // qui solo per feedback immediato; i nomi riservati li rifiuta il server con 409).
@@ -44,18 +46,21 @@ export type Tier = '1y' | '5y' | 'lifetime'
 
 export interface TierInfo {
   id: Tier
-  label: string
-  hint: string
   priceSat: number
 }
 
 // priceSat va tenuto allineato a functions/lib/lightning.ts TIER_PRICES_SAT
 // (il server resta la fonte di verità: l'importo reale arriva nella risposta
 // di reserve; qui è solo per mostrarlo prima della prenotazione).
+// `label` e `hint` NON stanno qui, ed e' voluto. Erano frasi italiane dentro
+// una costante di modulo, e `Nip05Page` le ha gia' sostituite con
+// `nip05.tier.<id>.label` / `.hint` lette dal dizionario: lasciarle sarebbe
+// stato italiano morto in attesa che qualcuno lo riusasse. Il testo di un tier
+// si chiede a `t()`, non a questa tabella, che resta la sola fonte dei PREZZI.
 export const TIERS: readonly TierInfo[] = [
-  { id: '1y', label: '1 anno', hint: 'Rinnovabile', priceSat: 2500 },
-  { id: '5y', label: '5 anni', hint: 'Meno rinnovi', priceSat: 10000 },
-  { id: 'lifetime', label: 'A vita', hint: 'Per sempre', priceSat: 30000 },
+  { id: '1y', priceSat: 2500 },
+  { id: '5y', priceSat: 10000 },
+  { id: 'lifetime', priceSat: 30000 },
 ]
 
 export interface ReservePayment {
@@ -76,7 +81,7 @@ export type EntryStatus = 'free' | 'pending' | 'active' | 'grace' | 'revoked'
  *
  * Volutamente più povera di [EntryStatus]: l'endpoint distingue solo `free`,
  * `active` e `taken`. Prima esponeva anche pending/grace/revoked con i
- * timestamp esatti, per qualsiasi nome — abbastanza per cronometrare uno snipe
+ * timestamp esatti, per qualsiasi nome, abbastanza per cronometrare uno snipe
  * nell'istante in cui la finestra di grazia di qualcun altro si chiude.
  * Lo stato di dettaglio dei PROPRI nomi arriva da /api/nip05/names, firmato.
  */
@@ -113,17 +118,17 @@ export function normalizeName(raw: string): string {
  * compito del server (risponde 409 name_reserved).
  */
 export function validateNameClient(name: string): string | null {
-  if (name.length === 0) return 'Inserisci un nome.'
-  if (name.length < NAME_MIN) return `Almeno ${NAME_MIN} caratteri.`
-  if (name.length > NAME_MAX) return `Massimo ${NAME_MAX} caratteri.`
-  if (!NAME_RE.test(name)) return 'Solo lettere minuscole, cifre, - e _.'
+  if (name.length === 0) return t('nip05.validate.nameRequired')
+  if (name.length < NAME_MIN) return t('nip05.validate.tooShort', { min: NAME_MIN })
+  if (name.length > NAME_MAX) return t('nip05.validate.tooLong', { max: NAME_MAX })
+  if (!NAME_RE.test(name)) return t('nip05.validate.charset')
   return null
 }
 
 /**
  * Verifica se un nome risulta già ATTIVO (registrato) interrogando l'endpoint
  * pubblico NIP-05. Best-effort: una prenotazione `pending` altrui non compare
- * qui (solo le entry active) — la verità definitiva la dà reserveName (409).
+ * qui (solo le entry active), la verità definitiva la dà reserveName (409).
  * Ritorna la pubkey hex se attivo, null se libero.
  */
 export async function lookupActiveName(name: string): Promise<string | null> {
@@ -150,11 +155,6 @@ async function buildAuthEvent(
   }
   // chiave locale (generated / nsec / passkey-restored): firma nel Worker
   return createNip98AuthEvent(url, method, payloadHash)
-}
-
-interface ApiError {
-  error?: string
-  message?: string
 }
 
 /**
@@ -188,10 +188,7 @@ export async function reserveName(params: {
     body,
   })
 
-  if (!res.ok) {
-    const err = (await res.json().catch(() => null)) as ApiError | null
-    throw new Error(err?.message || `Errore ${res.status}`)
-  }
+  if (!res.ok) throw await erroreHttpApi(res)
 
   return (await res.json()) as ReserveResult
 }
@@ -231,10 +228,7 @@ export async function listMyNames(loginMethod: LoginMethod): Promise<MyName[]> {
   const res = await fetch(url, {
     headers: { Accept: 'application/json', Authorization: `Nostr ${authHeader}` },
   })
-  if (!res.ok) {
-    const err = (await res.json().catch(() => null)) as ApiError | null
-    throw new Error(err?.message || `Errore ${res.status}`)
-  }
+  if (!res.ok) throw await erroreHttpApi(res)
   return ((await res.json()) as MyNamesResult).names
 }
 
@@ -307,10 +301,7 @@ export async function listReminderLog(params: {
   const res = await fetch(url, {
     headers: { Accept: 'application/json', Authorization: `Nostr ${authHeader}` },
   })
-  if (!res.ok) {
-    const err = (await res.json().catch(() => null)) as ApiError | null
-    throw new Error(err?.message || `Errore ${res.status}`)
-  }
+  if (!res.ok) throw await erroreHttpApi(res)
   return (await res.json()) as ReminderLogPage
 }
 
@@ -346,10 +337,7 @@ export async function renewName(params: {
     headers: { 'Content-Type': 'application/json', Authorization: `Nostr ${authHeader}` },
     body,
   })
-  if (!res.ok) {
-    const err = (await res.json().catch(() => null)) as ApiError | null
-    throw new Error(err?.message || `Errore ${res.status}`)
-  }
+  if (!res.ok) throw await erroreHttpApi(res)
   return (await res.json()) as RenewResult
 }
 
@@ -381,10 +369,7 @@ export async function restoreName(params: {
     headers: { 'Content-Type': 'application/json', Authorization: `Nostr ${authHeader}` },
     body,
   })
-  if (!res.ok) {
-    const err = (await res.json().catch(() => null)) as ApiError | null
-    throw new Error(err?.message || `Errore ${res.status}`)
-  }
+  if (!res.ok) throw await erroreHttpApi(res)
   return (await res.json()) as RestoreResult
 }
 
@@ -419,9 +404,6 @@ export async function revokeName(params: {
     headers: { 'Content-Type': 'application/json', Authorization: `Nostr ${authHeader}` },
     body,
   })
-  if (!res.ok) {
-    const err = (await res.json().catch(() => null)) as ApiError | null
-    throw new Error(err?.message || `Errore ${res.status}`)
-  }
+  if (!res.ok) throw await erroreHttpApi(res)
   return (await res.json()) as RevokeResult
 }

@@ -2,7 +2,7 @@
 // tabelle CANONICHE del formato di backup v2 (parità: Room su Android). Il web
 // non ha queste tabelle in Dexie: vivono in localStorage (zustand persist),
 // alcune scoped per owner pubkey, due (nickname, profili) condivise tra identità
-// dello stesso browser — vedi note in fondo.
+// dello stesso browser, vedi note in fondo.
 //
 // Corrispondenze (web ↔ canonico ↔ Android):
 //   nicknameStore.nicknames        ↔ contacts(pubkey,nickname)        ↔ ContactEntity
@@ -86,7 +86,7 @@ function _isHex64(s: unknown): s is string {
 
 /**
  * MERGE dei metadati canonici negli store (parità della semantica Android: le
- * tabelle di metadati sono UPSERT — il backup rinfresca il valore; nessuna
+ * tabelle di metadati sono UPSERT, il backup rinfresca il valore; nessuna
  * tabella viene mai svuotata). Righe malformate: scartate singolarmente.
  * `pubkey` = identità corrente (già validata a monte come owner del backup).
  */

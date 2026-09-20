@@ -63,7 +63,7 @@ codificati **solo** lì.
 Da non confondere con divergenze quando si diffa: queste sono decisioni nostre,
 e restano valide comunque.
 
-- **Nessuna `PeerConnection` prima dell'accept.** La spec non lo impone — anzi il
+- **Nessuna `PeerConnection` prima dell'accept.** La spec non lo impone, anzi il
   suo stato *IncomingCall* ("stores the SDP offer") suggerisce il contrario. È
   la difesa contro il leak dell'IP allo squillo.
 - **`created_at` non randomizzato** sui nostri wrap, e tolleranza sui backdate

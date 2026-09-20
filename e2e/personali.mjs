@@ -298,7 +298,7 @@ async function testAperturaSessioneNuova(browser) {
  * purplepag.es TLS-hang, damus 503), interviene il background-retry a 10-20s.
  *
  * Test realistico: il nome di B compare nella lista di A e nell'header della
- * chat aperta. Budget 60s — pari al fetch diretto + eventuale BG retry, con
+ * chat aperta. Budget 60s, pari al fetch diretto + eventuale BG retry, con
  * margine per la rete lenta. Sotto i 60s la suite è ancora utilizzabile in CI.
  */
 async function testProfiloContattoDaiRelay(browser) {

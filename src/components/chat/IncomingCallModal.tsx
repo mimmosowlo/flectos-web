@@ -6,11 +6,12 @@ import { useProfileStore } from '../../store/profileStore'
 import { usePeerName } from './usePeerName'
 import { useSettingsStore } from '../../store/settingsStore'
 import { useRelayAvailability } from '../../lib/calls/useRelayAvailability'
+import { useTranslation } from '../../i18n'
 
 // Squillo di una chiamata in arrivo.
 //
 // NON usa Modal: quella shell si chiude col tap sul backdrop e con Esc, e qui
-// non esiste una "chiusura neutra" — o si accetta o si rifiuta, e il rifiuto
+// non esiste una "chiusura neutra", o si accetta o si rifiuta, e il rifiuto
 // manda un evento al chiamante. Un tap distratto sul fondo non deve poter
 // rivelare che siamo online.
 //
@@ -19,6 +20,7 @@ import { useRelayAvailability } from '../../lib/calls/useRelayAvailability'
 // online né dove siamo. Comincia tutto con "Rispondi".
 
 export function IncomingCallModal() {
+  const { t } = useTranslation()
   const status = useCallStore((s) => s.status)
   const direction = useCallStore((s) => s.direction)
   const peerPubkey = useCallStore((s) => s.peerPubkey)
@@ -43,7 +45,7 @@ export function IncomingCallModal() {
           <p className="text-base font-semibold text-gray-900 dark:text-gray-100 break-all">{nome}</p>
           <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 inline-flex items-center gap-1.5">
             <Icon name={callType === 'video' ? 'video' : 'phone'} className="w-3.5 h-3.5" />
-            {callType === 'video' ? 'Videochiamata in arrivo' : 'Chiamata in arrivo'}
+            {callType === 'video' ? t('calls.incoming.video') : t('calls.incoming.voice')}
           </p>
         </div>
 
@@ -53,8 +55,8 @@ export function IncomingCallModal() {
             l'interruttore che l'utente ha acceso apposta. */}
         <p className="text-[11px] text-center text-gray-400 dark:text-gray-600 leading-relaxed">
           {relayDisponibile && forceRelay
-            ? 'Rispondendo, la chiamata passa dal relay: il tuo indirizzo di rete non viene rivelato al contatto.'
-            : 'Rispondendo, il tuo indirizzo di rete diventa visibile al contatto — compreso quello della tua rete locale. Lasciando squillare, no.'}
+            ? t('calls.incoming.relayNote')
+            : t('calls.incoming.directNote')}
         </p>
 
         <div className="flex gap-3 w-full">
@@ -62,13 +64,13 @@ export function IncomingCallModal() {
             onClick={() => void reject()}
             className="flex-1 py-2.5 rounded-2xl bg-red-500/10 text-red-600 dark:text-red-400 font-medium text-sm hover:bg-red-500/20 transition-colors"
           >
-            Rifiuta
+            {t('calls.incoming.reject')}
           </button>
           <button
             onClick={() => void accept()}
             className="flex-1 py-2.5 rounded-2xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg font-medium text-sm hover:brightness-110 transition"
           >
-            Rispondi
+            {t('calls.incoming.accept')}
           </button>
         </div>
       </div>

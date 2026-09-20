@@ -2,7 +2,7 @@ import { create } from 'zustand'
 
 // Sessione 19: store diagnostico in-memory per BUG-20.
 // Registra ogni evento kind:1059 visto dalla subscription, per capire
-// — senza DevTools — se gli eventi arrivano in fase live (post-EOSE)
+//, senza DevTools, se gli eventi arrivano in fase live (post-EOSE)
 // o solo come storici. Nessun dato sensibile: solo id, timestamp, fase.
 // Sessione 20: aggiunto tracciamento AUTH NIP-42 per-relay e metodo di
 // login, per diagnosticare dall'iPad (senza console) perché un relay
@@ -75,10 +75,10 @@ export const useDebugStore = create<DebugStore>((set, get) => ({
 
   markEose: () => {
     set({ eosePassed: true })
-    get().log('EOSE ricevuto — fase live attiva')
+    get().log('EOSE ricevuto, fase live attiva')
   },
 
-  // Sessione 20: registra avvio subscription — relay interrogati + metodo AUTH.
+  // Sessione 20: registra avvio subscription, relay interrogati + metodo AUTH.
   markSubStart: (relayUrls, method) => {
     set({
       authMethod: method,
@@ -90,7 +90,7 @@ export const useDebugStore = create<DebugStore>((set, get) => ({
       : method === 'nip07' ? 'estensione NIP-07'
       : method === 'nip46' ? 'signer remoto NIP-46'
       : 'NESSUNO'
-    get().log(`Subscription avviata — AUTH: ${label} — ${relayUrls.length} relay`)
+    get().log(`Subscription avviata, AUTH: ${label} - ${relayUrls.length} relay`)
   },
 
   // Sessione 20: aggiorna lo stato AUTH di un relay.

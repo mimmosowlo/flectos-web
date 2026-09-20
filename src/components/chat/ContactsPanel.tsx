@@ -12,6 +12,9 @@ import { useContactsStore } from '../../store/contactsStore'
 import { useProfileStore } from '../../store/profileStore'
 import { useNicknameStore } from '../../store/nicknameStore'
 import type { NostrClient } from '../../lib/nostr/client'
+import { useTranslation } from '../../i18n'
+import { useMessaggio } from '../../i18n/messaggio'
+import { Trans } from '../../i18n/Trans'
 
 interface Props {
   onClose: () => void
@@ -21,7 +24,13 @@ interface Props {
 
 // Rubrica contatti locale: salva pubkey (npub/hex/NIP-05) senza dover avviare una
 // chat, per poi aprirle al volo. Nessun dato lascia il device (vedi contactsStore).
+/** I tratti `[[...]]` di `Trans`: qui sono i nomi dei formati. */
+function Forte({ children }: { children: React.ReactNode }) {
+  return <strong>{children}</strong>
+}
+
 export function ContactsPanel({ onClose, onStartChat, nostrClient }: Props) {
+  const { t } = useTranslation()
   const publicKey = useAuthStore((s) => s.publicKey)
   const loginMethod = useAuthStore((s) => s.loginMethod)
   // Selezionare la mappa stabile e derivare in render: un selettore `?? []` crea un
@@ -34,7 +43,7 @@ export function ContactsPanel({ onClose, onStartChat, nostrClient }: Props) {
   const { getNickname } = useNicknameStore()
 
   const [input, setInput] = useState('')
-  const [error, setError] = useState('')
+  const [error, setError] = useMessaggio()
   const [isLooking, setIsLooking] = useState(false)
 
   // Recupera nome/avatar dei contatti salvati che non abbiamo ancora in cache.
@@ -61,37 +70,37 @@ export function ContactsPanel({ onClose, onStartChat, nostrClient }: Props) {
   const handleAdd = async () => {
     const val = input.trim()
     if (!val || !publicKey) return
-    setError('')
+    setError(null)
     setIsLooking(true)
     try {
       const pubkey = await resolvePubkey(val)
       if (!pubkey) {
-        setError('Inserisci un npub1…, una pubkey hex o un identificativo NIP-05 (es. nome@dominio.it).')
+        setError({ chiave: 'chat.resolve.invalidEntry' })
         return
       }
       addContact(publicKey, pubkey)
       pushContactList(publicKey, loginMethod ?? 'generated')
       setInput('')
     } catch {
-      setError('Errore durante la ricerca. Controlla la connessione o l\'identificativo.')
+      setError({ chiave: 'chat.resolve.searchFailed' })
     } finally {
       setIsLooking(false)
     }
   }
 
   return (
-    <Modal onClose={onClose} title="Rubrica" maxWidth="max-w-md">
+    <Modal onClose={onClose} title={t('chat.menu.contacts')} maxWidth="max-w-md">
       <div className="p-5 space-y-5">
         <div className="space-y-2">
           <p className="text-sm text-gray-500 dark:text-gray-400">
-            Salva un contatto con <strong>npub</strong>, pubkey hex o <strong>NIP-05</strong>. La rubrica resta su questo dispositivo.
+            <Trans k="chat.contactsPanel.intro" code={Forte} />
           </p>
           <div className="flex gap-2">
             <input
               type="text"
-              placeholder="npub1… oppure nome@dominio.it"
+              placeholder={t('chat.contactsPanel.placeholder')}
               value={input}
-              onChange={(e) => { setInput(e.target.value); setError('') }}
+              onChange={(e) => { setInput(e.target.value); setError(null) }}
               onKeyDown={(e) => e.key === 'Enter' && !isLooking && handleAdd()}
               spellCheck={false}
               className="flex-1 px-4 py-2.5 border border-gray-200 dark:border-amoled-border rounded-xl text-sm bg-white dark:bg-amoled-elevated text-gray-900 dark:text-gray-100 placeholder:text-gray-400 dark:placeholder:text-gray-600 focus:outline-none focus:ring-2 focus:ring-primary"
@@ -101,7 +110,7 @@ export function ContactsPanel({ onClose, onStartChat, nostrClient }: Props) {
               disabled={isLooking || !input.trim()}
               className="shrink-0 px-4 py-2.5 rounded-xl bg-primary text-white text-sm font-medium hover:bg-primary-light transition-colors disabled:opacity-50"
             >
-              {isLooking ? '…' : 'Aggiungi'}
+              {isLooking ? '…' : t('chat.action.add')}
             </button>
           </div>
           {error && <p className="text-xs text-red-500">{error}</p>}
@@ -112,7 +121,7 @@ export function ContactsPanel({ onClose, onStartChat, nostrClient }: Props) {
             <div className="w-14 h-14 rounded-2xl bg-[#f3eeff] dark:bg-purple-500/10 text-primary dark:text-purple-300 flex items-center justify-center mb-3">
               <Icon name="contacts" className="w-7 h-7" />
             </div>
-            <p className="text-sm">Nessun contatto salvato</p>
+            <p className="text-sm">{t('chat.contactsPanel.empty')}</p>
           </div>
         ) : (
           <ul className="space-y-2">
@@ -130,7 +139,7 @@ export function ContactsPanel({ onClose, onStartChat, nostrClient }: Props) {
                     onClick={() => onStartChat(pubkey)}
                     className="shrink-0 px-3 py-1.5 text-xs rounded-lg bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg hover:brightness-110 transition font-medium"
                   >
-                    Chat
+                    {t('chat.contactsPanel.chat')}
                   </button>
                   <button
                     onClick={() => {
@@ -138,8 +147,8 @@ export function ContactsPanel({ onClose, onStartChat, nostrClient }: Props) {
                       removeContact(publicKey, pubkey)
                       pushContactList(publicKey, loginMethod ?? 'generated')
                     }}
-                    title="Rimuovi dalla rubrica"
-                    aria-label="Rimuovi dalla rubrica"
+                    title={t('chat.contact.remove')}
+                    aria-label={t('chat.contact.remove')}
                     className="shrink-0 w-8 h-8 rounded-lg text-gray-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors flex items-center justify-center"
                   >
                     <Icon name="trash" className="w-4 h-4" />

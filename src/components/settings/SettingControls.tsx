@@ -1,4 +1,5 @@
 import { useId, useState, type ReactNode } from 'react'
+import { useTranslation } from '../../i18n'
 
 // Primitivi condivisi delle Impostazioni: interruttore, riga, gruppo.
 //
@@ -12,7 +13,7 @@ import { useId, useState, type ReactNode } from 'react'
  * Interruttore. La pillola è 44×26 e l'area cliccabile copre l'intera riga:
  * i 40×20 di prima erano sotto il minimo di 44px per il tocco su iOS e Android.
  *
- * Il colore dice SOLO lo stato — grigio spento, viola acceso, sempre. Che
+ * Il colore dice SOLO lo stato, grigio spento, viola acceso, sempre. Che
  * un'impostazione esponga o no si legge dalla riga (vedi `exposes` in
  * SettingRow), mai dall'interruttore: lo stesso colore su due stati opposti non
  * distinguerebbe più niente, e un interruttore ambra da spento si legge come
@@ -58,11 +59,72 @@ export function SettingSwitch({
 }
 
 /**
+ * Opzione a scelta esclusiva, sopra un radio NATIVO.
+ *
+ * Stessa scelta di `SettingSwitch` e per le stesse ragioni: la semantica la
+ * porta l'`<input>`, non un `<div>` con `onClick`. Da qui arrivano gratis il
+ * fuoco da tastiera, le frecce per cambiare opzione, il raggruppamento in un
+ * `name` e l'annuncio dello screen reader ("2 di 2"). Ricostruirli a mano è il
+ * modo in cui questi controlli diventano invisibili a chi non usa il mouse.
+ *
+ * L'etichetta è l'intera riga: il bersaglio di tocco è largo quanto il
+ * pannello, non quanto il pallino.
+ */
+export function SettingRadio({
+  name,
+  value,
+  checked,
+  onChange,
+  label,
+}: {
+  name: string
+  value: string
+  checked: boolean
+  onChange: () => void
+  /** Testo dell'opzione. Endonimo per le lingue: "Italiano", non "Italian". */
+  label: string
+}) {
+  return (
+    <label
+      className="flex items-center gap-3.5 py-3 min-h-[44px] cursor-pointer
+        border-t border-t-gray-100 dark:border-t-amoled-border first:border-t-0"
+    >
+      <input
+        type="radio"
+        name={name}
+        value={value}
+        checked={checked}
+        onChange={onChange}
+        className="peer sr-only"
+      />
+      {/* Pallino disegnato sopra il radio nascosto. Il puntino interno è un
+          ::after e non un altro <span>: con un figlio servirebbe `group` più
+          `peer`, due meccanismi per una cosa sola, e la condizione smetterebbe
+          di essere "questo input è selezionato". */}
+      <span
+        aria-hidden
+        className="relative w-5 h-5 shrink-0 rounded-full border-2 border-gray-300 dark:border-amoled-muted
+          transition-colors
+          peer-checked:border-primary dark:peer-checked:border-purple-400
+          peer-focus-visible:ring-2 peer-focus-visible:ring-primary peer-focus-visible:ring-offset-2
+          peer-focus-visible:ring-offset-white dark:peer-focus-visible:ring-offset-amoled-surface
+          after:content-[''] after:absolute after:inset-[3px] after:rounded-full
+          after:bg-primary dark:after:bg-purple-400
+          after:scale-0 peer-checked:after:scale-100 after:transition-transform"
+      />
+      <span className="text-sm text-gray-700 dark:text-gray-300 peer-checked:font-medium">
+        {label}
+      </span>
+    </label>
+  )
+}
+
+/**
  * Riga di impostazione.
  *
  * `exposes` marca la riga quando l'impostazione, COM'È ADESSO, espone qualcosa:
  * barra ambra a sinistra e pastiglia. Va passato come condizione sul valore
- * corrente, non come proprietà fissa dell'opzione — "avatar da server esterni"
+ * corrente, non come proprietà fissa dell'opzione, "avatar da server esterni"
  * da spento non toglie privacy a nessuno, e marcarlo comunque insegnerebbe a
  * ignorare il marcatore.
  *
@@ -88,6 +150,7 @@ export function SettingRow({
 }) {
   const [open, setOpen] = useState(false)
   const whyId = useId()
+  const { t } = useTranslation()
 
   const contenuto = (
     <>
@@ -96,7 +159,7 @@ export function SettingRow({
           <span className="text-sm text-gray-700 dark:text-gray-300">{title}</span>
           {exposes && (
             <span className="text-[10px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-400">
-              ti espone
+              {t('settings.exposes.badge')}
             </span>
           )}
         </span>
@@ -115,7 +178,7 @@ export function SettingRow({
               }}
               className="mt-1 text-xs font-medium text-primary dark:text-purple-300 hover:underline"
             >
-              {open ? 'Nascondi' : 'Perché'}
+              {open ? t('settings.hide') : t('settings.why')}
             </button>
             {open && (
               <span id={whyId} className="block text-xs text-gray-500 dark:text-gray-500 mt-1 leading-relaxed">

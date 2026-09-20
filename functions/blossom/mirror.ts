@@ -1,4 +1,4 @@
-// PUT /blossom/mirror — copia un blob da un URL remoto (BUD-04). È il pezzo che
+// PUT /blossom/mirror, copia un blob da un URL remoto (BUD-04). È il pezzo che
 // vende resilienza ONESTA della Classe A: l'utente tiene Flectos come uno-di-N.
 // Il server fetcha, e R2 verifica lo SHA-256 contro il tag `x` firmato: se non
 // torna → 409, nessun blob spurio entra. SSRF guard obbligatoria sull'URL e sui
@@ -11,16 +11,21 @@ import { checkUrlSsrf } from '../lib/blossom/ssrf'
 import { resolveBlossomQuota, getBlobUsage, ownsBlob, insertBlobOwnership, countOwners } from '../lib/blossom/blobs'
 import {
   checkAndRecordUploadRate, uploadRateMax, uploadRateWindowSec,
-  getFreeBytesTotal, globalFreeCapBytes, recordBlobBilling,
+  getFreeBytesTotal, globalFreeCapBytes, recordBlobBilling, LARGE_BLOB_MIN_BYTES,
+  largeUploadRateMax,
 } from '../lib/blossom/limits'
 import { safeBlobMime } from '../lib/blossom/mime'
 import { fixedLengthBody, isOverLength } from '../lib/blossom/stream'
+import { CODICI } from '../lib/codici'
+import { corpoErrore } from '../lib/errore'
+import { checkAndRecordRate } from '../lib/ratelimit'
 
 const MAX_REDIRECTS = 3
 
-function json(body: unknown, status: number, reason?: string): Response {
+function json(body: unknown, status: number, reason?: string, retryAfterSec?: number): Response {
   const headers = withCors({ 'Content-Type': 'application/json' })
   if (reason) headers.set('X-Reason', reason)
+  if (retryAfterSec !== undefined) headers.set('Retry-After', String(retryAfterSec))
   return new Response(JSON.stringify(body), { status, headers })
 }
 
@@ -54,7 +59,7 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
 
   const now = nowSec()
   const auth = verifyBlossomAuth(request.headers.get('Authorization'), { verb: 'upload', now })
-  if (!auth.ok) return json({ error: auth.code, message: auth.message }, 401, 'auth')
+  if (!auth.ok) return json(corpoErrore(auth.code, auth.dettaglio), 401, 'auth')
 
   const xHash = auth.event.tags.find((t) => t[0] === 'x')?.[1]?.toLowerCase()
   if (!xHash || !HEX64.test(xHash)) return json({ error: 'missing_x_tag' }, 400, 'missing_x_tag')
@@ -77,7 +82,7 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
   if (!res.body) return json({ error: 'upstream_empty' }, 502)
 
   // #19: il tetto di byte va applicato allo STREAM, non al solo Content-Length
-  // dichiarato — un upstream senza Content-Length (o che mente) riempirebbe
+  // dichiarato, un upstream senza Content-Length (o che mente) riempirebbe
   // altrimenti R2 e bypasserebbe la quota. Tetto = MAX_BLOB_BYTES e, per un blob
   // nuovo, la quota residua della pubkey.
   const declaredLen = Number(res.headers.get('Content-Length'))
@@ -92,9 +97,32 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
     const remaining = quotaBytes - usage
     if (remaining <= 0) return json({ error: 'quota_exceeded', quota: quotaBytes, used: usage }, 402, 'quota_exceeded')
     cap = Math.min(MAX_BLOB_BYTES, remaining)
-    // Rate-limit anti-churn per-pubkey (#21).
-    if (!(await checkAndRecordUploadRate(env.DB, pubkey, now, uploadRateMax(env), uploadRateWindowSec(env)))) {
-      return json({ error: 'rate_limited', message: 'Troppi upload, riprova più tardi.' }, 429, 'rate_limited')
+    // Rate-limit anti-churn per-pubkey (#21): solo per i blob piccoli, come
+    // nell'upload diretto (vedi LARGE_BLOB_MIN_BYTES). Un mirror di un chunk
+    // grande non è churn. Lunghezza ignota = non classificabile → si conta.
+    if (!Number.isFinite(declaredLen) || declaredLen < LARGE_BLOB_MIN_BYTES) {
+      const esito = await checkAndRecordUploadRate(env.DB, pubkey, now, uploadRateMax(env), uploadRateWindowSec(env))
+      if (!esito.ok) {
+        return json(corpoErrore(CODICI.BLOSSOM_UPLOAD_RATE_LIMITED), 429, 'rate_limited', esito.retryAfterSec)
+      }
+    } else if (
+      // I grandi non passano dal freno anti-churn, ma un tetto ce l'hanno:
+      // «non contarli come churn» e «non avere alcun tetto» non sono la stessa
+      // cosa, e le chiavi sono gratis. 2000/ora non lo tocca nessun uso reale
+      // (il piano da 100 GB fa ~3200 chunk in tutto, non all'ora); lo tocca solo
+      // chi cicla upload/delete. Vedi `largeUploadRateMax`.
+      !(await checkAndRecordRate(
+        env.DB,
+        {
+          bucket: 'blossom_large',
+          subject: pubkey,
+          max: largeUploadRateMax(env),
+          windowSec: uploadRateWindowSec(env),
+        },
+        now,
+      ))
+    ) {
+      return json(corpoErrore(CODICI.BLOSSOM_UPLOAD_RATE_LIMITED), 429, 'rate_limited', uploadRateWindowSec(env))
     }
     // Cap globale free (#21): blob distinto di pubkey free. Il tetto effettivo
     // sullo stream è già il minore tra MAX/quota; qui blocchiamo in anticipo se
@@ -103,7 +131,7 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
     if (isFree && wasDistinct) {
       const freeTotal = await getFreeBytesTotal(env.DB)
       if (freeTotal >= globalFreeCapBytes(env)) {
-        return json({ error: 'free_tier_full', message: 'Spazio free esaurito: passa al trial.' }, 507, 'free_tier_full')
+        return json(corpoErrore(CODICI.BLOSSOM_FREE_TIER_FULL), 507, 'free_tier_full')
       }
     }
   }

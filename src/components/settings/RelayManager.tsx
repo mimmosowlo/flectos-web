@@ -5,12 +5,15 @@ import { useRelayStatusStore } from '../../store/relayStatusStore'
 import { useSettingsStore } from '../../store/settingsStore'
 import { useAuthStore } from '../../store/authStore'
 import { getEntitlementStatus, fetchCatalog } from '../../lib/nostr/entitlementClient'
+import { useTranslation } from '../../i18n'
+import { useMessaggio } from '../../i18n/messaggio'
 
 function hostOf(url: string): string {
   try { return new URL(url).host } catch { return url }
 }
 
 export function RelayManager() {
+  const { t } = useTranslation()
   const { relays, addRelay, removeRelay, resetToDefaults } = useRelayStore()
   const statuses = useRelayStatusStore((s) => s.statuses)
   // Relay gestiti da servizi (es. l'inbox relay quando attivo): mostrati in lista
@@ -19,7 +22,7 @@ export function RelayManager() {
   const loginMethod = useAuthStore((s) => s.loginMethod)
   const [retentionDays, setRetentionDays] = useState<number | null>(null)
   const [input, setInput] = useState('')
-  const [error, setError] = useState('')
+  const [error, setError] = useMessaggio()
 
   // Giorni di retention del tier inbox dell'utente (dal catalogo → coerente col server).
   useEffect(() => {
@@ -41,19 +44,19 @@ export function RelayManager() {
     const url = input.trim()
     if (!url) return
     if (!url.startsWith('wss://')) {
-      setError("L'URL deve iniziare con wss://")
+      setError({ chiave: 'settings.relays.error.scheme' })
       return
     }
     if (relays.includes(url)) {
-      setError('Relay già presente')
+      setError({ chiave: 'settings.relays.error.duplicate' })
       return
     }
     try {
       addRelay(url)
       setInput('')
-      setError('')
+      setError(null)
     } catch (e) {
-      setError((e as Error).message)
+      setError({ testo: (e as Error).message })
     }
   }
 
@@ -74,14 +77,14 @@ export function RelayManager() {
       {/* ── Aggiungi relay ── */}
       <div>
         <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-          Aggiungi relay
+          {t('settings.relays.add')}
         </label>
         {/* flex-wrap evita che input+button escano dal bordo su viewport stretti */}
         <div className="flex flex-wrap gap-2">
           <input
             type="text"
             value={input}
-            onChange={(e) => { setInput(e.target.value); setError('') }}
+            onChange={(e) => { setInput(e.target.value); setError(null) }}
             onKeyDown={handleKeyDown}
             placeholder="wss://relay.example.com"
             className="flex-1 min-w-0 px-3 py-2 text-sm border border-gray-300 dark:border-amoled-border dark:bg-amoled-elevated dark:text-gray-100 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-transparent"
@@ -90,7 +93,7 @@ export function RelayManager() {
             onClick={handleAdd}
             className="shrink-0 px-4 py-2 bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm rounded-lg hover:brightness-110 transition whitespace-nowrap"
           >
-            Aggiungi
+            {t('settings.relays.addButton')}
           </button>
         </div>
         {error && (
@@ -102,14 +105,14 @@ export function RelayManager() {
       <div>
         <div className="flex items-center justify-between mb-2 gap-2">
           <span className="text-sm font-medium text-gray-700 dark:text-gray-300 shrink-0">
-            Relay attivi ({relays.length + managed.length})
+            {t('settings.relays.active', { count: relays.length + managed.length })}
           </span>
           {/* whitespace-nowrap + shrink-0 impedisce troncamento */}
           <button
             onClick={resetToDefaults}
             className="text-xs text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 transition-colors shrink-0 whitespace-nowrap"
           >
-            Ripristina default
+            {t('settings.relays.reset')}
           </button>
         </div>
 
@@ -130,8 +133,8 @@ export function RelayManager() {
               <button
                 onClick={() => removeRelay(url)}
                 disabled={relays.length <= 1}
-                title={relays.length <= 1 ? 'Devi avere almeno un relay' : 'Rimuovi'}
-                aria-label="Rimuovi relay"
+                title={relays.length <= 1 ? t('settings.relays.cannotRemove') : t('settings.relays.remove')}
+                aria-label={t('settings.relays.removeAria')}
                 className="shrink-0 text-gray-400 hover:text-red-500 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
               >
                 <Icon name="close" className="w-4 h-4" />
@@ -150,7 +153,7 @@ export function RelayManager() {
                 <span className={`w-2 h-2 rounded-full shrink-0 ${statusDot(url)}`} />
                 <span className="text-gray-700 dark:text-gray-200 truncate text-xs sm:text-sm">{hostOf(url)}</span>
                 <span className="shrink-0 text-[10px] px-1.5 py-0.5 rounded bg-primary/15 dark:bg-purple-500/20 text-primary dark:text-purple-300">
-                  Flectos Inbox{retentionDays != null ? ` · ${retentionDays} gg` : ''}
+                  Flectos Inbox{retentionDays != null ? ` · ${t('settings.relays.retentionDays', { count: retentionDays })}` : ''}
                 </span>
               </div>
               <Icon name="lock" className="w-4 h-4 shrink-0 text-gray-300 dark:text-gray-600" />

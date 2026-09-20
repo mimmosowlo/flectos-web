@@ -1,6 +1,6 @@
 // L'inbox richiede AUTH NIP-42, e la sfida arriva UNA volta sola all'apertura
-// della WebSocket. Se la firma fallisce — cosa normale dopo un reload, quando la
-// pagina si riapre con la pubkey ma senza chiave — la connessione va CHIUSA, così
+// della WebSocket. Se la firma fallisce, cosa normale dopo un reload, quando la
+// pagina si riapre con la pubkey ma senza chiave, la connessione va CHIUSA, così
 // il riaggancio automatico riprova.
 //
 // Prima restava aperta e muta: nessun `onclose`, quindi nessuna riconnessione e

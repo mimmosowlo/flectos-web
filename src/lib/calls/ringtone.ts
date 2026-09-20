@@ -4,7 +4,7 @@
 // per un suono che sono tre righe di oscillatore. Sintetizzarlo evita anche di
 // aggiungere un asset alla CSP e al precache del service worker.
 //
-// Cadenza italiana: 1 secondo di tono, 4 di pausa, a 425 Hz — la frequenza degli
+// Cadenza italiana: 1 secondo di tono, 4 di pausa, a 425 Hz, la frequenza degli
 // standard telefonici europei. Riconoscibile senza sembrare una notifica.
 
 /** Il tono in uscita è più discreto: lo senti tu, non la stanza. */
@@ -64,7 +64,7 @@ function beep(kind: RingKind): void {
  * Sul primo squillo l'AudioContext può essere sospeso: le policy autoplay dei
  * browser lo tengono fermo finché l'utente non ha interagito con la pagina.
  * Si prova a riattivarlo, ma se il tentativo fallisce NON è un errore da
- * mostrare — è il motivo per cui la notifica di sistema (che passa da un canale
+ * mostrare, è il motivo per cui la notifica di sistema (che passa da un canale
  * diverso) non è un di più ma la vera rete di sicurezza.
  */
 export function startRing(kind: RingKind): void {

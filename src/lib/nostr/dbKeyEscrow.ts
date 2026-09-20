@@ -35,7 +35,7 @@ export async function fetchDbKeyEscrow(pubkey: string): Promise<string | null> {
 
 // Esito tri-stato dell'escrow. Serve a #13: decidere se è SICURO generare una
 // DB-key nuova. `fetchDbKeyEscrow` sopra collassa "vuoto" e "irraggiungibile" in
-// null — indistinguibili, e generare su "irraggiungibile" sovrascrive una chiave
+// null, indistinguibili, e generare su "irraggiungibile" sovrascrive una chiave
 // che esiste ma non vediamo (perdita dati permanente).
 export type DbKeyEscrowResult =
   | { status: 'found'; ct: string } // relay raggiunto, evento presente

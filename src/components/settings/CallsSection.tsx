@@ -1,17 +1,25 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { useAuthStore } from '../../store/authStore'
 import { useSettingsStore } from '../../store/settingsStore'
 import { useTurnOverrideStore } from '../../store/turnOverrideStore'
 import { resolveIceServers, clearIceCache, type IceReason } from '../../lib/calls/iceServers'
 import { CallsUpgradeModal } from '../calls/CallsUpgradeModal'
 import { SettingRow, SettingSwitch, SettingGroup } from './SettingControls'
+import { useTranslation } from '../../i18n'
+import { Trans } from '../../i18n/Trans'
+
+/** Come disegnare i tratti marcati `[[...]]` di `Trans` (vedi `i18n/Trans.tsx`). */
+function Bold({ children }: { children: ReactNode }) {
+  return <b>{children}</b>
+}
 
 // Tab "Chiamate": ricezione, esposizione dell'indirizzo di rete, relay.
 //
-// I gruppi separano due domande diverse — «chi può raggiungermi» e «cosa scopre
-// di me chi ci riesce» — che prima stavano in un elenco unico.
+// I gruppi separano due domande diverse, «chi può raggiungermi» e «cosa scopre
+// di me chi ci riesce», che prima stavano in un elenco unico.
 
 export function CallsSection() {
+  const { t } = useTranslation()
   const { loginMethod } = useAuthStore()
   const {
     callsEnabled,
@@ -71,38 +79,38 @@ export function CallsSection() {
 
   const motivoRelay =
     reason === 'not_entitled'
-      ? 'Richiede il piano Chiamate, oppure un tuo server TURN.'
+      ? t('settings.calls.reason.plan')
       : reason === 'offline' || reason === 'upstream_error'
-      ? 'Server relay non raggiungibile in questo momento.'
-      : 'Nessun server relay configurato su questo ambiente.'
+      ? t('settings.calls.reason.offline')
+      : t('settings.calls.reason.none')
 
   return (
     <div className="space-y-5">
 
-      <SettingGroup title="Ricevere chiamate">
+      <SettingGroup title={t('settings.calls.receive.title')}>
         <SettingRow
-          title="Chiamate vocali"
+          title={t('settings.calls.voice.title')}
           description={
             callsEnabled
-              ? 'Il tuo dispositivo può squillare.'
-              : 'Le chiamate in arrivo vengono ignorate senza alcuna risposta.'
+              ? t('settings.calls.voice.on')
+              : t('settings.calls.voice.off')
           }
-          why="Da spente non parte nemmeno un rifiuto: chi ti chiama non riceve niente, quindi non può dedurre che sei online. È la ragione per cui il rifiuto silenzioso è diverso dal rifiuto esplicito."
+          why={t('settings.calls.voice.why')}
           control={
-            <SettingSwitch label="Chiamate vocali" checked={callsEnabled} onChange={setCallsEnabled} />
+            <SettingSwitch label={t('settings.calls.voice.title')} checked={callsEnabled} onChange={setCallsEnabled} />
           }
         />
 
         <SettingRow
-          title="Videochiamate"
+          title={t('settings.calls.video.title')}
           description={
             videoCallsEnabled
-              ? 'Puoi avviare e ricevere video.'
-              : 'La fotocamera non viene mai richiesta. Chi ti chiama in video ti raggiunge come chiamata vocale.'
+              ? t('settings.calls.video.on')
+              : t('settings.calls.video.off')
           }
           control={
             <SettingSwitch
-              label="Videochiamate"
+              label={t('settings.calls.video.title')}
               checked={videoCallsEnabled}
               disabled={!callsEnabled}
               onChange={setVideoCallsEnabled}
@@ -111,19 +119,19 @@ export function CallsSection() {
         />
 
         <SettingRow
-          title="Chi può chiamarti"
+          title={t('settings.calls.who.title')}
           description={
             callsAllowFrom === 'contacts'
-              ? 'Le chiamate da chi non è in rubrica vengono ignorate in silenzio.'
-              : 'Chiunque conosca la tua chiave pubblica può far squillare il tuo dispositivo.'
+              ? t('settings.calls.who.contacts')
+              : t('settings.calls.who.everyone')
           }
-          why="Poter far squillare un dispositivo è già un'informazione: da una risposta rapida o da un rifiuto si capisce che quella persona è online e sveglia. Con «solo rubrica» gli sconosciuti non ricevono nulla, nemmeno un rifiuto."
+          why={t('settings.calls.who.why')}
           exposes={callsEnabled && callsAllowFrom === 'everyone'}
           control={
             <div className={`flex gap-1.5 shrink-0 ${callsEnabled ? '' : 'opacity-50 pointer-events-none'}`}>
               {([
-                ['contacts', 'Rubrica'],
-                ['everyone', 'Chiunque'],
+                ['contacts', t('settings.calls.who.contactsButton')],
+                ['everyone', t('settings.calls.who.everyoneButton')],
               ] as const).map(([valore, etichetta]) => (
                 <button
                   key={valore}
@@ -145,26 +153,26 @@ export function CallsSection() {
       </SettingGroup>
 
       <SettingGroup
-        title="Il tuo indirizzo di rete"
-        subtitle="Chiamare qualcuno gli rivela dove sei — anche l'indirizzo nella tua rete locale — a meno che la chiamata non passi da un relay."
+        title={t('settings.calls.address.title')}
+        subtitle={t('settings.calls.address.subtitle')}
       >
         <SettingRow
-          title="Nascondilo a chi non è in rubrica"
+          title={t('settings.calls.hideStrangers.title')}
           description={
             senzaRelay
               // Senza relay questa opzione non sposta nulla, e la descrizione
               // "con i contatti resta diretta" lascerebbe capire che con gli
               // altri non lo è. Lo è.
-              ? 'Nessun relay disponibile: tutte le chiamate sono dirette.'
+              ? t('settings.calls.hideStrangers.noRelay')
               : callsRelayStrangers || callsForceRelay
-              ? 'Con i contatti salvati resta la connessione diretta, più veloce.'
-              : 'Tutte le chiamate sono dirette.'
+              ? t('settings.calls.hideStrangers.direct')
+              : t('settings.calls.hideStrangers.allDirect')
           }
-          why="L'indirizzo esce nel momento in cui chiami, prima ancora che l'altro risponda, e non si può richiamare indietro. Averlo automatico verso gli sconosciuti evita di doversene ricordare ogni volta. Senza un relay disponibile l'opzione non ha effetto: la chiamata parte comunque, ma in diretta."
+          why={t('settings.calls.hideStrangers.why')}
           exposes={indirizzoScoperto}
           control={
             <SettingSwitch
-              label="Nascondi il mio indirizzo a chi non è in rubrica"
+              label={t('settings.calls.hideStrangers.switch')}
               // Spento quando un relay non c'è: mostrarlo acceso sarebbe una
               // promessa che non manteniamo. La preferenza resta salvata e
               // torna visibile appena il relay diventa disponibile.
@@ -176,15 +184,15 @@ export function CallsSection() {
         />
 
         <SettingRow
-          title="Nascondilo sempre"
+          title={t('settings.calls.hideAlways.title')}
           description={
             callsForceRelay
-              ? 'Anche con i contatti salvati. Connessione un po’ più lenta.'
-              : 'Con i contatti salvati la connessione resta diretta.'
+              ? t('settings.calls.hideAlways.on')
+              : t('settings.calls.hideAlways.off')
           }
           control={
             <SettingSwitch
-              label="Nascondi sempre il mio indirizzo"
+              label={t('settings.calls.hideAlways.switch')}
               checked={callsForceRelay}
               disabled={!callsEnabled || senzaRelay}
               onChange={setCallsForceRelay}
@@ -197,30 +205,29 @@ export function CallsSection() {
         )}
       </SettingGroup>
 
-      <SettingGroup title="Relay">
+      <SettingGroup title={t('settings.calls.relay.title')}>
         {senzaRelay && reason === 'not_entitled' ? (
           <div className="py-3 space-y-2">
             <p className="text-xs text-gray-600 dark:text-gray-300">
-              Le chiamate funzionano già. Con il piano <b>Chiamate</b> sblocchi il relay Flectos: si
-              agganciano anche dietro le reti più chiuse, e puoi nascondere il tuo indirizzo.
+              <Trans k="settings.calls.upgrade.body" code={Bold} />
             </p>
             <button
               type="button"
               onClick={() => setUpgrade(true)}
               className="w-full min-h-[40px] rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium hover:brightness-110 transition"
             >
-              Vedi i piani
+              {t('settings.calls.upgrade.seePlans')}
             </button>
           </div>
         ) : (
           <SettingRow
-            title="Relay in uso"
+            title={t('settings.calls.relayInUse.title')}
             description={
               source === 'override'
-                ? 'Il tuo server TURN.'
+                ? t('settings.calls.relayInUse.override')
                 : source === 'flectos'
-                ? 'Relay Flectos.'
-                : 'Nessuno — solo STUN.'
+                ? t('settings.calls.relayInUse.flectos')
+                : t('settings.calls.relayInUse.none')
             }
           />
         )}
@@ -228,8 +235,8 @@ export function CallsSection() {
         {/* Configurazione da esperti: dietro una riga, non un terzo di schermo
             per tutti. Chi ha un TURN proprio non paga il piano. */}
         <SettingRow
-          title="Server TURN personale"
-          description={turnUrl || 'Nessuno — si usa il relay di Flectos.'}
+          title={t('settings.calls.turn.title')}
+          description={turnUrl || t('settings.calls.turn.none')}
           onClick={() => setApriTurn((v) => !v)}
         />
 
@@ -238,20 +245,20 @@ export function CallsSection() {
             <input
               value={form.url}
               onChange={(e) => setForm({ ...form, url: e.target.value })}
-              placeholder="turns:esempio.com:5349"
+              placeholder={t('settings.calls.turn.urlPlaceholder')}
               className="w-full px-3 py-2 text-sm rounded-xl bg-gray-50 dark:bg-amoled-elevated border border-gray-200 dark:border-amoled-border outline-none focus:border-primary text-gray-900 dark:text-gray-100"
             />
             <div className="flex gap-2">
               <input
                 value={form.user}
                 onChange={(e) => setForm({ ...form, user: e.target.value })}
-                placeholder="utente"
+                placeholder={t('settings.calls.turn.userPlaceholder')}
                 className="flex-1 min-w-0 px-3 py-2 text-sm rounded-xl bg-gray-50 dark:bg-amoled-elevated border border-gray-200 dark:border-amoled-border outline-none focus:border-primary text-gray-900 dark:text-gray-100"
               />
               <input
                 value={form.cred}
                 onChange={(e) => setForm({ ...form, cred: e.target.value })}
-                placeholder="password"
+                placeholder={t('settings.calls.turn.passwordPlaceholder')}
                 type="password"
                 className="flex-1 min-w-0 px-3 py-2 text-sm rounded-xl bg-gray-50 dark:bg-amoled-elevated border border-gray-200 dark:border-amoled-border outline-none focus:border-primary text-gray-900 dark:text-gray-100"
               />
@@ -261,11 +268,10 @@ export function CallsSection() {
               onClick={salvaTurn}
               className="w-full min-h-[40px] rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium hover:brightness-110 transition"
             >
-              {salvato ? 'Salvato!' : 'Salva'}
+              {salvato ? t('settings.calls.turn.saved') : t('settings.save')}
             </button>
             <p className="text-[11px] text-gray-400 dark:text-gray-600">
-              Il server relay vede con chi parli e per quanto, mai il contenuto: audio e video sono
-              cifrati end-to-end. Le credenziali restano su questo dispositivo.
+              {t('settings.calls.turn.note')}
             </p>
           </div>
         )}

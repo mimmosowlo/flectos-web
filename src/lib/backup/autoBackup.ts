@@ -1,5 +1,5 @@
 // Auto-trigger del backup (Fase 2). Backup automatico quando: opt-in attivo,
-// chiave presente, ABBASTANZA modifiche E abbastanza tempo dall'ultimo backup —
+// chiave presente, ABBASTANZA modifiche E abbastanza tempo dall'ultimo backup - 
 // entrambe le condizioni, per non caricare troppo spesso. Debounce contro run
 // concorrenti. Spec: design interno Fase 2 (backup & sync) §5.
 

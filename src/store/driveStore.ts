@@ -6,6 +6,7 @@ import { useSettingsStore } from './settingsStore'
 import { indexChatAttachments, purgeExpiredAttachments } from '../lib/drive/attachments'
 import {
   loadManifest, putManifest, repointManifest, uploadFileBlob, deleteFileBlob, driveServer, MAX_FILE_BYTES,
+  dropResumeStates,
   type ManifestLoad,
 } from '../lib/drive/driveService'
 import { createShareLink, revokeShare as revokeShareBlob } from '../lib/drive/share'
@@ -17,6 +18,7 @@ import {
   renameFolder as renameFolderOp, folderEntries, addShare, removeShare, ATTACHMENTS_FOLDER,
   type DriveManifest, type DriveEntry,
 } from '../lib/drive/manifest'
+import { t } from '../i18n'
 
 interface UploadResult {
   uploaded: number
@@ -24,6 +26,8 @@ interface UploadResult {
   tooLarge: string[]
   failed: number
   error?: string // messaggio del primo fallimento reale (per diagnosi in UI)
+  /** Almeno un fallimento è transitorio e il retry riprenderà da dove era. */
+  resumable?: boolean
 }
 
 // Avanzamento upload del file corrente (per file grandi = tanti chunk).
@@ -33,6 +37,8 @@ export interface UploadProgress {
   total: number
   index: number // n. file nella coda (1-based)
   count: number // file totali nella coda
+  /** Secondi di attesa chiesti dal server (429 con Retry-After), se in corso. */
+  waitingSec?: number
 }
 
 interface DriveState {
@@ -61,6 +67,8 @@ interface DriveState {
   undoable: DriveEntry[] | null // eliminati di recente, ripristinabili
   undoDelete: () => Promise<void>
   flushPendingGc: () => void // esegue subito la GC differita (es. su chiusura tab)
+  /** Rinuncia alle riprese in corso e libera i loro chunk (chiusura pagina). */
+  dropResumeChunks: () => void
   resyncAttachments: () => Promise<void> // re-indicizza allegati e applica la retention (es. dopo un cambio del limite)
   // Manifest non caricato per un errore (puntatore/blob): la UI va in sola lettura
   // per non sovrascrivere il puntatore ai file reali con un manifest vuoto.
@@ -92,6 +100,20 @@ export const useDriveStore = create<DriveState>((set, get) => {
     pending = entries
     set({ undoable: entries })
     gcTimer = setTimeout(flushGc, UNDO_MS)
+  }
+
+  // Chunk di un upload INTERROTTO ma riprendibile. Non si cancellano subito: sono
+  // ciò che permette al tentativo successivo di ripartire da dov'era. Ma la
+  // chiave che li rende riusabili vive solo in memoria (vedi driveService), quindi
+  // alla chiusura della pagina diventano irraggiungibili e vanno liberati.
+  const resumeOrfani = new Set<string>()
+  function flushResumeOrfani() {
+    if (resumeOrfani.size === 0) return
+    // Un chunk può essere nel frattempo entrato nel manifest (upload riuscito
+    // dopo la ripresa): quello non è un orfano e cancellarlo romperebbe il file.
+    const ref = referencedChunkShas(get().manifest ?? emptyManifest())
+    for (const sha of resumeOrfani) if (!ref.has(sha)) void deleteFileBlob(sha)
+    resumeOrfani.clear()
   }
 
   // Salvataggio centralizzato del manifest. Pubblica con `prev` = manifest corrente
@@ -179,7 +201,7 @@ export const useDriveStore = create<DriveState>((set, get) => {
     const out: UploadResult = { uploaded: 0, quotaHit: false, tooLarge: [], failed: 0 }
     // Anti-clobber: se il manifest non si è caricato, non salvarne uno vuoto sopra.
     if (get().loadError || !get().manifest) {
-      out.error = 'Drive in sola lettura: manifest non caricato. Non carico per non sovrascrivere i file esistenti.'
+      out.error = t('drive.error.readOnly')
       return out
     }
     let manifest = get().manifest ?? emptyManifest()
@@ -188,8 +210,8 @@ export const useDriveStore = create<DriveState>((set, get) => {
     for (let i = 0; i < files.length; i++) {
       const file = files[i]
       try {
-        const d = await uploadFileBlob(file, (done, total) =>
-          set({ progress: { name: file.name, done, total, index: i + 1, count: files.length } }),
+        const d = await uploadFileBlob(file, (done, total, waitingSec) =>
+          set({ progress: { name: file.name, done, total, index: i + 1, count: files.length, waitingSec } }),
         )
         const entry: DriveEntry = {
           id: randomUUID(),
@@ -204,11 +226,17 @@ export const useDriveStore = create<DriveState>((set, get) => {
         manifest = addEntry(manifest, entry)
         out.uploaded++
       } catch (e) {
-        // Chunk già caricati per QUESTO file e non referenziati altrove → GC.
+        // Chunk già caricati per QUESTO file e non referenziati altrove.
         const up = (e as { uploadedChunks?: string[] }).uploadedChunks
+        const riprendibile = (e as { resumable?: boolean }).resumable === true
         if (up?.length) {
-          const ref = referencedChunkShas(manifest)
-          for (const sha of up) if (!ref.has(sha)) void deleteFileBlob(sha)
+          if (riprendibile) {
+            // Servono alla ripresa: si tengono, ma non per sempre (vedi sopra).
+            for (const sha of up) resumeOrfani.add(sha)
+          } else {
+            const ref = referencedChunkShas(manifest)
+            for (const sha of up) if (!ref.has(sha)) void deleteFileBlob(sha)
+          }
         }
         const m = e instanceof Error ? e.message : ''
         if (m === 'file_too_large') {
@@ -218,7 +246,8 @@ export const useDriveStore = create<DriveState>((set, get) => {
           break // spazio esaurito: fermati e offri l'upgrade
         } else {
           out.failed++
-          if (!out.error) out.error = m || 'errore sconosciuto'
+          if (riprendibile) out.resumable = true
+          if (!out.error) out.error = m || t('errors.unknown')
         }
       }
     }
@@ -230,7 +259,7 @@ export const useDriveStore = create<DriveState>((set, get) => {
       } catch (e) {
         out.failed += out.uploaded
         out.uploaded = 0
-        out.error = e instanceof Error ? e.message : 'salvataggio manifest fallito'
+        out.error = e instanceof Error ? e.message : t('drive.error.manifestSaveFailed')
       }
     }
     if (out.quotaHit) useUpgradeStore.getState().show(() => void get().uploadFiles(files))
@@ -332,6 +361,13 @@ export const useDriveStore = create<DriveState>((set, get) => {
   },
 
   flushPendingGc: () => flushGc(),
+
+  dropResumeChunks: () => {
+    // Prima si dimenticano gli stati (la chiave muore con la pagina, quindi da
+    // qui in poi nessun tentativo può riprenderli), poi si liberano i chunk.
+    for (const sha of dropResumeStates()) resumeOrfani.add(sha)
+    flushResumeOrfani()
+  },
 
   resyncAttachments: () => syncAttachments(),
 

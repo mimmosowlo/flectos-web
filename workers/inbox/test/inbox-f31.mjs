@@ -2,7 +2,7 @@
 // connessioni.
 //
 // Riproduce l'attacco vero: gift wrap firmati con chiavi EFFIMERE (come vuole
-// NIP-59) e indirizzati al titolare. Nessuna AUTH serve per depositare — è il
+// NIP-59) e indirizzati al titolare. Nessuna AUTH serve per depositare, è il
 // punto dell'inbox. Il rate-limit per-connessione e' 20 eventi in 10 s: con 8
 // connessioni diventano 160, cioe' oltre il tetto per-inbox di 120/minuto.
 //

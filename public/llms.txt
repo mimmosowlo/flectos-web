@@ -1,40 +1,43 @@
 # FLECTOS
 
-> Client di messaggistica privata per il protocollo Nostr. Cifratura end-to-end
-> (NIP-17/NIP-44), nessun account, nessun tracciamento. La chiave privata resta
-> sotto il controllo dell'utente e l'operatore non può leggere i messaggi.
+> Private messaging client for the Nostr protocol. End-to-end encryption
+> (NIP-17/NIP-44), no account, no tracking. The private key stays under the
+> user's control and the operator cannot read messages.
 
-Flectos è una PWA (web app installabile) open source, rilasciata sotto licenza MIT.
-I messaggi sono cifrati sul dispositivo e distribuiti su relay Nostr indipendenti.
-L'accesso avviene con una chiave Nostr, un'estensione del browser (NIP-07), un
-signer remoto (NIP-46) o la biometria (passkey).
+Flectos is a PWA (installable web app), released under the MIT licence. The
+source is not published yet: the repository is private.
+Messages are encrypted on the device and distributed over independent Nostr
+relays. Sign-in works with a Nostr key, a browser extension (NIP-07), a remote
+signer (NIP-46) or biometrics (passkey).
 
-## Cosa vedono i relay
+An Italian version of the site is served at https://flectos.com/it/
 
-I relay vedono SOLO ciphertext, ma non "nessun metadato": un gift wrap NIP-59
-porta il destinatario in un tag `p` in chiaro, più orario e dimensione. Il
-mittente è nascosto dietro una chiave effimera monouso, e solo verso chi legge
-gli eventi passivamente — il relay a cui il client si autentica (NIP-42) sa
-comunque quale connessione ha pubblicato. L'inbox opzionale di Flectos serve
-esattamente a togliere il metadato del destinatario dai relay di terzi.
+## What relays see
 
-## Servizi lato operatore
+Relays see ONLY ciphertext, but that is not "no metadata": a NIP-59 gift wrap
+carries the recipient in a cleartext `p` tag, along with time and size. The
+sender is hidden behind a single-use ephemeral key, and only from readers who
+observe events passively; the relay the client authenticates to (NIP-42) still
+knows which connection published. Flectos' optional inbox exists precisely to
+remove the recipient metadata from third-party relays.
 
-Il grosso di Flectos non ha bisogno di alcun server, ma alcune funzioni
-opzionali sì, e sono gestite dall'operatore su Cloudflare: registro dei nomi
-NIP-05, archiviazione dei file (già cifrati dal client), gateway per le
-notifiche push (payload vuoti), inbox relay personale e un nodo Lightning per i
-pagamenti. Nessuno di questi può leggere i messaggi: nel codice del backend non
-esiste alcuna primitiva di decifratura. Dettagli e conservazione: vedi Privacy.
+## Operator-side services
 
-## Pagine
+Most of Flectos needs no server at all, but some optional features do, and the
+operator runs them on Cloudflare: the NIP-05 name registry, file storage
+(already encrypted by the client), the push notification gateway (empty
+payloads), the personal inbox relay and a Lightning node for payments. None of
+them can read messages: there is no decryption primitive anywhere in the backend
+code. Details and retention: see Privacy.
 
-- [Home](https://flectos.com/): cos'è Flectos e come funziona
-- [Privacy](https://flectos.com/#/privacy): trattamento dei dati (minimizzazione, GDPR)
-- [Termini](https://flectos.com/#/terms): condizioni d'uso e licenza MIT
-- [Codice sorgente](https://github.com/mimmosowlo/flectos-web): repository pubblico
+## Pages
 
-## Note
+- [Home](https://flectos.com/): what Flectos is and how it works
+- [Privacy](https://flectos.com/#/privacy): data handling (minimisation, GDPR)
+- [Terms](https://flectos.com/#/terms): terms of use and MIT licence
+- [Security](https://flectos.com/#/security): how to report a vulnerability
 
-- Nessun cookie di tracciamento né analytics di terze parti.
-- Contatto privacy: privacy@flectos.com
+## Notes
+
+- No tracking cookies and no third-party analytics.
+- Privacy contact: privacy@flectos.com

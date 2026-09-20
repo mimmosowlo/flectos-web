@@ -21,6 +21,9 @@ import {
 import { GroupPicturePicker } from '../ui/GroupPicturePicker'
 import { resolvePubkeyInput } from '../../lib/nostr/nip05'
 import type { NostrClient } from '../../lib/nostr/client'
+import { useTranslation } from '../../i18n'
+import { useMessaggio } from '../../i18n/messaggio'
+import { daErrore } from '../../i18n/messaggio'
 import type { GroupMember } from '../../types/nostr'
 import { GroupAvatar } from '../ui/GroupAvatar'
 
@@ -31,6 +34,7 @@ interface Props {
 }
 
 export function GroupInfoPanel({ groupId, onClose, nostrClient }: Props) {
+  const { t } = useTranslation()
   const { groups, activeGroup, setActiveGroup, deleteGroup: deleteGroupStore, updateGroup, groupKeys, setGroupKey, joinRequests, removeJoinRequest } = useGroupStore()
   const { publicKey, loginMethod } = useAuthStore()
   const { getProfile } = useProfileStore()
@@ -38,7 +42,7 @@ export function GroupInfoPanel({ groupId, onClose, nostrClient }: Props) {
 
   const [confirmLeave, setConfirmLeave] = useState(false)
   const [addInput, setAddInput] = useState('')
-  const [addError, setAddError] = useState('')
+  const [addError, setAddError] = useMessaggio()
   const [adding, setAdding] = useState(false)
   const [removingPubkey, setRemovingPubkey] = useState<string | null>(null)
   const [rotating, setRotating] = useState(false)
@@ -59,7 +63,7 @@ export function GroupInfoPanel({ groupId, onClose, nostrClient }: Props) {
   const handleLeave = async () => {
     // Avvisa gli admin PRIMA della cancellazione locale: dopo non sapremmo più
     // né chi sono né che il gruppo esisteva. Loro tolgono la nostra pubkey dalla
-    // lista e, nel Tipo B, ruotano la chiave — senza, continueremmo a decifrare
+    // lista e, nel Tipo B, ruotano la chiave, senza, continueremmo a decifrare
     // ogni messaggio successivo del gruppo per sempre.
     if (publicKey) {
       await notifyLeaving({
@@ -116,24 +120,24 @@ export function GroupInfoPanel({ groupId, onClose, nostrClient }: Props) {
       const val = addInput.trim()
       if (!val || adding) return
       setAdding(true)
-      setAddError('')
+      setAddError(null)
       const res = await resolvePubkeyInput(val)
       if (!res.ok) {
         setAddError(res.reason === 'nip05_not_found'
-          ? 'Identità NIP-05 non trovata. Controlla l\'identificativo.'
-          : 'npub, pubkey hex o NIP-05 (nome@dominio) non valido.')
+          ? { chiave: 'chat.resolve.notFound' }
+          : { chiave: 'chat.resolve.notValid' })
         setAdding(false)
         return
       }
       newPubkey = res.pubkey
       if (group.members.some(m => m.pubkey === newPubkey)) {
-        setAddError('Già membro del gruppo.')
+        setAddError({ chiave: 'chat.groupInfo.alreadyMember' })
         setAdding(false)
         return
       }
     }
     setAdding(true)
-    setAddError('')
+    setAddError(null)
     try {
       await addMemberService({
         group, newPubkey, publicKey,
@@ -148,7 +152,7 @@ export function GroupInfoPanel({ groupId, onClose, nostrClient }: Props) {
         setAddInput('')
       }
     } catch (e) {
-      if (!pubkeyOverride) setAddError(e instanceof Error ? e.message : 'Aggiunta fallita')
+      if (!pubkeyOverride) setAddError(daErrore(e, 'chat.groupForm.addFailed'))
     } finally {
       setAdding(false)
     }
@@ -194,23 +198,23 @@ export function GroupInfoPanel({ groupId, onClose, nostrClient }: Props) {
   return (
     <Modal
       onClose={onClose}
-      title="Info gruppo"
+      title={t('chat.groupInfo.title')}
       footer={
         confirmLeave ? (
           <div className="space-y-2">
-            <p className="text-xs text-gray-500 dark:text-gray-400">Vuoi uscire dal gruppo?</p>
+            <p className="text-xs text-gray-500 dark:text-gray-400">{t('chat.groupInfo.leaveConfirm')}</p>
             <div className="flex gap-2">
               <button
                 onClick={handleLeave}
                 className="flex-1 py-2 text-xs rounded-xl bg-red-500 text-white hover:bg-red-600 transition-colors font-medium"
               >
-                Esci
+                {t('chat.groupInfo.leaveShort')}
               </button>
               <button
                 onClick={() => setConfirmLeave(false)}
                 className="flex-1 py-2 text-xs rounded-xl bg-gray-100 dark:bg-amoled-elevated text-gray-600 dark:text-gray-300 hover:bg-gray-200 transition-colors"
               >
-                Annulla
+                {t('chat.action.cancel')}
               </button>
             </div>
           </div>
@@ -219,7 +223,7 @@ export function GroupInfoPanel({ groupId, onClose, nostrClient }: Props) {
             onClick={() => setConfirmLeave(true)}
             className="w-full py-2 text-xs text-red-500 border border-red-200 dark:border-red-900/50 rounded-xl hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors"
           >
-            Esci dal gruppo
+            {t('chat.groupInfo.leave')}
           </button>
         )
       }
@@ -239,7 +243,7 @@ export function GroupInfoPanel({ groupId, onClose, nostrClient }: Props) {
                   type="text"
                   value={editName}
                   onChange={e => setEditName(e.target.value)}
-                  placeholder="Nome del gruppo"
+                  placeholder={t('chat.groupForm.namePlaceholder')}
                   className="w-48 text-center px-3 py-1.5 border border-gray-200 dark:border-amoled-border rounded-xl text-sm bg-white dark:bg-amoled-elevated text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-primary"
                 />
                 <div className="flex gap-2">
@@ -248,14 +252,14 @@ export function GroupInfoPanel({ groupId, onClose, nostrClient }: Props) {
                     disabled={savingMeta}
                     className="px-3 py-1 text-xs rounded-lg border border-gray-200 dark:border-amoled-border text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-amoled-elevated disabled:opacity-50"
                   >
-                    Annulla
+                    {t('chat.action.cancel')}
                   </button>
                   <button
                     onClick={handleSaveMeta}
                     disabled={savingMeta || !editName.trim()}
                     className="px-3 py-1 text-xs rounded-lg bg-purple-600 text-white font-medium hover:bg-purple-700 disabled:opacity-50"
                   >
-                    {savingMeta ? 'Salvo…' : 'Salva'}
+                    {savingMeta ? t('chat.action.saving') : t('chat.action.save')}
                   </button>
                 </div>
               </>
@@ -267,8 +271,8 @@ export function GroupInfoPanel({ groupId, onClose, nostrClient }: Props) {
                   {isAdmin && (
                     <button
                       onClick={startEditMeta}
-                      title="Modifica nome e foto"
-                      aria-label="Modifica nome e foto"
+                      title={t('chat.groupInfo.editMeta')}
+                      aria-label={t('chat.groupInfo.editMeta')}
                       className="text-gray-400 hover:text-purple-500 transition-colors"
                     >
                       <Icon name="edit" className="w-4 h-4" />
@@ -279,10 +283,10 @@ export function GroupInfoPanel({ groupId, onClose, nostrClient }: Props) {
             )}
             <div className="flex gap-2 text-xs text-gray-400 flex-wrap justify-center">
               <span className="px-2 py-0.5 bg-gray-100 dark:bg-amoled-elevated rounded-full">
-                {group.groupType === 'small' ? 'NIP-17 multi-recipient' : 'Chiave simmetrica'}
+                {group.groupType === 'small' ? t('chat.groupInfo.typeMultiRecipient') : t('chat.group.key')}
               </span>
               <span className="px-2 py-0.5 bg-gray-100 dark:bg-amoled-elevated rounded-full">
-                <span className="inline-flex items-center gap-1"><Icon name={group.access === 'open' ? 'unlock' : 'lock'} className="w-3 h-3" />{group.access === 'open' ? 'Aperto' : 'Chiuso'}</span>
+                <span className="inline-flex items-center gap-1"><Icon name={group.access === 'open' ? 'unlock' : 'lock'} className="w-3 h-3" />{group.access === 'open' ? t('chat.groupForm.accessOpen') : t('chat.groupForm.accessClosed')}</span>
               </span>
               {group.keyVersion && (
                 <span className="px-2 py-0.5 bg-gray-100 dark:bg-amoled-elevated rounded-full">
@@ -299,14 +303,14 @@ export function GroupInfoPanel({ groupId, onClose, nostrClient }: Props) {
               className="w-full inline-flex items-center justify-center gap-1.5 py-2 text-xs text-purple-600 dark:text-purple-400 border border-purple-200 dark:border-purple-800 rounded-xl hover:bg-purple-50 dark:hover:bg-purple-950/30 transition-colors"
             >
               <Icon name={copied ? 'check' : 'copy'} className="w-3.5 h-3.5" />
-              {copied ? 'Link copiato!' : 'Copia link invito'}
+              {copied ? t('chat.groupInfo.linkCopied') : t('chat.groupInfo.copyInviteLink')}
             </button>
           </div>
 
           {/* Lista membri */}
           <div className="px-4 pb-2">
             <p className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">
-              Membri ({group.members.length})
+              {t('chat.groupForm.members', { count: group.members.length })}
             </p>
             <ul className="space-y-0.5">
               {group.members.map(member => {
@@ -338,7 +342,7 @@ export function GroupInfoPanel({ groupId, onClose, nostrClient }: Props) {
                         onClick={() => handleRemoveMember(member.pubkey)}
                         disabled={isRemoving}
                         className="w-6 h-6 flex items-center justify-center rounded-full text-gray-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors disabled:opacity-40"
-                        title="Rimuovi membro"
+                        title={t('chat.groupForm.removeMember')}
                       >
                         {isRemoving ? (
                           <span className="w-3 h-3 border-2 border-red-400 border-t-transparent rounded-full animate-spin" />
@@ -355,7 +359,7 @@ export function GroupInfoPanel({ groupId, onClose, nostrClient }: Props) {
           {isAdmin && pendingRequests.length > 0 && (
             <div className="px-4 pb-4">
               <p className="text-xs font-semibold text-amber-600 dark:text-amber-400 uppercase tracking-wider mb-2">
-                Richieste in attesa ({pendingRequests.length})
+                {t('chat.groupInfo.pendingRequests', { count: pendingRequests.length })}
               </p>
               <ul className="space-y-1">
                 {pendingRequests.map(req => {
@@ -377,13 +381,13 @@ export function GroupInfoPanel({ groupId, onClose, nostrClient }: Props) {
                         disabled={adding}
                         className="px-2.5 py-1 text-xs bg-green-500 text-white rounded-lg hover:bg-green-600 transition-colors font-medium disabled:opacity-50 shrink-0"
                       >
-                        Approva
+                        {t('chat.groupInfo.approve')}
                       </button>
                       <button
                         onClick={() => removeJoinRequest(groupId, req.pubkey)}
                         className="w-6 h-6 flex items-center justify-center rounded-full text-gray-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors shrink-0"
-                        title="Rifiuta"
-                        aria-label="Rifiuta"
+                        title={t('chat.groupInfo.reject')}
+                        aria-label={t('chat.groupInfo.reject')}
                       >
                         <Icon name="close" className="w-3.5 h-3.5" />
                       </button>
@@ -398,14 +402,14 @@ export function GroupInfoPanel({ groupId, onClose, nostrClient }: Props) {
           {isAdmin && (
             <div className="px-4 pb-4">
               <p className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">
-                Aggiungi membro
+                {t('chat.groupForm.addMember')}
               </p>
               <div className="flex gap-2">
                 <input
                   type="text"
-                  placeholder="npub1…, pubkey hex o nome@dominio.it"
+                  placeholder={t('chat.groupForm.memberPlaceholder')}
                   value={addInput}
-                  onChange={e => { setAddInput(e.target.value); setAddError('') }}
+                  onChange={e => { setAddInput(e.target.value); setAddError(null) }}
                   onKeyDown={e => e.key === 'Enter' && !adding && handleAddMember()}
                   className="flex-1 px-3 py-2 border border-gray-200 dark:border-amoled-border rounded-xl text-xs bg-white dark:bg-amoled-elevated text-gray-900 dark:text-gray-100 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-primary"
                 />
@@ -422,13 +426,13 @@ export function GroupInfoPanel({ groupId, onClose, nostrClient }: Props) {
               {addError && <p className="text-xs text-red-500 mt-1">{addError}</p>}
 
               {/* F-14: l'audit segnalava "nessuna disclosure". Chi aggiunge deve
-                  sapere cosa sta concedendo — sono due comportamenti opposti a
+                  sapere cosa sta concedendo, sono due comportamenti opposti a
                   seconda del tipo di gruppo, e prima non lo diceva nulla. */}
               {group.groupType === 'large' && (
                 <p className="text-[11px] leading-snug text-gray-400 dark:text-gray-600 mt-2">
                   {group.access === 'open'
-                    ? 'Gruppo aperto: chi entra riceve la chiave attuale e può leggere i messaggi già scritti, fino all\'ultimo cambio di chiave.'
-                    : 'Chi entra riceve una chiave nuova: i messaggi scritti prima restano illeggibili per lui. Il cambio di chiave viene inviato a tutti i membri.'}
+                    ? t('chat.groupInfo.disclosureOpen')
+                    : t('chat.groupInfo.disclosureClosed')}
                 </p>
               )}
             </div>
@@ -445,12 +449,12 @@ export function GroupInfoPanel({ groupId, onClose, nostrClient }: Props) {
                 {rotating ? (
                   <span className="flex items-center justify-center gap-2">
                     <span className="w-3 h-3 border-2 border-amber-400 border-t-transparent rounded-full animate-spin" />
-                    Rotazione chiave…
+                    {t('chat.groupInfo.rotating')}
                   </span>
-                ) : <span className="flex items-center justify-center gap-1.5"><Icon name="refresh" className="w-3.5 h-3.5" /> Ruota chiave</span>}
+                ) : <span className="flex items-center justify-center gap-1.5"><Icon name="refresh" className="w-3.5 h-3.5" /> {t('chat.groupInfo.rotate')}</span>}
               </button>
               <p className="text-xs text-gray-400 dark:text-gray-600 mt-1 text-center">
-                Genera una nuova chiave e la ridistribuisce ai membri
+                {t('chat.groupInfo.rotateHint')}
               </p>
             </div>
           )}

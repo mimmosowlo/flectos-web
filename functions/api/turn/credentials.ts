@@ -1,4 +1,4 @@
-// POST /api/turn/credentials — credenziali TURN effimere per le chiamate NIP-AC.
+// POST /api/turn/credentials, credenziali TURN effimere per le chiamate NIP-AC.
 //
 // Proxy autenticato verso Cloudflare Realtime TURN. Non genera nulla da sé: le
 // credenziali le firma Cloudflare, noi verifichiamo chi le chiede e le inoltriamo.
@@ -24,6 +24,8 @@ import { consumeAuthEvent, nowSec, type Env as BaseEnv } from '../../lib/db'
 import { verifyNip98 } from '../../lib/nip98'
 import { checkEntitlement } from '../../lib/pay/entitlement'
 import { checkAndRecordRate, posInt } from '../../lib/ratelimit'
+import { CODICI } from '../../lib/codici'
+import { corpoErrore } from '../../lib/errore'
 
 interface Env extends BaseEnv {
   /** Id della TURN key creata dal dashboard Cloudflare Realtime. */
@@ -60,13 +62,13 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   const now = nowSec()
 
   const auth = await verifyNip98(request.headers.get('Authorization'), request.url, 'POST', rawBody, now)
-  if (!auth.ok) return json({ error: `auth_${auth.code}`, message: auth.message }, 401)
+  if (!auth.ok) return json(corpoErrore(auth.code, auth.dettaglio), 401)
 
   // Dedup dell'event.id: senza, l'header Authorization catturato una volta vale
   // per tutti i 60 s della finestra di freschezza, e ogni replay è un rilascio
   // di credenziali in più verso l'API a consumo di Cloudflare.
   const fresh = await consumeAuthEvent(env.DB, auth.event.id, now)
-  if (!fresh) return json({ error: 'auth_replay', message: 'Evento di auth già utilizzato.' }, 401)
+  if (!fresh) return json(corpoErrore(CODICI.AUTH_REPLAY), 401)
 
   // Freno a monte della chiamata upstream: una pubkey legittima rinnova ogni
   // ~10 min (TTL_SEC), quindi il default è largo rispetto all'uso reale e
@@ -83,7 +85,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
     now,
   )
   if (!consentito) {
-    return json({ error: 'rate_limited', message: 'Troppe richieste di credenziali, riprova più tardi.' }, 429)
+    return json(corpoErrore(CODICI.TURN_CREDENTIALS_RATE_LIMITED), 429)
   }
 
   const check = await checkEntitlement(env.DB, auth.pubkey, 'calls', now)

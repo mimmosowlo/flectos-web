@@ -7,7 +7,7 @@ import { checkUrlSsrf, checkRelayUrlSsrf } from '../ssrf'
 const blocked = (u: string) => expect(checkUrlSsrf(u).ok).toBe(false)
 const allowed = (u: string) => expect(checkUrlSsrf(u).ok).toBe(true)
 
-describe('checkUrlSsrf — consentiti', () => {
+describe('checkUrlSsrf, consentiti', () => {
   it('host pubblici http/https', () => {
     allowed('https://blossom.band/abc')
     allowed('http://example.com/x')
@@ -19,7 +19,7 @@ describe('checkUrlSsrf — consentiti', () => {
   })
 })
 
-describe('checkUrlSsrf — bloccati: loopback e reti private', () => {
+describe('checkUrlSsrf, bloccati: loopback e reti private', () => {
   it('localhost e loopback', () => {
     blocked('http://localhost/')
     blocked('http://foo.localhost/')
@@ -38,14 +38,14 @@ describe('checkUrlSsrf — bloccati: loopback e reti private', () => {
   })
 })
 
-describe('checkUrlSsrf — bloccati: link-local / metadata cloud', () => {
+describe('checkUrlSsrf, bloccati: link-local / metadata cloud', () => {
   it('169.254.169.254 (AWS/GCP metadata) e link-local', () => {
     blocked('http://169.254.169.254/latest/meta-data/')
     blocked('http://169.254.0.1/')
   })
 })
 
-describe('checkUrlSsrf — bloccati: IPv6 interni', () => {
+describe('checkUrlSsrf, bloccati: IPv6 interni', () => {
   it('loopback / ULA / link-local / mapped', () => {
     blocked('http://[::1]/')
     blocked('http://[fd00::1]/')
@@ -55,7 +55,7 @@ describe('checkUrlSsrf — bloccati: IPv6 interni', () => {
   })
 })
 
-describe('checkUrlSsrf — bloccati: offuscamento e schemi', () => {
+describe('checkUrlSsrf, bloccati: offuscamento e schemi', () => {
   it('IPv4 in forma decimale/hex viene normalizzato e bloccato', () => {
     // WHATWG URL normalizza 2130706433 -> 127.0.0.1 e 0x7f000001 -> 127.0.0.1
     blocked('http://2130706433/')
@@ -72,8 +72,8 @@ describe('checkUrlSsrf — bloccati: offuscamento e schemi', () => {
 })
 
 // F-61: la guardia esisteva ma era cablata solo in mirror.ts. relayQuery e
-// relayPublish fetchano URL presi dal kind:10050 di un utente — stessa
-// primitiva, stesso rischio — e non la chiamavano.
+// relayPublish fetchano URL presi dal kind:10050 di un utente, stessa
+// primitiva, stesso rischio, e non la chiamavano.
 describe('checkRelayUrlSsrf', () => {
   it('accetta un relay pubblico', () => {
     expect(checkRelayUrlSsrf('wss://relay.damus.io').ok).toBe(true)

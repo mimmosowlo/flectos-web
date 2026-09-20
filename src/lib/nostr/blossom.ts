@@ -3,10 +3,12 @@ import { sha256 } from '@noble/hashes/sha2.js'
 import { getCryptoWorker } from '../crypto/workerClient'
 import { getSigner, isRemoteLogin } from './remoteSigner'
 import type { LoginMethod } from '../../store/authStore'
+import { t, type TranslationKey } from '../../i18n'
+import { codiceNotoDaCorpo, traduciCodice } from '../api/errori'
 
 // Blossom (BUD-01/02): upload di blob OPACHI indirizzati per SHA-256. A differenza
-// dei server NIP-96 — che processano/validano i media e rifiutano l'octet-stream
-// (nostr.build 500, nostrcheck.me 400 "mime not allowed") — Blossom memorizza
+// dei server NIP-96, che processano/validano i media e rifiutano l'octet-stream
+// (nostr.build 500, nostrcheck.me 400 "mime not allowed"), Blossom memorizza
 // qualunque byte. È quindi la destinazione corretta per i media E2EE, che sono
 // ciphertext application/octet-stream. Autenticazione: evento kind:24242.
 
@@ -23,7 +25,7 @@ function toBase64(obj: object): string {
 // Evento di autorizzazione Blossom (BUD-01/02): kind:24242 con verb (tag "t"), il
 // tag "x" = SHA-256 del blob (lega il token al file) e una scadenza breve.
 async function buildAuthHeader(verb: 'upload' | 'delete' | 'list', xHash: string | null, loginMethod: LoginMethod): Promise<string> {
-  const content = verb === 'delete' ? 'Elimina blob' : verb === 'list' ? 'Elenca blob' : 'Upload media cifrato'
+  const content = verb === 'delete' ? t('blossom.auth.delete') : verb === 'list' ? t('blossom.auth.list') : t('blossom.auth.upload')
   const tags: string[][] = [['t', verb]]
   if (xHash) tags.push(['x', xHash]) // `list` non è legato a un blob specifico
   tags.push(['expiration', String(Math.floor(Date.now() / 1000) + 3600)])
@@ -45,6 +47,76 @@ function isHttpsUrl(url: unknown): url is string {
 }
 
 /**
+ * Il messaggio per una risposta Blossom non-ok.
+ *
+ * Sotto lo stesso percorso convivono due server diversi, e questo è il punto:
+ *
+ *  - il NOSTRO (`/blossom`, quello di default) risponde `{error: <CODICE>}` con
+ *    i codici di `codici.ts`, e la frase esiste in due lingue;
+ *  - un server Blossom di TERZI risponde con i codici di protocollo
+ *    (`quota_exceeded`, `too_large`, …) che il dizionario non copre — e non deve
+ *    coprire, perché rinominarli romperebbe il contratto verso i client di terzi.
+ *
+ * Quindi: se il corpo porta un codice NOSTRO si mostra la frase tradotta, che è
+ * ciò che l'utente deve leggere per capire («Free space exhausted: move to the
+ * trial» invece di `{"error":"BLOSSOM_FREE_TIER_FULL"}`); altrimenti resta il
+ * messaggio generico con stato e corpo, che per un server che non conosciamo è
+ * l'unica traccia utile per capire cosa ha risposto.
+ */
+function messaggioBlossom(
+  corpo: string,
+  stato: number,
+  chiave: TranslationKey,
+): string {
+  const noto = codiceNotoDaCorpo(corpo)
+  if (noto) return traduciCodice(noto.error as string, noto.dettaglio)
+  return t(chiave, { status: stato, body: corpo.slice(0, 200) })
+}
+
+/**
+ * Un upload Blossom non riuscito, con la CAUSA separata dal messaggio.
+ *
+ * Il messaggio è per l'utente e cambia con la lingua; `status` è per il codice
+ * che deve DECIDERE. La differenza conta: il Drive carica un file da GB in
+ * decine di chunk, e un guasto transitorio (rete che cade, 5xx, 429) va
+ * ritentato, mentre un 402 o un 413 no — ritentare non cambierebbe l'esito e
+ * brucerebbe solo traffico. Prima quell'informazione viveva dentro la frase
+ * (`includes('402')`), cioè nel posto sbagliato.
+ *
+ * `status === null` significa che la richiesta non è nemmeno partita: `fetch`
+ * ha rifiutato (rete assente, DNS, CORS). È il caso più ritentabile di tutti.
+ */
+export class BlossomUploadError extends Error {
+  constructor(
+    message: string,
+    readonly status: number | null,
+    /** Solo sul 429: secondi da aspettare prima di riprovare. */
+    readonly retryAfterSec?: number,
+  ) {
+    super(message)
+    this.name = 'BlossomUploadError'
+  }
+}
+
+/**
+ * Secondi da aspettare secondo `Retry-After`.
+ *
+ * L'header ammette due forme, secondi (`Retry-After: 120`) o data HTTP: i server
+ * di terzi usano l'una o l'altra, e leggerne solo una significherebbe
+ * interpretare una data come `NaN` e rinunciare ad aspettare proprio quando il
+ * server ha detto quanto. Senza header si ripiega su un valore breve: un 429
+ * esiste, e interpretarlo come "riprova subito" sarebbe la cosa peggiore.
+ */
+export function retryAfterSecondi(res: Response, def = 60): number {
+  const raw = res.headers.get('Retry-After')?.trim()
+  if (!raw) return def
+  if (/^\d+$/.test(raw)) return Math.max(1, Number(raw))
+  const quando = Date.parse(raw)
+  if (Number.isFinite(quando)) return Math.max(1, Math.ceil((quando - Date.now()) / 1000))
+  return def
+}
+
+/**
  * Carica un blob su un server Blossom (PUT <server>/upload) e restituisce l'URL
  * https del blob (content-addressed per SHA-256). Usato per i media E2EE: il file
  * passato è già ciphertext.
@@ -58,24 +130,36 @@ export async function uploadBlobBlossom(
   const authHeader = await buildAuthHeader('upload', xHash, loginMethod)
   const endpoint = server.replace(/\/+$/, '') + '/upload'
 
-  const res = await fetch(endpoint, {
-    method: 'PUT',
-    headers: {
-      'Authorization': authHeader,
-      'Content-Type': file.type || 'application/octet-stream',
-    },
-    body: file,
-  })
+  let res: Response
+  try {
+    res = await fetch(endpoint, {
+      method: 'PUT',
+      headers: {
+        'Authorization': authHeader,
+        'Content-Type': file.type || 'application/octet-stream',
+      },
+      body: file,
+    })
+  } catch (e) {
+    // Rete assente, DNS, richiesta interrotta: `fetch` rifiuta senza risposta.
+    // È distinto da un rifiuto del server, e chi chiama deve poterlo sapere.
+    throw new BlossomUploadError(e instanceof Error ? e.message : String(e), null)
+  }
 
   if (!res.ok) {
     const body = await res.text().catch(() => '')
-    throw new Error(`Upload Blossom fallito: ${res.status} — ${body.slice(0, 200)}`)
+    const messaggio = messaggioBlossom(body, res.status, 'blossom.error.uploadFailed')
+    throw new BlossomUploadError(
+      messaggio,
+      res.status,
+      res.status === 429 ? retryAfterSecondi(res) : undefined,
+    )
   }
 
   // BUD-02: la risposta è un "blob descriptor" { url, sha256, size, type, ... }.
   const data = await res.json().catch(() => null)
   if (!isHttpsUrl(data?.url)) {
-    throw new Error(`Risposta Blossom senza URL valido: ${JSON.stringify(data).slice(0, 200)}`)
+    throw new Error(t('blossom.error.noValidUrl', { body: JSON.stringify(data).slice(0, 200) }))
   }
   return data.url
 }
@@ -95,7 +179,7 @@ export async function deleteBlobBlossom(
   const res = await fetch(endpoint, { method: 'DELETE', headers: { Authorization: authHeader } })
   if (!res.ok && res.status !== 404) {
     const body = await res.text().catch(() => '')
-    throw new Error(`Delete Blossom fallito: ${res.status} — ${body.slice(0, 200)}`)
+    throw new Error(messaggioBlossom(body, res.status, 'blossom.error.deleteFailed'))
   }
 }
 
@@ -113,7 +197,7 @@ export async function listBlobsBlossom(server: string, pubkey: string, loginMeth
   const res = await fetch(endpoint, { headers: { Authorization: authHeader } })
   if (!res.ok) {
     const body = await res.text().catch(() => '')
-    throw new Error(`List Blossom fallito: ${res.status} — ${body.slice(0, 200)}`)
+    throw new Error(messaggioBlossom(body, res.status, 'blossom.error.listFailed'))
   }
   const data = await res.json().catch(() => null)
   if (!Array.isArray(data)) return []

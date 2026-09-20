@@ -1,6 +1,6 @@
-// GET /blossom/list/<pubkey> — elenco dei blob di una pubkey (BUD-02).
+// GET /blossom/list/<pubkey>, elenco dei blob di una pubkey (BUD-02).
 //
-// SCELTA PRIVACY: richiede auth (verb list) ed è OWNER-ONLY — la pubkey firmante
+// SCELTA PRIVACY: richiede auth (verb list) ed è OWNER-ONLY, la pubkey firmante
 // deve combaciare con quella nell'URL. Elencare i blob altrui senza auth
 // esporrebbe metadata (quanti blob, dimensioni, timestamp), contro l'invariante.
 // Deviazione consapevole dal BUD-02 (che ammette /list pubblico).
@@ -10,6 +10,7 @@ import { nowSec, type Env } from '../../lib/db'
 import { HEX64, corsResponse, preflight } from '../../lib/blossom/http'
 import { verifyBlossomAuth } from '../../lib/blossom/auth'
 import { listBlobs } from '../../lib/blossom/blobs'
+import { corpoErrore } from '../../lib/errore'
 
 function json(body: unknown, status: number): Response {
   return corsResponse(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -24,7 +25,7 @@ export const onRequest: PagesFunction<Env> = async ({ request, params, env }) =>
 
   const now = nowSec()
   const auth = verifyBlossomAuth(request.headers.get('Authorization'), { verb: 'list', now })
-  if (!auth.ok) return json({ error: auth.code, message: auth.message }, 401)
+  if (!auth.ok) return json(corpoErrore(auth.code, auth.dettaglio), 401)
   // Owner-only: si elencano solo i propri blob.
   if (auth.pubkey !== pubkey) return json({ error: 'forbidden' }, 403)
 

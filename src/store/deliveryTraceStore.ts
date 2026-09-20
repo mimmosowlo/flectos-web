@@ -43,7 +43,7 @@ interface DeliveryTraceStore {
   /**
    * Lega l'id mostrato in chat a quello dell'evento pubblicato.
    * Parametro a oggetto di proposito: due stringhe posizionali sono identiche per
-   * il compilatore, e invertirle non da' alcun errore — il pannello mostra la
+   * il compilatore, e invertirle non da' alcun errore, il pannello mostra la
    * traccia sbagliata e sembra solo che manchino i dati. E' successo davvero.
    */
   alias: (ids: { displayed: string; published: string }) => void
@@ -66,11 +66,11 @@ function prune(traces: Record<string, DeliveryTrace>): Record<string, DeliveryTr
  *
  * Serve a rispondere a una domanda che altrimenti richiede la console del browser:
  * "questo messaggio è finito sull'inbox del destinatario, o no?". Senza, un push
- * mancante è indistinguibile da un relay che ha rifiutato in silenzio — ed è
+ * mancante è indistinguibile da un relay che ha rifiutato in silenzio, ed è
  * costato giorni di tentativi alla cieca.
  *
  * Volutamente SOLO in memoria: è diagnostica, non contenuto. Si perde al reload,
- * e va bene così — non aggiunge nulla da proteggere sul disco.
+ * e va bene così, non aggiunge nulla da proteggere sul disco.
  */
 export const useDeliveryTraceStore = create<DeliveryTraceStore>((set, get) => ({
   traces: {},
@@ -79,7 +79,7 @@ export const useDeliveryTraceStore = create<DeliveryTraceStore>((set, get) => ({
   recordSent: (id, outcomes) =>
     set((s) => {
       // UNIONE per relay, non sostituzione: lo stesso evento viene pubblicato in
-      // due riprese — prima sui relay noti, poi su quelli scoperti dopo (tipicamente
+      // due riprese, prima sui relay noti, poi su quelli scoperti dopo (tipicamente
       // l'inbox del destinatario). Sostituendo, il pannello mostrerebbe solo la
       // seconda ripresa e sembrerebbe che i primi relay non fossero mai stati usati.
       const byRelay = new Map((s.traces[id]?.sent ?? []).map((o) => [o.relay, o]))
@@ -111,7 +111,7 @@ export const useDeliveryTraceStore = create<DeliveryTraceStore>((set, get) => ({
     // L'ALIAS HA LA PRECEDENZA. Per un messaggio inviato esistono DUE tracce: la
     // copia per sé (salvata proprio con l'id mostrato in chat) e l'evento diretto
     // al destinatario. Cercando prima l'id diretto vincerebbe sempre la copia per
-    // sé — che è pubblicata solo sui propri relay e quindi non dice nulla su dove
+    // sé, che è pubblicata solo sui propri relay e quindi non dice nulla su dove
     // è finito il messaggio per l'altro.
     const aliased = s.aliases[id]
     return (aliased ? s.traces[aliased] : undefined) ?? s.traces[id]

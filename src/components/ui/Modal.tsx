@@ -1,13 +1,14 @@
 import { useEffect, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Icon } from './Icon'
+import { useTranslation } from '../../i18n'
 
 interface ModalProps {
   onClose: () => void
   /** Titolo nell'header sticky. Se omesso, l'header (e la ✕) non viene mostrato. */
   title?: ReactNode
   children: ReactNode
-  /** Contenuto pinnato in fondo (es. azioni Annulla/Conferma) — non scrolla via. */
+  /** Contenuto pinnato in fondo (es. azioni Annulla/Conferma), non scrolla via. */
   footer?: ReactNode
   /** Classe Tailwind per la larghezza massima su desktop. Default max-w-sm. */
   maxWidth?: string
@@ -39,6 +40,8 @@ interface ModalProps {
  * - safe-area-inset sul fondo per non finire sotto la home bar di iOS
  */
 export function Modal({ onClose, title, children, footer, maxWidth = 'max-w-sm', headerExtra, onBack, minHeight = '' }: ModalProps) {
+  const { t } = useTranslation()
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose()
@@ -72,7 +75,7 @@ export function Modal({ onClose, title, children, footer, maxWidth = 'max-w-sm',
             {onBack && (
               <button
                 onClick={onBack}
-                aria-label="Indietro"
+                aria-label={t('ui.modal.back')}
                 className="shrink-0 -ml-1 w-9 h-9 flex items-center justify-center rounded-lg text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors"
               >
                 <Icon name="back" className="w-5 h-5" />
@@ -84,7 +87,7 @@ export function Modal({ onClose, title, children, footer, maxWidth = 'max-w-sm',
             {headerExtra}
             <button
               onClick={onClose}
-              aria-label="Chiudi"
+              aria-label={t('ui.modal.close')}
               className="shrink-0 -mr-1 w-9 h-9 flex items-center justify-center rounded-lg text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors"
             >
               <Icon name="close" className="w-5 h-5" />

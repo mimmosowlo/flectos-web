@@ -7,6 +7,8 @@ import { useProfileStore } from '../../store/profileStore'
 import { useSettingsStore } from '../../store/settingsStore'
 import { usePeerName } from './usePeerName'
 import { applySink, useAudioOutput } from '../../lib/calls/useAudioOutput'
+import { useCallWakeLock } from '../../lib/calls/wakeLock'
+import { useTranslation } from '../../i18n'
 
 // Schermata della chiamata in corso: video, stato, controlli.
 //
@@ -21,24 +23,27 @@ const AVVISO_VIDEO_MS = 4000
  *
  * Serve perché il video è unilaterale: lui accende, noi riceviamo, e senza un
  * avviso il layout cambierebbe da solo senza che nessuno abbia detto perché.
- * La NOSTRA fotocamera resta spenta — non c'è niente da autorizzare, solo da
+ * La NOSTRA fotocamera resta spenta, non c'è niente da autorizzare, solo da
  * sapere.
  */
 function useAvvisoVideoPeer(remoteVideo: boolean, nome: string): string | null {
-  const [avviso, setAvviso] = useState<string | null>(null)
+  const { t } = useTranslation()
+  const [avviso, setAvviso] = useState(false)
   const precedente = useRef(remoteVideo)
   useEffect(() => {
     // Solo sul fronte di salita: allo spegnimento il layout torna all'avatar e
     // si spiega da sé.
     if (remoteVideo && !precedente.current) {
-      setAvviso(`${nome} ha attivato la fotocamera`)
-      const t = setTimeout(() => setAvviso(null), AVVISO_VIDEO_MS)
+      setAvviso(true)
+      const timer = setTimeout(() => setAvviso(false), AVVISO_VIDEO_MS)
       precedente.current = remoteVideo
-      return () => clearTimeout(t)
+      return () => clearTimeout(timer)
     }
     precedente.current = remoteVideo
-  }, [remoteVideo, nome])
-  return avviso
+  }, [remoteVideo])
+  // Il testo si compone al RENDER e non nello stato: salvando la frase,
+  // cambiando lingua resterebbe congelata in quella di quando è comparsa.
+  return avviso ? t('calls.overlay.peerCameraOn', { name: nome }) : null
 }
 
 /** Il timer parte da quando la chiamata è connessa, non da quando è iniziata. */
@@ -80,7 +85,7 @@ function Video({ stream, muted, className, sinkId }: { stream: MediaStream | nul
 /**
  * Riproduzione dell'audio remoto nelle chiamate VOCALI, dove non esiste alcun
  * <video> a farlo. Senza questo elemento la chiamata si connette e non si sente
- * nulla — guasto silenzioso e difficile da attribuire.
+ * nulla, guasto silenzioso e difficile da attribuire.
  */
 function RemoteAudio({ stream, sinkId }: { stream: MediaStream | null; sinkId?: string }) {
   const ref = useRef<HTMLAudioElement>(null)
@@ -104,9 +109,10 @@ function RemoteAudio({ stream, sinkId }: { stream: MediaStream | null; sinkId?: 
  *
  * SPARISCE dove non è supportato, invece di mostrarsi disabilitato: un pulsante
  * inerte prometterebbe qualcosa che non manteniamo. E compare solo con più di
- * un'uscita — con una sola non c'è niente da scegliere.
+ * un'uscita, con una sola non c'è niente da scegliere.
  */
 function AudioOutputPicker({ uscita }: { uscita: ReturnType<typeof useAudioOutput> }) {
+  const { t } = useTranslation()
   const [aperto, setAperto] = useState(false)
   if (!uscita.supported || uscita.devices.length < 2) return null
 
@@ -114,8 +120,8 @@ function AudioOutputPicker({ uscita }: { uscita: ReturnType<typeof useAudioOutpu
     <div className="relative">
       <button
         onClick={() => setAperto((v) => !v)}
-        title="Dispositivo audio"
-        aria-label="Scegli il dispositivo audio"
+        title={t('calls.overlay.audioDevice')}
+        aria-label={t('calls.overlay.chooseAudio')}
         aria-expanded={aperto}
         className="w-12 h-12 rounded-full flex items-center justify-center transition-colors bg-white/10 text-white hover:bg-white/20"
       >
@@ -141,7 +147,7 @@ function AudioOutputPicker({ uscita }: { uscita: ReturnType<typeof useAudioOutpu
               <span className="w-4 shrink-0">{uscita.selected === d.deviceId ? '✓' : ''}</span>
               {/* L'etichetta è vuota finché il browser non ha i permessi media:
                   durante una chiamata li abbiamo, ma il ripiego serve comunque. */}
-              <span className="truncate">{d.label || `Uscita ${i + 1}`}</span>
+              <span className="truncate">{d.label || t('calls.overlay.outputN', { n: i + 1 })}</span>
             </button>
           ))}
         </div>
@@ -151,6 +157,7 @@ function AudioOutputPicker({ uscita }: { uscita: ReturnType<typeof useAudioOutpu
 }
 
 export function CallOverlay() {
+  const { t } = useTranslation()
   const status = useCallStore((s) => s.status)
   const direction = useCallStore((s) => s.direction)
   const peerPubkey = useCallStore((s) => s.peerPubkey)
@@ -163,6 +170,8 @@ export function CallOverlay() {
   const videoBusy = useCallStore((s) => s.videoBusy)
   const relayActive = useCallStore((s) => s.relayActive)
   const addressExposed = useCallStore((s) => s.addressExposed)
+  const errore = useCallStore((s) => s.error)
+  const dismissError = useCallStore((s) => s.dismissError)
   const hangup = useCallStore((s) => s.hangup)
   const toggleMic = useCallStore((s) => s.toggleMic)
   const toggleCamera = useCallStore((s) => s.toggleCamera)
@@ -189,8 +198,8 @@ export function CallOverlay() {
   // NATE video: chi accende la fotocamera a metà lo aggirava. L'impostazione
   // spegne la funzione, non solo il pulsante.
   //
-  // Il media continua ad arrivare — rifiutarlo davvero vorrebbe dire portare il
-  // nostro transceiver a inactive — ma non finisce sullo schermo, e senza
+  // Il media continua ad arrivare, rifiutarlo davvero vorrebbe dire portare il
+  // nostro transceiver a inactive, ma non finisce sullo schermo, e senza
   // nemmeno l'avviso: annunciare una fotocamera accesa che poi non si vede
   // sarebbe indicare qualcosa di invisibile.
   const remoteVideo = remoteVideoInArrivo && videoCallsEnabled
@@ -199,18 +208,42 @@ export function CallOverlay() {
   // dipendono solo da valori già calcolati sopra.
   const uscita = useAudioOutput(visibile)
   const avvisoVideo = useAvvisoVideoPeer(remoteVideo, nome)
+  // Lo schermo resta acceso per tutta la chiamata: è l'unica difesa web contro
+  // la sospensione del microfono quando il telefono si blocca (vedi wakeLock.ts).
+  useCallWakeLock(visibile)
   if (!visibile) return null
 
   const stato =
-    status === 'offering' ? 'Sta squillando…' : status === 'connecting' ? 'Connessione…' : formatElapsed(elapsed)
+    status === 'offering'
+      ? t('calls.overlay.ringing')
+      : status === 'connecting'
+      ? t('calls.overlay.connecting')
+      : formatElapsed(elapsed)
 
   return createPortal(
     <div className="fixed inset-0 z-[60] bg-gray-900 dark:bg-amoled-bg flex flex-col">
+      {/* I guasti locali durante una chiamata vanno mostrati QUI. Il banner
+          acceso in ChatWindow esiste da prima, ma l'overlay copre la chat: un
+          errore emesso a chiamata in corso (fotocamera che non si accende,
+          microfono perso) finiva scritto sotto uno schermo intero, cioè mai
+          letto. */}
+      {errore && (
+        <div className="shrink-0 px-4 py-2 bg-red-950/80 border-b border-red-900/60 flex items-center justify-between gap-2">
+          <p className="text-xs text-red-200">{errore}</p>
+          <button
+            onClick={dismissError}
+            aria-label={t('chat.dismissError')}
+            className="shrink-0 text-red-300 hover:text-red-100 transition-colors"
+          >
+            <Icon name="close" className="w-4 h-4" />
+          </button>
+        </div>
+      )}
       {/* Area video / avatar */}
       <div className="relative flex-1 min-h-0 flex items-center justify-center">
         {/* Il grande è il video DEL PEER: si mostra se sta mandando lui, non se
             stiamo mandando noi. Con la nostra fotocamera accesa e la sua spenta
-            resta l'avatar, ed è giusto — non c'è niente di suo da guardare. */}
+            resta l'avatar, ed è giusto, non c'è niente di suo da guardare. */}
         {remoteVideo && remoteStream ? (
           <Video stream={remoteStream} className="w-full h-full object-cover" sinkId={uscita.selected} />
         ) : (
@@ -252,10 +285,10 @@ export function CallOverlay() {
           <p className="text-[11px] text-white/60 inline-flex items-center gap-1">
             <Icon name="shield" className="w-3 h-3" />
             {!addressExposed && relayActive
-              ? 'Instradata via relay — indirizzo di rete non rivelato'
+              ? t('calls.overlay.routeRelayHidden')
               : relayActive
-              ? 'Instradata via relay — il tuo indirizzo era però già stato condiviso'
-              : 'Connessione diretta — il tuo indirizzo di rete è visibile al contatto'}
+              ? t('calls.overlay.routeRelayExposed')
+              : t('calls.overlay.routeDirect')}
           </p>
         </div>
       </div>
@@ -264,8 +297,8 @@ export function CallOverlay() {
       <div className="shrink-0 flex items-center justify-center gap-4 py-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))]">
         <button
           onClick={toggleMic}
-          title={micMuted ? 'Riattiva microfono' : 'Silenzia microfono'}
-          aria-label={micMuted ? 'Riattiva microfono' : 'Silenzia microfono'}
+          title={micMuted ? t('calls.overlay.micOn') : t('calls.overlay.micOff')}
+          aria-label={micMuted ? t('calls.overlay.micOn') : t('calls.overlay.micOff')}
           className={`w-12 h-12 rounded-full flex items-center justify-center transition-colors ${
             micMuted ? 'bg-white text-gray-900' : 'bg-white/10 text-white hover:bg-white/20'
           }`}
@@ -281,8 +314,8 @@ export function CallOverlay() {
           <button
             onClick={() => void toggleCamera()}
             disabled={videoBusy}
-            title={localVideo ? 'Spegni fotocamera' : 'Attiva fotocamera'}
-            aria-label={localVideo ? 'Spegni fotocamera' : 'Attiva fotocamera'}
+            title={localVideo ? t('calls.overlay.cameraOn') : t('calls.overlay.cameraOff')}
+            aria-label={localVideo ? t('calls.overlay.cameraOn') : t('calls.overlay.cameraOff')}
             aria-pressed={localVideo}
             className={`w-12 h-12 rounded-full flex items-center justify-center transition-colors disabled:opacity-50 ${
               localVideo ? 'bg-white text-gray-900' : 'bg-white/10 text-white hover:bg-white/20'
@@ -296,8 +329,8 @@ export function CallOverlay() {
 
         <button
           onClick={() => void hangup()}
-          title="Termina chiamata"
-          aria-label="Termina chiamata"
+          title={t('calls.overlay.hangup')}
+          aria-label={t('calls.overlay.hangup')}
           className="w-14 h-14 rounded-full bg-red-500 text-white flex items-center justify-center hover:bg-red-600 transition-colors"
         >
           <Icon name="phoneOff" className="w-6 h-6" />

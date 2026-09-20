@@ -7,6 +7,7 @@ import { useDeliveryTraceStore } from '../../store/deliveryTraceStore'
 import { getCryptoWorker } from '../crypto/workerClient'
 import type { NostrSigner } from './remoteSigner'
 import { EPHEMERAL_WRAP_KIND, WRAP_BACKDATE_TOLERANCE_SEC } from '../calls/ephemeralWrap'
+import { t } from '../../i18n'
 
 // Sessione 19: set fisso di "big relay" della rete Nostr.
 // Usato SIA per pubblicare kind:10050 SIA per sottoscrivere kind:1059,
@@ -34,7 +35,7 @@ const DISCOVERY_RELAYS = [
  * cieco bastava che il destinatario avesse `cap` relay normali perché l'inbox
  * venisse scartata proprio a lui: nessuna consegna sull'inbox, quindi nessun push
  * event-driven e nemmeno il fallback via cron, che salta di proposito gli utenti
- * con inbox. Il guasto dipendeva dal NUMERO di relay altrui — silenzioso, e
+ * con inbox. Il guasto dipendeva dal NUMERO di relay altrui, silenzioso, e
  * invisibile finché il 10050 restava corto. Stesso fix applicato sull'app Android
  * (DmRelayRepository).
  *
@@ -58,14 +59,14 @@ export class NostrClient {
 
   // Sessione 20 (BUG-20): signer remoto (estensione NIP-07 o bunker NIP-46) per
   // i login senza privkey locale. Necessario perché l'AUTH NIP-42 va comunque
-  // eseguito — altrimenti damus/snort non servono i kind:1059.
+  // eseguito, altrimenti damus/snort non servono i kind:1059.
   private remoteSigner: NostrSigner | null = null
   // Distingue il tipo di signer remoto per la diagnostica (pannello Debug).
   private remoteAuthMethod: 'nip07' | 'nip46' = 'nip07'
 
   // S32 (gruppi grandi): groupId attivi della sessione. Servono al re-fetch
   // post-AUTH in _registerAuth per recuperare anche i kind:1060/39100/39101,
-  // che — come i kind:1059 — i relay NIP-42 non rimandano dopo l'autenticazione.
+  // che, come i kind:1059, i relay NIP-42 non rimandano dopo l'autenticazione.
   private _activeGroupIds: string[] = []
 
   // Fix SEC-13 (rev): dedup in-memory degli event.id già visti in questa
@@ -219,7 +220,7 @@ export class NostrClient {
         ),
       ])
     }
-    throw new Error('nessun metodo di firma AUTH disponibile')
+    throw new Error(t('nostr.error.noAuthSigner'))
   }
 
   // Signer NIP-42 da passare a subscribeMany come `onauth`. A differenza del
@@ -298,7 +299,7 @@ export class NostrClient {
   // S31: async perché attende ensureRelay + registrazione _onauth su tutti i
   // relay prima di aprire la REQ (vedi commento sul fix timing AUTH sotto).
   // since: timestamp da cui recuperare gli eventi. Passato da ChatLayout in base
-  // all'ultimo messaggio noto in IndexedDB — evita di scaricare eventi già salvati
+  // all'ultimo messaggio noto in IndexedDB, evita di scaricare eventi già salvati
   // e permette di recuperare tutta la storia al primo avvio (o dopo un clear DB).
   async subscribeToMessages(pubkey: string, onEvent: (event: Event) => void, since: number) {
     const filter = {
@@ -308,7 +309,7 @@ export class NostrClient {
     } as Filter
 
     const subRelays = this._allRelays()
-    console.debug('[NostrClient] subscribeToMessages — pubkey:', pubkey.slice(0, 8), '— since:', new Date(since * 1000).toISOString(), '— relay:', subRelays)
+    console.debug('[NostrClient] subscribeToMessages, pubkey:', pubkey.slice(0, 8), ', since:', new Date(since * 1000).toISOString(), ', relay:', subRelays)
 
     // Sessione 20 (BUG-20): registra nel pannello lo stato d'avvio.
     useDebugStore.getState().markSubStart(
@@ -316,7 +317,7 @@ export class NostrClient {
       this.useWorkerAuth ? 'worker' : this.remoteSigner ? this.remoteAuthMethod : 'none'
     )
 
-    // AUTH NIP-42 — doppia rete, niente race:
+    // AUTH NIP-42, doppia rete, niente race:
     //
     // 1) `onauth` passato a subscribeMany (sotto) è il percorso DETERMINISTICO:
     //    se un relay chiude la REQ con `auth-required`, nostr-tools autentica e
@@ -326,7 +327,7 @@ export class NostrClient {
     //    resta come ottimizzazione, ma ora NON bloccante: lo registriamo man mano
     //    che i relay si connettono, senza aspettarli. Prima c'era un `await
     //    Promise.all(...)` su tutti i relay che, per via di un relay lento (timeout
-    //    15s), ritardava la REQ su tutti — è la latenza che volevamo togliere.
+    //    15s), ritardava la REQ su tutti, è la latenza che volevamo togliere.
     if (this._canAuth()) {
       subRelays.forEach((url) => {
         this._ensureRelayWithTimeout(url)
@@ -343,7 +344,7 @@ export class NostrClient {
           })
       })
     } else {
-      console.warn('[NostrClient] nessun metodo AUTH attivo — i relay NIP-42 non serviranno kind:1059')
+      console.warn('[NostrClient] nessun metodo AUTH attivo, i relay NIP-42 non serviranno kind:1059')
       useDebugStore.getState().log('⚠️ AUTH non attivo: relay con NIP-42 non consegneranno messaggi')
     }
 
@@ -362,7 +363,7 @@ export class NostrClient {
             // relay) → niente di nuovo, ma non è una perdita.
             return
           }
-          console.debug('[NostrClient] evento ricevuto — id:', event.id.slice(0, 8), 'kind:', event.kind)
+          console.debug('[NostrClient] evento ricevuto, id:', event.id.slice(0, 8), 'kind:', event.kind)
           useDebugStore.getState().addEvent({
             id: event.id,
             receivedAt: Math.floor(Date.now() / 1000),
@@ -372,7 +373,7 @@ export class NostrClient {
           this._enqueueEvent(event, onEvent)
         },
         oneose: () => {
-          console.debug('[NostrClient] EOSE — fine eventi storici, in ascolto live')
+          console.debug('[NostrClient] EOSE, fine eventi storici, in ascolto live')
           useDebugStore.getState().markEose()
         }
       }
@@ -387,7 +388,7 @@ export class NostrClient {
 
     // Traccia di consegna: `results` ha un elemento per relay, NELLO STESSO ORDINE
     // di `target`, quindi l'indice basta ad attribuire l'esito. Registrarlo è
-    // l'unico modo per sapere dopo se un relay ha rifiutato — altrimenti un
+    // l'unico modo per sapere dopo se un relay ha rifiutato, altrimenti un
     // messaggio "inviato" e uno rifiutato in silenzio sono indistinguibili.
     Promise.allSettled(results).then((outcomes) => {
       useDeliveryTraceStore.getState().recordSent(
@@ -412,7 +413,7 @@ export class NostrClient {
         .filter((o): o is PromiseRejectedResult => o.status === 'rejected')
         .map(o => String(o.reason))
       console.debug(
-        `[NostrClient] publish kind:${event.kind} — ${ok}/${outcomes.length} relay ok`,
+        `[NostrClient] publish kind:${event.kind} - ${ok}/${outcomes.length} relay ok`,
         fails.length ? { rifiuti: fails } : ''
       )
     })
@@ -421,7 +422,7 @@ export class NostrClient {
       await Promise.any(results)
     } catch (e) {
       const errors = e instanceof AggregateError ? e.errors.map(String).join(' | ') : String(e)
-      throw new Error(`Publish fallito su tutti i relay: ${errors}`)
+      throw new Error(t('nostr.error.publishFailed', { errors }))
     }
   }
 
@@ -442,7 +443,7 @@ export class NostrClient {
   // relay.nostr.band rimosso in passato: falliva dal browser utente (WS error).
   // CRITERI per aggiungerne/toglierne: NIP-11 < 2s E l'upgrade WebSocket regge E
   // serve davvero kind:0 (relay a pagamento/restricted-writes NON aggregano i
-  // profili di chi non è abbonato — es. nostr.wine, scartato: HTTP 200 ma 403
+  // profili di chi non è abbonato, es. nostr.wine, scartato: HTTP 200 ma 403
   // sull'upgrade). Una sola delle tre non basta: snort.social fu tolto per 503
   // sull'upgrade nonostante NIP-11 ok. Da riverificare periodicamente dal browser
   // reale (i relay cambiano policy/uptime senza preavviso).
@@ -468,11 +469,11 @@ export class NostrClient {
   private static readonly NIP65_EMPTY_TTL_MS = 60 * 1000
   // Budget della discovery dei DM-relay. Generoso rispetto ai 2s di prima: non
   // blocca l'invio (il messaggio parte comunque sui propri relay), e tagliare
-  // corto significa perdere l'inbox del destinatario — cioè le sue notifiche.
+  // corto significa perdere l'inbox del destinatario, cioè le sue notifiche.
   private static readonly DM_DISCOVERY_MS = 6_000
   private readonly nip65Cache = new Map<string, { relays: string[], fetchedAt: number }>()
 
-  // Set di relay aperti dal profilePool — serve per chiuderli tutti in close()
+  // Set di relay aperti dal profilePool, serve per chiuderli tutti in close()
   // (PROFILE_RELAYS fissi + NIP-65 dinamici).
   private readonly profileRelaysOpened = new Set<string>(NostrClient.PROFILE_RELAYS)
 
@@ -542,7 +543,7 @@ export class NostrClient {
    * andata in timeout (2s, facilissimi mentre il pool si sta ancora connettendo),
    * non che l'utente non abbia DM-relay. Trattandolo come un risultato valido per
    * 24 ore, un singolo istante sfortunato faceva saltare l'inbox del destinatario
-   * a OGNI invio successivo — e quindi il push — per un giorno intero.
+   * a OGNI invio successivo, e quindi il push, per un giorno intero.
    */
   private cachedDmRelays(pubkey: string): string[] | null {
     const cached = this.dmRelayCache.get(pubkey)
@@ -571,7 +572,7 @@ export class NostrClient {
     // rigetto, così Promise.any aspetta il primo risultato VERO.
     const firstEvent = async (p: Promise<Event | null>): Promise<Event> => {
       const e = await p
-      if (!e) throw new Error('nessun kind:10050')
+      if (!e) throw new Error(t('nostr.error.noDmRelayList'))
       return e
     }
     const event = await Promise.race([
@@ -611,7 +612,7 @@ export class NostrClient {
     const recipientTargets = cached.length ? [...new Set([...cached, ...this.relays])] : this.relays
     // Cache MISS (primo invio verso questo destinatario in questa sessione): il
     // routing sopra userebbe solo i propri relay e il gift wrap non arriverebbe MAI
-    // ai DM-relay esclusivi del destinatario — tipicamente il suo inbox. Con l'inbox
+    // ai DM-relay esclusivi del destinatario, tipicamente il suo inbox. Con l'inbox
     // ciò significa nessun push event-driven, e nemmeno il fallback via cron (che
     // salta di proposito chi ha l'inbox): notifica persa del tutto.
     // Restiamo non bloccanti sull'invio principale, ma appena i 10050 sono noti
@@ -625,12 +626,12 @@ export class NostrClient {
             // Registrato SEMPRE, anche vuoto: "non ho pubblicato sull'inbox" e "non
             // sapevo che esistesse" sono due guasti diversi, e senza questo dato il
             // pannello non li distingue.
-            trace.recordDiscovery(toRecipient.id, relays, relays.length ? 'discovery' : 'nessun DM-relay trovato')
+            trace.recordDiscovery(toRecipient.id, relays, relays.length ? 'discovery' : t('nostr.delivery.noDmRelay'))
             const extra = relays.filter((r) => !recipientTargets.includes(r))
             return extra.length ? this.publish(toRecipient, extra) : undefined
           })
           .catch((e) => {
-            trace.recordDiscovery(toRecipient.id, [], `discovery fallita: ${String(e).slice(0, 80)}`)
+            trace.recordDiscovery(toRecipient.id, [], t('nostr.delivery.discoveryFailed', { reason: String(e).slice(0, 80) }))
           })
     await Promise.all([
       this.publish(toRecipient, recipientTargets),
@@ -665,7 +666,7 @@ export class NostrClient {
         const outcomes = await Promise.allSettled(results)
         const ok = outcomes.filter(o => o.status === 'fulfilled').length
         if (ok > 0) {
-          console.debug(`[NostrClient] kind:10050 pubblicato — ${ok}/${outcomes.length} relay`)
+          console.debug(`[NostrClient] kind:10050 pubblicato - ${ok}/${outcomes.length} relay`)
           return
         }
         await new Promise(r => setTimeout(r, 3000 * (attempt + 1)))
@@ -702,7 +703,7 @@ export class NostrClient {
         const outcomes = await Promise.allSettled(results)
         const ok = outcomes.filter(o => o.status === 'fulfilled').length
         if (ok > 0) {
-          console.debug(`[NostrClient] kind:10050 (NIP-07) pubblicato — ${ok}/${outcomes.length} relay`)
+          console.debug(`[NostrClient] kind:10050 (NIP-07) pubblicato - ${ok}/${outcomes.length} relay`)
           return
         }
         await new Promise(r => setTimeout(r, 3000 * (attempt + 1)))
@@ -833,7 +834,7 @@ export class NostrClient {
    *   di qualche publish in più su eventi piccoli.
    *
    * Non passa da `publish()` per un motivo solo: quella registra ogni invio nel
-   * deliveryTraceStore, e una singola chiamata produce decine di kind:25052 —
+   * deliveryTraceStore, e una singola chiamata produce decine di kind:25052 - 
    * il pannello di consegna diventerebbe illeggibile e la traccia dei messaggi
    * veri ci si perderebbe dentro. La semantica di attesa resta la stessa: risolve
    * appena UN relay accetta, rigetta solo se falliscono tutti.
@@ -863,7 +864,7 @@ export class NostrClient {
       await Promise.any(results)
     } catch (e) {
       const errors = e instanceof AggregateError ? e.errors.map(String).join(' | ') : String(e)
-      throw new Error(`Signaling chiamata non pubblicato su nessun relay: ${errors}`)
+      throw new Error(t('nostr.error.callSignalingFailed', { errors }))
     }
   }
 
@@ -876,7 +877,7 @@ export class NostrClient {
    * far scattare il push, e qui non serve né l'uno né l'altro. Un device offline
    * non ha niente da zittire, e un push verso sé stessi sarebbe una notifica
    * mentre si sta già parlando. Passando solo dai relay condivisi, il messaggio
-   * arriva a chi è online — che è esattamente l'insieme che ci interessa — e il
+   * arriva a chi è online, che è esattamente l'insieme che ci interessa, e il
    * problema del push non si pone alla radice, senza dover marcare nulla in
    * chiaro sulla busta.
    */

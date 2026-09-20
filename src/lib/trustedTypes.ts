@@ -1,7 +1,7 @@
 // Default Trusted Types policy. La CSP di produzione forza
-// `require-trusted-types-for 'script'`: i sink TrustedScriptURL — `new Worker()`
+// `require-trusted-types-for 'script'`: i sink TrustedScriptURL, `new Worker()`
 // (crypto worker), `navigator.serviceWorker.register()` (PWA), caricamento chunk
-// — richiedono un valore "trusted", non una stringa. Senza una policy 'default'
+//, richiedono un valore "trusted", non una stringa. Senza una policy 'default'
 // l'app crasha alla creazione del worker (setAuth).
 //
 // La policy 'default' viene applicata AUTOMATICAMENTE dal browser a quei sink.

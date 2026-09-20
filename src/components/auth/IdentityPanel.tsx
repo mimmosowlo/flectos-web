@@ -12,6 +12,15 @@ import { exportToNsec } from '../../lib/crypto/keys'
 import { enrollPasskey, clearPasskey, deletePasskeyBackup, hasPasskey, isPasskeySupported, unlockWithPasskeyFor } from '../../lib/auth/passkey'
 import { AccountSwitcher } from './AccountSwitcher'
 import { ProfileEditor } from './ProfileEditor'
+import { useTranslation } from '../../i18n'
+import { useMessaggio, daErrore } from '../../i18n/messaggio'
+import { Trans } from '../../i18n/Trans'
+import type { ReactNode } from 'react'
+
+// Come disegnare i tratti marcati `[[...]]` di `Trans` (vedi `i18n/Trans.tsx`).
+function Mono({ children }: { children: ReactNode }) {
+  return <span className="font-mono">{children}</span>
+}
 
 interface Props {
   onClose: () => void
@@ -25,8 +34,8 @@ interface Props {
 //
 // NON è più lo stesso account che manda i promemoria, e NON va rimessa in sync
 // con SERVICE_NPUB di components/nip05/Nip05Page.tsx: erano la stessa chiave, e
-// il commento qui diceva di tenerle allineate. Sono due poteri diversi —
-// «revoca il nome di chiunque» e «firma i DM del servizio» — e fino al
+// il commento qui diceva di tenerle allineate. Sono due poteri diversi - 
+// «revoca il nome di chiunque» e «firma i DM del servizio», e fino al
 // 2026-09-11 stavano su una chiave sola, che era anche l'identità del dominio e
 // viveva come secret su Cloudflare. Un solo secret compromesso valeva tutti e
 // tre. Riallinearle rimetterebbe insieme ciò che è stato separato apposta.
@@ -43,6 +52,7 @@ const ADMIN_PUBKEY_HEX: string = (() => {
 })()
 
 export function IdentityPanel({ onClose, onOpenNip05 }: Props) {
+  const { t } = useTranslation()
   const { publicKey, hasKey, loginMethod, logout } = useAuthStore()
   const theme = useThemeStore((s) => s.theme)
   const navigate = useNavigate()
@@ -54,7 +64,7 @@ export function IdentityPanel({ onClose, onOpenNip05 }: Props) {
   const [showEditor, setShowEditor] = useState(false)
   const [passkeyOn, setPasskeyOn] = useState(() => hasPasskey(publicKey))
   const [pkBusy, setPkBusy] = useState(false)
-  const [pkMsg, setPkMsg] = useState<string | null>(null)
+  const [pkMsg, setPkMsg] = useMessaggio()
   const canvasRef = useRef<HTMLCanvasElement>(null)
 
   // Sblocco biometrico disponibile solo per le chiavi LOCALI (non NIP-07/NIP-46).
@@ -68,7 +78,7 @@ export function IdentityPanel({ onClose, onOpenNip05 }: Props) {
       await enrollPasskey(publicKey, loginMethod)
       setPasskeyOn(true)
     } catch (e: unknown) {
-      setPkMsg(e instanceof Error ? e.message : 'Attivazione fallita')
+      setPkMsg(daErrore(e, 'auth.identity.passkey.enableFailed'))
     } finally {
       setPkBusy(false)
     }
@@ -126,7 +136,7 @@ export function IdentityPanel({ onClose, onOpenNip05 }: Props) {
     // qrcode caricato on-demand: fuori dal chunk eager, generato solo
     // all'apertura del pannello (#12). Nessuna guardia di annullamento: il
     // canvas è catturato qui, e se il pannello si chiude nel frattempo si
-    // disegna su un elemento staccato dal documento — invisibile e innocuo.
+    // disegna su un elemento staccato dal documento, invisibile e innocuo.
     void qrToCanvas(canvasRef.current, `nostr:${npub}`, {
       width: 200,
       margin: 2,
@@ -145,14 +155,14 @@ export function IdentityPanel({ onClose, onOpenNip05 }: Props) {
       // serve la re-auth col biometrico (passkey). Chi non ha una passkey l'ha già
       // salvata alla creazione (schermata che forza il salvataggio della nsec).
       if (!hasPasskey(publicKey)) {
-        setPkMsg('Per rivelare la chiave qui, abilita prima una passkey (sblocco biometrico). L\'hai comunque già salvata alla creazione dell\'account.')
+        setPkMsg({ chiave: 'auth.identity.passkey.revealHint' })
         return
       }
       try {
         const { privkeyHex } = await unlockWithPasskeyFor(publicKey)
         setNsec(exportToNsec(privkeyHex))
       } catch {
-        setPkMsg('Rivelazione annullata o passkey non disponibile.')
+        setPkMsg({ chiave: 'auth.identity.passkey.revealCancelled' })
         return
       }
     }
@@ -175,7 +185,7 @@ export function IdentityPanel({ onClose, onOpenNip05 }: Props) {
 
   return (
     <>
-    <Modal onClose={onClose} title="La mia identità">
+    <Modal onClose={onClose} title={t('auth.identity.title')}>
       <div className="p-6 space-y-5">
 
         {/* Avatar + nome del profilo + modifica */}
@@ -192,14 +202,20 @@ export function IdentityPanel({ onClose, onOpenNip05 }: Props) {
             </span>
           )}
           <span className="text-xs text-gray-500 dark:text-gray-400">
-            Login via {loginMethod === 'generated' ? 'chiave generata' : loginMethod === 'nsec' ? 'nsec importato' : 'estensione NIP-07'}
+            {t('auth.identity.loginVia', {
+              method: loginMethod === 'generated'
+                ? t('auth.identity.method.generated')
+                : loginMethod === 'nsec'
+                  ? t('auth.identity.method.nsec')
+                  : t('auth.identity.method.nip07'),
+            })}
           </span>
           <button
             onClick={() => setShowEditor(true)}
             className="mt-1 inline-flex items-center gap-1.5 px-4 py-1.5 text-xs rounded-full bg-purple-100 dark:bg-purple-900/40 text-purple-700 dark:text-purple-300 hover:bg-purple-200 dark:hover:bg-purple-900/60 transition-colors font-medium"
           >
             <Icon name="edit" className="w-3.5 h-3.5" />
-            Modifica profilo
+            {t('auth.identity.edit')}
           </button>
         </div>
 
@@ -207,7 +223,7 @@ export function IdentityPanel({ onClose, onOpenNip05 }: Props) {
         {npub && (
           <div className="flex flex-col items-center gap-2">
             <p className="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wide">
-              Scansiona con un client Nostr per scriverti
+              {t('auth.identity.qrHint')}
             </p>
             <div className="rounded-xl overflow-hidden border border-gray-200 dark:border-amoled-border p-2 bg-white dark:bg-zinc-900">
               <canvas ref={canvasRef} />
@@ -217,15 +233,15 @@ export function IdentityPanel({ onClose, onOpenNip05 }: Props) {
               className="inline-flex items-center gap-1.5 text-xs text-gray-400 dark:text-gray-500 hover:text-purple-600 dark:hover:text-purple-400 transition-colors"
             >
               <Icon name="download" className="w-3.5 h-3.5" />
-              Scarica QR
+              {t('auth.identity.qrDownload')}
             </button>
           </div>
         )}
 
-        {/* npub — da condividere */}
+        {/* npub, da condividere */}
         <div className="space-y-1">
           <label className="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wide">
-            Chiave pubblica (npub)
+            {t('auth.identity.publicKey')}
           </label>
           <div className="flex gap-2">
             <code className="flex-1 bg-gray-50 dark:bg-amoled-elevated border border-gray-200 dark:border-amoled-border rounded-lg px-3 py-2 text-xs break-all text-gray-800 dark:text-gray-100">
@@ -235,7 +251,7 @@ export function IdentityPanel({ onClose, onOpenNip05 }: Props) {
               onClick={() => copy(npub, 'npub')}
               className="shrink-0 inline-flex items-center justify-center px-3 py-2 bg-primary text-white text-xs rounded-lg hover:bg-primary-light transition-colors"
             >
-              {copied === 'npub' ? <Icon name="check" className="w-4 h-4" /> : 'Copia'}
+              {copied === 'npub' ? <Icon name="check" className="w-4 h-4" /> : t('auth.copy')}
             </button>
           </div>
         </div>
@@ -243,7 +259,7 @@ export function IdentityPanel({ onClose, onOpenNip05 }: Props) {
         {/* Nome NIP-05 @flectos.com */}
         <div className="space-y-1">
           <label className="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wide">
-            Nome NIP-05
+            {t('auth.identity.nip05.label')}
           </label>
           {myFlectosName ? (
             <div className="space-y-2">
@@ -255,7 +271,7 @@ export function IdentityPanel({ onClose, onOpenNip05 }: Props) {
                 onClick={goToNip05}
                 className="w-full py-2 text-xs text-purple-600 dark:text-purple-400 border border-purple-200 dark:border-purple-800 rounded-xl hover:bg-purple-50 dark:hover:bg-purple-950/30 transition-colors"
               >
-                Registra o rinnova un nome
+                {t('auth.identity.nip05.manage')}
               </button>
             </div>
           ) : (
@@ -265,20 +281,20 @@ export function IdentityPanel({ onClose, onOpenNip05 }: Props) {
                 className="w-full inline-flex items-center justify-center gap-1.5 py-2.5 bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg rounded-xl text-sm font-medium hover:brightness-110 transition"
               >
                 <Icon name="contacts" className="w-4 h-4" />
-                Registra nome @flectos.com
+                {t('auth.identity.nip05.register')}
               </button>
               <p className="text-xs text-gray-500 dark:text-gray-400">
-                Un identificativo leggibile <span className="font-mono">nome@flectos.com</span> al posto dell'npub, verificabile da qualsiasi client Nostr.
+                <Trans k="auth.identity.nip05.body" code={Mono} />
               </p>
             </div>
           )}
         </div>
 
-        {/* nsec — solo se disponibile */}
+        {/* nsec, solo se disponibile */}
         {hasKey && (
           <div className="space-y-1">
             <label className="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wide">
-              Chiave privata (nsec) — non condividere mai
+              {t('auth.identity.privateKey')}
             </label>
             <div className="flex gap-2">
               <code className="flex-1 bg-red-50 dark:bg-red-950/20 border border-red-200 dark:border-red-900/40 rounded-lg px-3 py-2 text-xs break-all text-red-800 dark:text-red-300">
@@ -289,37 +305,37 @@ export function IdentityPanel({ onClose, onOpenNip05 }: Props) {
                   onClick={handleShowNsec}
                   className="shrink-0 px-3 py-1 bg-gray-100 dark:bg-amoled-elevated text-gray-600 dark:text-gray-300 text-xs rounded-lg hover:bg-gray-200 dark:hover:bg-amoled-muted transition-colors"
                 >
-                  {showNsec ? 'Nascondi' : 'Mostra'}
+                  {showNsec ? t('auth.backup.hide') : t('auth.backup.show')}
                 </button>
                 {showNsec && nsec && (
                   <button
                     onClick={() => copy(nsec, 'nsec')}
                     className="shrink-0 inline-flex items-center justify-center px-3 py-1 bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-300 text-xs rounded-lg hover:bg-red-200 dark:hover:bg-red-900/50 transition-colors"
                   >
-                    {copied === 'nsec' ? <Icon name="check" className="w-3.5 h-3.5" /> : 'Copia'}
+                    {copied === 'nsec' ? <Icon name="check" className="w-3.5 h-3.5" /> : t('auth.copy')}
                   </button>
                 )}
               </div>
             </div>
-            <p className="text-xs text-red-500 flex items-center gap-1.5"><Icon name="alert" className="w-3.5 h-3.5 shrink-0" /> Salva questa chiave: non è memorizzata sul dispositivo.</p>
+            <p className="text-xs text-red-500 flex items-center gap-1.5"><Icon name="alert" className="w-3.5 h-3.5 shrink-0" /> {t('auth.identity.warnSave')}</p>
           </div>
         )}
 
-        {/* Sblocco biometrico (passkey / WebAuthn PRF) — solo chiavi locali */}
+        {/* Sblocco biometrico (passkey / WebAuthn PRF), solo chiavi locali */}
         {canUsePasskey && (
           <div className="space-y-2">
             <label className="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wide">
-              Sblocco biometrico
+              {t('auth.identity.passkey.label')}
             </label>
             {passkeyOn ? (
               <div className="flex items-center justify-between gap-2 rounded-lg border border-green-200 dark:border-green-900/40 bg-green-50 dark:bg-green-950/20 px-3 py-2">
-                <span className="text-xs text-green-700 dark:text-green-400 flex items-center gap-1.5"><Icon name="check" className="w-3.5 h-3.5 shrink-0" /> Attivo — sblocchi con Face ID / impronta</span>
+                <span className="text-xs text-green-700 dark:text-green-400 flex items-center gap-1.5"><Icon name="check" className="w-3.5 h-3.5 shrink-0" /> {t('auth.identity.passkey.on')}</span>
                 <button
                   onClick={disablePasskey}
                   disabled={pkBusy}
                   className="shrink-0 px-3 py-1 text-xs rounded-lg text-gray-500 dark:text-gray-400 hover:text-red-500 transition-colors disabled:opacity-50"
                 >
-                  {pkBusy ? '…' : 'Disabilita'}
+                  {pkBusy ? '…' : t('auth.identity.passkey.disable')}
                 </button>
               </div>
             ) : (
@@ -328,38 +344,35 @@ export function IdentityPanel({ onClose, onOpenNip05 }: Props) {
                 disabled={pkBusy}
                 className="w-full inline-flex items-center justify-center gap-1.5 py-2.5 bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg rounded-xl text-sm font-medium hover:brightness-110 transition disabled:opacity-60"
               >
-                {pkBusy ? 'Attivazione…' : <><Icon name="fingerprint" className="w-4 h-4" /> Proteggi con passkey (Face ID / impronta)</>}
+                {pkBusy ? t('auth.identity.passkey.activating') : <><Icon name="fingerprint" className="w-4 h-4" /> {t('auth.identity.passkey.enable')}</>}
               </button>
             )}
             <p className="text-xs text-gray-500 dark:text-gray-400">
-              Cifra la chiave e la sblocca col biometrico — niente più reinserimento della nsec ad ogni apertura. La chiave resta esportabile.
+              {t('auth.identity.passkey.body')}
             </p>
             {/* Il testo diceva "su questo dispositivo", e non era tutta la
                 verità: per poter entrare da un telefono nuovo con la sola
                 passkey, la stessa chiave cifrata viene pubblicata sui tuoi
                 relay come kind:30078. È inerte senza il biometrico, ma è un
                 dato che esce dal dispositivo e che nessuno può garantire di
-                ritirare — i relay non sono tenuti a onorare la richiesta di
+                ritirare, i relay non sono tenuti a onorare la richiesta di
                 cancellazione NIP-09. Chi sceglie fra comodità e superficie
                 esposta ha diritto di sapere che sta scegliendo. */}
             <p className="text-xs text-gray-500 dark:text-gray-400">
-              Una copia cifrata finisce anche sui tuoi relay, ed è ciò che ti fa
-              entrare da un dispositivo nuovo con la sola passkey. Senza il tuo
-              biometrico è inerte. Disabilitando ne chiediamo la cancellazione,
-              ma un relay non è tenuto a onorarla: consideralo un dato uscito.
+              {t('auth.identity.passkey.relays')}
             </p>
             {pkMsg && <p className="text-xs text-red-500">{pkMsg}</p>}
           </div>
         )}
 
-        {/* Audit reminder NIP-05 — solo per l'account di servizio */}
+        {/* Audit reminder NIP-05, solo per l'account di servizio */}
         {isAdminAccount && (
           <button
             onClick={() => { onClose(); navigate('/admin/reminders') }}
             className="w-full inline-flex items-center justify-center gap-1.5 py-2.5 border border-purple-200 dark:border-purple-800 rounded-xl text-sm text-purple-600 dark:text-purple-400 hover:bg-purple-50 dark:hover:bg-purple-950/30 transition-colors"
           >
             <Icon name="bell" className="w-4 h-4" />
-            Audit reminder inviati
+            {t('auth.identity.adminAudit')}
           </button>
         )}
 
@@ -371,25 +384,25 @@ export function IdentityPanel({ onClose, onOpenNip05 }: Props) {
         {/* Logout */}
         {confirmLogout ? (
           <div className="rounded-xl border border-red-200 dark:border-red-900/50 bg-red-50 dark:bg-red-950/20 p-4 space-y-3">
-            <p className="text-sm font-medium text-red-700 dark:text-red-300">Conferma logout</p>
+            <p className="text-sm font-medium text-red-700 dark:text-red-300">{t('auth.identity.logout.confirm')}</p>
             <ul className="text-xs text-red-600 dark:text-red-400 space-y-1 list-disc list-inside">
-              <li>Rimuove la chiave privata dalla sessione</li>
-              <li>I dati locali restano per il prossimo accesso</li>
-              <li>L'account resta nello switcher per rientrare</li>
-              <li>Chiude le connessioni ai relay</li>
+              <li>{t('auth.identity.logout.bullet1')}</li>
+              <li>{t('auth.identity.logout.bullet2')}</li>
+              <li>{t('auth.identity.logout.bullet3')}</li>
+              <li>{t('auth.identity.logout.bullet4')}</li>
             </ul>
             <div className="flex gap-2 pt-1">
               <button
                 onClick={() => { logout(); onClose() }}
                 className="flex-1 py-2 rounded-xl bg-red-500 text-white text-sm font-medium hover:bg-red-600 active:bg-red-700 transition-colors"
               >
-                Esci
+                {t('auth.identity.logout.button')}
               </button>
               <button
                 onClick={() => setConfirmLogout(false)}
                 className="flex-1 py-2 rounded-xl border border-gray-200 dark:border-amoled-border text-sm text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-amoled-elevated transition-colors"
               >
-                Annulla
+                {t('auth.identity.logout.cancel')}
               </button>
             </div>
           </div>
@@ -398,7 +411,7 @@ export function IdentityPanel({ onClose, onOpenNip05 }: Props) {
             onClick={() => setConfirmLogout(true)}
             className="w-full py-2.5 border border-gray-200 dark:border-amoled-border rounded-xl text-sm text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-amoled-elevated transition-colors"
           >
-            Esci (logout)
+            {t('auth.identity.logout.open')}
           </button>
         )}
       </div>

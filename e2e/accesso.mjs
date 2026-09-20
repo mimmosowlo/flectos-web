@@ -3,7 +3,7 @@
 // La passkey si prova con l'autenticatore virtuale di Chrome (CDP WebAuthn): un
 // dispositivo finto che risponde come un Face ID/impronta sempre approvati. È
 // l'unico modo per esercitare da qui un percorso che altrimenti richiede
-// hardware — e che protegge la chiave usata per cifrare il database locale.
+// hardware, e che protegge la chiave usata per cifrare il database locale.
 //
 // Uso: node e2e/accesso.mjs [passkey|nopasskey|gate]
 
@@ -62,7 +62,7 @@ async function leggiNsec(page) {
  * "reinserisci la nsec" per chi ha attivato la passkey.
  */
 async function testPasskey(browser) {
-  console.log('\n\x1b[1mPASSKEY — creazione e rientro a sessione fredda\x1b[0m')
+  console.log('\n\x1b[1mPASSKEY, creazione e rientro a sessione fredda\x1b[0m')
   const s = await contestoConPasskey(browser)
 
   await generaIdentita(s.page)
@@ -128,7 +128,7 @@ async function testSenzaPasskey(browser) {
 
 /**
  * Il gate sul salvataggio della chiave: finché non si dichiara di averla messa
- * al sicuro, non si entra. Protegge dal caso peggiore — identità creata e persa
+ * al sicuro, non si entra. Protegge dal caso peggiore, identità creata e persa
  * subito, senza modo di recuperarla.
  */
 async function testGateBackup(browser) {

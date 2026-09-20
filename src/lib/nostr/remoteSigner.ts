@@ -1,4 +1,4 @@
-// NIP-46 (Nostr Connect / remote signer) — integrazione.
+// NIP-46 (Nostr Connect / remote signer), integrazione.
 //
 // Architettura: BunkerSigner di nostr-tools espone le stesse operazioni che
 // flectos già delega a window.nostr per NIP-07 (getPublicKey, signEvent,
@@ -24,6 +24,7 @@ import type { Event, EventTemplate } from 'nostr-tools'
 import type { LoginMethod } from '../../store/authStore'
 import { useDebugStore } from '../../store/debugStore'
 import { sealWithPasskey, openWithPasskey, type PasskeySealed } from '../auth/passkey'
+import { t } from '../../i18n'
 
 // Interfaccia signer comune a NIP-07 (window.nostr) e NIP-46 (bunker remoto).
 export interface NostrSigner {
@@ -57,7 +58,7 @@ function makeBunkerPool(sk: Uint8Array): SimplePool {
 }
 
 const STORAGE_KEY = 'flectos-nip46'
-// Relay di default per il flusso nostrconnect:// — il signer vi si collega
+// Relay di default per il flusso nostrconnect://, il signer vi si collega
 // leggendo l'URI generato da noi.
 const NOSTRCONNECT_RELAYS = ['wss://relay.nsec.app']
 // Permessi richiesti al signer remoto.
@@ -69,7 +70,7 @@ const NOSTRCONNECT_RELAYS = ['wss://relay.nsec.app']
 // i rumor (14, 15, 7, 5): non sono firmati affatto, e' il seal a esserlo.
 //
 // Perche' l'elenco conta: i permessi si dichiarano UNA volta sola, al connect.
-// Un kind che manca non produce un errore di permesso comprensibile — produce
+// Un kind che manca non produce un errore di permesso comprensibile, produce
 // una firma rifiutata a meta' di un'operazione, e per l'utente e' "una funzione
 // che non va", senza indizi. Mancavano dodici kind su diciotto.
 //
@@ -80,10 +81,10 @@ const KIND_FIRMATI: ReadonlyArray<readonly [number, string]> = [
   [0, 'profilo (kind:0)'],
   [13, 'seal NIP-59'],
   [1060, 'messaggio di gruppo Tipo B'],
-  [10000, 'mute list NIP-51 — sincronizzazione dei blocchi'],
+  [10000, 'mute list NIP-51, sincronizzazione dei blocchi'],
   [10050, 'relay list per i DM NIP-17'],
   [22242, 'AUTH relay NIP-42'],
-  [24242, 'auth upload Blossom — media E2EE, Drive, backup'],
+  [24242, 'auth upload Blossom, media E2EE, Drive, backup'],
   [25050, 'chiamata: offer'],
   [25051, 'chiamata: answer'],
   [25052, 'chiamata: ICE candidate'],
@@ -114,7 +115,7 @@ const PER_ATTEMPT_TIMEOUT_MS = 10_000
 
 // Modello di recovery (vedi ensureHealthy / withRecovery).
 //
-// I log lo provano: dopo ~45s di idle il canale del bunker muore SECCO — anche
+// I log lo provano: dopo ~45s di idle il canale del bunker muore SECCO, anche
 // get_public_key va in timeout. Non è una race probabilistica: è la WebSocket verso
 // relay.nsec.app diventata zombie (TCP morto senza evento close), che né enablePing né
 // enableReconnect rianimano perché riusano lo stesso pool. L'UNICA cosa sempre affidabile
@@ -161,7 +162,7 @@ async function withTimeout<T>(label: string, promise: Promise<T>, timeoutMs = PE
 // Bunker corrente. Le operazioni lo leggono DINAMICAMENTE: dopo una ricostruzione usano
 // subito il pool nuovo, senza catturare un'istanza stantia in una closure.
 function currentBunker(): BunkerSigner {
-  if (!activeBunker) throw new Error('Sessione NIP-46 non attiva — riaccedi')
+  if (!activeBunker) throw new Error(t('nostr.error.nip46SessionInactive'))
   return activeBunker
 }
 
@@ -185,7 +186,7 @@ async function tryWarm(bunker: BunkerSigner, attempts: number): Promise<boolean>
 }
 
 // Ricostruisce activeBunker con un POOL NUOVO (nuova WebSocket verso relay.nsec.app),
-// replicando il connect — l'unica operazione dimostrabilmente sempre affidabile. Riusa la
+// replicando il connect, l'unica operazione dimostrabilmente sempre affidabile. Riusa la
 // clientSecretKey salvata → noauth ha già il grant per quella key, niente nuovo prompt.
 // Distrugge il vecchio pool zombie (BunkerSigner.close chiude solo la sub, non il pool).
 // Chiamata SOLO dentro ensureHealthy → mai concorrente con sé stessa.
@@ -213,7 +214,7 @@ async function rebuildActiveBunker(): Promise<boolean> {
 
 // Salute condivisa del canale. UNA sola riconnessione alla volta: tutte le operazioni
 // concorrenti (invio E ricezione) aspettano la stessa Promise invece di ricostruire
-// ognuna per conto suo — questo elimina il sabotaggio reciproco dei log #4.
+// ognuna per conto suo, questo elimina il sabotaggio reciproco dei log #4.
 let healthPromise: Promise<boolean> | null = null
 let lastHealthyAt = 0
 function markHealthy(): void { lastHealthyAt = Date.now() }
@@ -223,7 +224,7 @@ async function ensureHealthy(): Promise<boolean> {
   if (healthPromise) return healthPromise
   healthPromise = (async () => {
     if (await tryWarm(currentBunker(), 1)) { markHealthy(); return true }
-    nip46log('error', 'canale NIP-46 non risponde — ricostruisco la connessione da zero (nuovo pool)')
+    nip46log('error', 'canale NIP-46 non risponde, ricostruisco la connessione da zero (nuovo pool)')
     const ok = await rebuildActiveBunker()
     if (ok) { markHealthy(); nip46log('info', 'connessione NIP-46 ricostruita') }
     else nip46log('error', 'ricostruzione non riuscita')
@@ -252,8 +253,8 @@ async function withRecovery<T>(label: string, op: (b: BunkerSigner) => Promise<T
  * Toglie il segreto di pairing da un auth_url prima che finisca in un log.
  *
  * Il gruppo catturato deve essere la CHIAVE, non il valore: la versione
- * precedente catturava `([?&]secret=[^&]*)` — cioè `$1` conteneva anche il
- * segreto — e la sostituzione gli appendeva i puntini invece di rimuoverlo.
+ * precedente catturava `([?&]secret=[^&]*)`, cioè `$1` conteneva anche il
+ * segreto, e la sostituzione gli appendeva i puntini invece di rimuoverlo.
  * Il risultato finisce in `debugStore.nip46Logs`, e SettingsPanel offre un
  * bottone "Copia log": la redazione fallita usciva esattamente nel punto in cui
  * un utente incolla i log a qualcun altro.
@@ -268,7 +269,7 @@ export function redactAuthUrl(url: string): string {
 function openAuthUrl(url: string): void {
   const safe = redactAuthUrl(url)
   // #10: l'auth_url arriva dal bunker (NIP-46, non fidato). Apriamo SOLO https://
-  // — mai javascript:/data:/blob: o schemi arbitrari (esecuzione script / phishing).
+  //, mai javascript:/data:/blob: o schemi arbitrari (esecuzione script / phishing).
   if (!/^https:\/\//i.test(url)) {
     nip46log('error', `⚠️ auth_url con schema non consentito, ignorato: ${safe}`)
     return
@@ -278,14 +279,14 @@ function openAuthUrl(url: string): void {
   window.open(url, '_blank', 'noopener,noreferrer')
 }
 
-// #5 — la sessione NIP-46 (clientSecretKey effimera + BunkerPointer) NON va su
+// #5, la sessione NIP-46 (clientSecretKey effimera + BunkerPointer) NON va su
 // disco in chiaro: chi la legge (XSS, accesso al profilo browser) può far firmare
 // eventi a tuo nome finché il grant è valido. Non possiamo cifrarla con la DB key
 // at-rest perché per i login NIP-46 quella è in escrow presso il signer stesso →
 // dipendenza circolare. Base indipendente: il PRF della passkey.
 // Strategia: la sessione vive SEMPRE in memoria; su disco solo la versione
 // sigillata dalla passkey. Senza PRF non si persiste affatto (memoria sola,
-// riconnessione al bunker dopo un reload) — mai plaintext.
+// riconnessione al bunker dopo un reload), mai plaintext.
 interface Nip46Session {
   clientSecretKey: string
   bp: BunkerPointer
@@ -408,10 +409,10 @@ export function disconnectBunker(): void {
 // Restituisce il signer NIP-46 per l'invio. Verifica/ripristina la salute del canale
 // PRIMA di restituirlo (riconnessione condivisa: se è già in corso, la aspetta), così le
 // operazioni dell'invio partono su un canale sano. Ritorna il signer condiviso, che legge
-// sempre il bunker corrente — quindi resta valido anche dopo un'eventuale ricostruzione.
+// sempre il bunker corrente, quindi resta valido anche dopo un'eventuale ricostruzione.
 export async function getFreshNip46Signer(): Promise<NostrSigner> {
-  if (!activeBunker) throw new Error('Sessione NIP-46 non attiva — riaccedi')
-  nip46log('info', 'getFreshNip46Signer — ensure healthy')
+  if (!activeBunker) throw new Error(t('nostr.error.nip46SessionInactive'))
+  nip46log('info', 'getFreshNip46Signer, ensure healthy')
   await ensureHealthy()
   return remoteSigner
 }
@@ -419,11 +420,11 @@ export async function getFreshNip46Signer(): Promise<NostrSigner> {
 // Ritorna il signer attivo per i metodi di login "remoti" (chiave non locale).
 export function getSigner(loginMethod: LoginMethod): NostrSigner {
   if (loginMethod === 'nip46') {
-    if (!activeBunker) throw new Error('Sessione NIP-46 non attiva — riaccedi')
+    if (!activeBunker) throw new Error(t('nostr.error.nip46SessionInactive'))
     return remoteSigner
   }
   // nip07
-  if (!window.nostr) throw new Error('Estensione NIP-07 non disponibile')
+  if (!window.nostr) throw new Error(t('nostr.error.nip07Unavailable'))
   return window.nostr as unknown as NostrSigner
 }
 

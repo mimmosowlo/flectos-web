@@ -1,4 +1,4 @@
-// POST /api/push/notify — trigger EVENT-DRIVEN del push (#22). Chiamato SOLO
+// POST /api/push/notify, trigger EVENT-DRIVEN del push (#22). Chiamato SOLO
 // dall'inbox relay quando memorizza un gift wrap nuovo per un titolare: manda il
 // push ai suoi device (dedup su seen_ids, come il cron). Autenticato con un
 // secret condiviso (PUSH_NOTIFY_SECRET), non è un endpoint pubblico. Per gli
@@ -42,7 +42,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   const devices = await loadDevicesForPubkey(env.DB, pubkey)
   if (devices.length === 0) return json({ ok: true, sent: 0, pruned: 0 }, 200)
   // Chiamata in arrivo: TTL corto e Topic separato. Una notifica di chiamata
-  // consegnata dieci minuti dopo è spazzatura — peggio, fa richiamare qualcuno
+  // consegnata dieci minuti dopo è spazzatura, peggio, fa richiamare qualcuno
   // che nel frattempo ha riagganciato. Quella di un messaggio invece resta
   // valida, e col Topic condiviso le due si sostituirebbero a vicenda.
   const isCall = body.call === true

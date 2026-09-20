@@ -70,7 +70,7 @@ afterEach(() => {
   cancelBackgroundProfileRetries()
 })
 
-describe('fetchAndStoreProfile — background retry', () => {
+describe('fetchAndStoreProfile, background retry', () => {
   it('dopo 2 timeout schedula un BG retry che riparte davvero', async () => {
     const client = makeClient(['timeout', 'timeout'])
     await call(fetchAndStoreProfile(client, PUBKEY))
@@ -184,7 +184,7 @@ describe('fetchAndStoreProfile — background retry', () => {
 // ── Cambio di identità apparente (F-19) ─────────────────────────────────────
 //
 // Il rilevamento vero sta in profileChange.ts, con i suoi test. Qui si verifica
-// il CONTORNO: quando l'avviso deve scattare e — soprattutto — quando NO.
+// il CONTORNO: quando l'avviso deve scattare e, soprattutto, quando NO.
 // Un avviso che scatta anche quando non deve insegna a ignorarlo, ed è il modo
 // più rapido di renderlo inutile proprio quando servirebbe.
 describe('avviso di cambio identità', () => {

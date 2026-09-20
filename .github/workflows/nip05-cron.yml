@@ -9,7 +9,7 @@
 #
 # L'URL sta in una Variable, che e' modificabile da piu' persone dei Secret e non
 # viene mascherata nei log: chi puo' cambiarla puo' dirottare altrove il Bearer
-# che autorizza le transizioni di ciclo di vita dei nomi — cioe' liberare i nomi
+# che autorizza le transizioni di ciclo di vita dei nomi, cioe' liberare i nomi
 # di clienti paganti. Per questo l'host viene verificato contro un'allowlist
 # PRIMA di spedire l'header.
 #

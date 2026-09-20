@@ -1,5 +1,5 @@
 // Principio unico dei "non letti" (separatore in chat E badge conteggio nella lista):
-// tutto ciò che arriva DOPO il tuo ultimo messaggio INVIATO è non letto — inviare
+// tutto ciò che arriva DOPO il tuo ultimo messaggio INVIATO è non letto, inviare
 // implica aver letto ciò che precede. Il confine è subito dopo l'ultimo isOwn.
 // Funzioni PURE, condivise da ChatWindow (separatore) e chatStore/database (badge).
 
@@ -21,7 +21,7 @@ export function firstUnreadFromLastSent(
   return initialUnreadCount > 0 ? Math.max(0, msgs.length - initialUnreadCount) : -1
 }
 
-// Numero di messaggi RICEVUTI dopo il tuo ultimo messaggio inviato — usato per il
+// Numero di messaggi RICEVUTI dopo il tuo ultimo messaggio inviato, usato per il
 // badge dei non letti nella lista conversazioni (ricalcolato dalla history al load,
 // così il conteggio sopravvive ai reload e resta coerente col separatore).
 // - Se l'ultimo inviato è l'ultimo in assoluto → 0.

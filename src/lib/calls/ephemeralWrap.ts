@@ -1,6 +1,6 @@
 // Gift wrap EPHEMERAL kind:21059 per il signaling delle chiamate (NIP-AC).
 //
-// Differenze rispetto a lib/nostr/nip17.ts — sono tre, e sono il motivo per cui
+// Differenze rispetto a lib/nostr/nip17.ts, sono tre, e sono il motivo per cui
 // questo file esiste invece di riusare createSingleGiftWrap*:
 //
 // 1. NESSUN seal kind:13. NIP-AC dice: firma l'evento di signaling con la chiave
@@ -13,7 +13,7 @@
 //
 // Effetto collaterale positivo del punto 1: con login NIP-46 serve UNA sola
 // operazione col bunker per evento (la firma), non due. Con il seal ne servirebbero
-// due, e durante la raccolta ICE — decine di eventi in pochi secondi — la differenza
+// due, e durante la raccolta ICE, decine di eventi in pochi secondi, la differenza
 // fra uno e due round-trip verso il bunker è la differenza fra una chiamata che si
 // aggancia e una che va in timeout.
 
@@ -50,10 +50,10 @@ export const MAX_WRAP_BYTES = 128 * 1024
 // non rivelare al relay quando sei online. Qui NON si può fare, e la ragione è la
 // consegna: la subscription del ricevente ha un `since`, e ogni relay applica i
 // filtri anche agli eventi live. Un wrap datato -37h contro una REQ con
-// `since: adesso` viene scartato dal relay — la chiamata non squilla mai.
+// `since: adesso` viene scartato dal relay, la chiamata non squilla mai.
 //
 // In più il beneficio privacy qui non c'è: un ephemeral esiste solo mentre sei
-// connesso al relay, quindi il relay sa già che sei online — è la condizione
+// connesso al relay, quindi il relay sa già che sei online, è la condizione
 // stessa perché l'evento venga instradato.
 //
 // Asimmetria voluta, per interop: SCRIVIAMO con created_at = adesso, ma
@@ -171,7 +171,7 @@ export async function unwrapEphemeral(
 
   // Verifica COMPLETA: id ricalcolato + firma Schnorr.
   //
-  // Qui non basta verificare la sola firma sull'id dichiarato — che è quello che
+  // Qui non basta verificare la sola firma sull'id dichiarato, che è quello che
   // fa nip17.ts sul seal, e lì è corretto perché il contenuto del seal è protetto
   // dall'AEAD NIP-44 con la conversation key del mittente. In NIP-AC non c'è seal:
   // l'evento interno sta in chiaro dentro il wrap, e il wrap lo cifra CHIUNQUE con
@@ -181,7 +181,7 @@ export async function unwrapEphemeral(
   //
   // NOTA PER LA PARITÀ ANDROID: questo impone che il lato Kotlin serializzi l'evento
   // in forma canonica quando ne calcola l'id. Con Gson serve
-  // GsonBuilder().disableHtmlEscaping() — l'escaping di default trasforma '=' in
+  // GsonBuilder().disableHtmlEscaping(), l'escaping di default trasforma '=' in
   // '=', e un SDP contiene un '=' per riga: l'id divergerebbe su OGNI evento
   // di signaling e il web rifiuterebbe tutte le chiamate provenienti da Android.
   if (!verifyEvent(inner)) throw new Error('wrap: evento interno con id o firma non validi')

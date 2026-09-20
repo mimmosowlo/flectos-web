@@ -1,4 +1,4 @@
-// /blossom/<sha256> — retrieval (GET/HEAD, BUD-01) e delete (DELETE, BUD-02).
+// /blossom/<sha256>, retrieval (GET/HEAD, BUD-01) e delete (DELETE, BUD-02).
 // GET/HEAD pubblici, no auth: i blob sono ciphertext E2EE, la confidenzialità è
 // dell'utente (§0 D5). Supporta range, ETag (= lo SHA-256, validatore forte
 // content-addressed), 304, CORS. DELETE è firmato (verb delete, tag x = hash).
@@ -11,6 +11,7 @@ import { verifyBlossomAuth } from '../lib/blossom/auth'
 import { deleteBlobOwnership, countOwners } from '../lib/blossom/blobs'
 import { releaseBlobBilling } from '../lib/blossom/limits'
 import { hardenBlobHeaders } from '../lib/blossom/mime'
+import { corpoErrore } from '../lib/errore'
 
 export const onRequest: PagesFunction<Env> = async ({ request, params, env }) => {
   if (request.method === 'OPTIONS') return preflight()
@@ -93,7 +94,7 @@ export const onRequest: PagesFunction<Env> = async ({ request, params, env }) =>
 
 // --- DELETE /blossom/<sha256> (BUD-02) ---------------------------------------
 // Firmato (verb delete, tag x = hash). Rimuove SOLO la proprietà del chiamante;
-// l'oggetto R2 si cancella (GC) solo quando sparisce l'ultimo owner — così non
+// l'oggetto R2 si cancella (GC) solo quando sparisce l'ultimo owner, così non
 // tolgo un blob ancora posseduto da altri.
 function json(body: unknown, status: number): Response {
   return corsResponse(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -106,7 +107,7 @@ async function handleDelete(hash: string, request: Request, env: Env): Promise<R
 
   const now = nowSec()
   const auth = verifyBlossomAuth(request.headers.get('Authorization'), { verb: 'delete', now, blobHash: hash })
-  if (!auth.ok) return json({ error: auth.code, message: auth.message }, 401)
+  if (!auth.ok) return json(corpoErrore(auth.code, auth.dettaglio), 401)
 
   const existed = await deleteBlobOwnership(env.DB, hash, auth.pubkey)
   if (!existed) return json({ error: 'not_found' }, 404)

@@ -7,6 +7,7 @@ import { SimplePool, type EventTemplate } from 'nostr-tools'
 import { useRelayStore } from '../../store/relayStore'
 import { signEventAny, encryptSelf, decryptSelf } from '../nostr/nip51Mute'
 import type { LoginMethod } from '../../store/authStore'
+import { t } from '../../i18n'
 
 export const DRIVE_POINTER_KIND = 30078
 export const DRIVE_POINTER_D = 'flectos/drive'
@@ -60,13 +61,13 @@ export function buildDrivePointerTemplate(encryptedContent: string, createdAt: n
 
 export async function publishDrivePointer(pubkey: string, pointer: DrivePointer, loginMethod: LoginMethod): Promise<void> {
   const relays = useRelayStore.getState().relays
-  if (relays.length === 0) throw new Error('Nessun relay configurato.')
+  if (relays.length === 0) throw new Error(t('errors.noRelay'))
   const content = await encryptSelf(serializeDrivePointer(pointer), pubkey, loginMethod)
   const signed = await signEventAny(buildDrivePointerTemplate(content, Math.floor(Date.now() / 1000)), loginMethod)
   const pool = new SimplePool()
   try {
     const results = await Promise.allSettled(pool.publish(relays, signed))
-    if (!results.some((r) => r.status === 'fulfilled')) throw new Error('Nessun relay ha accettato il puntatore del drive.')
+    if (!results.some((r) => r.status === 'fulfilled')) throw new Error(t('errors.noRelayAccepted.drivePointer'))
   } finally {
     pool.close(relays)
   }

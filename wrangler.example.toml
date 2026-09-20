@@ -1,11 +1,11 @@
-# RIFERIMENTO INERTE — questo file NON è attivo.
+# RIFERIMENTO INERTE, questo file NON è attivo.
 # È volutamente chiamato wrangler.example.toml (non wrangler.toml) perché il
 # progetto Pages è configurato dal DASHBOARD: binding D1 e build settings vivono
 # lì. Introdurre un wrangler.toml attivo cambierebbe il modo in cui Pages legge
 # la config del progetto esistente. Tenuto qui come documentazione e per chi un
 # giorno volesse passare al flusso CLI (rinominandolo in wrangler.toml).
 #
-# Configurazione Cloudflare Pages per Flectos — servizio NIP-05 @flectos.com.
+# Configurazione Cloudflare Pages per Flectos, servizio NIP-05 @flectos.com.
 # Spec: "Sito web/PROGETTO-NIP05-FLECTOS.md" §4.
 
 name = "flectos-web"

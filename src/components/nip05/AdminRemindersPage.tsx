@@ -24,13 +24,24 @@ import {
 } from '../../lib/nostr/nip05Register'
 import logoSvg from '../../assets/logo.svg'
 import { Icon } from '../ui/Icon'
+import { LocaleSwitcher } from '../ui/LocaleSwitcher'
+import { translate, useTranslation, type Locale } from '../../i18n'
+import { useMessaggio, daErrore } from '../../i18n/messaggio'
 
 const DOMAIN = 'flectos.com'
 const PAGE_SIZE = 100
 
+// Guscio comune. Il selettore di lingua sta qui e non nel corpo della pagina
+// perché questa rotta è raggiungibile SENZA accesso (mostra l'invito a
+// entrare), e la convenzione del progetto è che ogni pagina pubblica porti il
+// selettore: chi non capisce la lingua attiva non deve poter entrare in un
+// vicolo cieco.
 function Shell({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-h-[100dvh] bg-gray-50 dark:bg-amoled-bg p-4 sm:p-6">
+      <div className="mx-auto w-full max-w-3xl flex justify-end pb-3">
+        <LocaleSwitcher />
+      </div>
       <div className="mx-auto w-full max-w-3xl bg-white dark:bg-amoled-surface rounded-2xl shadow-xl p-5 sm:p-6 space-y-4">
         {children}
       </div>
@@ -38,8 +49,10 @@ function Shell({ children }: { children: React.ReactNode }) {
   )
 }
 
-function fmtDateTime(sec: number): string {
-  return new Date(sec * 1000).toLocaleString('it-IT', {
+// `locale` arriva dal chiamante e non è più `'it-IT'` fisso: erano date
+// formattate in italiano anche nell'interfaccia inglese (GLOSSARIO §4.4).
+function fmtDateTime(sec: number, locale: Locale): string {
+  return new Date(sec * 1000).toLocaleString(locale, {
     day: '2-digit',
     month: 'short',
     year: 'numeric',
@@ -47,11 +60,13 @@ function fmtDateTime(sec: number): string {
     minute: '2-digit',
   })
 }
-function fmtDate(sec: number): string {
-  return new Date(sec * 1000).toLocaleDateString('it-IT', { day: '2-digit', month: 'short', year: 'numeric' })
+function fmtDate(sec: number, locale: Locale): string {
+  return new Date(sec * 1000).toLocaleDateString(locale, { day: '2-digit', month: 'short', year: 'numeric' })
 }
-function stageLabel(stage: number): string {
-  return stage === 1 ? '1 giorno' : `${stage} giorni`
+// Le soglie sono un plurale vero: in italiano «1 giorno» / «30 giorni». Prima era
+// un ternario scritto a mano che funzionava solo per due forme.
+function stageLabel(stage: number, locale: Locale): string {
+  return translate(locale, 'admin.stage.days', { count: stage })
 }
 function stageTone(stage: number): string {
   if (stage <= 1) return 'text-red-600 dark:text-red-400'
@@ -62,6 +77,7 @@ function stageTone(stage: number): string {
 // Nome leggibile del titolare + npub copiabile (mai la hex grezza). Il nome
 // arriva dal profileStore (popolato in background); finché non c'è, npub corta.
 function OwnerCell({ pubkey }: { pubkey: string }) {
+  const { t } = useTranslation()
   const profile = useProfileStore((s) => s.profiles[pubkey])
   const [copied, setCopied] = useState(false)
   const label = resolveDisplayName(null, profile, pubkey)
@@ -81,7 +97,7 @@ function OwnerCell({ pubkey }: { pubkey: string }) {
       )}
       <button
         type="button"
-        title="Copia npub"
+        title={t('admin.copyNpub')}
         onClick={async () => {
           if (!npub) return
           try {
@@ -95,7 +111,7 @@ function OwnerCell({ pubkey }: { pubkey: string }) {
         }}
         className="font-mono text-[10px] text-gray-400 dark:text-gray-500 hover:text-purple-500 transition-colors inline-flex items-center gap-1"
       >
-        {copied ? <><Icon name="check" className="w-3 h-3" /> copiato</> : shortNpub(pubkey)}
+        {copied ? <><Icon name="check" className="w-3 h-3" /> {t('admin.copied')}</> : shortNpub(pubkey)}
       </button>
     </div>
   )
@@ -118,6 +134,7 @@ function csvCell(v: string | number): string {
 }
 
 export function AdminRemindersPage() {
+  const { t, locale } = useTranslation()
   const navigate = useNavigate()
   const { isAuthenticated, loginMethod, hasKey } = useAuthStore()
   const canSign = isRemoteLogin(loginMethod ?? 'generated') || hasKey
@@ -127,7 +144,7 @@ export function AdminRemindersPage() {
   const [stats, setStats] = useState<ReminderStats | null>(null)
   const [nextBefore, setNextBefore] = useState<number | null>(null)
   const [loading, setLoading] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useMessaggio()
   const [forbidden, setForbidden] = useState(false)
   const [nameFilter, setNameFilter] = useState('')
   const [appliedFilter, setAppliedFilter] = useState('')
@@ -157,9 +174,12 @@ export function AdminRemindersPage() {
           setStats(page.stats ?? null)
         }
       } catch (e) {
-        const msg = e instanceof Error ? e.message : 'Caricamento non riuscito.'
-        if (/negato|admin|403|forbidden/i.test(msg)) setForbidden(true)
-        else setError(msg)
+        // Il test si fa sul messaggio GREZZO: è l'unico che può contenere
+        // «403» o «forbidden». Su una chiave tradotta non avrebbe senso, e su un
+        // descrittore nemmeno. Quando l'errore non porta messaggio, il ripiego
+        // tradotto non avrebbe mai soddisfatto il test: il ramo è equivalente.
+        if (e instanceof Error && /negato|admin|403|forbidden/i.test(e.message)) setForbidden(true)
+        else setError(daErrore(e, 'admin.loadFailed'))
       } finally {
         setLoading(false)
       }
@@ -238,16 +258,16 @@ export function AdminRemindersPage() {
       <Shell>
         <img src={logoSvg} alt="Flectos" className="w-10 h-10 mx-auto" />
         <div className="text-center space-y-1">
-          <h1 className="text-lg font-semibold text-gray-900 dark:text-gray-100">Audit reminder NIP-05</h1>
+          <h1 className="text-lg font-semibold text-gray-900 dark:text-gray-100">{t('admin.title')}</h1>
           <p className="text-sm text-gray-500 dark:text-gray-400">
-            Accedi con l'account di servizio (admin) per vedere gli avvisi inviati.
+            {t('admin.signInHint')}
           </p>
         </div>
         <button
           onClick={() => navigate('/login')}
           className="w-full py-2.5 bg-purple-600 text-white rounded-xl text-sm font-medium hover:bg-purple-700 transition-colors"
         >
-          Accedi
+          {t('admin.signIn')}
         </button>
       </Shell>
     )
@@ -258,18 +278,18 @@ export function AdminRemindersPage() {
       <div className="flex items-center gap-3">
         <img src={logoSvg} alt="Flectos" className="w-8 h-8" />
         <div className="min-w-0 flex-1">
-          <h1 className="text-lg font-semibold text-gray-900 dark:text-gray-100">Audit reminder NIP-05</h1>
+          <h1 className="text-lg font-semibold text-gray-900 dark:text-gray-100">{t('admin.title')}</h1>
           <p className="text-xs text-gray-500 dark:text-gray-400">
-            Promemoria di scadenza del servizio. Non visibili nella mailbox (nessuna self-copy).
+            {t('admin.subtitle')}
           </p>
         </div>
       </div>
 
       {forbidden ? (
         <div className="rounded-xl bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800/40 p-4 text-sm text-red-700 dark:text-red-300 space-y-1">
-          <p className="font-medium">Accesso negato.</p>
+          <p className="font-medium">{t('admin.forbiddenTitle')}</p>
           <p className="text-xs opacity-90">
-            Questa pubkey non è tra gli admin del servizio (ADMIN_PUBKEYS). Accedi con l'account autorizzato.
+            {t('admin.forbiddenBody')}
           </p>
         </div>
       ) : (
@@ -277,10 +297,10 @@ export function AdminRemindersPage() {
           {/* riepilogo */}
           {stats && (
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              <StatChip label="Inviati (totale)" value={stats.sent_total} tone="text-gray-900 dark:text-gray-100" />
-              <StatChip label="Ultimi 30 giorni" value={stats.sent_30d} tone="text-gray-900 dark:text-gray-100" />
-              <StatChip label="In ritardo" value={pending.length} tone={pending.length ? 'text-amber-600 dark:text-amber-400' : 'text-gray-400'} />
-              <StatChip label="Falliti" value={stats.failing} tone={stats.failing ? 'text-red-600 dark:text-red-400' : 'text-gray-400'} />
+              <StatChip label={t('admin.stat.sentTotal')} value={stats.sent_total} tone="text-gray-900 dark:text-gray-100" />
+              <StatChip label={t('admin.stat.last30')} value={stats.sent_30d} tone="text-gray-900 dark:text-gray-100" />
+              <StatChip label={t('admin.stat.late')} value={pending.length} tone={pending.length ? 'text-amber-600 dark:text-amber-400' : 'text-gray-400'} />
+              <StatChip label={t('admin.stat.failed')} value={stats.failing} tone={stats.failing ? 'text-red-600 dark:text-red-400' : 'text-gray-400'} />
             </div>
           )}
 
@@ -288,10 +308,10 @@ export function AdminRemindersPage() {
           {pending.length > 0 && (
             <div className="space-y-2">
               <h2 className="text-sm font-medium text-amber-700 dark:text-amber-400 flex items-center gap-1.5">
-                <Icon name="alert" className="w-4 h-4 shrink-0" /> In ritardo / non ancora consegnati ({pending.length})
+                <Icon name="alert" className="w-4 h-4 shrink-0" /> {t('admin.pending.title', { count: pending.length })}
               </h2>
               <p className="text-[11px] text-gray-400 dark:text-gray-500">
-                Nomi in scadenza il cui avviso dovuto non risulta consegnato. Se una voce resta qui oltre un'ora, il cron non riesce a raggiungere il destinatario (nessun relay OK).
+                {t('admin.pending.hint')}
               </p>
               <div className="space-y-1.5">
                 {pending.map((p) => (
@@ -307,12 +327,12 @@ export function AdminRemindersPage() {
                     </div>
                     <div className="text-right shrink-0">
                       <div className={`text-xs font-medium ${stageTone(p.due_stage)}`}>
-                        avviso {stageLabel(p.due_stage)}
+                        {t('admin.pending.stageNotice', { stage: stageLabel(p.due_stage, locale) })}
                       </div>
-                      <div className="text-[11px] text-gray-500 dark:text-gray-400">scade {fmtDate(p.expires_at)}</div>
+                      <div className="text-[11px] text-gray-500 dark:text-gray-400">{t('admin.pending.expires', { date: fmtDate(p.expires_at, locale) })}</div>
                       {p.attempts > 0 && (
                         <div className="text-[11px] text-red-600 dark:text-red-400">
-                          {p.attempts} tentativ{p.attempts === 1 ? 'o' : 'i'} falliti
+                          {t('admin.pending.attempts', { count: p.attempts })}
                         </div>
                       )}
                     </div>
@@ -330,7 +350,7 @@ export function AdminRemindersPage() {
                 value={nameFilter}
                 onChange={(e) => setNameFilter(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && applyFilter()}
-                placeholder="Filtra per nome"
+                placeholder={t('admin.filter.placeholder')}
                 autoCapitalize="none"
                 autoCorrect="off"
                 spellCheck={false}
@@ -342,12 +362,12 @@ export function AdminRemindersPage() {
               disabled={loading}
               className="px-4 py-2 bg-purple-600 text-white rounded-xl text-sm font-medium hover:bg-purple-700 transition-colors disabled:opacity-50"
             >
-              Filtra
+              {t('admin.filter.action')}
             </button>
             <button
               onClick={exportCsv}
               disabled={rows.length === 0}
-              title="Esporta in CSV le righe caricate"
+              title={t('admin.filter.export')}
               className="px-3 py-2 border border-gray-200 dark:border-amoled-muted rounded-xl text-sm text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-amoled-elevated transition-colors disabled:opacity-40"
             >
               ↓ CSV
@@ -363,8 +383,8 @@ export function AdminRemindersPage() {
           {!loading && rows.length === 0 && !error && (
             <p className="text-sm text-gray-400 dark:text-gray-500 text-center py-6">
               {appliedFilter
-                ? `Nessun reminder registrato per "${appliedFilter}@${DOMAIN}".`
-                : 'Nessun reminder inviato finora.'}
+                ? t('admin.empty.filtered', { name: appliedFilter, domain: DOMAIN })
+                : t('admin.empty.none')}
             </p>
           )}
 
@@ -374,11 +394,11 @@ export function AdminRemindersPage() {
               <table className="w-full text-left text-sm border-collapse">
                 <thead>
                   <tr className="text-xs text-gray-400 dark:text-gray-500 border-b border-gray-100 dark:border-amoled-muted">
-                    <th className="py-2 pr-3 font-medium">Nome / titolare</th>
-                    <th className="py-2 pr-3 font-medium">Esito</th>
-                    <th className="py-2 pr-3 font-medium">Soglia</th>
-                    <th className="py-2 pr-3 font-medium">Aggiornato</th>
-                    <th className="py-2 pr-3 font-medium whitespace-nowrap">Relay</th>
+                    <th className="py-2 pr-3 font-medium">{t('admin.table.owner')}</th>
+                    <th className="py-2 pr-3 font-medium">{t('admin.table.outcome')}</th>
+                    <th className="py-2 pr-3 font-medium">{t('admin.table.threshold')}</th>
+                    <th className="py-2 pr-3 font-medium">{t('admin.table.updated')}</th>
+                    <th className="py-2 pr-3 font-medium whitespace-nowrap">{t('admin.table.relay')}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -392,18 +412,18 @@ export function AdminRemindersPage() {
                       </td>
                       <td className="py-2 pr-3 whitespace-nowrap">
                         {r.outcome === 'sent' ? (
-                          <span className="text-green-600 dark:text-green-400 inline-flex items-center gap-1"><Icon name="check" className="w-3.5 h-3.5" /> inviato</span>
+                          <span className="text-green-600 dark:text-green-400 inline-flex items-center gap-1"><Icon name="check" className="w-3.5 h-3.5" /> {t('admin.outcome.sent')}</span>
                         ) : (
                           <span className="text-red-600 dark:text-red-400 inline-flex items-center gap-1">
-                            <Icon name="close" className="w-3.5 h-3.5" /> fallito{r.attempts > 1 ? ` ×${r.attempts}` : ''}
+                            <Icon name="close" className="w-3.5 h-3.5" /> {t('admin.outcome.failed')}{r.attempts > 1 ? ` ×${r.attempts}` : ''}
                           </span>
                         )}
                       </td>
                       <td className={`py-2 pr-3 whitespace-nowrap font-medium ${stageTone(r.stage)}`}>
-                        {stageLabel(r.stage)}
+                        {stageLabel(r.stage, locale)}
                       </td>
                       <td className="py-2 pr-3 whitespace-nowrap text-gray-600 dark:text-gray-300">
-                        {fmtDateTime(r.sent_at)}
+                        {fmtDateTime(r.sent_at, locale)}
                       </td>
                       <td className="py-2 pr-3 whitespace-nowrap">
                         <span className={r.relays_ok > 0 ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'}>
@@ -425,10 +445,10 @@ export function AdminRemindersPage() {
                 onClick={() => void load(nextBefore, appliedFilter)}
                 className="px-4 py-2 text-sm text-purple-600 dark:text-purple-400 hover:underline"
               >
-                Carica altri
+                {t('admin.loadMore')}
               </button>
             ) : rows.length > 0 ? (
-              <span className="text-xs text-gray-400 dark:text-gray-500">Fine dell'elenco.</span>
+              <span className="text-xs text-gray-400 dark:text-gray-500">{t('admin.endOfList')}</span>
             ) : null}
           </div>
         </>
@@ -438,7 +458,7 @@ export function AdminRemindersPage() {
         onClick={() => navigate('/', { replace: true })}
         className="w-full py-2 text-xs text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
       >
-        Torna all'app
+        {t('admin.backToApp')}
       </button>
     </Shell>
   )

@@ -1,7 +1,7 @@
 # Controllo del client web. Prima non esisteva: il repo aveva un solo workflow
 # (il cron NIP-05) e nessuno compilava o eseguiva i test, nemmeno sulle PR.
-# I test ci sono e sono buoni — coprono NIP-44, la fiducia sulle chiavi di
-# gruppo, la crittografia dei media, il rail dei pagamenti, la guardia SSRF —
+# I test ci sono e sono buoni, coprono NIP-44, la fiducia sulle chiavi di
+# gruppo, la crittografia dei media, il rail dei pagamenti, la guardia SSRF - 
 # ma girarli era lasciato alla memoria di chi faceva la modifica.
 
 name: Web check
@@ -38,7 +38,7 @@ jobs:
           cache: npm
 
       # `npm ci` e non `npm install`: rispetta il lockfile alla lettera. Se il
-      # lockfile e' fuori sincrono con package.json, questo comando fallisce —
+      # lockfile e' fuori sincrono con package.json, questo comando fallisce - 
       # ed e' il comportamento che si vuole.
       - name: Install
         run: npm ci

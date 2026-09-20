@@ -5,7 +5,7 @@ compatibility_date = "2025-06-01"
 # Il relay si raggiunge SOLO dal dominio dedicato (inbox.flectos.com, Custom
 # Domain). Senza queste due righe wrangler abilita workers.dev per default a
 # ogni deploy, e l'inbox diventa raggiungibile anche da
-# <worker>.<account>.workers.dev — un secondo ingresso pubblico a un servizio
+# <worker>.<account>.workers.dev, un secondo ingresso pubblico a un servizio
 # che custodisce i gift wrap degli utenti, fuori dal dominio su cui i client
 # Android fanno certificate pinning, e per giunta con il nome dell'account
 # nell'URL. L'autenticazione NIP-42 vale comunque, ma una porta che non serve

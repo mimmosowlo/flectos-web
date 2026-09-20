@@ -1,5 +1,5 @@
 // Puntatore di backup: evento NIP-78 (kind:30078) addressable con d-tag
-// "flectos/backup" — replaceable per (pubkey, d), quindi l'ultimo backup
+// "flectos/backup", replaceable per (pubkey, d), quindi l'ultimo backup
 // sostituisce il vecchio. Il content è NIP-44 self-encrypted (nasconde ai relay
 // "questo utente ha un backup di X byte al tempo T"). Riusa il routing di firma/
 // cifratura di nip51Mute. Spec: design interno Fase 2 (backup & sync) §3.
@@ -10,6 +10,7 @@ import { useRelayStore, DEFAULT_RELAYS } from '../../store/relayStore'
 import { inboxRelayUrl } from '../nostr/inbox'
 import { signEventAny, encryptSelf, decryptSelf } from '../nostr/nip51Mute'
 import type { LoginMethod } from '../../store/authStore'
+import { t } from '../../i18n'
 
 export const BACKUP_POINTER_KIND = 30078
 export const BACKUP_POINTER_D = 'flectos/backup'
@@ -86,7 +87,7 @@ function getBackupRelays(pubkey: string): string[] {
 /** Pubblica il puntatore (content self-encrypted) sui relay dell'utente. */
 export async function publishBackupPointer(pubkey: string, pointer: BackupPointer, loginMethod: LoginMethod): Promise<void> {
   const relays = getBackupRelays(pubkey)
-  if (relays.length === 0) throw new Error('Nessun relay configurato.')
+  if (relays.length === 0) throw new Error(t('errors.noRelay'))
 
   const content = await encryptSelf(serializePointer(pointer), pubkey, loginMethod)
   const signed = await signEventAny(buildPointerTemplate(content, Math.floor(Date.now() / 1000)), loginMethod)
@@ -95,7 +96,7 @@ export async function publishBackupPointer(pubkey: string, pointer: BackupPointe
   try {
     const results = await Promise.allSettled(pool.publish(relays, signed))
     if (!results.some((r) => r.status === 'fulfilled')) {
-      throw new Error('Nessun relay ha accettato il puntatore di backup.')
+      throw new Error(t('errors.noRelayAccepted.backupPointer'))
     }
   } finally {
     pool.close(relays)

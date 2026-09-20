@@ -1,4 +1,4 @@
-// Gift wrap ephemeral kind:21059 (NIP-AC): round trip e — soprattutto — i casi in
+// Gift wrap ephemeral kind:21059 (NIP-AC): round trip e, soprattutto, i casi in
 // cui NON va accettato. Senza il seal di NIP-59 l'evento interno sta in chiaro
 // dentro un wrap che chiunque può costruire: la verifica completa di id+firma è
 // l'unica cosa che impedisce di attribuire ad Alice un evento riscritto da altri.
@@ -71,7 +71,7 @@ function wrapRaw(inner: unknown, recipientPubkey = BOB, createdAt = nowSec()): E
   )
 }
 
-describe('ephemeralWrap — round trip', () => {
+describe('ephemeralWrap, round trip', () => {
   it('wrappa e ri-apre un offer preservando mittente e contenuto', async () => {
     const wrap = await createEphemeralWrap(offerTemplate(), BOB, 'generated')
     const inner = await unwrapEphemeral(wrap, 'generated')
@@ -110,7 +110,7 @@ describe('ephemeralWrap — round trip', () => {
   })
 })
 
-describe('ephemeralWrap — wrap da rifiutare', () => {
+describe('ephemeralWrap, wrap da rifiutare', () => {
   it('kind del wrap diverso da 21059', async () => {
     const wrap = await createEphemeralWrap(offerTemplate(), BOB, 'generated')
     await expect(unwrapEphemeral({ ...wrap, kind: 1059 }, 'generated')).rejects.toThrow()
@@ -145,7 +145,7 @@ describe('ephemeralWrap — wrap da rifiutare', () => {
   })
 })
 
-describe('ephemeralWrap — integrità dell\'evento interno', () => {
+describe('ephemeralWrap, integrità dell\'evento interno', () => {
   it('RIFIUTA un evento riscritto che conserva id e firma originali', async () => {
     // Questo è l'attacco che rende obbligatoria la verifica completa: senza il
     // seal di NIP-59, chi intercetta un evento firmato da Alice può cambiarne il
@@ -174,7 +174,7 @@ describe('ephemeralWrap — integrità dell\'evento interno', () => {
   })
 })
 
-describe('ephemeralWrap — finestra temporale dell\'evento interno', () => {
+describe('ephemeralWrap, finestra temporale dell\'evento interno', () => {
   const innerAt = (created_at: number) =>
     finalizeEvent({ ...buildHangup({ callId: CALL_ID, recipientPubkey: BOB }), created_at }, k.alice!)
 

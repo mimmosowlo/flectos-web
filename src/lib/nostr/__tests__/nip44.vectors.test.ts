@@ -2,7 +2,7 @@
 // davvero (`nostr-tools/nip44`, la stessa importata da cryptoWorker.ts).
 //
 // Perche' esistono: il progetto non aveva NESSUN vettore di crittografia. Tutta
-// la fiducia stava in "la libreria e' quella giusta" — ma la libreria si
+// la fiducia stava in "la libreria e' quella giusta", ma la libreria si
 // aggiorna, e un cambio di implementazione che alterasse anche un solo byte
 // renderebbe illeggibile ogni messaggio gia' sul disco degli utenti, in
 // silenzio e senza che un test se ne accorga. I vettori sono l'ancora: legano
@@ -21,7 +21,7 @@ import vectors from './fixtures/nip44.v2.vectors.json'
 
 const V = vectors.v2
 
-describe('NIP-44 v2 — conversation key (35 vettori)', () => {
+describe('NIP-44 v2, conversation key (35 vettori)', () => {
   it.each(V.valid.get_conversation_key.map((v, i) => [i, v] as const))(
     'vettore %i', (_i, v) => {
       expect(bytesToHex(getConversationKey(hexToBytes(v.sec1), v.pub2))).toBe(v.conversation_key)
@@ -38,14 +38,14 @@ describe('NIP-44 v2 — conversation key (35 vettori)', () => {
   })
 })
 
-describe('NIP-44 v2 — padding (24 vettori)', () => {
+describe('NIP-44 v2, padding (24 vettori)', () => {
   it.each(V.valid.calc_padded_len.map(([len, padded]) => [len, padded]))(
     '%i byte → %i', (len, padded) => {
       expect(v2.utils.calcPaddedLen(len)).toBe(padded)
     })
 })
 
-describe('NIP-44 v2 — cifratura e decifratura (10 vettori)', () => {
+describe('NIP-44 v2, cifratura e decifratura (10 vettori)', () => {
   it.each(V.valid.encrypt_decrypt.map((v, i) => [i, v] as const))(
     'vettore %i', (_i, v) => {
       const ck = hexToBytes(v.conversation_key)
@@ -55,7 +55,7 @@ describe('NIP-44 v2 — cifratura e decifratura (10 vettori)', () => {
     })
 })
 
-describe('NIP-44 v2 — messaggi lunghi (3 vettori)', () => {
+describe('NIP-44 v2, messaggi lunghi (3 vettori)', () => {
   it.each(V.valid.encrypt_decrypt_long_msg.map((v, i) => [i, v] as const))(
     'vettore %i', (_i, v) => {
       const plaintext = v.pattern.repeat(v.repeat)
@@ -68,7 +68,7 @@ describe('NIP-44 v2 — messaggi lunghi (3 vettori)', () => {
 
 // I casi negativi contano quanto quelli positivi: una decifratura che accetta
 // un payload manomesso e' peggio di una che non decifra affatto.
-describe('NIP-44 v2 — rifiuti', () => {
+describe('NIP-44 v2, rifiuti', () => {
   it.each(V.invalid.get_conversation_key.map((v, i) => [i, v.note, v] as const))(
     'chiave non valida %i: %s', (_i, _nota, v) => {
       expect(() => getConversationKey(hexToBytes(v.sec1), v.pub2)).toThrow()
@@ -94,7 +94,7 @@ describe('NIP-44 v2 — rifiuti', () => {
 // Il vettore non viene "aggiustato" per farlo passare: viene affermato il
 // comportamento corrente, cosi' se un aggiornamento tornasse al limite vecchio
 // i messaggi lunghi smetterebbero di funzionare e il test lo direbbe.
-describe('NIP-44 v2 — prefisso esteso oltre i 64 KiB', () => {
+describe('NIP-44 v2, prefisso esteso oltre i 64 KiB', () => {
   const ck = hexToBytes(V.valid.encrypt_decrypt[0].conversation_key)
 
   it.each([65535, 65536, 100000])('%i byte fanno il giro completo', (n) => {
@@ -114,10 +114,10 @@ describe('NIP-44 v2 — prefisso esteso oltre i 64 KiB', () => {
 })
 
 // MAC manomesso: il caso che il report segnalava come non coperto. Non basta
-// che i vettori d'errore passino — quelli sono payload gia' pronti; qui il
+// che i vettori d'errore passino, quelli sono payload gia' pronti; qui il
 // payload e' valido e viene guastato di UN bit, che e' la forma reale
 // dell'attacco.
-describe('NIP-44 v2 — un solo bit alterato viene respinto', () => {
+describe('NIP-44 v2, un solo bit alterato viene respinto', () => {
   const v = V.valid.encrypt_decrypt[2]
   const ck = hexToBytes(v.conversation_key)
 

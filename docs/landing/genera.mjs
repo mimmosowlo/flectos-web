@@ -95,7 +95,7 @@ const page = ({ cls, label, title, levers, h1, primary, sub = SUB_OGGI, micro = 
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${title} — mockup landing Flectos</title>
+<title>${title}, mockup landing Flectos</title>
 <link rel="stylesheet" href="varianti.css">
 </head>
 <body class="${cls}">
@@ -198,7 +198,7 @@ const VARIANTS = [
   },
   {
     file: 'variante-d.html', cls: 'v-d', label: 'VARIANTE D',
-    title: 'La proposta: forma di C + banda di B + anelli, chiaro netto, movimento — e i testi nel registro assertivo',
+    title: 'La proposta: forma di C + banda di B + anelli, chiaro netto, movimento, e i testi nel registro assertivo',
     levers: 'C + B + leve 6 · 9 · 11 · testi riscritti',
     h1: H1_ASSERTIVO, primary: 'Inizia gratis', headerCta: 'Inizia gratis',
     sub: SUB_ASSERTIVO,
@@ -218,7 +218,7 @@ const VARIANTS = [
 ]
 
 /* ---------------------------------------------------------------------------
-   VARIANTE E — la pagina completa: la D più le sette sezioni scelte.
+   VARIANTE E, la pagina completa: la D più le sette sezioni scelte.
    Corpo con classe "v-d v-e": eredita tutto il linguaggio della D e aggiunge
    le sezioni. Esclusa dal confronto a righe (è un'altra cosa: non una variante
    di forma, ma la pagina intera).
@@ -239,7 +239,7 @@ const FAQ = [
   ['Quanto costa?', 'I messaggi non si pagano e non c’è pubblicità.'],
   ['Posso scrivere a chi usa WhatsApp?', 'No. Servono due persone su Flectos, o su un altro client Nostr. È il limite più grande oggi, e preferiamo dirlo qui che fartelo scoprire dopo.'],
   ['Chi può leggere i miei messaggi?', 'Solo tu e il destinatario. Chi trasporta i messaggi vede testo cifrato; vede però il destinatario e l’orario, a meno che tu non usi l’inbox personale.'],
-  ['Come faccio a fidarmi di quello che dite?', 'Non fidarti: controlla. Flectos non carica niente da domini esterni — apri la scheda Rete del browser e verifica. I messaggi vengono cifrati sul tuo dispositivo, e con il codice pubblico potrai leggere come.'],
+  ['Come faccio a fidarmi di quello che dite?', 'Non fidarti: controlla. Flectos non carica niente da domini esterni, apri la scheda Rete del browser e verifica. I messaggi vengono cifrati sul tuo dispositivo, e con il codice pubblico potrai leggere come.'],
   ['Serve installare qualcosa?', 'No. Funziona nel browser, su telefono e su computer, e si può installare come app.'],
 ]
 
@@ -248,7 +248,7 @@ const pageFull = ({ cls, label, title, levers, h1, primary, headerCta, sub, micr
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${title} — mockup landing Flectos</title>
+<title>${title}, mockup landing Flectos</title>
 <link rel="stylesheet" href="varianti.css">
 </head>
 <body class="${cls}">
@@ -410,7 +410,7 @@ fs.writeFileSync(new URL('confronto.html', import.meta.url), `<!DOCTYPE html>
 <html lang="it">
 <head>
 <meta charset="UTF-8">
-<title>Confronto varianti — landing Flectos</title>
+<title>Confronto varianti, landing Flectos</title>
 <link rel="stylesheet" href="varianti.css">
 <style>
   body { background: #e9e5f2; padding: 24px 0 60px; }
@@ -433,7 +433,7 @@ fs.writeFileSync(new URL('confronto.html', import.meta.url), `<!DOCTYPE html>
 </head>
 <body>
   <div class="cmp-head">
-    <h1>Landing Flectos — quattro varianti sull'identità visiva</h1>
+    <h1>Landing Flectos, quattro varianti sull'identità visiva</h1>
     <p>Ogni variante è un file autonomo e apribile singolarmente (<code>variante-oggi.html</code>, <code>variante-a.html</code>, <code>variante-b.html</code>, <code>variante-c.html</code>).
        Le leve applicate sono elencate accanto a ciascuna. A sinistra il desktop (1280px), a destra il telefono (390px).</p>
   </div>

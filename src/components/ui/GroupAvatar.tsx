@@ -5,7 +5,7 @@ import { useSettingsStore } from '../../store/settingsStore'
 // Esiste come componente unico perché il gate privacy era ripetuto a mano in
 // cinque posti e in uno (SearchPanel) mancava: `group.picture` è un URL scelto
 // dall'admin del gruppo, quindi caricarlo gli dice il tuo IP, che sei online e
-// quando apri quella schermata — proprio ciò che `showExternalAvatars` (default
+// quando apri quella schermata, proprio ciò che `showExternalAvatars` (default
 // OFF) serve a negare. Con la condizione scritta una sola volta, un sesto punto
 // di rendering non può dimenticarla.
 //

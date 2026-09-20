@@ -84,7 +84,7 @@ export function matchFilters(filters: Filter[], e: NostrEvent): boolean {
 
 // Normalizza un URL di relay per il confronto NIP-42. Cloudflare consegna la
 // richiesta di upgrade WS con scheme `https:`, mentre il client firma il tag
-// `relay` con `wss:` — stesso relay: riduciamo la famiglia ws/http a
+// `relay` con `wss:`, stesso relay: riduciamo la famiglia ws/http a
 // secure|insecure (senza però far combaciare secure con insecure). Host in
 // minuscolo, niente slash finale. null se non è un URL valido.
 export function canonicalRelayUrl(u: string): string | null {
@@ -115,7 +115,7 @@ export function authedPubkey(event: unknown, challenge: string, now: number, exp
   if (ch !== challenge) return null // la challenge unica per connessione impedisce il replay
   // NIP-42: il tag `relay` DEVE puntare a questo relay. Senza questo controllo un
   // relay malevolo può inoltrare la challenge di un ALTRO relay al client e
-  // rigirare l'AUTH firmata lì (credential relaying) — impersonificazione.
+  // rigirare l'AUTH firmata lì (credential relaying), impersonificazione.
   const relayTag = event.tags.find((t) => t[0] === 'relay')?.[1]
   const want = canonicalRelayUrl(expectedRelayUrl)
   const got = relayTag ? canonicalRelayUrl(relayTag) : null
@@ -135,7 +135,7 @@ export function isAcceptable(e: NostrEvent, owner: string): boolean {
   const perIlTitolare = e.tags.some((t) => t[0] === 'p' && t[1] === owner)
   if (e.kind === 1059 && perIlTitolare) return true
   // Signaling delle chiamate: stessa regola dei gift wrap (indirizzato al
-  // titolare), ma conservato pochi secondi — vedi la retention in inbox.ts.
+  // titolare), ma conservato pochi secondi, vedi la retention in inbox.ts.
   if (e.kind === CALL_SIGNAL_KIND && perIlTitolare) return true
   return false
 }

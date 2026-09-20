@@ -44,7 +44,7 @@ const RouteSpinner = (
 // dall'origine. La correzione esiste solo nella 7.18+, cioè un salto di major.
 //
 // Non abbiamo aggiornato, e la ragione è verificabile: al 2026-09-05 TUTTE le
-// destinazioni del progetto sono stringhe letterali scritte a mano — nessuna
+// destinazioni del progetto sono stringhe letterali scritte a mano, nessuna
 // arriva da un URL, da un evento Nostr o da un input. Senza sorgente
 // controllabile dall'esterno, il difetto non è raggiungibile.
 //

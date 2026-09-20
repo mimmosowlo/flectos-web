@@ -1,6 +1,6 @@
-// Rubrica NIP-51 (kind:30000, "follow set") — sync cross-device CIFRATO.
+// Rubrica NIP-51 (kind:30000, "follow set"), sync cross-device CIFRATO.
 //
-// Privacy (postura stretta): i pubkey NON vanno mai nei tag pubblici — la contact
+// Privacy (postura stretta): i pubkey NON vanno mai nei tag pubblici, la contact
 // list pubblica (kind:3 o `p` in chiaro) rivelerebbe il tuo grafo sociale. Vanno in
 // un array `[["p", <hex>], ...]` stringificato e cifrato NIP-44 self-encrypt nel
 // `content`. L'unico tag pubblico è `["d", "flectos-contacts"]`, richiesto per
@@ -19,6 +19,7 @@ import { useContactsStore } from '../../store/contactsStore'
 import { useReplaceableSyncStore } from '../../store/replaceableSyncStore'
 import { signEventAny, encryptSelf, decryptSelf } from './nip51Mute'
 import type { LoginMethod } from '../../store/authStore'
+import { t } from '../../i18n'
 
 const CONTACTS_KIND = 30000
 const CONTACTS_D = 'flectos-contacts'
@@ -30,7 +31,7 @@ export async function publishContactList(
   loginMethod: LoginMethod
 ): Promise<void> {
   const relays = useRelayStore.getState().relays
-  if (relays.length === 0) throw new Error('Nessun relay configurato.')
+  if (relays.length === 0) throw new Error(t('errors.noRelay'))
 
   const privateTags = contacts.map((p) => ['p', p])
   const content = await encryptSelf(JSON.stringify(privateTags), pubkey, loginMethod)
@@ -47,7 +48,7 @@ export async function publishContactList(
   try {
     const results = await Promise.allSettled(pool.publish(relays, signed))
     if (!results.some((r) => r.status === 'fulfilled')) {
-      throw new Error('Nessun relay ha accettato la rubrica.')
+      throw new Error(t('errors.noRelayAccepted.contacts'))
     }
   } finally {
     pool.close(relays)
@@ -74,7 +75,7 @@ export async function fetchContactList(
       '#d': [CONTACTS_D],
     })
     if (!ev) return null
-    // Anti-rollback (fix F4): come la mute list — un relay può ri-servire una
+    // Anti-rollback (fix F4): come la mute list, un relay può ri-servire una
     // vecchia versione firmata del replaceable. Solo versioni strettamente nuove.
     const syncKey = `${pubkey}:${CONTACTS_KIND}:${CONTACTS_D}`
     const sync = useReplaceableSyncStore.getState()
@@ -84,7 +85,7 @@ export async function fetchContactList(
       return []
     }
     if (ev.content.includes('?iv=')) {
-      console.debug('[nip51] rubrica in NIP-04 legacy — ignorata (solo NIP-44)')
+      console.debug('[nip51] rubrica in NIP-04 legacy, ignorata (solo NIP-44)')
       return null
     }
     const plaintext = await decryptSelf(ev.content, pubkey, loginMethod)

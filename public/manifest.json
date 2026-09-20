@@ -1,14 +1,14 @@
 {
   "name": "FLECTOS",
   "short_name": "Flectos",
-  "description": "Messaggistica privata cifrata su Nostr (NIP-17)",
+  "description": "Private encrypted messaging on Nostr (NIP-17)",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait-primary",
   "background_color": "#000000",
   "theme_color": "#6B21A8",
-  "lang": "it",
+  "lang": "en",
   "categories": ["communication", "social"],
   "icons": [
     {

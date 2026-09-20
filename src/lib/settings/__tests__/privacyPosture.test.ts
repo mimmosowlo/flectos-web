@@ -31,7 +31,7 @@ const ids = (s: ExposureInput) => listExposures(s).map((e) => e.id).sort()
 describe('nessuna esposizione', () => {
   it('la configurazione chiusa non segnala nulla', () => {
     expect(listExposures(chiuso)).toEqual([])
-    expect(postureSummary([])).toBe('')
+    expect(postureSummary([], 'it')).toBe('')
   })
 
   it('i default di fabbrica delle chiamate non espongono', () => {
@@ -116,13 +116,13 @@ describe('chiamate', () => {
 
 describe('riepilogo testuale', () => {
   it('una sola esposizione è al singolare', () => {
-    expect(postureSummary(listExposures({ ...chiuso, relayDiscovery: true })))
+    expect(postureSummary(listExposures({ ...chiuso, relayDiscovery: true }), 'it'))
       .toBe('1 impostazione ti espone, in Privacy.')
   })
 
   it('più tab vengono elencate con la congiunzione', () => {
     const s = { ...chiuso, showExternalAvatars: true, notificationPreview: true, callsAllowFrom: 'everyone' as const }
-    expect(postureSummary(listExposures(s)))
+    expect(postureSummary(listExposures(s), 'it'))
       .toBe('3 impostazioni ti espongono, in Privacy, Chiamate e Rete.')
   })
 
@@ -131,7 +131,7 @@ describe('riepilogo testuale', () => {
     // giorno divergessero, la schermata mentirebbe proprio dove non deve.
     const s = { ...chiuso, showExternalAvatars: true, relayDiscovery: true, pushAllAccounts: true }
     const lista = listExposures(s)
-    expect(postureSummary(lista).startsWith(`${lista.length} impostazioni`)).toBe(true)
+    expect(postureSummary(lista, 'it').startsWith(`${lista.length} impostazioni`)).toBe(true)
   })
 })
 

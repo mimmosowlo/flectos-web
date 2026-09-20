@@ -1,8 +1,8 @@
 // Storico delle chiamate: righe locali in IndexedDB, mostrate in linea nella chat
 // ("Chiamata persa", "In uscita · 00:42").
 //
-// LOCALE E BASTA, di proposito. NIP-AC non definisce alcun evento per lo storico —
-// niente kind per persa/rifiutata/durata (verificato sulla spec, non dedotto) —
+// LOCALE E BASTA, di proposito. NIP-AC non definisce alcun evento per lo storico - 
+// niente kind per persa/rifiutata/durata (verificato sulla spec, non dedotto) - 
 // quindi qualunque sincronizzazione cross-device richiederebbe di inventarsi un
 // formato che poi la spec potrebbe definire diversamente. Si aspetta.
 //
@@ -21,7 +21,7 @@
 // Le operazioni sul DB stanno in db/database.ts (saveCallRecord, getCallsByConversation,
 // deleteCallsByConversation), non qui: `db` è privato di quel modulo e viene
 // RIASSEGNATO al cambio identità. Un modulo che ne tenesse un riferimento
-// scriverebbe nel database dell'identità precedente — è la stessa comingling che
+// scriverebbe nel database dell'identità precedente, è la stessa comingling che
 // il partizionamento per pubkey esiste per impedire.
 import type { CallDirection, CallEndInfo, CallEndReason } from './callSession'
 import type { CallType } from './nipAC'
@@ -45,7 +45,7 @@ export interface CallRecord {
    * Il nostro indirizzo era già stato consegnato al peer.
    *
    * Opzionale perché i record salvati prima che esistesse non ce l'hanno: lì
-   * vale `undefined`, che significa "non si sa" — e in quel caso la UI non deve
+   * vale `undefined`, che significa "non si sa", e in quel caso la UI non deve
    * affermare nulla, in nessuna delle due direzioni.
    */
   addressExposed?: boolean

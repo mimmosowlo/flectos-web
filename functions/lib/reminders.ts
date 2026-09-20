@@ -84,7 +84,7 @@ async function sendOne(
   // NIP-17: il destinatario indica i suoi DM relay con kind:10050; il gift wrap
   // va consegnato lì (è dove legge davvero i DM). Lo cerchiamo interrogando i
   // suoi relay noti + i default Flectos. Se non lo pubblica (o quei relay non
-  // rispondono), degradiamo ai relay noti dell'entry — è un reminder, meglio
+  // rispondono), degradiamo ai relay noti dell'entry, è un reminder, meglio
   // best-effort che silenzioso.
   const fallbackRelays = resolveRelays(row.relays_json)
   const queryRelays = [...new Set([...fallbackRelays, ...DEFAULT_FLECTOS_RELAYS])]
@@ -121,7 +121,7 @@ async function sendOne(
 }
 
 // Registra o aggiorna la riga di fallimento per (name, stage): una sola riga per
-// soglia, con contatore tentativi e timestamp dell'ultimo tentativo — così un
+// soglia, con contatore tentativi e timestamp dell'ultimo tentativo, così un
 // destinatario irraggiungibile non genera una riga nuova ad ogni giro orario.
 async function recordFailure(
   db: D1Database,

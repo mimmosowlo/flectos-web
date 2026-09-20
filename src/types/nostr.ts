@@ -19,13 +19,13 @@ export interface DecryptedMessage {
   mediaUrl?: string
   mediaType?: 'image' | 'audio' | 'video' | 'file'
   // --- Media E2EE (NIP-17 kind:15): presenti solo se il file è cifrato ---
-  mediaKey?: string        // AES-GCM key hex (monouso per file) — cifrata at-rest
-  mediaNonce?: string      // AES-GCM nonce hex — cifrato at-rest
+  mediaKey?: string        // AES-GCM key hex (monouso per file), cifrata at-rest
+  mediaNonce?: string      // AES-GCM nonce hex, cifrato at-rest
   mediaHash?: string       // SHA-256 hex del ciphertext (tag "x", verifica integrità)
   mediaMime?: string       // MIME del file originale (tag "file-type")
   createdAt: number        // unix timestamp
   isOwn: boolean
-  rumorId?: string         // id del kind:14 rumor — uguale per mittente e destinatario, usato per i tag "e" di reply
+  rumorId?: string         // id del kind:14 rumor, uguale per mittente e destinatario, usato per i tag "e" di reply
   replyToId?: string       // rumorId del messaggio a cui si risponde (corrisponde al tag ["e", ...] NIP-17)
   replyToContent?: string  // anteprima del messaggio citato (max 100 char)
   replyToIsOwn?: boolean   // true se il messaggio citato è del mittente corrente
@@ -64,7 +64,7 @@ export interface Group {
   lastMessageAt: number
   unreadCount: number
   // L'admin ci ha rimossi dal gruppo (payload group_removed). Lo storico resta
-  // leggibile — sono anche messaggi nostri — ma l'invio è bloccato. Senza questo
+  // leggibile, sono anche messaggi nostri, ma l'invio è bloccato. Senza questo
   // flag il rimosso continuava a scrivere nel vuoto: il messaggio partiva e gli
   // altri lo scartavano in silenzio, senza alcun errore visibile.
   removed?: boolean
@@ -96,7 +96,7 @@ export interface PendingGroupInvite {
   receivedAt: number
 }
 
-// --- NIP-01 kind:0 — profilo utente
+// --- NIP-01 kind:0, profilo utente
 export interface NostrProfile {
   pubkey: string
   name?: string
@@ -108,7 +108,7 @@ export interface NostrProfile {
   // true = .well-known/nostr.json conferma la mappatura name→pubkey,
   // false = risposta negativa (server down, name assente, pubkey diversa).
   nip05Verified?: boolean
-  fetchedAt: number   // unix timestamp — per TTL cache (600s)
+  fetchedAt: number   // unix timestamp, per TTL cache (600s)
   // created_at del kind:0 da cui vengono questi campi. Distinto da fetchedAt,
   // che dice solo QUANDO l'abbiamo scaricato. Serve a due cose: non farsi
   // sovrascrivere un profilo recente da una copia piu' vecchia servita da un

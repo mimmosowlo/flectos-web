@@ -3,19 +3,22 @@ import { useAuthStore } from '../../store/authStore'
 import { useSettingsStore } from '../../store/settingsStore'
 import { isPushSupported, isSubscribed, subscribeToPush, unsubscribeFromPush } from '../../lib/push/pushClient'
 import { SettingRow, SettingSwitch } from './SettingControls'
+import { useTranslation } from '../../i18n'
+import { useMessaggio } from '../../i18n/messaggio'
 
 // Toggle "Notifiche push" (Fase 3): sveglia l'app anche quando è chiusa. Compare
 // solo se il browser supporta il Web Push. Il push è vuoto: nessun contenuto passa
 // dal server. Su iOS funziona solo come PWA installata (16.4+).
 
 export function PushToggle() {
+  const { t } = useTranslation()
   const { loginMethod } = useAuthStore()
   const pushAllAccounts = useSettingsStore((st) => st.pushAllAccounts)
   const setPushAllAccounts = useSettingsStore((st) => st.setPushAllAccounts)
   const [supported] = useState(isPushSupported())
   const [on, setOn] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [note, setNote] = useState<string | null>(null)
+  const [note, setNote] = useMessaggio()
 
   useEffect(() => {
     if (supported) isSubscribed().then(setOn).catch(() => setOn(false))
@@ -33,10 +36,10 @@ export function PushToggle() {
       } else {
         const ok = await subscribeToPush(loginMethod, !pushAllAccounts)
         if (ok) setOn(true)
-        else setNote('Impossibile attivare il push (permesso negato o servizio non disponibile).')
+        else setNote({ chiave: 'settings.push.error.activate' })
       }
     } catch {
-      setNote('Operazione non riuscita. Riprova.')
+      setNote({ chiave: 'settings.push.error.generic' })
     } finally {
       setBusy(false)
     }
@@ -46,9 +49,9 @@ export function PushToggle() {
     <div className="pt-1">
       <label className="flex items-center justify-between cursor-pointer select-none gap-4">
         <div className="min-w-0">
-          <span className="text-sm text-gray-700 dark:text-gray-300">Notifiche push (app chiusa)</span>
+          <span className="text-sm text-gray-700 dark:text-gray-300">{t('settings.push.title')}</span>
           <p className="text-xs text-gray-400 dark:text-gray-600 mt-0.5">
-            Ti avvisa dei nuovi messaggi anche ad app chiusa. Il push è vuoto: il server non vede nulla.
+            {t('settings.push.subtitle')}
           </p>
         </div>
         <div
@@ -65,17 +68,17 @@ export function PushToggle() {
       {on && (
         <div className="mt-3">
           <SettingRow
-            title="Notifiche di tutte le identità"
+            title={t('settings.push.all.title')}
             description={
               pushAllAccounts
-                ? 'Il server delle notifiche capisce che le tue identità sono la stessa persona.'
-                : 'Ricevi solo le notifiche dell’identità attiva.'
+                ? t('settings.push.all.on')
+                : t('settings.push.all.off')
             }
-            why="Legare lo stesso endpoint push a più pubkey dice al gateway che quelle identità condividono un dispositivo. È l'unico posto in cui identità separate diventano collegabili da un osservatore esterno."
+            why={t('settings.push.all.why')}
             exposes={pushAllAccounts}
             control={
               <SettingSwitch
-                label="Notifiche di tutte le identità"
+                label={t('settings.push.all.title')}
                 checked={pushAllAccounts}
                 onChange={(v) => {
                   setPushAllAccounts(v)
@@ -89,8 +92,7 @@ export function PushToggle() {
           />
           {pushAllAccounts && (
             <p className="text-xs text-amber-600 dark:text-amber-400 mt-1 pl-0.5">
-              Le altre identità cominceranno a notificare dopo che ci sarai passato
-              almeno una volta: la registrazione va firmata con la loro chiave.
+              {t('settings.push.all.note')}
             </p>
           )}
         </div>

@@ -3,15 +3,16 @@ import { sha256 } from '@noble/hashes/sha2.js'
 import { getCryptoWorker } from '../crypto/workerClient'
 import { getSigner, isRemoteLogin, type NostrSigner } from './remoteSigner'
 import type { LoginMethod } from '../../store/authStore'
+import { t } from '../../i18n'
 
 // NIP-98 richiede base64 STANDARD (non base64url).
-// L'evento ha solo campi hex/numeri/ASCII — btoa() non ha problemi di charset.
+// L'evento ha solo campi hex/numeri/ASCII, btoa() non ha problemi di charset.
 function toBase64(obj: object): string {
   return btoa(JSON.stringify(obj))
 }
 
 // Fix SEC-5: calcola SHA-256 del contenuto file per il tag "payload" NIP-98.
-// Lega crittograficamente l'auth token al file specifico — previene sostituzione MITM.
+// Lega crittograficamente l'auth token al file specifico, previene sostituzione MITM.
 async function filePayloadHash(file: File): Promise<string> {
   const buf = await file.arrayBuffer()
   return bytesToHex(sha256(new Uint8Array(buf)))
@@ -75,7 +76,7 @@ export async function uploadFileAny(
   return uploadFile(file, serverUrl)
 }
 
-// Verifica che l'URL restituito dal server NIP-96 sia HTTPS/HTTP — blocca
+// Verifica che l'URL restituito dal server NIP-96 sia HTTPS/HTTP, blocca
 // javascript:, data: e altri schemi arbitrari che potrebbero causare XSS.
 function isValidFileUrl(url: unknown): url is string {
   if (typeof url !== 'string') return false
@@ -99,7 +100,7 @@ async function _doUpload(file: File, serverUrl: string, authEvent: object): Prom
 
   if (!res.ok) {
     const body = await res.text().catch(() => '')
-    throw new Error(`Upload fallito: ${res.status} — ${body.slice(0, 200)}`)
+    throw new Error(t('nip96.error.uploadFailed', { status: res.status, body: body.slice(0, 200) }))
   }
 
   const data = await res.json()
@@ -107,7 +108,7 @@ async function _doUpload(file: File, serverUrl: string, authEvent: object): Prom
   // nostr.build v2: { status: 'success', data: [{ url: '...' }] }
   if (data?.data?.[0]?.url) {
     const url = data.data[0].url
-    if (!isValidFileUrl(url)) throw new Error(`URL file non valido restituito dal server: ${String(url).slice(0, 100)}`)
+    if (!isValidFileUrl(url)) throw new Error(t('nip96.error.invalidFileUrl', { url: String(url).slice(0, 100) }))
     return url
   }
 
@@ -115,7 +116,7 @@ async function _doUpload(file: File, serverUrl: string, authEvent: object): Prom
   const tags: string[][] = data.tags ?? data.nip94_event?.tags ?? []
   const urlTag = tags.find((t: string[]) => t[0] === 'url')
   if (!urlTag || !isValidFileUrl(urlTag[1])) {
-    throw new Error(`Risposta server non contiene URL valido. Body: ${JSON.stringify(data).slice(0, 200)}`)
+    throw new Error(t('nip96.error.noUrlInResponse', { body: JSON.stringify(data).slice(0, 200) }))
   }
   return urlTag[1]
 }

@@ -6,10 +6,11 @@ import { resolveDisplayName } from '../../lib/displayName'
 import { useGroupStore } from '../../store/groupStore'
 import { Avatar } from '../ui/Avatar'
 import { formatDistanceToNow } from 'date-fns'
-import { it } from 'date-fns/locale'
+import { enUS as dataEn, it as dataIt } from 'date-fns/locale'
 import type { DecryptedMessage } from '../../types/nostr'
 import { Icon } from '../ui/Icon'
 import { GroupAvatar } from '../ui/GroupAvatar'
+import { useTranslation } from '../../i18n'
 
 interface Props {
   onSelectResult: (contactPubkey: string, messageId?: string) => void
@@ -51,6 +52,8 @@ function groupByConversation(messages: DecryptedMessage[]): GroupedResult[] {
 }
 
 export function SearchPanel({ onSelectResult, onSelectGroup, onClose }: Props) {
+  const { t, locale } = useTranslation()
+  const dataLocale = locale === 'it' ? dataIt : dataEn
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<DecryptedMessage[]>([])
   const [isSearching, setIsSearching] = useState(false)
@@ -135,7 +138,7 @@ export function SearchPanel({ onSelectResult, onSelectGroup, onClose }: Props) {
               type="search"
               value={query}
               onChange={handleChange}
-              placeholder="Cerca nei messaggi…"
+              placeholder={t('search.placeholder')}
               className="
                 w-full pl-9 pr-8 py-2 text-base rounded-xl
                 bg-gray-100 dark:bg-amoled-elevated
@@ -155,7 +158,7 @@ export function SearchPanel({ onSelectResult, onSelectGroup, onClose }: Props) {
               <button
                 onClick={handleClear}
                 className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 dark:text-gray-600 hover:text-gray-600 dark:hover:text-gray-400 w-4 h-4 flex items-center justify-center"
-                aria-label="Cancella ricerca"
+                aria-label={t('chat.search.clear')}
               >
                 <Icon name="close" className="w-3.5 h-3.5" />
               </button>
@@ -165,7 +168,7 @@ export function SearchPanel({ onSelectResult, onSelectGroup, onClose }: Props) {
             onClick={onClose}
             className="text-sm text-purple-600 dark:text-purple-400 hover:text-purple-800 dark:hover:text-purple-300 font-medium whitespace-nowrap shrink-0 px-1"
           >
-            Annulla
+            {t('search.cancel')}
           </button>
         </div>
       </div>
@@ -178,9 +181,9 @@ export function SearchPanel({ onSelectResult, onSelectGroup, onClose }: Props) {
             <div className="w-14 h-14 rounded-2xl bg-[#f3eeff] dark:bg-purple-500/10 text-primary dark:text-purple-300 flex items-center justify-center mb-3">
               <Icon name="search" className="w-7 h-7" />
             </div>
-            <p className="text-sm font-medium text-gray-600 dark:text-gray-400">Cerca nei messaggi</p>
+            <p className="text-sm font-medium text-gray-600 dark:text-gray-400">{t('chat.search.inMessages')}</p>
             <p className="text-xs text-gray-400 dark:text-gray-600 mt-1">
-              Digita almeno un carattere per cercare tra i tuoi messaggi locali.
+              {t('search.hint')}
             </p>
           </div>
         )}
@@ -196,9 +199,9 @@ export function SearchPanel({ onSelectResult, onSelectGroup, onClose }: Props) {
             <div className="w-14 h-14 rounded-2xl bg-gray-100 dark:bg-amoled-elevated text-gray-400 dark:text-gray-600 flex items-center justify-center mb-3">
               <Icon name="search" className="w-7 h-7" />
             </div>
-            <p className="text-sm font-medium text-gray-600 dark:text-gray-400">Nessun risultato</p>
+            <p className="text-sm font-medium text-gray-600 dark:text-gray-400">{t('search.noResults')}</p>
             <p className="text-xs text-gray-400 dark:text-gray-600 mt-1">
-              Nessun messaggio contiene &ldquo;<span className="font-medium">{query}</span>&rdquo;.
+              {t('search.noMatch', { query })}
             </p>
           </div>
         )}
@@ -207,7 +210,10 @@ export function SearchPanel({ onSelectResult, onSelectGroup, onClose }: Props) {
           <>
             <div className="px-4 py-2">
               <span className="text-xs text-gray-400 dark:text-gray-600 font-medium">
-                {results.length} {results.length === 1 ? 'risultato' : 'risultati'} in {grouped.length} {grouped.length === 1 ? 'conversazione' : 'conversazioni'}
+                {t('search.count', {
+                  results: t('search.results', { count: results.length }),
+                  conversations: t('search.conversations', { count: grouped.length }),
+                })}
               </span>
             </div>
 
@@ -235,7 +241,7 @@ export function SearchPanel({ onSelectResult, onSelectGroup, onClose }: Props) {
                     <span className="text-xs font-semibold text-gray-700 dark:text-gray-300 group-hover:text-purple-700 dark:group-hover:text-purple-400 transition-colors truncate">
                       {displayName}
                       {isGroup && (
-                        <span className="ml-1.5 text-xs text-purple-400 font-normal">gruppo</span>
+                        <span className="ml-1.5 text-xs text-purple-400 font-normal">{t('search.groupBadge')}</span>
                       )}
                     </span>
                     <span className="ml-auto text-xs text-gray-400 dark:text-gray-400 bg-gray-100 dark:bg-amoled-muted rounded-full px-2 py-0.5 shrink-0">
@@ -253,10 +259,10 @@ export function SearchPanel({ onSelectResult, onSelectGroup, onClose }: Props) {
                         {highlight(msg.content, query)}
                       </p>
                       <p className="text-xs text-gray-400 dark:text-gray-600 mt-1">
-                        {msg.isOwn ? 'Tu · ' : ''}
+                        {msg.isOwn ? `${t('search.ownPrefix')} ` : ''}
                         {formatDistanceToNow(new Date(msg.createdAt * 1000), {
                           addSuffix: true,
-                          locale: it
+                          locale: dataLocale
                         })}
                       </p>
                     </button>

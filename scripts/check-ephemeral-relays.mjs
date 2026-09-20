@@ -5,7 +5,7 @@
 // vengono conservati dai relay: o arrivano a una subscription VIVA in quel
 // momento, o sono persi. Alcuni relay li rifiutano del tutto per policy.
 // Se la copertura è scarsa, l'inbox relay diventa il percorso primario delle
-// chiamate e non un'ottimizzazione — cambia l'architettura, quindi va misurato
+// chiamate e non un'ottimizzazione, cambia l'architettura, quindi va misurato
 // PRIMA di scrivere il codice delle chiamate.
 //
 // Uso:
@@ -137,7 +137,7 @@ async function probe(url) {
     let okCount = 0
     const maybeFinish = () => {
       // Chiude presto solo se abbiamo TUTTE le risposte utili: i due OK e la
-      // consegna. Senza la consegna si aspetta il timeout — è proprio il caso
+      // consegna. Senza la consegna si aspetta il timeout, è proprio il caso
       // "accettato ma non ri-consegnato" che vogliamo distinguere.
       if (okCount >= 2 && res.ephConsegnato) { clearTimeout(timer); finish() }
     }
@@ -197,22 +197,22 @@ function verdetto(r) {
   }
   if (r.authRichiesta) return 'AUTH RICHIESTA'
   // Accettato (o silenzio) ma mai ri-consegnato alla subscription viva: per le
-  // chiamate è indistinguibile da un rifiuto — il peer non squilla.
+  // chiamate è indistinguibile da un rifiuto, il peer non squilla.
   return 'NON CONSEGNATO'
 }
 
 const risultati = await Promise.all(RELAYS.map(probe))
 
 console.log('')
-console.log(`Test ephemeral kind:21059 — payload ${PAYLOAD_BYTES} byte — pubkey usa e getta ${pk.slice(0, 8)}…`)
+console.log(`Test ephemeral kind:21059, payload ${PAYLOAD_BYTES} byte, pubkey usa e getta ${pk.slice(0, 8)}…`)
 console.log('')
 
 const col = (s, n) => String(s).padEnd(n)
 console.log(col('RELAY', 28), col('21059 OK', 10), col('CONSEGNATO', 12), col('1059 OK', 9), 'VERDETTO')
 console.log('-'.repeat(84))
 for (const r of risultati) {
-  const eph = r.ephAccettato === null ? '—' : r.ephAccettato ? 'sì' : 'no'
-  const dur = r.durAccettato === null ? '—' : r.durAccettato ? 'sì' : 'no'
+  const eph = r.ephAccettato === null ? '-' : r.ephAccettato ? 'sì' : 'no'
+  const dur = r.durAccettato === null ? '-' : r.durAccettato ? 'sì' : 'no'
   console.log(
     col(r.url.replace('wss://', ''), 28),
     col(eph, 10),
@@ -227,9 +227,9 @@ if (conMotivo.length) {
   console.log('')
   console.log('Motivi riportati dai relay:')
   for (const r of conMotivo) {
-    if (r.ephMotivo) console.log(`  ${r.url} — 21059: ${r.ephMotivo}`)
-    if (r.durMotivo) console.log(`  ${r.url} — 1059:  ${r.durMotivo}`)
-    if (r.errore) console.log(`  ${r.url} — ${r.errore}`)
+    if (r.ephMotivo) console.log(`  ${r.url}, 21059: ${r.ephMotivo}`)
+    if (r.durMotivo) console.log(`  ${r.url}, 1059:  ${r.durMotivo}`)
+    if (r.errore) console.log(`  ${r.url} - ${r.errore}`)
   }
 }
 
@@ -244,7 +244,7 @@ if (usabili.length === 0) {
   console.log('  è sufficiente perché la chiamata parta.')
 }
 
-// '—' nella colonna "21059 OK" non è un guasto: la NIP-01 non obbliga il relay a
+// '-' nella colonna "21059 OK" non è un guasto: la NIP-01 non obbliga il relay a
 // mandare OK per gli ephemeral. Quello che conta è la colonna CONSEGNATO.
 console.log('')
 process.exit(0)

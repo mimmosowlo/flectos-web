@@ -41,6 +41,7 @@ import {
   type CallSignal,
   type CallType,
 } from './nipAC'
+import { t, type TranslationKey } from '../../i18n'
 
 // La spec suggerisce 60s, sia per chi chiama sia per chi squilla.
 export const RING_TIMEOUT_MS = 60_000
@@ -53,7 +54,7 @@ export const ICE_DISCONNECT_GRACE_MS = 10_000
  *
  * Serve perche' l'evento porta un `created_at`: uno preparato all'inizio di una
  * telefonata di mezz'ora arriverebbe ai relay vecchio di mezz'ora, e chi filtra
- * per freschezza lo scarterebbe — proprio nel momento in cui e' l'unico modo di
+ * per freschezza lo scarterebbe, proprio nel momento in cui e' l'unico modo di
  * avvisare il peer. Un wrap al minuto e' irrilevante a fianco del traffico di
  * una chiamata.
  */
@@ -62,14 +63,14 @@ export const HANGUP_REARM_MS = 60_000
 // Da 'connecting', quanto si aspetta prima di concludere che il percorso diretto
 // non arriverà e di passare al relay. NON ci si può affidare al solo stato
 // 'failed' di ICE: per spec un transport resta in 'checking' finché il peer non
-// ha segnalato la fine dei candidate, quindi un segnale perso per strada — o un
-// peer con un client più vecchio — lascerebbe la chiamata appesa a "connessione"
+// ha segnalato la fine dei candidate, quindi un segnale perso per strada, o un
+// peer con un client più vecchio, lascerebbe la chiamata appesa a "connessione"
 // senza nessuna scadenza. Era esattamente il sintomo osservato.
 // 8s: una coppia che si aggancia in diretta ci mette 1-3s, quindi a 8 il
 // percorso diretto è quasi certamente morto e aspettare oltre è solo schermo
 // nero. Il prezzo è che un ICE restart butta via i controlli in corso, quindi
 // una rete molto lenta che ce l'avrebbe fatta al decimo secondo viene
-// interrotta — ma quel caso finisce comunque col relay, non con un fallimento.
+// interrotta, ma quel caso finisce comunque col relay, non con un fallimento.
 export const CONNECT_RECOVERY_MS = 8_000
 // Dopo il tentativo col relay, quanto ancora prima di arrendersi.
 export const CONNECT_GIVEUP_MS = 25_000
@@ -90,7 +91,7 @@ export type CallDirection = 'in' | 'out'
  * browser raccoglie candidate host e srflx e noi li spediamo TUTTI al peer: da
  * quel momento il peer conosce il nostro indirizzo, qualunque coppia ICE
  * finisca poi per trasportare il media. Se dopo un fallimento si ripiega sul
- * relay, il media passa di lì — ma l'indirizzo è uscito da un pezzo.
+ * relay, il media passa di lì, ma l'indirizzo è uscito da un pezzo.
  *
  * Quindi "instradata via relay" NON implica "indirizzo non rivelato". L'unico
  * caso in cui la seconda è vera è la policy `'relay'` fin dall'inizio, dove
@@ -107,8 +108,8 @@ export interface RelayStatus {
  * Chi sta mandando video, in questo momento.
  *
  * DUE fatti separati, per la stessa ragione di [RelayStatus]: il video è
- * unilaterale. La spec NIP-AC non ha modo di chiedere «passiamo al video» —
- * `call-type` sta solo sul 25050 — quindi chi accende la fotocamera accende
+ * unilaterale. La spec NIP-AC non ha modo di chiedere «passiamo al video» - 
+ * `call-type` sta solo sul 25050, quindi chi accende la fotocamera accende
  * SOLO la propria, e il peer riceve senza che nulla di suo si attivi. Fondere
  * i due fatti in un `callType` solo significherebbe non poter distinguere «sto
  * mandando» da «sto ricevendo», che è esattamente la differenza da cui dipende
@@ -130,7 +131,7 @@ export type CallEndReason =
   | 'failed'
   | 'glare-lost'
   /** Un nostro altro dispositivo ha già risposto o rifiutato: qui non è successo
-   *  niente da raccontare. Non è una persa, e non va nello storico — la chiamata
+   *  niente da raccontare. Non è una persa, e non va nello storico, la chiamata
    *  la sta registrando il device che l'ha presa. */
   | 'handled-elsewhere'
 
@@ -161,7 +162,7 @@ export interface CallEndInfo {
    *
    * Non è `callType`: quello dice come la chiamata è COMINCIATA, ed è il valore
    * che va nel tag `call-type` del 25050. Lo storico deve invece descrivere
-   * cosa è successo — dire "Chiamata" per una sessione passata in
+   * cosa è successo, dire "Chiamata" per una sessione passata in
    * videochiamata sarebbe la stessa specie di errore dell'indicatore di relay
    * che affermava il falso.
    */
@@ -180,7 +181,7 @@ export interface CallSessionEvents {
   onRelayDecided?: (status: RelayStatus) => void
   /**
    * Chi manda video è cambiato: la fotocamera si è accesa o spenta, di qua o di
-   * là. Da qui dipendono il layout e — su Android — l'uscita audio.
+   * là. Da qui dipendono il layout e, su Android, l'uscita audio.
    */
   onVideoStateChange?: (state: VideoState) => void
   /** Guasti locali (permessi negati, TURN irraggiungibile, SDP rifiutato). */
@@ -208,7 +209,7 @@ export interface CallSessionDeps {
 // ── Buffer globale dei candidate ─────────────────────────────────────────────
 //
 // Riceve i 25052 che arrivano quando per quel mittente non esiste ancora una
-// PeerConnection — cioè per tutta la durata dello squillo, che è la norma e non
+// PeerConnection, cioè per tutta la durata dello squillo, che è la norma e non
 // un caso limite. Cap e TTL non sono cosmetici: chiunque conosca la nostra pubkey
 // può spedirci candidate senza che ci sia alcuna chiamata, e un buffer illimitato
 // sarebbe un modo gratuito di farci crescere la memoria.
@@ -220,8 +221,8 @@ const GLOBAL_BUFFER_TTL_MS = 90_000
  *
  * Il tetto per-chiamata da solo non bastava: era per chiave
  * `mittente:call-id`, e il call-id lo sceglie chi manda. Bastava variarlo a
- * ogni evento per creare chiavi nuove all'infinito — 64 candidate ciascuna,
- * tenute 90 secondi — e la memoria cresceva quanto il ritmo degli invii.
+ * ogni evento per creare chiavi nuove all'infinito, 64 candidate ciascuna,
+ * tenute 90 secondi, e la memoria cresceva quanto il ritmo degli invii.
  *
  * Sedici squilli contemporanei da mittenti diversi non esistono nell'uso
  * reale; oltre, si scartano i più vecchi. Tenere basso questo numero rende
@@ -316,7 +317,7 @@ export function losesGlare(selfPubkey: string, peerPubkey: string): boolean {
  *
  * Il nome dell'eccezione è standardizzato, il testo no: si guarda quello.
  * `a` e `il` nominano i dispositivi coinvolti ("al microfono" / "il
- * microfono"), `rimedio` chiude il caso del permesso negato — e non è lo
+ * microfono"), `rimedio` chiude il caso del permesso negato, e non è lo
  * stesso per tutti i chiamanti: all'avvio si può dire "ricarica la pagina",
  * a chiamata in corso quel consiglio la butterebbe giù.
  *
@@ -325,25 +326,36 @@ export function losesGlare(selfPubkey: string, peerPubkey: string): boolean {
  */
 export function mediaErrorMessage(
   e: unknown,
-  opts: { a: string; il: string; rimedio: string },
+  opts: { a: TranslationKey; il: TranslationKey; rimedio: TranslationKey },
 ): string | null {
   const nome = e instanceof DOMException ? e.name : ''
   if (nome === 'NotAllowedError' || nome === 'SecurityError') {
-    return `permesso negato. Consenti l'accesso ${opts.a} ${opts.rimedio}`
+    return t('calls.media.denied', { device: t(opts.a), remedy: t(opts.rimedio) })
   }
   if (nome === 'NotFoundError' || nome === 'OverconstrainedError') {
-    return `nessun dispositivo disponibile: manca ${opts.il}.`
+    return t('calls.media.missing', { device: t(opts.il) })
   }
   if (nome === 'NotReadableError') {
-    return `un'altra applicazione sta già usando ${opts.il}.`
+    return t('calls.media.busy', { device: t(opts.il) })
   }
   return null
 }
 
 /** Rimedio per il permesso negato PRIMA che la chiamata esista. */
-const RIMEDIO_AVVIO = "dall'icona a sinistra dell'indirizzo, poi ricarica la pagina."
+const RIMEDIO_AVVIO: TranslationKey = 'calls.media.remedyStart'
 /** Rimedio a chiamata in corso: ricaricare la butterebbe giù. */
-const RIMEDIO_IN_CHIAMATA = "dall'icona a sinistra dell'indirizzo, poi riprova."
+const RIMEDIO_IN_CHIAMATA: TranslationKey = 'calls.media.remedyInCall'
+
+/**
+ * Quanto insistere per riprendere il microfono, e con che cadenza.
+ *
+ * Un tentativo solo non basta: il microfono può essere occupato da un'altra app
+ * per qualche secondo (una notifica vocale, un assistente), e rinunciare al primo
+ * rifiuto lascerebbe la chiamata muta per sempre. Un numero finito di tentativi,
+ * però, non può degenerare in un ciclo di richieste.
+ */
+const MIC_TENTATIVI_MAX = 6
+const MIC_RETRY_MS = 5_000
 
 // ── Sessione ─────────────────────────────────────────────────────────────────
 
@@ -411,6 +423,40 @@ export class CallSession {
    *  bottone aprirebbero due getUserMedia e due rinegoziazioni. */
   private videoBusy = false
 
+  /**
+   * Il sender della NOSTRA traccia audio.
+   *
+   * Tenuto per la stessa ragione del video, ma per un guasto diverso: il browser
+   * può TERMINARE la traccia microfono a chiamata in corso (schermo spento,
+   * altra app che prende il dispositivo). Da lì in poi il sender spedisce
+   * silenzio e nessuno se ne accorge — nemmeno chi ci ascolta sa perché. Con il
+   * sender in mano la traccia nuova si mette al posto della morta con
+   * `replaceTrack`, senza rinegoziare.
+   */
+  private audioSender: RTCRtpSender | null = null
+  /** Il microfono è da riprendere (traccia terminata o mutata dal sistema). */
+  private micDaRecuperare = false
+  /** Un recupero è in corso: senza, due eventi ravvicinati chiedono due volte il dispositivo. */
+  private micRecovering = false
+  /** Lo stato di muto vive qui: la traccia recuperata deve rispettarlo. */
+  private micMuted = false
+  /** Tentativi fatti dall'ultimo evento, per non ripetere all'infinito. */
+  private micTentativi = 0
+  private micRetryTimer: ReturnType<typeof setTimeout> | null = null
+
+  /**
+   * Il ritorno in primo piano è il momento in cui il microfono torna ottenibile:
+   * mentre la pagina è nascosta il browser non lo concede. Campo e non metodo
+   * perché va rimosso con lo stesso riferimento con cui è stato aggiunto.
+   */
+  private readonly micVisibilityHandler = (): void => {
+    if (this.ended || typeof document === 'undefined') return
+    if (document.visibilityState !== 'visible') return
+    // Contesto nuovo: il dispositivo può essersi liberato, quindi si riprova.
+    this.micTentativi = 0
+    if (this.micDaRecuperare) void this.recuperaMicrofono()
+  }
+
   private constructor(
     private readonly deps: CallSessionDeps,
     private readonly events: CallSessionEvents,
@@ -452,12 +498,12 @@ export class CallSession {
     )
     // `sendSignal` NON rilancia: su un fallimento critico chiude la sessione e
     // basta. Senza questo controllo `startOutgoing` restituirebbe una sessione
-    // GIÀ MORTA, che il chiamante metterebbe nello store — e da lì il guard
+    // GIÀ MORTA, che il chiamante metterebbe nello store, e da lì il guard
     // "una chiamata alla volta" bloccherebbe ogni chiamata futura fino al
     // reload, con la suoneria che nessuno ferma più e un 25053 fantasma dopo
     // sessanta secondi. Bastava un relay irraggiungibile.
     if (session.getState() === 'ended') {
-      throw new Error('segnale non recapitato a nessun relay')
+      throw new Error(t('calls.error.signalUndelivered'))
     }
     session.flushOutgoingCandidates()
     session.armRingTimeout()
@@ -466,7 +512,7 @@ export class CallSession {
 
   /**
    * Registra un offer entrante e mette la sessione in stato "incoming". Non tocca
-   * media né rete: finché l'utente non accetta, al chiamante non trapela nulla —
+   * media né rete: finché l'utente non accetta, al chiamante non trapela nulla - 
    * né che siamo online né dove siamo.
    */
   static fromIncomingOffer(
@@ -475,7 +521,7 @@ export class CallSession {
     signal: CallSignal,
   ): CallSession {
     if (signal.kind !== KIND_CALL_OFFER || !signal.sdp) {
-      throw new Error('fromIncomingOffer richiede un 25050 con SDP')
+      throw new Error(t('calls.error.offerNeedsSdp'))
     }
     const session = new CallSession(deps, events, {
       callId: signal.callId,
@@ -493,7 +539,7 @@ export class CallSession {
 
   /** Accetta la chiamata entrante: da qui in poi il nostro IP diventa visibile al peer. */
   async accept(): Promise<void> {
-    // `state` resta 'incoming' per TUTTA la durata di openMedia — che aspetta
+    // `state` resta 'incoming' per TUTTA la durata di openMedia, che aspetta
     // le credenziali ICE dalla rete e poi il dialogo del permesso microfono,
     // cioè secondi. Senza questo flag due tocchi su "Rispondi" passavano
     // entrambi il guard, aprivano due PeerConnection e due getUserMedia, e la
@@ -523,7 +569,7 @@ export class CallSession {
       // sullo schermo): è successo quello che doveva, non c'è nessun guasto da
       // mostrare all'utente.
       if (this.ended) return
-      this.fail(`Impossibile accettare la chiamata: ${e instanceof Error ? e.message : String(e)}`)
+      this.fail(t('calls.error.acceptFailed', { reason: e instanceof Error ? e.message : String(e) }))
     } finally {
       this.accepting = false
     }
@@ -532,7 +578,7 @@ export class CallSession {
   /**
    * Rifiuta esplicitamente. Il 25054 dice al chiamante che siamo online: è una
    * conseguenza voluta di un'azione dell'utente. Chi non vuole rivelarlo lascia
-   * scadere lo squillo, oppure spegne del tutto le chiamate in Impostazioni — in
+   * scadere lo squillo, oppure spegne del tutto le chiamate in Impostazioni, in
    * quel caso l'offer non arriva nemmeno a creare una sessione.
    */
   async reject(): Promise<void> {
@@ -548,6 +594,11 @@ export class CallSession {
   }
 
   setMicMuted(muted: boolean): void {
+    // Lo stato si ricorda: la traccia recuperata dopo un guasto nasce attiva, e
+    // senza questo chi si era zittito si ritroverebbe a trasmettere di nuovo —
+    // cioè il pulsante del muto smetterebbe di funzionare proprio nel momento in
+    // cui serve di più.
+    this.micMuted = muted
     for (const t of this.localStream?.getAudioTracks() ?? []) t.enabled = !muted
   }
 
@@ -557,11 +608,11 @@ export class CallSession {
    * Sostituisce il vecchio `setCameraEnabled`, che si limitava a mettere
    * `enabled = false` sulla traccia: la fotocamera restava aperta (spia
    * compresa), la m-line video restava viva e al peer arrivavano fotogrammi
-   * neri — indistinguibili, da lui, da un video assente.
+   * neri, indistinguibili, da lui, da un video assente.
    *
    * INTEROPERABILITÀ: il cambio di tipo viaggia SOLO dentro l'SDP di un 25055,
    * a cui il peer risponde con un 25051 sullo stesso call-id. Nessun kind
-   * nuovo, nessun tag nuovo, `call-type` resta dov'era — sul 25050 — a dire
+   * nuovo, nessun tag nuovo, `call-type` resta dov'era, sul 25050, a dire
    * come la chiamata è cominciata. Un client che di questa funzione non sa
    * nulla vede una rinegoziazione ordinaria.
    */
@@ -585,7 +636,7 @@ export class CallSession {
    * Accende la fotocamera. Il 25055 NON parte da qui: aggiungere la traccia (o
    * riportare a 'sendrecv' un transceiver che era 'recvonly') fa scattare
    * `onnegotiationneeded`, che chiama `renegotiate()`. Farlo anche a mano
-   * manderebbe due offer — lo stesso difetto già visto e corretto sull'avvio.
+   * manderebbe due offer, lo stesso difetto già visto e corretto sull'avvio.
    */
   private async addLocalVideo(): Promise<void> {
     const media = this.deps.getUserMedia ?? ((c) => navigator.mediaDevices.getUserMedia(c))
@@ -599,11 +650,11 @@ export class CallSession {
       // fotocamera che non si accende c'è solo una voce che si interrompe per
       // colpa della fotocamera: si dice cos'è successo e si prosegue a voce.
       const messaggio = mediaErrorMessage(e, {
-        a: 'alla fotocamera',
-        il: 'la fotocamera',
+        a: 'calls.media.toCam',
+        il: 'calls.media.theCam',
         rimedio: RIMEDIO_IN_CHIAMATA,
       })
-      this.events.onError?.(`Fotocamera non attivata: ${messaggio ?? String(e)}`)
+      this.events.onError?.(t('calls.error.cameraOff', { reason: messaggio ?? String(e) }))
       return
     }
 
@@ -639,7 +690,7 @@ export class CallSession {
    *
    * `replaceTrack(null)` da solo non cambierebbe l'SDP, quindi non ci sarebbe
    * nessuna rinegoziazione e il peer resterebbe con l'ultimo fotogramma
-   * congelato — il difetto di prima con un altro nome. È il passaggio a
+   * congelato, il difetto di prima con un altro nome. È il passaggio a
    * `recvonly` a produrre `a=recvonly` (RFC 3264, che libwebrtc gestisce) e a
    * far scattare `onnegotiationneeded`.
    *
@@ -818,7 +869,7 @@ export class CallSession {
         }),
       )
     } catch (e) {
-      this.fail(`Rinegoziazione fallita: ${String(e)}`)
+      this.fail(t('calls.error.renegotiationFailed', { reason: String(e) }))
     }
   }
 
@@ -829,11 +880,11 @@ export class CallSession {
     // "Sempre relay" si può applicare solo se un TURN esiste davvero: con
     // iceTransportPolicy 'relay' e nessun server TURN, ICE non genera alcun
     // candidate e la chiamata non parte. Meglio una chiamata diretta di una
-    // chiamata che non squilla — la UI segnala che la modalità non è attiva.
+    // chiamata che non squilla, la UI segnala che la modalità non è attiva.
     this.relayForced = this.deps.forceRelay() && risolta.hasRelay
 
     // Il relay lo mette CHI CHIAMA. Chi risponde parte senza TURN, a meno che non
-    // abbia scelto "sempre relay" — in quel caso il relay gli serve per nascondere
+    // abbia scelto "sempre relay", in quel caso il relay gli serve per nascondere
     // il proprio indirizzo e glielo si dà comunque.
     //
     // Non è un risparmio contabile fine a sé stesso: quando entrambi i peer
@@ -843,7 +894,7 @@ export class CallSession {
     //
     // La connettività non ci rimette: un solo TURN nella coppia basta anche col
     // NAT simmetrico dall'altra parte (le permission TURN sono per indirizzo IP,
-    // la porta è ignorata — RFC 5766), e se comunque ICE fallisce interviene
+    // la porta è ignorata, RFC 5766), e se comunque ICE fallisce interviene
     // addRelayAndRestart.
     // Con la policy 'relay' non vengono generati candidate host o srflx: non
     // c'è nessun indirizzo da esporre, ed è l'unico caso in cui si può
@@ -873,13 +924,13 @@ export class CallSession {
       // due si risolve riprovando.
       const video = this.callType === 'video'
       const messaggio = mediaErrorMessage(e, {
-        a: video ? 'al microfono e alla fotocamera' : 'al microfono',
-        il: video ? 'il microfono o la fotocamera' : 'il microfono',
+        a: video ? 'calls.media.toMicCam' : 'calls.media.toMic',
+        il: video ? 'calls.media.theMicCam' : 'calls.media.theMic',
         rimedio: RIMEDIO_AVVIO,
       })
       // Qui l'errore ABBATTE la chiamata, ed è giusto: una chiamata senza
       // microfono non è una chiamata. All'accensione della fotocamera a
-      // sessione viva vale l'opposto — vedi setLocalVideo.
+      // sessione viva vale l'opposto, vedi setLocalVideo.
       if (messaggio) throw new Error(messaggio)
       throw e
     }
@@ -887,7 +938,7 @@ export class CallSession {
     // La sessione può essere finita mentre il permesso era sullo schermo: un
     // hangup remoto chiude tutto, ma `end()` non può fermare tracce che in quel
     // momento non esistevano ancora. Senza questa pulizia il microfono restava
-    // acceso a chiamata conclusa — proprio il buco che l'invariante 1 esiste
+    // acceso a chiamata conclusa, proprio il buco che l'invariante 1 esiste
     // per chiudere.
     if (this.ended || this.pc !== pc) {
       for (const t of stream.getTracks()) t.stop()
@@ -896,17 +947,28 @@ export class CallSession {
       } catch {
         /* già chiusa da end() */
       }
-      throw new Error('chiamata chiusa prima che i media fossero pronti')
+      throw new Error(t('calls.error.mediaNotReady'))
     }
 
     this.localStream = stream
+    this.micMuted = false
+    this.micDaRecuperare = false
+    this.micTentativi = 0
     for (const track of stream.getTracks()) {
       const sender = pc.addTrack(track, stream)
       // Il sender video si tiene da subito: allo spegnimento va riusato, non
       // ricreato. Vale anche per una chiamata nata video, che può tornare
       // vocale e poi di nuovo video nella stessa sessione.
       if (track.kind === 'video') this.videoSender = sender
+      // Il microfono va anche SORVEGLIATO, non solo aggiunto: il browser può
+      // terminarlo a chiamata in corso, e senza un sender da rimpiazzare non
+      // esisterebbe alcun modo di riprenderlo.
+      if (track.kind === 'audio') {
+        this.audioSender = sender
+        this.sorvegliaMicrofono(track)
+      }
     }
+    this.registraVisibilita()
     this.events.onLocalStream?.(stream)
     // Lo stato di partenza si constata dalle tracce che ci sono davvero, non
     // dal callType richiesto: getUserMedia può aver dato meno di quanto chiesto.
@@ -914,7 +976,7 @@ export class CallSession {
 
     pc.onicecandidate = (ev) => {
       // `null` significa "raccolta finita", e va SPEDITO. Senza, l'ICE agent del
-      // peer non sa che non arriveranno altri candidate e — per spec — non passa
+      // peer non sa che non arriveranno altri candidate e, per spec, non passa
       // mai a 'failed': resta in 'checking'. Tutto il recupero col relay è
       // appeso a quello stato, quindi scartare questo evento significava che una
       // chiamata senza percorso diretto restava "connessione…" per sempre.
@@ -948,8 +1010,8 @@ export class CallSession {
 
     pc.onnegotiationneeded = () => {
       // Scatta anche subito dopo `addTrack`, PRIMA che la offer iniziale sia
-      // partita: assecondarlo lì manderebbe un 25055 al posto — o peggio in
-      // mezzo — del 25050. La rinegoziazione serve ai cambi a chiamata già
+      // partita: assecondarlo lì manderebbe un 25055 al posto, o peggio in
+      // mezzo, del 25050. La rinegoziazione serve ai cambi a chiamata già
       // stabilita (fotocamera accesa, rete cambiata).
       //
       // Il guard dentro renegotiate() non bastava: controlla signalingState
@@ -971,7 +1033,7 @@ export class CallSession {
         this.connectedAt = this.nowMs()
         this.setState('connected')
         // Da qui in poi una chiusura brusca ha un costo per l'altro: si tiene
-        // pronto il saluto. Prima non serve — se non c'e' media, il chiamante
+        // pronto il saluto. Prima non serve, se non c'e' media, il chiamante
         // ha gia' il timeout di squillo e il chiamato non ha nulla da chiudere.
         this.startHangupArming()
       }
@@ -985,7 +1047,7 @@ export class CallSession {
     if (st === 'disconnected') {
       // Spesso rientra da sola: si concede una finestra prima di dichiarare guasto.
       if (!this.disconnectTimer) {
-        this.disconnectTimer = setTimeout(() => this.fail('Connessione persa'), ICE_DISCONNECT_GRACE_MS)
+        this.disconnectTimer = setTimeout(() => this.fail(t('calls.error.connectionLost')), ICE_DISCONNECT_GRACE_MS)
       }
       return
     }
@@ -995,7 +1057,7 @@ export class CallSession {
         this.attemptRecovery()
         return
       }
-      this.fail('Connessione non stabilita')
+      this.fail(t('calls.error.connectionNotEstablished'))
     }
   }
 
@@ -1033,7 +1095,7 @@ export class CallSession {
       // tentativo in più di una chiamata chiusa perché il relay non c'era.
       await this.renegotiate({ iceRestart: true })
     } catch (e) {
-      this.fail(`Recupero della connessione fallito: ${String(e)}`)
+      this.fail(t('calls.error.recoveryFailed', { reason: String(e) }))
     }
   }
 
@@ -1054,7 +1116,7 @@ export class CallSession {
         }),
       )
     } catch (e) {
-      this.events.onError?.(`Rinegoziazione non riuscita: ${String(e)}`)
+      this.events.onError?.(t('calls.error.renegotiationUnsuccessful', { reason: String(e) }))
     } finally {
       this.makingOffer = false
     }
@@ -1133,7 +1195,7 @@ export class CallSession {
     if (this.ended) return
     // Non lo sappiamo: si lascia quello che c'è invece di inventare un cambio.
     if (adesso === null) return
-    // Per lo storico la domanda è diversa — «è mai passata dal relay» — quindi
+    // Per lo storico la domanda è diversa, «è mai passata dal relay», quindi
     // qui il vero resta appiccicato.
     if (adesso) this.relayDetected = true
     this.emitRelayStatus({ relayed: adesso })
@@ -1156,7 +1218,7 @@ export class CallSession {
   private startRelayWatch(): void {
     if (this.relayWatch) return
     // Sondaggio periodico invece che a eventi: `selectedcandidatepairchange`
-    // vive su RTCIceTransport, che Safari non espone in modo affidabile — e iOS
+    // vive su RTCIceTransport, che Safari non espone in modo affidabile, e iOS
     // è proprio dove queste chiamate girano di più.
     this.relayWatch = setInterval(() => void this.refreshRelayIndicator(), RELAY_WATCH_MS)
   }
@@ -1245,7 +1307,7 @@ export class CallSession {
       if (this.state !== 'connecting') return
       // attemptRecovery riapre da sé la finestra: qui non si riarma nulla.
       if (!this.iceRestartTried) return this.attemptRecovery()
-      this.fail('Connessione non stabilita')
+      this.fail(t('calls.error.connectionNotEstablished'))
     }, ms)
   }
 
@@ -1294,13 +1356,13 @@ export class CallSession {
     // coda con i segnali veri della chiamata. Un'estensione puo' chiedere
     // conferma a ogni firma, e un bunker vuole un round trip di rete. Rifirmare
     // un saluto ogni minuto, su una chiamata che magari e' silenziosa da un
-    // quarto d'ora, sarebbe rumore nuovo che l'utente vede — e potrebbe
+    // quarto d'ora, sarebbe rumore nuovo che l'utente vede, e potrebbe
     // ritardare un candidate o una rinegoziazione, che invece contano.
     //
     // Il saluto viene comunque armato UNA volta alla connessione anche per
     // loro: li' la chiamata sta gia' firmando offer, answer e i candidate, e
     // una firma in piu' non si nota. Su una chiamata molto lunga quel saluto
-    // invecchia, e se un relay lo scarta si ricade sul timeout ICE del peer —
+    // invecchia, e se un relay lo scarta si ricade sul timeout ICE del peer - 
     // cioe' esattamente il comportamento che c'era prima di questo codice.
     if (isRemoteLogin(this.deps.loginMethod)) return
     this.armTimer = setInterval(() => void this.armHangup(), HANGUP_REARM_MS)
@@ -1328,7 +1390,7 @@ export class CallSession {
     this.armTimer = null
     // Anche il saluto pronto va buttato. Chiusa la chiamata per la via normale
     // il peer e' gia' stato avvisato, e lasciarlo qui farebbe spedire un secondo
-    // 25053 al primo teardown — innocuo per l'altro, ma e' traffico che dice
+    // 25053 al primo teardown, innocuo per l'altro, ma e' traffico che dice
     // "questa chiamata e' finita" quando lo aveva gia' saputo.
     this.armedHangup = null
   }
@@ -1337,7 +1399,7 @@ export class CallSession {
    * Consegna il saluto pronto, una volta sola.
    *
    * Chi lo prende si impegna a spedirlo: azzerarlo qui evita che una seconda
-   * chiusura — teardown dopo pagehide, per esempio — lo rimandi.
+   * chiusura, teardown dopo pagehide, per esempio, lo rimandi.
    */
   takeArmedHangup(): Event | null {
     const wrap = this.armedHangup
@@ -1348,6 +1410,139 @@ export class CallSession {
   private clearDisconnectTimer(): void {
     if (this.disconnectTimer) clearTimeout(this.disconnectTimer)
     this.disconnectTimer = null
+  }
+
+  // ── Sorveglianza del microfono ─────────────────────────────────────────────
+
+  private registraVisibilita(): void {
+    if (typeof document === 'undefined') return
+    document.addEventListener('visibilitychange', this.micVisibilityHandler)
+  }
+
+  private rimuoviVisibilita(): void {
+    if (typeof document === 'undefined') return
+    document.removeEventListener('visibilitychange', this.micVisibilityHandler)
+  }
+
+  /**
+   * Sorveglia la traccia microfono: se il sistema la interrompe, la si riprende.
+   *
+   * IL GUASTO, per esteso, perché non è intuitivo e non si vede. Quando
+   * l'ingresso audio smette di consegnare campioni — telefono bloccato, schermo
+   * spento, un'altra app che prende il dispositivo — Chrome aspetta 12 secondi,
+   * poi ferma la sorgente, porta la traccia in stato `ended` e spara l'evento
+   * (chromium:722335). Da lì in poi il sender spedisce silenzio: la chiamata
+   * sembra viva, chi ci ascolta non sente più niente, e senza questo handler
+   * nessuno se ne accorgeva. Il caso è stato segnalato in uso reale: schermo
+   * spento, l'altra persona smette di sentire finché non lo si riaccende.
+   *
+   * La traccia NON si può resuscitare: serve una nuova getUserMedia, e il
+   * `replaceTrack` sul sender la sostituisce senza rinegoziare.
+   */
+  private sorvegliaMicrofono(track: MediaStreamTrack): void {
+    const segnala = () => {
+      this.micDaRecuperare = true
+      this.micTentativi = 0
+      void this.recuperaMicrofono()
+    }
+    track.onended = segnala
+    // `muted` è il gemello morbido di `ended`: la sorgente non sta fornendo
+    // dati ma non è ancora stata chiusa. Qui si prova subito, perché i 12
+    // secondi di silenzio li sente l'altra persona; se invece la traccia torna
+    // da sola, `onunmute` annulla il recupero.
+    track.onmute = segnala
+    track.onunmute = () => {
+      this.micDaRecuperare = false
+      this.micTentativi = 0
+    }
+  }
+
+  /**
+   * Riprende il microfono e lo rimette al posto della traccia morta.
+   *
+   * Con la pagina nascosta non si tenta: il browser non concede il dispositivo
+   * (o lo concede per toglierlo subito), e ogni tentativo sarebbe una richiesta
+   * inutile. Si aspetta il ritorno in primo piano, che è già registrato.
+   */
+  private async recuperaMicrofono(): Promise<void> {
+    if (this.ended || !this.pc || !this.localStream || this.micRecovering) return
+    if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return
+
+    const vecchia = this.localStream.getAudioTracks()[0]
+    // La sorgente può essersi ripresa da sola: `muted` rientra e la traccia
+    // ricomincia a consegnare campioni. Sostituirla allora significherebbe
+    // chiedere il dispositivo senza motivo — su Android con l'indicatore di
+    // privacy che ricompare — per rimettere al suo posto una traccia identica.
+    if (vecchia && vecchia.readyState === 'live' && !vecchia.muted) {
+      this.micDaRecuperare = false
+      return
+    }
+    if (this.micTentativi >= MIC_TENTATIVI_MAX) return
+    this.micTentativi++
+    this.micRecovering = true
+    try {
+      const media = this.deps.getUserMedia ?? ((c) => navigator.mediaDevices.getUserMedia(c))
+      let stream: MediaStream
+      try {
+        // Solo audio: richiedere anche il video riaccenderebbe la fotocamera di
+        // nascosto, che è l'ultima cosa che deve succedere qui.
+        stream = await media({ audio: true })
+      } catch (e) {
+        // Non si abbatte la chiamata: si continua a ricevere, e il messaggio
+        // dice cosa è successo. Peggio di una voce interrotta c'è solo una
+        // chiamata chiusa per colpa di un accessorio.
+        const messaggio = mediaErrorMessage(e, {
+          a: 'calls.media.toMic',
+          il: 'calls.media.theMic',
+          rimedio: RIMEDIO_IN_CHIAMATA,
+        })
+        this.events.onError?.(t('calls.error.micLost', { reason: messaggio ?? String(e) }))
+        this.programmaRitentativo()
+        return
+      }
+
+      const nuova = stream.getAudioTracks()[0]
+      // La sessione può essere finita mentre il permesso era sullo schermo: la
+      // stessa trappola già chiusa in openMedia, e qui lascerebbe un microfono
+      // acceso su una chiamata che non c'è più.
+      if (!nuova || this.ended || !this.pc || !this.localStream) {
+        for (const tr of stream.getTracks()) tr.stop()
+        return
+      }
+
+      nuova.enabled = !this.micMuted
+      if (this.audioSender) {
+        await this.audioSender.replaceTrack(nuova)
+      } else {
+        this.audioSender = this.pc.addTrack(nuova, this.localStream)
+      }
+      // La vecchia è morta: si toglie dallo stream (la UI locale mostra quello)
+      // e si ferma, per non lasciare un secondo microfono aperto.
+      if (vecchia) {
+        this.localStream.removeTrack(vecchia)
+        vecchia.stop()
+      }
+      this.localStream.addTrack(nuova)
+      this.sorvegliaMicrofono(nuova)
+      this.micDaRecuperare = false
+      this.micTentativi = 0
+    } finally {
+      this.micRecovering = false
+    }
+  }
+
+  /** Riprova fra poco, una volta sola per volta. */
+  private programmaRitentativo(): void {
+    if (this.ended || this.micRetryTimer) return
+    this.micRetryTimer = setTimeout(() => {
+      this.micRetryTimer = null
+      void this.recuperaMicrofono()
+    }, MIC_RETRY_MS)
+  }
+
+  private clearMicRetry(): void {
+    if (this.micRetryTimer) clearTimeout(this.micRetryTimer)
+    this.micRetryTimer = null
   }
 
   private fail(message: string): void {
@@ -1364,6 +1559,12 @@ export class CallSession {
     this.clearConnectTimeout()
     this.clearRelayWatch()
     this.clearHangupArming()
+    // La sorveglianza del microfono muore con la sessione: un listener che
+    // sopravvive terrebbe in vita la sessione intera (e il suo microfono) anche
+    // dopo la chiusura, perché la closure tiene `this`.
+    this.clearMicRetry()
+    this.rimuoviVisibilita()
+    this.audioSender = null
 
     const answered = this.connectedAt > 0
     const durationSec = answered ? Math.max(0, Math.round((this.nowMs() - this.connectedAt) / 1000)) : 0

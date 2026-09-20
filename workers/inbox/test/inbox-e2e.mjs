@@ -2,21 +2,21 @@
 //
 // Il typecheck non dice niente su ciò che conta qui: che lo stato per-connessione
 // sopravviva nell'attachment invece che in memoria. Questo script fa il giro
-// completo — AUTH NIP-42, REQ, EVENT, live broadcast — e verifica che ogni pezzo
+// completo, AUTH NIP-42, REQ, EVENT, live broadcast, e verifica che ogni pezzo
 // che PRIMA viveva in `this.conns` funzioni ancora.
 import { getPublicKey, finalizeEvent } from 'nostr-tools'
 import { hexToBytes } from '@noble/hashes/utils.js'
 
 const PORTA = process.argv[2] || '8787'
 // Chiave FISSA: il gate dell'entitlement legge il D1, che va popolato prima
-// del test — e per popolarlo serve conoscere la pubkey in anticipo.
+// del test, e per popolarlo serve conoscere la pubkey in anticipo.
 const sk = hexToBytes('1'.repeat(64))
 const pk = getPublicKey(sk)
 if (process.argv[3] === '--pubkey') { console.log(pk); process.exit(0) }
 const base = `ws://127.0.0.1:${PORTA}/${pk}`
 
 const esiti = []
-const ok = (n, c, extra = '') => { esiti.push([c, n, extra]); console.log(`  ${c ? 'OK  ' : 'FAIL'} ${n}${extra ? ' — ' + extra : ''}`) }
+const ok = (n, c, extra = '') => { esiti.push([c, n, extra]); console.log(`  ${c ? 'OK  ' : 'FAIL'} ${n}${extra ? ', ' + extra : ''}`) }
 
 function connetti() {
   return new Promise((res, rej) => {

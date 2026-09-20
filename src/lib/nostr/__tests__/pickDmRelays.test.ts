@@ -1,6 +1,6 @@
 // L'inbox personale del destinatario non deve mai essere tagliata dal cap sui
 // DM-relay: se sparisce, i gift wrap non le arrivano e chi ha l'inbox resta senza
-// push — né event-driven né via cron, che salta di proposito quegli utenti.
+// push, né event-driven né via cron, che salta di proposito quegli utenti.
 // Il guasto dipendeva dal NUMERO di relay del destinatario, quindi non si sarebbe
 // visto finché il suo kind:10050 fosse rimasto corto.
 import { describe, it, expect } from 'vitest'

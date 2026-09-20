@@ -40,10 +40,10 @@ export const useTurnOverrideStore = create<TurnOverrideStore>()(
 registerRehydrate(() => {
   useTurnOverrideStore.persist.rehydrate()
   // Migrazione F-51: chi aveva un TURN proprio configurato quando viveva in
-  // nostr-settings se lo ritrova qui, CIFRATO — e il plaintext muore. Va fatta
+  // nostr-settings se lo ritrova qui, CIFRATO, e il plaintext muore. Va fatta
   // DOPO la disponibilità della DB key, non nell'onRehydrateStorage di
   // settingsStore: quello scatta al boot, prima della chiave, e setItem senza
-  // chiave scrive in chiaro — cioè esattamente il problema che F-51 chiude.
+  // chiave scrive in chiaro, cioè esattamente il problema che F-51 chiude.
   // (Scoperto nella auto-verifica del 2026-09-12: la prima versione migrava
   // pre-key e reintroduceva il plaintext. Non rifarlo.)
   type SettingsState = ReturnType<typeof useSettingsStore.getState>

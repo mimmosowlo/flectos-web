@@ -8,7 +8,7 @@
 //
 // Quindi in produzione valgono le versioni della radice, non quelle del
 // Worker. Finché i due elenchi divergono, i test girano contro una libreria e
-// la produzione contro un'altra — e il 12/09 la divergenza ha proprio impedito
+// la produzione contro un'altra, e il 12/09 la divergenza ha proprio impedito
 // il build: la radice era su @noble 2.x, il Worker chiedeva la 1.x con gli
 // specifier senza estensione, che la 2.x non esporta più.
 //
@@ -57,7 +57,7 @@ describe('specifier delle sottorotte @noble', () => {
   // @noble 2.x espone le sottorotte SOLO con l'estensione: "./utils.js", non
   // "./utils". Un import senza estensione non fallisce al typecheck (TypeScript
   // risolve comunque i tipi), ma rompe esbuild in fase di bundle e node in fase
-  // di test — cioè si scopre tardi e in due modi diversi.
+  // di test, cioè si scopre tardi e in due modi diversi.
   const files = [...sorgenti('workers/inbox/src'), ...sorgenti('workers/inbox/test')]
 
   it('ci sono file da controllare', () => {

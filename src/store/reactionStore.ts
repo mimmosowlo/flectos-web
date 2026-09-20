@@ -10,7 +10,7 @@ import { create } from 'zustand'
 // Ordinamento: i gift wrap arrivano dai relay in ordine NON deterministico (NIP-59
 // randomizza i timestamp del wrap). Per applicare la reazione più RECENTE quando un
 // autore la cambia (es. 👍 → ❤️), teniamo il created_at REALE del rumor e applichiamo
-// solo se >= a quello registrato — senza questa guardia una reazione vecchia in arrivo
+// solo se >= a quello registrato, senza questa guardia una reazione vecchia in arrivo
 // tardivo sovrascriverebbe quella nuova.
 interface ReactionEntry {
   emoji: string

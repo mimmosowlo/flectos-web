@@ -8,6 +8,7 @@ import { sha256 } from '@noble/hashes/sha2.js'
 import { createNip98AuthEvent, createNip98AuthEventNip07 } from './nip96'
 import { getSigner, getFreshNip46Signer } from './remoteSigner'
 import type { LoginMethod } from '../../store/authStore'
+import { erroreHttpApi } from '../api/errori'
 
 export interface TierCatalogEntry {
   id: string
@@ -51,11 +52,6 @@ export interface EntitlementStatus {
   reserved_until: number | null
 }
 
-interface ApiError {
-  error?: string
-  message?: string
-}
-
 // Instrada la firma NIP-98 per metodo di login (come nip05Register).
 async function buildAuthEvent(url: string, method: string, payloadHash: string, loginMethod: LoginMethod): Promise<object> {
   if (loginMethod === 'nip46') return createNip98AuthEventNip07(url, method, await getFreshNip46Signer(), payloadHash)
@@ -80,12 +76,7 @@ export async function signedPost<T>(path: string, bodyObj: unknown, loginMethod:
     headers: { 'Content-Type': 'application/json', Authorization: `Nostr ${btoa(JSON.stringify(authEvent))}` },
     body,
   })
-  if (!res.ok) {
-    const err = (await res.json().catch(() => null)) as ApiError | null
-    const e = new Error(err?.message || `Errore ${res.status}`)
-    ;(e as Error & { status?: number }).status = res.status
-    throw e
-  }
+  if (!res.ok) throw await erroreHttpApi(res)
   return (await res.json()) as T
 }
 
@@ -113,7 +104,7 @@ export async function reserveEntitlement(params: {
 }
 
 /**
- * Rinnova/estende un entitlement attivo o in grace — anche cambiando tier
+ * Rinnova/estende un entitlement attivo o in grace, anche cambiando tier
  * (upgrade free->pagante). Usato quando reserve dà 409 already_active.
  */
 export async function renewEntitlement(params: {

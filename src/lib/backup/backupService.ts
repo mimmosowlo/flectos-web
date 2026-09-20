@@ -11,7 +11,7 @@
 //
 // FORMATO: canonico v2 (lib/backup/canonical.ts), platform-neutral. Il restore
 // riconosce anche il v1 legacy del web (stessa piattaforma) e RIFIUTA in modo
-// pulito il v1 dell'altra piattaforma — mai un errore criptico, mai un wipe.
+// pulito il v1 dell'altra piattaforma, mai un errore criptico, mai un wipe.
 
 import { sha256 } from '@noble/hashes/sha2.js'
 import { bytesToHex } from '@noble/hashes/utils.js'
@@ -33,6 +33,7 @@ import { getDbKey } from '../crypto/keys'
 import { resolveDriveDbKey } from '../drive/driveDbKey'
 import { useAuthStore, type LoginMethod } from '../../store/authStore'
 import { useSettingsStore } from '../../store/settingsStore'
+import { t } from '../../i18n'
 
 // Content-Type marker: aiuta a riconoscere i blob di backup nella UI "gestisci
 // storage" (la discovery vera è il puntatore §3).
@@ -62,7 +63,7 @@ export async function doBackup(server: string = defaultBackupServer()): Promise<
   if (!publicKey) throw new Error('Non autenticato.')
   // Chiave canonica (escrow-first) → stessa chiave sul web e sull'app Android.
   const key = (await resolveDriveDbKey()) ?? getDbKey()
-  if (!key) throw new Error('Backup non disponibile: chiave di cifratura non presente.')
+  if (!key) throw new Error(t('backup.error.keyMissing'))
 
   const dbTables = await dumpCanonicalTables()
   const storeTables = dumpCanonicalStores(publicKey)
@@ -164,7 +165,7 @@ export async function doRestore(): Promise<RestoreResult> {
   // Integrità: l'hash deve combaciare col puntatore (il server lo garantisce già).
   if (bytesToHex(sha256(bytes)) !== pointer.sha256) return { restored: false, reason: 'hash_mismatch' }
 
-  // Candidate key: PRIMA la canonica (Drive, escrow-first — quella dei backup
+  // Candidate key: PRIMA la canonica (Drive, escrow-first, quella dei backup
   // interop), POI la chiave di sessione (backup v1/pre-convergenza). Ordine e
   // fallback sono il meccanismo di recovery dei backup cifrati con chiavi legacy.
   const canonicalKey = await resolveDriveDbKey()
@@ -172,7 +173,7 @@ export async function doRestore(): Promise<RestoreResult> {
   const candidates: { key: CryptoKey; canonical: boolean }[] = []
   if (canonicalKey) candidates.push({ key: canonicalKey, canonical: true })
   if (sessionKey && sessionKey !== canonicalKey) candidates.push({ key: sessionKey, canonical: false })
-  if (candidates.length === 0) throw new Error('Restore non disponibile: chiave di cifratura non presente.')
+  if (candidates.length === 0) throw new Error(t('backup.error.restoreKeyMissing'))
 
   for (const c of candidates) {
     let obj: unknown
@@ -217,7 +218,7 @@ export async function doRestore(): Promise<RestoreResult> {
 
     if (shape === 'legacy-web-v1') {
       // v1 del web (stessa piattaforma): righe AS-IS come salvate (campi at-rest
-      // "enc:" inclusi) — il percorso storico, invariato.
+      // "enc:" inclusi), il percorso storico, invariato.
       const v = validateSnapshot(obj, publicKey)
       if (!v.ok) return { restored: false, reason: v.reason }
       await restoreTables(v.snapshot.tables)

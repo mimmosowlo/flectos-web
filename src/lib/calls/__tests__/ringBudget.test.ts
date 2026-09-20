@@ -2,7 +2,7 @@
 //
 // Il rischio nel correggerlo è l'opposto del problema: un limite troppo stretto
 // zittisce chi ha davvero bisogno di essere richiamato. Questi test fissano
-// entrambi i lati — che l'insistenza venga fermata, e che l'uso normale non
+// entrambi i lati, che l'insistenza venga fermata, e che l'uso normale non
 // incontri mai il limite.
 
 import { describe, it, expect, beforeEach } from 'vitest'

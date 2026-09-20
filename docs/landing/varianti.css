@@ -1,5 +1,5 @@
 /* ============================================================================
-   Mockup landing Flectos — varianti sulla identità visiva (leve A1)
+   Mockup landing Flectos, varianti sulla identità visiva (leve A1)
    CSS autonomo: nessuna dipendenza esterna, font locali, stessa palette del sito.
    La variante "oggi" riproduce fedelmente src/components/landing/LandingPage.tsx.
    Le varianti A/B/C sovrascrivono solo le leve indicate.
@@ -155,11 +155,11 @@ button { font: inherit; border: 0; background: none; cursor: pointer; color: inh
 .band-item p { font-size: 14px; line-height: 1.7; color: #9ca3af; }
 
 /* ==========================================================================
-   VARIANTE A — "Gerarchia e contenimento"
+   VARIANTE A, "Gerarchia e contenimento"
    leve: 1 elementi sopra la piega · 2 scala del titolo · 3 gradiente
          5 ruolo del viola · 10 tipografia
    ========================================================================== */
-/* leva 1 — un elemento in meno sopra la piega: il badge sparisce */
+/* leva 1, un elemento in meno sopra la piega: il badge sparisce */
 .v-a .badge, .v-b .badge, .v-c .badge, .v-d .badge { display: none; }
 .v-a .hero-h1 { font-size: 44px; letter-spacing: -.03em; font-weight: 800; }
 .v-a .grad { background: none; -webkit-text-fill-color: currentColor; color: var(--ink); }
@@ -171,7 +171,7 @@ button { font: inherit; border: 0; background: none; cursor: pointer; color: inh
 .v-a .feature p { font-size: 15px; }
 
 /* ==========================================================================
-   VARIANTE B — "Spina dorsale e respiro"
+   VARIANTE B, "Spina dorsale e respiro"
    leve: A + 7 superfici (piatte, bordate) · 8 layout (banda a piena larghezza)
    ========================================================================== */
 .v-b .band { display: block; }
@@ -181,7 +181,7 @@ button { font: inherit; border: 0; background: none; cursor: pointer; color: inh
 .v-b .orbit { opacity: .2; }
 
 /* ==========================================================================
-   VARIANTE C — "Tipografia e densità"
+   VARIANTE C, "Tipografia e densità"
    leve: A + 10 scala tipografica · 12 densità (griglia bordata, icone inline)
    ========================================================================== */
 .v-c .hero-h1 { font-size: 46px; line-height: 1.02; letter-spacing: -.035em; }
@@ -217,12 +217,12 @@ button { font: inherit; border: 0; background: none; cursor: pointer; color: inh
 }
 
 /* ==========================================================================
-   VARIANTE D — "La proposta"
+   VARIANTE D, "La proposta"
    C (tipografia + densità) + banda della B + leva 6 (anelli ricorrenti)
    + leva 11 (chiaro netto come lo scuro) + leva 9 (movimento leggero)
    ========================================================================== */
 
-/* leva 11 — il chiaro acquista la nettezza dello scuro: via le ombre,
+/* leva 11, il chiaro acquista la nettezza dello scuro: via le ombre,
    bordi visibili, inchiostro più deciso, testo secondario più contrastato */
 .v-d { --ink: #1c1428; --body: #3d3648; --line: #e4d9f5; --tile: transparent; }
 .v-d .site-head { background: rgba(250,247,255,.92); border-bottom-color: #e4d9f5; }
@@ -245,7 +245,7 @@ button { font: inherit; border: 0; background: none; cursor: pointer; color: inh
   .v-d .donate { display: none; }
 }
 
-/* leva 6 — gli anelli del logo diventano il segno che accompagna i titoli */
+/* leva 6, gli anelli del logo diventano il segno che accompagna i titoli */
 .orbit-mark { display: none; }
 .v-d .orbit-mark { display: block; width: 26px; height: 26px; color: var(--primary); margin: 0 auto 10px; }
 .v-d .sec-title { display: flex; flex-direction: column; align-items: center; }
@@ -264,7 +264,7 @@ button { font: inherit; border: 0; background: none; cursor: pointer; color: inh
 /* B: la banda scura a piena larghezza */
 .v-d .band { display: block; }
 
-/* leva 9 — ingresso leggero; disattivato per chi riduce le animazioni.
+/* leva 9, ingresso leggero; disattivato per chi riduce le animazioni.
    Vale SOLO nella variante D: le altre restano statiche, così il confronto è pulito. */
 .v-d .reveal { opacity: 0; transform: translateY(14px); }
 .v-d .reveal.in { opacity: 1; transform: none; transition: opacity .55s ease, transform .55s ease; }
@@ -283,7 +283,7 @@ button { font: inherit; border: 0; background: none; cursor: pointer; color: inh
 }
 
 /* ==========================================================================
-   VARIANTE E — la pagina completa
+   VARIANTE E, la pagina completa
    Riusa tutto il linguaggio della D (body class "v-d v-e") e aggiunge le
    sezioni scelte: Funzioni, Sotto il cofano, Dove passano i messaggi,
    Roadmap, FAQ, Sostegno.
@@ -295,7 +295,7 @@ button { font: inherit; border: 0; background: none; cursor: pointer; color: inh
 .sec-head h2 { font-size: 26px; font-weight: 700; letter-spacing: -.02em; }
 .sec-head p { margin-top: 10px; color: var(--body); font-size: 16px; max-width: 52ch; margin-left: auto; margin-right: auto; }
 
-/* Funzioni: tre blocchi aperti, senza schede — si distinguono dalla griglia delle garanzie */
+/* Funzioni: tre blocchi aperti, senza schede, si distinguono dalla griglia delle garanzie */
 .caps { display: grid; gap: 30px; }
 .cap svg { color: var(--primary); }
 .cap h3 { font-size: 18px; font-weight: 600; margin: 12px 0 8px; }
