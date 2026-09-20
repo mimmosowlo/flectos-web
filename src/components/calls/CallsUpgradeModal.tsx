@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { copyText } from '../../lib/clipboard'
 import { qrDataUrl } from '../../lib/qr'
 import { Modal } from '../ui/Modal'
+import { RinunciaRecesso } from '../ui/RinunciaRecesso'
 import { Icon } from '../ui/Icon'
 import { useAuthStore } from '../../store/authStore'
 import { clearIceCache } from '../../lib/calls/iceServers'
@@ -68,6 +69,8 @@ export function CallsUpgradeModal({ onClose, onActivated }: { onClose: () => voi
   const { t, locale } = useTranslation()
   const { loginMethod } = useAuthStore()
   const [tiers, setTiers] = useState<TierCatalogEntry[] | null>(null)
+  // L'acquisto non parte senza la presa d'atto sul recesso: vedi RinunciaRecesso.
+  const [rinuncia, setRinuncia] = useState(false)
   const [loadErr, setLoadErr] = useState(false)
   /** Una CHIAVE, non la frase: la frase si compone al render, nella lingua viva. */
   const [error, setError] = useMessaggio()
@@ -110,6 +113,12 @@ export function CallsUpgradeModal({ onClose, onActivated }: { onClose: () => voi
   }, [flow, bolt11, activated, loginMethod, onActivated])
 
   async function buy(tier: string) {
+
+    // Come sul pulsante: la dichiarazione sul recesso e' una condizione
+
+    // dell'acquisto, non un abbellimento della UI.
+
+    if (!rinuncia) return
     setBusy(true)
     setError(null)
     try {
@@ -184,6 +193,7 @@ export function CallsUpgradeModal({ onClose, onActivated }: { onClose: () => voi
             <p className="text-sm text-gray-500 dark:text-gray-400">
               <Trans k="upgrade.calls.pitch" code={Forte} />
             </p>
+            <RinunciaRecesso id="rinuncia-chiamate" accettata={rinuncia} onChange={setRinuncia} />
             <div className="space-y-2">
               {tiers.map((tier) => {
                 const daily = perDay(tier)
@@ -191,7 +201,7 @@ export function CallsUpgradeModal({ onClose, onActivated }: { onClose: () => voi
                   <button
                     key={tier.id}
                     onClick={() => buy(tier.id)}
-                    disabled={busy}
+                    disabled={busy || !rinuncia}
                     className="w-full flex items-center justify-between gap-3 p-3 rounded-xl border border-gray-200 dark:border-amoled-border hover:border-primary/60 dark:hover:border-purple-500/60 hover:bg-primary/5 dark:hover:bg-purple-500/10 disabled:opacity-60 transition-colors text-left"
                   >
                     <div>

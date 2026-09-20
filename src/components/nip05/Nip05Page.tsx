@@ -22,6 +22,7 @@ import {
   listMyNames,
   getNameStatus,
 } from '../../lib/nostr/nip05Register'
+import { RinunciaRecesso } from '../ui/RinunciaRecesso'
 import { Modal } from '../ui/Modal'
 import { Icon } from '../ui/Icon'
 import { LocaleSwitcher } from '../ui/LocaleSwitcher'
@@ -238,6 +239,8 @@ export function Nip05Page({ variant = 'page', onClose }: { variant?: Nip05Varian
   const closeOrHome = onClose ?? (() => navigate('/', { replace: true }))
 
   const [rawName, setRawName] = useState('')
+  // L'acquisto non parte senza la presa d'atto sul recesso: vedi RinunciaRecesso.
+  const [rinuncia, setRinuncia] = useState(false)
   const [tier, setTier] = useState<Tier>('1y')
   const [availability, setAvailability] = useState<Availability>('idle')
   const [submitting, setSubmitting] = useState(false)
@@ -338,7 +341,10 @@ export function Nip05Page({ variant = 'page', onClose }: { variant?: Nip05Varian
     !submitting
 
   async function handleReserve() {
-    if (!canSubmit || !publicKey) return
+    // `rinuncia` anche QUI, non solo sul pulsante: un pulsante disabilitato e'
+    // un aiuto visivo, non un vincolo. La dichiarazione sul recesso e' una
+    // condizione dell'acquisto, e una condizione vive nella logica.
+    if (!canSubmit || !rinuncia || !publicKey) return
     setSubmitting(true)
     setError(null)
     try {
@@ -975,9 +981,11 @@ export function Nip05Page({ variant = 'page', onClose }: { variant?: Nip05Varian
         <p className="text-xs text-gray-400 dark:text-gray-500 text-center">{t('nip05.waitingKey')}</p>
       )}
 
+      <RinunciaRecesso id="rinuncia-nip05" accettata={rinuncia} onChange={setRinuncia} />
+
       <button
         onClick={handleReserve}
-        disabled={!canSubmit}
+        disabled={!canSubmit || !rinuncia}
         aria-busy={submitting}
         className="w-full py-2.5 bg-purple-600 text-white rounded-xl text-sm font-medium hover:bg-purple-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
       >

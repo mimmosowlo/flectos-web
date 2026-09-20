@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { copyText } from '../../lib/clipboard'
 import { qrDataUrl } from '../../lib/qr'
 import { Modal } from '../ui/Modal'
+import { RinunciaRecesso } from '../ui/RinunciaRecesso'
 import { Icon } from '../ui/Icon'
 import { useAuthStore } from '../../store/authStore'
 import {
@@ -36,6 +37,8 @@ export function BlossomUpgradeModal({ onClose, onActivated }: Props) {
   const { t, locale } = useTranslation()
   const { loginMethod } = useAuthStore()
   const [pricing, setPricing] = useState<BlossomPricing | null>(null)
+  // L'acquisto non parte senza la presa d'atto sul recesso: vedi RinunciaRecesso.
+  const [rinuncia, setRinuncia] = useState(false)
   const [trial, setTrial] = useState<{ tier: string; priceSat: number; mb: number } | null>(null)
   const [boughtLabel, setBoughtLabel] = useState('') // etichetta del tier scelto (per i messaggi)
   const [loadErr, setLoadErr] = useState(false)
@@ -93,6 +96,12 @@ export function BlossomUpgradeModal({ onClose, onActivated }: Props) {
   }, [flow, bolt11, activated, loginMethod, onActivated])
 
   async function buy(tier: string, label: string) {
+
+    // Come sul pulsante: la dichiarazione sul recesso e' una condizione
+
+    // dell'acquisto, non un abbellimento della UI.
+
+    if (!rinuncia) return
     setBusy(true)
     setError(null)
     setBoughtLabel(label)
@@ -191,10 +200,15 @@ export function BlossomUpgradeModal({ onClose, onActivated }: Props) {
             <p className="text-sm text-gray-500 dark:text-gray-400">{t('upgrade.space.pitch')}</p>
 
             {/* Trial d'assaggio (#21): opzione piccola a pagamento, alternativa ai GB. */}
+            {/* Una sola spunta per entrambi i percorsi d'acquisto (prova e GB):
+                due caselle per la stessa dichiarazione sarebbero due modi di
+                dire la stessa cosa, e la seconda sembrerebbe un'altra rinuncia. */}
+            <RinunciaRecesso id="rinuncia-spazio" accettata={rinuncia} onChange={setRinuncia} />
+
             {trial && (
               <button
                 onClick={() => void buy(trial.tier, `${trial.mb} MB`)}
-                disabled={busy}
+                disabled={busy || !rinuncia}
                 className="w-full text-left p-3 rounded-xl border border-primary/40 dark:border-purple-500/40 bg-primary/5 dark:bg-purple-500/10 hover:brightness-105 transition disabled:opacity-60"
               >
                 <span className="flex items-center justify-between">
@@ -262,7 +276,7 @@ export function BlossomUpgradeModal({ onClose, onActivated }: Props) {
 
             <button
               onClick={() => void buy(`${gb}gb_${period}`, `${gb} GB`)}
-              disabled={!gbValid || busy}
+              disabled={!gbValid || busy || !rinuncia}
               className="w-full py-2.5 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium hover:brightness-110 transition disabled:opacity-60"
             >
               {busy ? t('upgrade.waitingShort') : t('upgrade.space.buy', { gb })}

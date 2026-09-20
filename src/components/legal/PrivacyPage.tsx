@@ -176,7 +176,10 @@ export function PrivacyPage() {
       <p>
         <Trans k="privacy.rights.others" code={Forte} />
       </p>
-      <p>{t('privacy.rights.warning')}</p>
+      {/* Ha un marcatore ora (il rimando ai Termini), quindi `Trans` e non `t`. */}
+      <p>
+        <Trans k="privacy.rights.warning" code={Forte} />
+      </p>
       {/* Art. 13(2)(d): il reclamo all'autorità di controllo è un elemento
           obbligatorio, non una cortesia. */}
       <p>

@@ -774,6 +774,12 @@ export const it: Record<TranslationKey, TranslationValue> = {
     'La tua chiave privata (nsec) è il tuo unico mezzo d’accesso e [[non è recuperabile]]. A seconda del metodo di accesso resta sul tuo dispositivo, in un’estensione del browser, in un signer remoto da te scelto, oppure protetta da biometria (passkey). Flectos non ne conserva una copia e non può ripristinarla se la perdi.',
   'privacy.key.biometric':
     'Lo [[sblocco biometrico]] funziona in modo diverso nei due client, e la differenza riguarda i tuoi dati. [[Sul web]], una copia della chiave [[cifrata]] viene pubblicata sui relay che hai configurato: è ciò che ti permette di entrare da un dispositivo nuovo con la sola passkey. Senza il tuo biometrico quella copia è inutilizzabile, e nessuno all’infuori di te può decifrarla, Flectos compresa. Disattivandolo ne chiediamo la cancellazione, ma i relay sono servizi indipendenti e non sono tenuti a onorarla. [[Sull’app Android]] non esce niente dal telefono: la chiave resta nell’archivio cifrato del sistema, protetta dal Keystore di Android, e non viene pubblicata da nessuna parte.',
+  // ── Acquisto: la presa d'atto sul recesso ────────────────────────────────
+  // Vedi `components/ui/RinunciaRecesso.tsx`. Sono DUE dichiarazioni in una
+  // frase sola, e servono entrambe perché l'eccezione dell'art. 59(1)(o) valga.
+  'acquisto.rinuncia':
+    'Chiedo che il servizio sia [[attivato subito]] e prendo atto che, una volta attivato, [[perdo il diritto di recesso]] di 14 giorni. Vedi i [[Termini di servizio]].',
+
   'privacy.controller.title': 'Titolare del trattamento',
   'privacy.controller.body':
     'Il titolare del trattamento dei dati descritti in questa pagina è [[{name}]]. Recapito: {contact}. Per le richieste sui tuoi diritti resta valido anche l’indirizzo indicato in fondo a questa pagina.',
@@ -795,7 +801,7 @@ export const it: Record<TranslationKey, TranslationValue> = {
   'privacy.table.plans.data':
     'chiave pubblica, servizio, importo, identificatore della transazione Lightning',
   'privacy.table.plans.retention':
-    'Le prenotazioni non concluse scadono. Le transazioni concluse restano come registrazione contabile finché l’account esiste. Un identificatore Lightning è collegabile alla transazione reale: è l’unico punto in cui la tua identità pseudonima si lega a un pagamento.',
+    'Le prenotazioni non concluse scadono. Le transazioni concluse restano finché l’account esiste, e servono a sapere che cosa hai attivato e fino a quando; cancellando l’account spariscono con lui. Un identificatore Lightning è collegabile alla transazione reale: è l’unico punto in cui la tua identità pseudonima si lega a un pagamento.',
   'privacy.table.blob.service': 'Spazio blob (allegati, backup, Drive)',
   'privacy.table.blob.data':
     'file [[cifrati dal tuo dispositivo]] (non leggibili da noi), hash, dimensione, proprietario, data di caricamento',
@@ -820,7 +826,7 @@ export const it: Record<TranslationKey, TranslationValue> = {
     'contatori di richieste per chiave pubblica e per indirizzo IP',
   'privacy.table.abuse.retention': '24 ore.',
   'privacy.legalBasis':
-    'Base giuridica: i dati dei servizi che hai attivato sono trattati per esecuzione del contratto (art. 6.1.b GDPR); le registrazioni contabili per obbligo legale (art. 6.1.c); i contatori anti-abuso per legittimo interesse (art. 6.1.f), e l’interesse è proteggere l’infrastruttura da un uso che la logori a danno di tutti gli altri utenti — senza quei contatori una sola chiave potrebbe saturare il servizio. Nessun dato è usato per profilazione o marketing.',
+    'Base giuridica: i dati dei servizi che hai attivato, riferimenti di pagamento compresi, sono trattati per esecuzione del contratto (art. 6.1.b GDPR); i contatori anti-abuso per legittimo interesse (art. 6.1.f), e l’interesse è proteggere l’infrastruttura da un uso che la logori a danno di tutti gli altri utenti — senza quei contatori una sola chiave potrebbe saturare il servizio. Nessun dato è usato per profilazione o marketing.',
   'privacy.serverNoContent':
     'I contenuti dei messaggi non transitano mai dai nostri server, in nessun servizio: l’inbox e i blob ricevono solo cifrati che non possiamo decifrare.',
   'privacy.processors.title': 'Chi lavora per noi (responsabili del trattamento)',
@@ -836,7 +842,7 @@ export const it: Record<TranslationKey, TranslationValue> = {
   'privacy.rights.body':
     'Dalla schermata delle impostazioni puoi [[esportare]] tutti i dati che deteniamo sulla tua chiave pubblica (art. 15 e 20) e [[cancellare il tuo account]] (art. 17): nomi revocati, abbonamenti, blob, notifiche, log rimossi, e ti viene restituita una copia finale di ciò che è stato eliminato. La richiesta è firmata con la tua chiave, quindi serve solo l’accesso all’app: nessuna email di verifica.',
   'privacy.rights.warning':
-    'Attenzione: la cancellazione è irreversibile e fa perdere i servizi già pagati, senza rimborso. I messaggi non sono coinvolti, non sono mai stati sui nostri server. Per i dati presenti sui relay valgono le politiche dei rispettivi gestori.',
+    'Attenzione: la cancellazione è irreversibile e fa perdere i servizi già pagati. Non è un rimborso e non lo sostituisce: se hai diritto di recedere da un acquisto, vedi la sezione apposita dei [[Termini di servizio]]. I messaggi non sono coinvolti, non sono mai stati sui nostri server. Per i dati presenti sui relay valgono le politiche dei rispettivi gestori.',
   // ── Art. 13(1)(f): i trasferimenti fuori dall'UE ────────────────────────
   // Nessuno dei fornitori è europeo, e l'informativa non lo diceva: è
   // l'elemento dell'art. 13 che mancava in modo più vistoso. Va dichiarato che
@@ -890,6 +896,12 @@ export const it: Record<TranslationKey, TranslationValue> = {
   'terms.law.title': 'Legge applicabile e foro competente',
   'terms.law.body':
     'Questi termini sono regolati dalla legge italiana. Per ogni controversia è competente il foro di {court}, fatte salve le norme inderogabili che riconoscono al consumatore il foro del proprio luogo di residenza o domicilio.',
+  'terms.withdrawal.title': 'Diritto di recesso',
+  'terms.withdrawal.body':
+    'Se acquisti come consumatore hai [[quattordici giorni]] per recedere da un acquisto fatto a distanza, senza doverne dare motivo (art. 52 del Codice del consumo). I servizi di Flectos sono però contenuto digitale che viene attivato [[subito]]: per questo, prima di ogni pagamento ti chiediamo di dichiarare che vuoi l’attivazione immediata e che sai di perdere il recesso una volta attivo il servizio (art. 59, comma 1, lettera o). Se non lo dichiari, l’acquisto non parte.',
+  'terms.withdrawal.how':
+    'Finché non hai reso quella dichiarazione, o se il servizio non è stato attivato, puoi recedere scrivendo a [[privacy@flectos.com]] dalla chiave con cui hai comprato: rimborsiamo in sat l’importo pagato, sulla fattura Lightning che ci indichi.',
+
   'terms.changes.title': 'Modifiche ai termini',
   'terms.changes.body':
     'Questi termini possono essere aggiornati. L’uso continuato dell’applicazione dopo una modifica costituisce accettazione della versione aggiornata.',

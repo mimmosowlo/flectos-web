@@ -8,6 +8,12 @@ import type { ReactNode } from 'react'
 // reale del progetto ed eventuale entità che pubblica il servizio.
 
 // I tratti marcati `[[...]]` di `Trans` sono tutti grassetto in questa pagina.
+// Il recapito per il recesso: lo stesso di PrivacyPage, perche' e' la stessa
+// casella. Duplicato e non condiviso per due righe, come gia' fa la privacy.
+function LinkPrivacy({ children }: { children: ReactNode }) {
+  return <a href="mailto:privacy@flectos.com">{children}</a>
+}
+
 function Forte({ children }: { children: ReactNode }) {
   return <strong>{children}</strong>
 }
@@ -19,7 +25,7 @@ function Forte({ children }: { children: ReactNode }) {
 export function TermsPage() {
   const { t } = useTranslation()
   return (
-    <LegalLayout title={t('legal.terms.title')} lastUpdated={new Date(2026, 8, 19)}>
+    <LegalLayout title={t('legal.terms.title')} lastUpdated={new Date(2026, 8, 20)}>
       <p>
         <Trans k="terms.intro" code={Forte} />
       </p>
@@ -48,6 +54,17 @@ export function TermsPage() {
       <h2>{t('terms.license.title')}</h2>
       <p>
         <Trans k="terms.license.body" code={Forte} />
+      </p>
+
+      {/* Il recesso sta PRIMA di legge applicabile e modifiche: è l'unica
+          sezione di questa pagina che descrive una cosa che l'utente fa (una
+          spunta, prima di pagare), non una condizione che subisce. */}
+      <h2>{t('terms.withdrawal.title')}</h2>
+      <p>
+        <Trans k="terms.withdrawal.body" code={Forte} />
+      </p>
+      <p>
+        <Trans k="terms.withdrawal.how" code={LinkPrivacy} />
       </p>
 
       {/* Legge applicabile e foro: stessa regola del titolare nella privacy.

@@ -837,6 +837,9 @@ export const en = {
     'Your private key (nsec) is your only means of access and [[is not recoverable]]. Depending on the sign-in method it stays on your device, in a browser extension, in a remote signer of your choosing, or protected by biometrics (passkey). Flectos keeps no copy of it and cannot restore it if you lose it.',
   'privacy.key.biometric':
     '[[Biometric unlock]] works differently in the two clients, and the difference concerns your data. [[On the web]], an [[encrypted]] copy of the key is published to the relays you have configured: this is what lets you sign in from a new device with the passkey alone. Without your biometrics that copy is unusable, and nobody other than you can decrypt it, Flectos included. When you turn it off we request its deletion, but relays are independent services and are not bound to honor it. [[On the Android app]] nothing leaves the phone: the key stays in the system’s encrypted storage, protected by the Android Keystore, and is never published anywhere.',
+  'acquisto.rinuncia':
+    'I request that the service be [[activated immediately]] and I acknowledge that, once it is active, [[I lose the 14-day right of withdrawal]]. See the [[Terms of service]].',
+
   'privacy.controller.title': 'Data controller',
   'privacy.controller.body':
     'The controller of the data described on this page is [[{name}]]. Contact: {contact}. For requests about your rights, the address at the bottom of this page also remains valid.',
@@ -858,7 +861,7 @@ export const en = {
   'privacy.table.plans.data':
     'public key, service, amount, Lightning transaction identifier',
   'privacy.table.plans.retention':
-    'Unfinished reservations expire. Completed transactions stay as an accounting record as long as the account exists. A Lightning identifier can be linked to the real transaction: it is the only point where your pseudonymous identity ties to a payment.',
+    'Unfinished reservations expire. Completed transactions stay as long as the account exists, and serve to know what you enabled and until when; deleting the account removes them with it. A Lightning identifier can be linked to the real transaction: it is the only point where your pseudonymous identity ties to a payment.',
   'privacy.table.blob.service': 'Blob storage (attachments, backup, Drive)',
   'privacy.table.blob.data':
     'files [[encrypted by your device]] (not readable by us), hash, size, owner, upload date',
@@ -882,7 +885,7 @@ export const en = {
     'request counters per public key and per IP address',
   'privacy.table.abuse.retention': '24 hours.',
   'privacy.legalBasis':
-    'Legal basis: data of the services you have enabled is processed for performance of a contract (art. 6.1.b GDPR); accounting records for legal obligation (art. 6.1.c); anti-abuse counters for legitimate interest (art. 6.1.f), and that interest is protecting the infrastructure from use that wears it down at everyone else’s expense — without those counters a single key could saturate the service. No data is used for profiling or marketing.',
+    'Legal basis: data of the services you have enabled, payment references included, is processed for performance of a contract (art. 6.1.b GDPR); anti-abuse counters for legitimate interest (art. 6.1.f), and that interest is protecting the infrastructure from use that wears it down at everyone else’s expense — without those counters a single key could saturate the service. No data is used for profiling or marketing.',
   'privacy.serverNoContent':
     'Message contents never pass through our servers, in any service: the inbox and blobs receive only ciphertext we cannot decrypt.',
   'privacy.processors.title': 'Who works for us (data processors)',
@@ -898,7 +901,7 @@ export const en = {
   'privacy.rights.body':
     'From the settings screen you can [[export]] all the data we hold about your public key (art. 15 and 20) and [[delete your account]] (art. 17): revoked names, subscriptions, blobs, notifications, logs removed, and you are given back a final copy of what was deleted. The request is signed with your key, so only access to the app is needed: no verification email.',
   'privacy.rights.warning':
-    'Note: deletion is irreversible and makes you lose services already paid for, with no refund. Messages are not involved, they have never been on our servers. For data on relays, the policies of the respective operators apply.',
+    'Note: deletion is irreversible and makes you lose services already paid for. It is not a refund and does not replace one: if you are entitled to withdraw from a purchase, see the dedicated section of the [[Terms of service]]. Messages are not involved, they have never been on our servers. For data on relays, the policies of the respective operators apply.',
   'privacy.transfers.title': 'Transfers outside the European Union',
   'privacy.transfers.body':
     'The providers listed above are based, or run infrastructure, [[outside the European Economic Area]] as well, in the United States. The transfer relies on the European Commission’s [[adequacy decision]] for the EU-US Data Privacy Framework, where the provider participates in it, or otherwise on the [[standard contractual clauses]] approved by the Commission. You can ask us for a copy of the safeguards in place by writing to the contact at the bottom of this page.',
@@ -943,6 +946,12 @@ export const en = {
   'terms.law.title': 'Governing law and jurisdiction',
   'terms.law.body':
     'These terms are governed by Italian law. The courts of {court} have jurisdiction over any dispute, without prejudice to mandatory rules granting consumers the courts of their own place of residence or domicile.',
+  'terms.withdrawal.title': 'Right of withdrawal',
+  'terms.withdrawal.body':
+    'If you buy as a consumer you have [[fourteen days]] to withdraw from a distance purchase, without giving a reason (art. 52 of the Italian Consumer Code). Flectos services are digital content activated [[immediately]], though: that is why, before every payment, we ask you to declare that you want immediate activation and that you know you lose the right of withdrawal once the service is active (art. 59(1)(o)). Without that declaration the purchase does not start.',
+  'terms.withdrawal.how':
+    'As long as you have not made that declaration, or if the service was not activated, you can withdraw by writing to [[privacy@flectos.com]] from the key you bought with: we refund the amount paid in sats, to the Lightning invoice you give us.',
+
   'terms.changes.title': 'Changes to the terms',
   'terms.changes.body':
     'These terms may be updated. Continued use of the application after a change constitutes acceptance of the updated version.',
