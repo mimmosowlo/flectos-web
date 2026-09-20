@@ -820,7 +820,7 @@ export const it: Record<TranslationKey, TranslationValue> = {
     'contatori di richieste per chiave pubblica e per indirizzo IP',
   'privacy.table.abuse.retention': '24 ore.',
   'privacy.legalBasis':
-    'Base giuridica: i dati dei servizi che hai attivato sono trattati per esecuzione del contratto (art. 6.1.b GDPR); le registrazioni contabili per obbligo legale (art. 6.1.c); i contatori anti-abuso per legittimo interesse (art. 6.1.f). Nessun dato è usato per profilazione o marketing.',
+    'Base giuridica: i dati dei servizi che hai attivato sono trattati per esecuzione del contratto (art. 6.1.b GDPR); le registrazioni contabili per obbligo legale (art. 6.1.c); i contatori anti-abuso per legittimo interesse (art. 6.1.f), e l’interesse è proteggere l’infrastruttura da un uso che la logori a danno di tutti gli altri utenti — senza quei contatori una sola chiave potrebbe saturare il servizio. Nessun dato è usato per profilazione o marketing.',
   'privacy.serverNoContent':
     'I contenuti dei messaggi non transitano mai dai nostri server, in nessun servizio: l’inbox e i blob ricevono solo cifrati che non possiamo decifrare.',
   'privacy.processors.title': 'Chi lavora per noi (responsabili del trattamento)',
@@ -837,6 +837,25 @@ export const it: Record<TranslationKey, TranslationValue> = {
     'Dalla schermata delle impostazioni puoi [[esportare]] tutti i dati che deteniamo sulla tua chiave pubblica (art. 15 e 20) e [[cancellare il tuo account]] (art. 17): nomi revocati, abbonamenti, blob, notifiche, log rimossi, e ti viene restituita una copia finale di ciò che è stato eliminato. La richiesta è firmata con la tua chiave, quindi serve solo l’accesso all’app: nessuna email di verifica.',
   'privacy.rights.warning':
     'Attenzione: la cancellazione è irreversibile e fa perdere i servizi già pagati, senza rimborso. I messaggi non sono coinvolti, non sono mai stati sui nostri server. Per i dati presenti sui relay valgono le politiche dei rispettivi gestori.',
+  // ── Art. 13(1)(f): i trasferimenti fuori dall'UE ────────────────────────
+  // Nessuno dei fornitori è europeo, e l'informativa non lo diceva: è
+  // l'elemento dell'art. 13 che mancava in modo più vistoso. Va dichiarato che
+  // avvengono E con quale garanzia — non basta elencare i responsabili.
+  'privacy.transfers.title': 'Trasferimenti fuori dall’Unione europea',
+  'privacy.transfers.body':
+    'I fornitori elencati qui sopra hanno sede o infrastruttura anche [[fuori dallo Spazio economico europeo]], negli Stati Uniti. Il trasferimento avviene sulla base della [[decisione di adeguatezza]] della Commissione europea per il quadro UE-USA sulla privacy dei dati, dove il fornitore vi aderisce, oppure delle [[clausole contrattuali standard]] approvate dalla Commissione. Puoi chiederci copia delle garanzie in essere scrivendo al recapito indicato in fondo a questa pagina.',
+
+  // ── Art. 13(2)(d): il reclamo all'autorità di controllo ─────────────────
+  'privacy.rights.others':
+    'Oltre a questi hai il diritto di chiedere la [[rettifica]] dei dati inesatti (art. 16), la [[limitazione]] del trattamento (art. 18) e di [[opporti]] al trattamento fondato sul legittimo interesse, cioè ai contatori anti-abuso (art. 21).',
+  'privacy.rights.complaint':
+    'Se ritieni che il trattamento violi il Regolamento puoi proporre [[reclamo al Garante per la protezione dei dati personali]] (garanteprivacy.it) o all’autorità di controllo dello Stato in cui risiedi.',
+
+  // ── Art. 13(2)(f) e art. 37: dire che NON ci sono ───────────────────────
+  // Non è obbligatorio nominare un DPO che non esiste, ma dichiararne
+  // l'assenza toglie una domanda a chi legge — e a chi verifica.
+  'privacy.noDpoNoAuto':
+    'Non è stato nominato un responsabile della protezione dei dati: il trattamento non rientra fra i casi in cui il Regolamento lo impone (art. 37). Non esiste alcun processo decisionale automatizzato né profilazione (art. 22): nessuna decisione che ti riguardi viene presa da un algoritmo.',
   'privacy.contacts.title': 'Contatti',
   'privacy.contacts.body':
     'Per richieste relative alla privacy: [[privacy@flectos.com]].',

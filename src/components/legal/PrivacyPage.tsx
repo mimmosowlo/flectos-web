@@ -25,13 +25,18 @@ function LinkPrivacy({ children }: { children: ReactNode }) {
   return <a href="mailto:privacy@flectos.com">{children}</a>
 }
 
-// Data di ultima revisione: 19 settembre 2026. La riga di conservazione
-// dell'inbox diceva 90 giorni mentre il piano Plus ne concede 365; una durata
-// sbagliata in un'informativa non e' un refuso, e correggerla e' una revisione.
+// Data di ultima revisione: 20 settembre 2026.
+//
+// Due revisioni vere, non ritocchi. Il 19: la riga di conservazione dell'inbox
+// diceva 90 giorni mentre il piano Plus ne concede 365, e una durata sbagliata
+// in un'informativa non e' un refuso. Il 20: sono stati aggiunti gli elementi
+// dell'art. 13 che mancavano — trasferimenti extra-UE, reclamo al Garante,
+// diritti di rettifica/limitazione/opposizione, l'interesse legittimo
+// esplicitato, l'assenza di DPO e di decisioni automatizzate.
 export function PrivacyPage() {
   const { t } = useTranslation()
   return (
-    <LegalLayout title={t('legal.privacy.title')} lastUpdated={new Date(2026, 8, 19)}>
+    <LegalLayout title={t('legal.privacy.title')} lastUpdated={new Date(2026, 8, 20)}>
       <p>
         <Trans k="privacy.intro" code={Forte} />
       </p>
@@ -152,11 +157,32 @@ export function PrivacyPage() {
         </li>
       </ul>
 
+      {/* Art. 13(1)(f). Sta QUI e non in fondo: si legge subito dopo l'elenco
+          dei fornitori, che è l'unico punto in cui la domanda «dove finiscono i
+          miei dati» si pone davvero. In fondo alla pagina sarebbe una riga che
+          non trova più il suo contesto. */}
+      <h2>{t('privacy.transfers.title')}</h2>
+      <p>
+        <Trans k="privacy.transfers.body" code={Forte} />
+      </p>
+
       <h2>{t('privacy.rights.title')}</h2>
       <p>
         <Trans k="privacy.rights.body" code={Forte} />
       </p>
+      {/* Rettifica, limitazione e opposizione: l'art. 13(2)(b) li elenca tutti,
+          e l'opposizione in particolare è dovuta proprio perché una delle basi
+          giuridiche è il legittimo interesse. */}
+      <p>
+        <Trans k="privacy.rights.others" code={Forte} />
+      </p>
       <p>{t('privacy.rights.warning')}</p>
+      {/* Art. 13(2)(d): il reclamo all'autorità di controllo è un elemento
+          obbligatorio, non una cortesia. */}
+      <p>
+        <Trans k="privacy.rights.complaint" code={Forte} />
+      </p>
+      <p>{t('privacy.noDpoNoAuto')}</p>
 
       {/* Art. 13 GDPR: l'informativa deve dire CHI tratta i dati e dove
           raggiungerlo. Se `TITOLARE` e' ancora `null` la sezione non si

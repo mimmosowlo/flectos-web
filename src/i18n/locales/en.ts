@@ -882,7 +882,7 @@ export const en = {
     'request counters per public key and per IP address',
   'privacy.table.abuse.retention': '24 hours.',
   'privacy.legalBasis':
-    'Legal basis: data of the services you have enabled is processed for performance of a contract (art. 6.1.b GDPR); accounting records for legal obligation (art. 6.1.c); anti-abuse counters for legitimate interest (art. 6.1.f). No data is used for profiling or marketing.',
+    'Legal basis: data of the services you have enabled is processed for performance of a contract (art. 6.1.b GDPR); accounting records for legal obligation (art. 6.1.c); anti-abuse counters for legitimate interest (art. 6.1.f), and that interest is protecting the infrastructure from use that wears it down at everyone else’s expense — without those counters a single key could saturate the service. No data is used for profiling or marketing.',
   'privacy.serverNoContent':
     'Message contents never pass through our servers, in any service: the inbox and blobs receive only ciphertext we cannot decrypt.',
   'privacy.processors.title': 'Who works for us (data processors)',
@@ -899,6 +899,17 @@ export const en = {
     'From the settings screen you can [[export]] all the data we hold about your public key (art. 15 and 20) and [[delete your account]] (art. 17): revoked names, subscriptions, blobs, notifications, logs removed, and you are given back a final copy of what was deleted. The request is signed with your key, so only access to the app is needed: no verification email.',
   'privacy.rights.warning':
     'Note: deletion is irreversible and makes you lose services already paid for, with no refund. Messages are not involved, they have never been on our servers. For data on relays, the policies of the respective operators apply.',
+  'privacy.transfers.title': 'Transfers outside the European Union',
+  'privacy.transfers.body':
+    'The providers listed above are based, or run infrastructure, [[outside the European Economic Area]] as well, in the United States. The transfer relies on the European Commission’s [[adequacy decision]] for the EU-US Data Privacy Framework, where the provider participates in it, or otherwise on the [[standard contractual clauses]] approved by the Commission. You can ask us for a copy of the safeguards in place by writing to the contact at the bottom of this page.',
+
+  'privacy.rights.others':
+    'Beyond these, you have the right to ask for [[rectification]] of inaccurate data (art. 16), [[restriction]] of processing (art. 18), and to [[object]] to processing based on legitimate interest, that is to the anti-abuse counters (art. 21).',
+  'privacy.rights.complaint':
+    'If you believe the processing infringes the Regulation, you may lodge a [[complaint with the Italian data protection authority]] (garanteprivacy.it) or with the supervisory authority of the country where you live.',
+
+  'privacy.noDpoNoAuto':
+    'No data protection officer has been appointed: the processing does not fall within the cases where the Regulation requires one (art. 37). There is no automated decision-making and no profiling (art. 22): no decision concerning you is taken by an algorithm.',
   'privacy.contacts.title': 'Contact',
   'privacy.contacts.body': 'For privacy requests: [[privacy@flectos.com]].',
   'privacy.prevalence':
