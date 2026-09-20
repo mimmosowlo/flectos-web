@@ -8,6 +8,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && tsc -p tsconfig.functions.json --noEmit && vite build",
     "preview": "vite preview",
+    "budget:peso": "node scripts/budget-peso.mjs",
     "test": "vitest run",
     "e2e": "node e2e/gruppi.mjs",
     "e2e:dati": "node e2e/dati.mjs",
