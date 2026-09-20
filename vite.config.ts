@@ -261,14 +261,22 @@ export default defineConfig(() => ({
         // Rolldown (Vite 8) richiede manualChunks come funzione, non oggetto.
         manualChunks: (id: string) => {
           if (!id.includes('node_modules')) return
-          // Markdown prima di react per evitare che react-markdown venga catturato dal check react
-          if (id.includes('/react-markdown/') || id.includes('/remark-') || id.includes('/rehype-') ||
-              id.includes('/unified/') || id.includes('/micromark') || id.includes('/mdast-') ||
-              id.includes('/hast-') || id.includes('/vfile') || id.includes('/unist-') ||
-              id.includes('/bail/') || id.includes('/trough/') || id.includes('/zwitch/') ||
-              id.includes('/property-information/') || id.includes('/space-separated-tokens/') ||
-              id.includes('/comma-separated-tokens/') || id.includes('/character-entities'))
-            return 'vendor-markdown'
+          // QUI NON C'E' UN GRUPPO PER IL MARKDOWN, ed e' voluto.
+          //
+          // C'era, con una lista larghissima di pattern (react-markdown,
+          // remark-*, rehype-*, unified, micromark, mdast-*, hast-*, vfile,
+          // unist-*, property-information, *-tokens, character-entities). Un
+          // gruppo manuale cattura la CLOSURE delle proprie dipendenze, e
+          // react-markdown dipende da react: React core finiva dentro il chunk
+          // del markdown. Da li' l'entry lo importava — non per il markdown, ma
+          // per React — quindi la landing scaricava 157 KiB di parser markdown
+          // (46,6 KiB gzip) che non usa.
+          //
+          // Non e' l'ordine dei check a contare: scambiare i due rami non sposta
+          // React e non cambia nemmeno l'hash dei chunk (provato). E' l'esistenza
+          // del gruppo. Senza, Rolldown mette React core in vendor-react e il
+          // codice markdown nel chunk dinamico di MarkdownMessage, raggiungibile
+          // solo da ChatLayout.
           if (id.includes('/react-dom/') || id.includes('/react-router') ||
               id.includes('/react/') || id.includes('/scheduler/'))
             return 'vendor-react'
