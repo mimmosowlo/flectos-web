@@ -10,6 +10,13 @@
          same-origin, consentito dalla CSP script-src 'self'. -->
     <script src="/theme-init.js"></script>
 
+    <!-- Preload del font che dipinge l'hero: il testo LCP è un <p> in Regular.
+         `crossorigin` è OBBLIGATORIO (i font sono richieste CORS-anonymous: senza
+         l'attributo il browser li scarica due volte). Solo questo peso: gli altri
+         li tira la CSS, e quattro preload si contendono la banda con lo script. -->
+    <link rel="preload" as="font" type="font/woff2" crossorigin
+          href="/fonts/Inter-Regular-euro.12a64d14.woff2" />
+
     <!-- Fix SEC-3: Content Security Policy, difesa in profondità contro XSS -->
     <meta http-equiv="Content-Security-Policy" content="
       default-src 'self';
