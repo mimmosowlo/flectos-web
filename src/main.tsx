@@ -276,6 +276,13 @@ class ErrorBoundary extends React.Component<
 // Qui la URL viene riscritta nella forma con hash prima del render, così è
 // HashRouter a instradare. `replace` e non `assign`: il back del browser non
 // deve rimbalzare fra le due forme.
+//
+// IN PRODUZIONE questo codice non scatta quasi mai, e va saputo: il redirect lo
+// fa prima `functions/_middleware.ts`, perché su Cloudflare Pages il percorso
+// spariva PRIMA del primo render — `_redirects` riscriveva su `/index.html`, e
+// Pages normalizza `/index.html` in `/` con un 308. Qui resta la rete per gli
+// ambienti dove il middleware non gira: `vite dev`, `vite preview`, e qualunque
+// host statico che serva `index.html` con 200 senza normalizzare.
 if (!window.location.hash) {
   const percorso = window.location.pathname
   if (combacia(percorso)) {

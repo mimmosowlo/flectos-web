@@ -63,6 +63,42 @@ describe('i percorsi serviti e i percorsi instradati coincidono', () => {
   })
 })
 
+/**
+ * Il redirect lo fa il MIDDLEWARE, non `_redirects`.
+ *
+ * `_redirects` riscrive su `/index.html`, ma Pages normalizza `/index.html` in
+ * `/` con un 308: il percorso originale spariva prima che il JavaScript
+ * partisse, quindi la riscrittura in `main.tsx` non lo vedeva mai. In
+ * produzione OGNI url in forma di path — `/privacy`, `/security`, `/login` —
+ * finiva sulla home, e nessun test se ne accorgeva perche' `vite preview` ha
+ * il fallback SPA e risponde 200 dove Pages risponde 308.
+ *
+ * Questo test non puo' eseguire il middleware (gira su workerd), ma puo'
+ * pretendere che usi la stessa lista: senza, il giorno in cui qualcuno aggiunge
+ * una rotta a `PERCORSI_HASH` il middleware resterebbe indietro in silenzio.
+ */
+describe('il middleware usa la stessa lista', () => {
+  const middleware = readFileSync(
+    fileURLToPath(new URL('../../../../functions/_middleware.ts', import.meta.url)),
+    'utf8',
+  )
+
+  it('importa `combacia` da qui, invece di ricopiare i percorsi', () => {
+    expect(middleware).toContain("from '../src/lib/routing/percorsiHash'")
+    expect(middleware).toContain('combacia(url.pathname)')
+  })
+
+  it('redirige verso la forma con frammento, conservando la query', () => {
+    expect(middleware).toContain('/#${url.pathname}${url.search}')
+  })
+
+  it('e’ un redirect TEMPORANEO', () => {
+    // 302 e non 308: le pagine legali hanno un futuro dichiarato in percorsi
+    // veri, e un permanente cablato nei browser lo combatterebbe.
+    expect(middleware).toMatch(/Response\.redirect\([^)]*,\s*302\)/)
+  })
+})
+
 describe('il riconoscimento del percorso', () => {
   it.each(['/privacy', '/terms', '/security', '/login', '/drive', '/nip05', '/admin/reminders'])(
     'riconosce %s',

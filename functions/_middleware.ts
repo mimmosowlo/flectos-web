@@ -25,9 +25,43 @@
 // rallenterebbe ogni asset del sito.
 import { htmlLocalizzato } from './lib/seo'
 import { linguaDaPercorso } from './lib/lingua'
+import { combacia } from '../src/lib/routing/percorsiHash'
 
 export const onRequest: PagesFunction = async (context) => {
   const url = new URL(context.request.url)
+
+  // --- Deep link in forma di PATH -------------------------------------------
+  //
+  // `flectos.com/privacy` deve aprire l'informativa. Non lo faceva, e il modo in
+  // cui falliva merita di essere scritto perché è controintuitivo.
+  //
+  // `public/_redirects` riscrive `/privacy` su `/index.html` con 200. Ma Pages
+  // NORMALIZZA `/index.html` in `/`, con un 308 — lo si vede chiedendo
+  // direttamente `/index.html`, che risponde 308 verso `/`. Quindi la
+  // riscrittura finiva su un percorso che a sua volta redirige, e il percorso
+  // originale spariva PRIMA che il JavaScript partisse: la riscrittura in
+  // `main.tsx` non vedeva mai `/privacy`, perché a quel punto l'URL era `/`.
+  //
+  // Risultato: ogni URL in forma di path — `/privacy`, `/terms`, `/security`,
+  // `/login` — portava alla home. Compreso il campo `Policy` di
+  // `.well-known/security.txt`, cioè l'indirizzo che si pubblica a chi cerca
+  // come segnalare una vulnerabilità.
+  //
+  // Qui il redirect lo facciamo NOI, verso la forma con frammento, che è quella
+  // che l'app instrada davvero. Il middleware gira prima di `_redirects`, quindi
+  // la normalizzazione di Pages non entra mai in gioco.
+  //
+  // 302 e non 308, ed è una scelta: un permanente resta nella cache del browser
+  // finché non si svuota, e le pagine legali hanno un futuro dichiarato in
+  // percorsi VERI (vedi la nota in `public/sitemap.xml`). Il giorno in cui
+  // `/privacy` sarà una rotta sua, un 308 cablato nei browser la combatterebbe.
+  if (
+    (context.request.method === 'GET' || context.request.method === 'HEAD') &&
+    combacia(url.pathname)
+  ) {
+    return Response.redirect(`${url.origin}/#${url.pathname}${url.search}`, 302)
+  }
+
   const lingua = linguaDaPercorso(url.pathname)
   if (!lingua) return context.next()
 
