@@ -615,10 +615,12 @@ export const it: Record<TranslationKey, TranslationValue> = {
   'landing.hero.trust':
     'Nessuna richiesta a domini esterni: apri la scheda Rete e controlla.',
 
+  // Due righe sole: la domanda e l'appuntamento sono di chi legge la pagina, e
+  // la risposta di Anna è un VOCALE — non ha testo da tradurre. Il player è
+  // markup (`VoiceBubble`), non una frase.
   'landing.mock.contact': 'Anna',
-  'landing.mock.msg1': 'Ci vediamo alle 18?',
-  'landing.mock.msg2': 'Perfetto, porto io il caffè',
-  'landing.mock.msg3': 'Top. Nessuno può leggerci qui',
+  'landing.mock.question': 'Cosa hanno detto alla riunione di oggi?',
+  'landing.mock.closing': 'Perfetto, ci vediamo alle 18',
 
   'landing.features.title': 'Funzioni',
   'landing.features.chat.title': 'Chat e gruppi',

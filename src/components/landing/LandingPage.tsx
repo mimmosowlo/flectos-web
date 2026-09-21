@@ -169,10 +169,50 @@ function Code({ children }: { children: ReactNode }) {
   )
 }
 
+// Barre della nota vocale: altezze FISSE, nessuna animazione.
+//
+// Il mock è un'illustrazione: un player finto che si muove sarebbe CPU spesa
+// per far oscillare delle barre che non riproducono niente. Le prime cinque
+// sono più chiare, come in un vocale già avviato: è ciò che lo fa leggere come
+// "audio" invece che come decorazione.
+const BARRE_VOCALE = [5, 8, 11, 7, 13, 9, 6, 12, 8, 10, 5, 7, 11, 6]
+const BARRE_SUONATE = 5
+
+function VoiceBubble() {
+  return (
+    <div className="max-w-[78%] flex items-center gap-2 px-2.5 py-1.5 rounded-2xl rounded-bl-sm bg-[#17131f]">
+      <div
+        className="shrink-0 flex items-center justify-center rounded-full bg-purple-500"
+        style={{ width: 18, height: 18 }}
+      >
+        <Icon name="play" className="w-2.5 h-2.5 text-white" />
+      </div>
+      <div className="flex items-center gap-[2px]" style={{ height: 14 }}>
+        {BARRE_VOCALE.map((altezza, i) => (
+          <div
+            key={i}
+            className="w-[2px] rounded-full"
+            style={{ height: altezza, background: i < BARRE_SUONATE ? '#c4b5fd' : '#544c63' }}
+          />
+        ))}
+      </div>
+      <span className="text-[10px] tabular-nums text-[#9a92ab]">0:14</span>
+    </div>
+  )
+}
+
 // Mock del prodotto mostrato nell'hero. Contenuti volutamente FINTI (nessun
 // npub/contatto/messaggio reale): è un'illustrazione, non dati veri. Il testo
 // passa comunque dal dizionario: si legge, e una conversazione in italiano su
 // una pagina inglese si nota subito.
+//
+// La conversazione è cambiata due volte, e la ragione è nel primo commit di
+// questo file: la versione precedente chiudeva con «Nessuno può leggerci qui»
+// detto da Anna. Nessuno parla così — era una promessa pubblicitaria messa in
+// bocca a una persona, e per giunta ripeteva l'hero due righe più in alto.
+// Ora Anna non dice niente: risponde con un vocale. Il vantaggio lo mostra la
+// scena (chi scrive riceve una voce, non un riassunto), il lucchetto e il badge
+// E2E lo dicono, e nessuno deve vendere niente.
 function PhoneMock() {
   const { t } = useTranslation()
   return (
@@ -190,14 +230,14 @@ function PhoneMock() {
           </span>
         </div>
         <div className="p-3.5 bg-[#050505] flex flex-col gap-2 min-h-[230px]">
-          <div className="max-w-[78%] px-2.5 py-1.5 rounded-2xl rounded-bl-sm bg-[#17131f] text-[#e7e2ef] text-[12px] leading-snug">
-            {t('landing.mock.msg1')}
-          </div>
+          {/* La domanda è di chi guarda la pagina (a destra). */}
           <div className="max-w-[78%] self-end px-2.5 py-1.5 rounded-2xl rounded-br-sm bg-primary-light text-white text-[12px] leading-snug">
-            {t('landing.mock.msg2')}
+            {t('landing.mock.question')}
           </div>
-          <div className="max-w-[78%] px-2.5 py-1.5 rounded-2xl rounded-bl-sm bg-[#17131f] text-[#e7e2ef] text-[12px] leading-snug">
-            {t('landing.mock.msg3')}
+          {/* Anna risponde a voce (a sinistra), poi si fissa l'appuntamento. */}
+          <VoiceBubble />
+          <div className="max-w-[78%] self-end px-2.5 py-1.5 rounded-2xl rounded-br-sm bg-primary-light text-white text-[12px] leading-snug">
+            {t('landing.mock.closing')}
           </div>
           <div className="mt-auto flex items-center gap-2 bg-[#111] rounded-full px-2.5 py-1.5">
             <div className="flex-1 h-2 rounded bg-[#2a2530]" />

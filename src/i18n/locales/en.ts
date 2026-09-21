@@ -666,10 +666,13 @@ export const en = {
   // Contenuto finto del mock del telefono. È decorativo (`aria-hidden`), ma
   // resta testo che si legge: una conversazione in italiano su una pagina
   // inglese si nota subito.
+  //
+  // Due righe sole: la domanda e l'appuntamento sono di chi legge la pagina, e
+  // la risposta di Anna è un VOCALE — non ha testo da tradurre. Il player è
+  // markup (`VoiceBubble`), non una frase.
   'landing.mock.contact': 'Anna',
-  'landing.mock.msg1': 'See you at 6?',
-  'landing.mock.msg2': 'Perfect, I’ll bring the coffee',
-  'landing.mock.msg3': 'Nice. Nobody can read us here',
+  'landing.mock.question': 'What did they say at today’s meeting?',
+  'landing.mock.closing': 'Perfect, see you at 6',
 
   'landing.features.title': 'Features',
   'landing.features.chat.title': 'Chat and groups',
