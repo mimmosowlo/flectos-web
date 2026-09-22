@@ -9,7 +9,7 @@ import { useThemeStore } from '../../store/themeStore'
 import { useProfileStore } from '../../store/profileStore'
 import { nip19 } from 'nostr-tools'
 import { exportToNsec } from '../../lib/crypto/keys'
-import { enrollPasskey, clearPasskey, deletePasskeyBackup, hasPasskey, isPasskeySupported, unlockWithPasskeyFor } from '../../lib/auth/passkey'
+import { enrollPasskey, clearPasskey, deletePasskeyBackup, hasPasskey, isPasskeySupported, revealPrivkeyWithPasskey } from '../../lib/auth/passkey'
 import { AccountSwitcher } from './AccountSwitcher'
 import { ProfileEditor } from './ProfileEditor'
 import { useTranslation } from '../../i18n'
@@ -159,8 +159,9 @@ export function IdentityPanel({ onClose, onOpenNip05 }: Props) {
         return
       }
       try {
-        const { privkeyHex } = await unlockWithPasskeyFor(publicKey)
-        setNsec(exportToNsec(privkeyHex))
+        // L'unico punto che deve davvero vedere la nsec: l'utente ha chiesto di
+        // mostrarla. Il login passa da `unlockWithPasskey*`, che non la espone.
+        setNsec(exportToNsec(await revealPrivkeyWithPasskey(publicKey)))
       } catch {
         setPkMsg({ chiave: 'auth.identity.passkey.revealCancelled' })
         return

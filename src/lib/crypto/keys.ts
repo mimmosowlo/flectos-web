@@ -11,6 +11,22 @@ let _dbKey: CryptoKey | null = null
 
 export async function storeKeyBytes(privkeyHex: string): Promise<void> {
   await getCryptoWorker().storeKey(privkeyHex)
+  await adoptStoredKey()
+}
+
+/**
+ * Adotta la chiave che è GIÀ nel worker: deriva la DB-key e sblocca ciò che la
+ * aspettava.
+ *
+ * FL-07: lo sblocco con passkey decifra la privkey dentro il crypto worker, che
+ * la custodisce — quindi il main thread non ha un hex da consegnare con
+ * `storeKey`. Il resto del lavoro è identico: derivare la DB-key at-rest,
+ * ricaricare gli store cifrati e svuotare la coda delle scritture rinviate
+ * (FL-06). Se questa funzione e `storeKeyBytes` divergessero, un login con
+ * passkey resterebbe senza DB-key o senza flush, e i sintomi sarebbero i
+ * peggiori: dati cifrati che non si leggono e scritture che non arrivano.
+ */
+export async function adoptStoredKey(): Promise<void> {
   _dbKey = await getCryptoWorker().deriveDbKey()
   // La DB key è ora disponibile: ricarica gli store cifrati at-rest (che all'import
   // non potevano decifrarsi), vedi encryptedStorage.

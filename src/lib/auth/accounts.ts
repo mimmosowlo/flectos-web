@@ -12,8 +12,9 @@ import { unlockWithPasskeyFor, hasPasskey, clearPasskey } from './passkey'
 export async function switchToAccount(pubkey: string): Promise<'switched' | 'needs-login'> {
   if (useAuthStore.getState().publicKey === pubkey) return 'switched'
   if (!hasPasskey(pubkey)) return 'needs-login'
-  const { privkeyHex, loginMethod } = await unlockWithPasskeyFor(pubkey)
-  await useAuthStore.getState().setAuth({ publicKey: pubkey, privateKey: privkeyHex, loginMethod })
+  // FL-07: la chiave è già nel worker dopo lo sblocco: qui non passa un hex.
+  const { loginMethod } = await unlockWithPasskeyFor(pubkey)
+  await useAuthStore.getState().setAuth({ publicKey: pubkey, loginMethod, keyInWorker: true })
   return 'switched'
 }
 

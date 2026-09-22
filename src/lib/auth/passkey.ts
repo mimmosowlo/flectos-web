@@ -369,9 +369,12 @@ async function getPrf(
 // Sblocca una SPECIFICA identità protetta da passkey (per lo switch multi-account:
 // l'utente conferma col biometrico l'account scelto, non uno qualsiasi). Se il blob
 // locale manca ricade sullo sblocco discoverable e verifica che la pubkey combaci.
+//
+// FL-07: la chiave NON torna al chiamante. Il blob si decifra dentro il crypto
+// worker, che la custodisce e la usa per firmare: da qui escono la pubkey e il
+// metodo di login, cioè quello che serve per aprire la sessione.
 export async function unlockWithPasskeyFor(pubkey: string): Promise<{
   pubkey: string
-  privkeyHex: string
   loginMethod: LoginMethod
 }> {
   if (!isPasskeySupported()) throw new Error(t('auth.error.prfUnsupported'))
@@ -383,23 +386,16 @@ export async function unlockWithPasskeyFor(pubkey: string): Promise<{
   }
   const got = await getPrf([b64ToBytes(blob.credentialId)])
   if (!got) throw new Error(t('auth.error.prfUnsupported'))
-  const aesKey = await deriveAesKey(got.prf)
-  const plain = await crypto.subtle.decrypt(
-    { name: 'AES-GCM', iv: b64ToBytes(blob.iv) },
-    aesKey,
-    b64ToBytes(blob.ct)
-  )
-  const privkeyHex = bytesToHex(new Uint8Array(plain))
-  if (getPublicKey(hexToBytes(privkeyHex)) !== pubkey) throw new Error(t('auth.error.keyInconsistent'))
-  return { pubkey, privkeyHex, loginMethod: blob.loginMethod }
+  await sbloccaNelWorker(pubkey, blob, got.prf)
+  return { pubkey, loginMethod: blob.loginMethod }
 }
 
 // Sblocca una identità protetta da passkey (l'utente sceglie col biometrico).
 // Funziona sia sul device che l'ha creata (blob in locale) sia su un NUOVO device (blob
-// recuperato dai relay via NIP-78). Ritorna privkey + pubkey + loginMethod originale.
+// recuperato dai relay via NIP-78). Ritorna pubkey + loginMethod originali: la privkey
+// resta nel worker (FL-07).
 export async function unlockWithPasskey(): Promise<{
   pubkey: string
-  privkeyHex: string
   loginMethod: LoginMethod
 }> {
   if (!isPasskeySupported()) throw new Error(t('auth.error.prfUnsupported'))
@@ -418,6 +414,52 @@ export async function unlockWithPasskey(): Promise<{
   const blob = readBlob(pubkey) ?? (await fetchBackup(pubkey))
   if (!blob) throw new Error(t('auth.error.keyBackupMissing'))
 
+  await sbloccaNelWorker(pubkey, blob, got.prf)
+
+  // Cache locale: i prossimi sblocchi su questo device non rifanno il fetch dai relay.
+  // Si scrive DOPO lo sblocco riuscito: un blob che non si decifra non va cachato
+  // come se fosse buono.
+  writeBlob(pubkey, blob)
+
+  return { pubkey, loginMethod: blob.loginMethod }
+}
+
+/**
+ * Sblocca il blob della privkey DENTRO il crypto worker (FL-07).
+ *
+ * È l'unico punto in cui la privkey protetta da passkey viene decifrata, ed è
+ * deliberatamente l'unico: la derivazione della chiave AES e la decifratura
+ * stanno nel worker, che poi la custodisce. Qui non passa mai un hex.
+ *
+ * La verifica "la chiave decifrata è quella dell'identità attesa" la fa il
+ * worker, prima di accettarla: è l'ultimo momento in cui può farla senza aver
+ * già consegnato la chiave a JS.
+ */
+async function sbloccaNelWorker(pubkey: string, blob: PasskeyBlob, prfOutput: ArrayBuffer): Promise<void> {
+  await getCryptoWorker().unwrapPrivkeyWithPrf(
+    prfOutput,
+    b64ToBytes(blob.iv),
+    b64ToBytes(blob.ct),
+    pubkey,
+  )
+}
+
+/**
+ * Rivela la privkey in chiaro di un'identità protetta da passkey.
+ *
+ * Esiste per UN solo chiamante — l'utente che preme "mostra la nsec" in
+ * `IdentityPanel` — e resta sul main thread di proposito. Nascondere la chiave
+ * al main thread mentre la si disegna a schermo sarebbe teatro: il percorso è
+ * legittimo, esplicito e voluto dall'utente, quindi la scelta giusta non è
+ * offuscarlo ma isolarlo, così che nessun ALTRO percorso possa usarlo per
+ * sbaglio. `confinePrivkeyPasskey.test.ts` verifica che resti l'unico.
+ */
+export async function revealPrivkeyWithPasskey(pubkey: string): Promise<string> {
+  if (!isPasskeySupported()) throw new Error(t('auth.error.prfUnsupported'))
+  const blob = readBlob(pubkey) ?? (await fetchBackup(pubkey))
+  if (!blob) throw new Error(t('auth.error.keyBackupMissing'))
+  const got = await getPrf([b64ToBytes(blob.credentialId)])
+  if (!got) throw new Error(t('auth.error.prfUnsupported'))
   const aesKey = await deriveAesKey(got.prf)
   const plain = await crypto.subtle.decrypt(
     { name: 'AES-GCM', iv: b64ToBytes(blob.iv) },
@@ -425,12 +467,6 @@ export async function unlockWithPasskey(): Promise<{
     b64ToBytes(blob.ct)
   )
   const privkeyHex = bytesToHex(new Uint8Array(plain))
-
-  // Coerenza: la chiave decifrata deve generare la pubkey attesa.
   if (getPublicKey(hexToBytes(privkeyHex)) !== pubkey) throw new Error(t('auth.error.keyInconsistent'))
-
-  // Cache locale: i prossimi sblocchi su questo device non rifanno il fetch dai relay.
-  writeBlob(pubkey, blob)
-
-  return { pubkey, privkeyHex, loginMethod: blob.loginMethod }
+  return privkeyHex
 }

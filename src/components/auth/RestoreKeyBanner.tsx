@@ -13,7 +13,7 @@ function derivePublicKey(privkeyHex: string): string {
 
 export function RestoreKeyBanner() {
   const { t } = useTranslation()
-  const { publicKey, loginMethod, restorePrivateKey, logout } = useAuthStore()
+  const { publicKey, loginMethod, restorePrivateKey, restoreKeyFromWorker, logout } = useAuthStore()
   const [input, setInput] = useState('')
   const [error, setError] = useMessaggio()
   const [unlocking, setUnlocking] = useState(false)
@@ -58,9 +58,10 @@ export function RestoreKeyBanner() {
     setError(null)
     setUnlocking(true)
     try {
-      const { pubkey, privkeyHex } = await unlockWithPasskey()
+      // FL-07: la chiave resta nel worker; qui serve solo sapere CHE identità è.
+      const { pubkey } = await unlockWithPasskey()
       if (pubkey !== publicKey) throw new Error(t('auth.restore.error.otherIdentity'))
-      await restorePrivateKey(privkeyHex)
+      await restoreKeyFromWorker()
     } catch (e: unknown) {
       setError(daErrore(e, 'auth.biometric.failed'))
     } finally {

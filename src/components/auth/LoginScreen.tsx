@@ -263,8 +263,9 @@ export function LoginScreen() {
     setError(null)
     setBiometricLoading(true)
     try {
-      const { pubkey, privkeyHex, loginMethod } = await unlockWithPasskey()
-      await setAuth({ publicKey: pubkey, privateKey: privkeyHex, loginMethod })
+      // FL-07: la privkey non torna qui — l'ha decifrata e custodita il worker.
+      const { pubkey, loginMethod } = await unlockWithPasskey()
+      await setAuth({ publicKey: pubkey, loginMethod, keyInWorker: true })
     } catch (e: unknown) {
       setError(daErrore(e, 'auth.biometric.failed'))
     } finally {

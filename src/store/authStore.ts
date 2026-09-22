@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
-import { storeKeyBytes, zeroizeKeyBytes } from '../lib/crypto/keys'
+import { storeKeyBytes, adoptStoredKey, zeroizeKeyBytes } from '../lib/crypto/keys'
 import { flushDbKeyReady } from '../lib/crypto/dbKeyEvents'
 import { openDbForIdentity, closeDb } from '../lib/db/database'
 import { useAccountsStore } from './accountsStore'
@@ -25,8 +25,17 @@ interface AuthStore extends AuthState {
   isAuthenticated: boolean
   needsPrivateKey: boolean
   hasKey: boolean
-  setAuth: (state: AuthState & { privateKey?: string | null }) => Promise<void>
+  /**
+   * Apre la sessione. `privateKey` per chi ha l'hex in mano (nsec generata o
+   * incollata); `keyInWorker` quando la chiave è GIÀ nel crypto worker — è il
+   * caso dello sblocco con passkey (FL-07), dove il main thread non la vede mai.
+   * I due campi sono alternativi: danno la stessa chiave al worker, il resto del
+   * percorso è identico.
+   */
+  setAuth: (state: AuthState & { privateKey?: string | null; keyInWorker?: boolean }) => Promise<void>
   restorePrivateKey: (privateKey: string) => Promise<void>
+  /** Come `restorePrivateKey`, ma per una chiave già nel worker (passkey, FL-07). */
+  restoreKeyFromWorker: () => Promise<void>
   logout: () => Promise<void>
 }
 
@@ -80,6 +89,10 @@ export const useAuthStore = create<AuthStore>()(
         clearIceCache()
         const pk = state.privateKey
         if (pk) await step(t('auth.error.keyNotSet'), () => storeKeyBytes(pk))
+        // FL-07: sblocco con passkey. La chiave è già nel worker (l'ha decifrata
+        // e custodita lui): qui non c'è un hex da consegnare, ma il resto del
+        // percorso — DB-key at-rest, flush delle scritture rinviate — è lo stesso.
+        else if (state.keyInWorker) await step(t('auth.error.keyNotSet'), () => adoptStoredKey())
         // Attiva il DB partizionato dell'identità PRIMA di segnalare l'auth, così le
         // query di ChatLayout colpiscono già il DB giusto (e non quello precedente).
         await step('Archivio locale non aperto', () => openDbGuarded(state.publicKey))
@@ -89,7 +102,7 @@ export const useAuthStore = create<AuthStore>()(
           loginMethod: state.loginMethod,
           isAuthenticated: true,
           needsPrivateKey: false,
-          hasKey: !!state.privateKey,
+          hasKey: !!state.privateKey || !!state.keyInWorker,
         })
         // Ricarica gli store cifrati ORA che `publicKey` è quella nuova.
         // `storeKeyBytes` sopra ha già fatto un flush, ma lo ha fatto quando
@@ -120,6 +133,15 @@ export const useAuthStore = create<AuthStore>()(
 
       restorePrivateKey: async (privateKey) => {
         await step(t('auth.error.keyNotSet'), () => storeKeyBytes(privateKey))
+        const pk = get().publicKey
+        if (pk) await step('Archivio locale non aperto', () => openDbGuarded(pk))
+        set({ needsPrivateKey: false, hasKey: true })
+      },
+
+      // FL-07: la chiave è nel worker (sblocco passkey), non serve l'hex. Il resto
+      // è identico a `restorePrivateKey`: DB-key at-rest, DB dell'identità, stato.
+      restoreKeyFromWorker: async () => {
+        await step(t('auth.error.keyNotSet'), () => adoptStoredKey())
         const pk = get().publicKey
         if (pk) await step('Archivio locale non aperto', () => openDbGuarded(pk))
         set({ needsPrivateKey: false, hasKey: true })

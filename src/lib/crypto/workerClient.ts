@@ -12,6 +12,11 @@ type Pending = { resolve: (v: unknown) => void; reject: (e: Error) => void }
  */
 const MESSAGGI_WORKER: Record<string, TranslationKey> = {
   CRYPTO_NO_KEY: 'crypto.noKeyInMemory',
+  // FL-07: i due modi in cui lo sblocco della passkey può fallire, con la frase
+  // che il chiamante già usava come ripiego. Prima arrivavano come DOMException
+  // grezze ("OperationError: …"): in inglese, e senza dire cosa fare.
+  CRYPTO_UNWRAP_FAILED: 'auth.biometric.failed',
+  CRYPTO_KEY_MISMATCH: 'auth.error.keyInconsistent',
 }
 
 /**
@@ -93,6 +98,28 @@ class CryptoWorkerClient {
    */
   wrapPrivkeyWithPrf(prfOutput: ArrayBuffer): Promise<{ iv: ArrayBuffer; ct: ArrayBuffer }> {
     return this.send('WRAP_PRIVKEY_PRF', { prfOutput })
+  }
+
+  /**
+   * Sblocca la privkey dal blob della passkey DENTRO il worker (FL-07).
+   *
+   * Entra il segreto PRF, escono la pubkey confermata e nient'altro: la chiave
+   * resta nel worker. Prima questo lavoro lo faceva il main thread, che poi
+   * consegnava l'hex con `storeKey`: su ogni sblocco biometrico la nsec passava
+   * da JS in chiaro.
+   *
+   * `expectedPubkey` fa parte del contratto: la coerenza fra chiave decifrata e
+   * identità attesa si verifica PRIMA che la chiave sia usata per firmare
+   * qualsiasi cosa. Il percorso che la nsec deve davvero MOSTRARLA (rivelazione
+   * su richiesta dell'utente) usa un'altra strada, in `lib/auth/passkey.ts`.
+   */
+  unwrapPrivkeyWithPrf(
+    prfOutput: ArrayBuffer,
+    iv: Uint8Array,
+    ct: Uint8Array,
+    expectedPubkey: string,
+  ): Promise<{ pubkey: string }> {
+    return this.send('UNWRAP_PRIVKEY_PRF', { prfOutput, iv, ct, expectedPubkey })
   }
 
   signEvent(event: EventTemplate): Promise<Event> {

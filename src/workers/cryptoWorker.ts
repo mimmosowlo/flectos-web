@@ -3,7 +3,7 @@ import { finalizeEvent, getPublicKey } from 'nostr-tools'
 import type { EventTemplate } from 'nostr-tools'
 import { getConversationKey, encrypt, decrypt } from 'nostr-tools/nip44'
 import { hexToBytes } from '@noble/hashes/utils.js'
-import { derivePasskeyKey, wrapWithPasskey } from '../lib/crypto/passkeyKey'
+import { derivePasskeyKey, wrapWithPasskey, unwrapWithPasskey } from '../lib/crypto/passkeyKey'
 import { deriveDbKeyAes, dbKeyEscrowCiphertext } from '../lib/crypto/dbKey'
 
 let _privkeyBytes: Uint8Array | null = null
@@ -18,6 +18,13 @@ let _privkeyBytes: Uint8Array | null = null
 // `'Nessuna chiave in memoria'` era una frase italiana che viaggiava fino alla
 // schermata d'errore di un utente inglese.
 const CODICE_CHIAVE_ASSENTE = 'CRYPTO_NO_KEY'
+// Sblocco del blob passkey non riuscito: AES-GCM autentica, quindi un PRF
+// sbagliato non produce spazzatura, fallisce. Il codice esiste perché la frase
+// la sceglie il main thread, che conosce la lingua.
+const CODICE_SBLOCCO_FALLITO = 'CRYPTO_UNWRAP_FAILED'
+// La chiave decifrata non è quella dell'identità attesa: il blob è di un'altra
+// passkey, o è corrotto. Distinto dal precedente perché la causa è un'altra.
+const CODICE_CHIAVE_INCOERENTE = 'CRYPTO_KEY_MISMATCH'
 
 self.onmessage = async (e: MessageEvent) => {
   const { id, type, ...payload } = e.data as { id: string; type: string; [k: string]: unknown }
@@ -52,6 +59,38 @@ self.onmessage = async (e: MessageEvent) => {
           { id, type: 'WRAP_PRIVKEY_PRF', result: { iv: iv.buffer, ct } },
           [iv.buffer as ArrayBuffer, ct]
         )
+        break
+      }
+
+      // FL-07: sblocca il blob della passkey DENTRO il worker.
+      //
+      // Prima il main thread decifrava il blob e teneva la nsec in hex — per
+      // mostrarla nel percorso "rivela la tua nsec" (legittimo) ma anche per
+      // consegnarla qui con STORE_KEY (non legittimo): su ogni sblocco
+      // biometrico la chiave privata passava da JS in chiaro, che è esattamente
+      // ciò che l'invariante I4 vieta. Qui entra il PRF ed esce solo la conferma:
+      // la chiave viene verificata contro la pubkey attesa e resta in memoria.
+      case 'UNWRAP_PRIVKEY_PRF': {
+        let plain: Uint8Array
+        try {
+          const key = await derivePasskeyKey(payload.prfOutput as ArrayBuffer)
+          plain = await unwrapWithPasskey(
+            key,
+            payload.iv as Uint8Array,
+            payload.ct as Uint8Array,
+          )
+        } catch {
+          throw new Error(CODICE_SBLOCCO_FALLITO)
+        }
+        // La coerenza si verifica QUI: è l'ultimo punto in cui la chiave è
+        // visibile senza essere già stata consegnata a JS.
+        if (getPublicKey(plain) !== (payload.expectedPubkey as string)) {
+          plain.fill(0)
+          throw new Error(CODICE_CHIAVE_INCOERENTE)
+        }
+        if (_privkeyBytes) { _privkeyBytes.fill(0) }
+        _privkeyBytes = plain
+        self.postMessage({ id, type: 'UNWRAP_PRIVKEY_PRF', result: { pubkey: payload.expectedPubkey } })
         break
       }
 
