@@ -14,6 +14,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 
 import { onRequestPost } from '../ln-webhook'
 import type { Env } from '../../../lib/db'
+import { rateLimitFinto } from '../../../lib/__tests__/fakeRatelimit'
 
 const NOW = Math.floor(Date.now() / 1000)
 const IP = '203.0.113.7'
@@ -22,47 +23,25 @@ const HASH = 'a'.repeat(64)
 const BUCKET = 'nip05_ln_webhook_ip'
 
 function fakeDb() {
-  const rateLog: { bucket: string; subject: string; ts: number }[] = []
-
+  // Il comportamento di `rate_limit_log` sta in un modulo condiviso: la forma
+  // della query è cambiata con FL-16 (una sola istruzione atomica) e i finti
+  // locali, fermi a quella vecchia, facevano passare tutto. Vedi
+  // `functions/lib/__tests__/fakeRatelimit.ts`.
+  const finto = rateLimitFinto([])
   const db = {
     prepare(sql: string) {
       const n = sql.replace(/\s+/g, ' ').trim()
       return {
         bind(...args: unknown[]) {
           return {
-            first: async () => {
-              if (n.startsWith('SELECT COUNT(*) AS n FROM rate_limit_log')) {
-                const [bucket, subject, since] = args as [string, string, number]
-                return {
-                  n: rateLog.filter((r) => r.bucket === bucket && r.subject === subject && r.ts >= since).length,
-                }
-              }
-              return null
-            },
-            run: async () => {
-              if (n.startsWith('DELETE FROM rate_limit_log')) {
-                const [bucket, subject, since] = args as [string, string, number]
-                for (let i = rateLog.length - 1; i >= 0; i--) {
-                  if (rateLog[i].bucket === bucket && rateLog[i].subject === subject && rateLog[i].ts < since) {
-                    rateLog.splice(i, 1)
-                  }
-                }
-                return { success: true, meta: { changes: 1 } }
-              }
-              if (n.startsWith('INSERT INTO rate_limit_log')) {
-                const [bucket, subject, ts] = args as [string, string, number]
-                rateLog.push({ bucket, subject, ts })
-                return { success: true, meta: { changes: 1 } }
-              }
-              return { success: true, meta: { changes: 0 } }
-            },
+            first: async () => finto.first(n, args) ?? null,
+            run: async () => finto.run(n, args) ?? { success: true, meta: { changes: 0 } },
           }
         },
       }
     },
   } as unknown as D1Database
-
-  return { db, rateLog }
+  return { db, rateLog: finto.rateLog }
 }
 
 /** Fetch phoenixd minimo: conta le lookup di un incoming payment. */

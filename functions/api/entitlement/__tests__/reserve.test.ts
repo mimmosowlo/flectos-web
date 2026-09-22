@@ -25,6 +25,7 @@ vi.mock('../../../lib/nip98', () => ({ verifyNip98: verifyNip98Mock }))
 import { onRequestPost } from '../reserve'
 import { CODICI } from '../../../lib/codici'
 import type { Env } from '../../../lib/db'
+import { rateLimitFinto } from '../../../lib/__tests__/fakeRatelimit'
 
 const NOW = Math.floor(Date.now() / 1000)
 const VECCHIO_HASH = 'b'.repeat(64)
@@ -71,7 +72,9 @@ function pendente(over: Partial<Riga> = {}): Riga {
 function fakeDb(iniziale: Riga | null = null) {
   let row = iniziale ? { ...iniziale } : null
   const authEvents = new Set<string>()
-  const rateLog: { bucket: string; subject: string; ts: number }[] = []
+  // Parte condivisa: la forma della query di rate limit è cambiata con FL-16.
+  const fintoRate = rateLimitFinto([])
+  const rateLog = fintoRate.rateLog
   const orphans: unknown[][] = []
 
   const db = {
@@ -85,11 +88,7 @@ function fakeDb(iniziale: Riga | null = null) {
                 const [pk, svc] = args as [string, string]
                 return row && row.pubkey_hex === pk && row.service === svc ? { ...row } : null
               }
-              if (n.startsWith('SELECT COUNT(*) AS n FROM rate_limit_log')) {
-                const [bucket, subject, since] = args as [string, string, number]
-                return { n: rateLog.filter((r) => r.bucket === bucket && r.subject === subject && r.ts >= since).length }
-              }
-              return null
+              return fintoRate.first(n, args) ?? null
             },
             run: async () => {
               if (n.startsWith('INSERT INTO used_auth_events')) {
@@ -98,18 +97,8 @@ function fakeDb(iniziale: Riga | null = null) {
                 authEvents.add(id)
                 return { success: true, meta: { changes: 1 } }
               }
-              if (n.startsWith('DELETE FROM rate_limit_log')) {
-                const [bucket, subject, since] = args as [string, string, number]
-                for (let i = rateLog.length - 1; i >= 0; i--) {
-                  if (rateLog[i].bucket === bucket && rateLog[i].subject === subject && rateLog[i].ts < since) rateLog.splice(i, 1)
-                }
-                return { success: true, meta: { changes: 1 } }
-              }
-              if (n.startsWith('INSERT INTO rate_limit_log')) {
-                const [bucket, subject, ts] = args as [string, string, number]
-                rateLog.push({ bucket, subject, ts })
-                return { success: true, meta: { changes: 1 } }
-              }
+              const rate = fintoRate.run(n, args)
+              if (rate) return rate
               if (n.startsWith('UPDATE entitlements')) {
                 // Ordine del bind di settleGenericOutcome.
                 const [tier, paidUntil, paymentRef, updatedAt, pk, svc, invoice] = args as [
