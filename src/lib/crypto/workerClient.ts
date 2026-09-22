@@ -1,5 +1,4 @@
 import type { Event, EventTemplate } from 'nostr-tools'
-import { bytesToHex } from '@noble/hashes/utils.js'
 import { t, type TranslationKey } from '../../i18n'
 
 type Pending = { resolve: (v: unknown) => void; reject: (e: Error) => void }
@@ -115,13 +114,24 @@ class CryptoWorkerClient {
     )
   }
 
-  // Gli stessi 32 byte HKDF di deriveDbKey, come hex. Serve alla convergenza del
-  // Drive (seed dell'escrow NIP-78 col valore HKDF per i login locali): ogni login
-  // deve poter pubblicare la DB-key cifrata-verso-sé, e per farlo serve il valore.
-  // Solo login locali (privkey nel worker); per i remoti lancia.
-  async getDbKeyHex(): Promise<string> {
-    const raw = await this.send<ArrayBuffer>('DERIVE_DB_KEY')
-    return bytesToHex(new Uint8Array(raw))
+  // Gli stessi 32 byte HKDF di deriveDbKey, come hex, NON esistono più come API
+  // (FL-07). Servivano alla convergenza del Drive, che per pubblicare l'escrow
+  // NIP-78 aveva bisogno del valore grezzo: ora quel ciphertext lo costruisce il
+  // worker (`dbKeyEscrowCiphertext`) e il valore della chiave non attraversa il
+  // confine. Se un domani servisse di nuovo l'hex qui, la domanda giusta non è
+  // "come lo esporto" ma "perché il main thread non può farlo fare al worker".
+  //
+  // `deriveDbKey()` invece resta: la chiave del Drive serve al main thread per
+  // cifrare manifest e chunk, che vivono lì.
+  /**
+   * L'escrow NIP-78 della DB-key (la chiave in hex, NIP-44 verso sé), costruito
+   * DENTRO il worker.
+   *
+   * Vale per i login locali (la privkey è nel worker); per i remoti il chiamante
+   * ripiega sul signer, che è l'unico che ha la chiave.
+   */
+  dbKeyEscrowCiphertext(selfPubkey: string): Promise<string> {
+    return this.send<string>('DB_KEY_ESCROW_CT', { selfPubkey })
   }
 
   zeroize(): Promise<void> {

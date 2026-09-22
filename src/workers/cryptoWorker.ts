@@ -4,6 +4,7 @@ import type { EventTemplate } from 'nostr-tools'
 import { getConversationKey, encrypt, decrypt } from 'nostr-tools/nip44'
 import { hexToBytes } from '@noble/hashes/utils.js'
 import { derivePasskeyKey, wrapWithPasskey } from '../lib/crypto/passkeyKey'
+import { deriveDbKeyAes, dbKeyEscrowCiphertext } from '../lib/crypto/dbKey'
 
 let _privkeyBytes: Uint8Array | null = null
 
@@ -79,25 +80,26 @@ self.onmessage = async (e: MessageEvent) => {
 
       case 'DERIVE_DB_KEY': {
         if (!_privkeyBytes) throw new Error(CODICE_CHIAVE_ASSENTE)
-        const baseKey = await crypto.subtle.importKey(
-          'raw', new Uint8Array(_privkeyBytes), { name: 'HKDF' }, false, ['deriveKey']
-        )
-        const derived = await crypto.subtle.deriveKey(
-          {
-            name: 'HKDF',
-            hash: 'SHA-256',
-            salt: new TextEncoder().encode('flectos-db-v1'),
-            info: new TextEncoder().encode('messages'),
-          },
-          baseKey,
-          { name: 'AES-GCM', length: 256 },
-          true,
-          ['encrypt', 'decrypt']
-        )
+        // Estraibile di proposito: il main thread la importa per cifrare manifest
+        // e chunk, che vivono lì. La copia NON estraibile, quella che non esce
+        // mai da qui, è quella dell'escrow (caso sotto). Vedi `dbKey.ts`.
+        const derived = await deriveDbKeyAes(_privkeyBytes, true)
         const raw = await crypto.subtle.exportKey('raw', derived)
         ;(self as unknown as DedicatedWorkerGlobalScope).postMessage(
           { id, type: 'DERIVE_DB_KEY', result: raw }, [raw]
         )
+        break
+      }
+
+      // FL-07: il ciphertext di escrow della DB-key, costruito QUI. Prima lo
+      // faceva il main thread, e per farlo il client del worker gli consegnava i
+      // 32 byte grezzi della chiave: una copia della chiave del Drive in JS che
+      // serviva solo a pubblicare un blob PUBBLICO. Ora esce solo il ciphertext,
+      // e il valore grezzo non lascia il worker.
+      case 'DB_KEY_ESCROW_CT': {
+        if (!_privkeyBytes) throw new Error(CODICE_CHIAVE_ASSENTE)
+        const ct = await dbKeyEscrowCiphertext(_privkeyBytes, payload.selfPubkey as string)
+        self.postMessage({ id, type: 'DB_KEY_ESCROW_CT', result: ct })
         break
       }
 

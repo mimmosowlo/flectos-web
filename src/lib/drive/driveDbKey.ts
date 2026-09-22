@@ -63,35 +63,69 @@ async function importAesKey(hex: string): Promise<CryptoKey> {
 }
 
 /**
- * Chiavi candidate (key + hex) per la risoluzione dei conflitti. L'hex serve per
- * ri-pubblicare l'escrow con la vincente. Ordine: HKDF (se locale), blob at-rest
- * di questo browser, escrow sui relay. Parità Android `candidateDbKeys`.
+ * Una chiave candidata con il ciphertext di escrow da pubblicare se vince.
+ *
+ * `escrowCt` è già pronto e non un `hex`: pubblicare l'escrow significa cifrare
+ * la chiave verso sé, e per la candidata HKDF quel ciphertext lo costruisce il
+ * worker (FL-07), così il valore della chiave non arriva al main thread. Per le
+ * candidate che ARRIVANO da un ciphertext (blob at-rest, escrow) l'hex è già qui
+ * per costruzione.
  */
-async function candidateKeys(pubkey: string, loginMethod: LoginMethod): Promise<{ key: CryptoKey; hex: string }[]> {
-  const out: { key: CryptoKey; hex: string }[] = []
+interface ChiaveCandidata {
+  key: CryptoKey
+  escrowCt: string
+}
+
+/**
+ * Chiavi candidate per la risoluzione dei conflitti. Ordine: HKDF (se locale),
+ * blob at-rest di questo browser, escrow sui relay. Parità Android
+ * `candidateDbKeys`.
+ */
+async function candidateKeys(pubkey: string, loginMethod: LoginMethod): Promise<ChiaveCandidata[]> {
+  const out: ChiaveCandidata[] = []
+  // Le candidate che portano un hex si deduplicano per valore: due sorgenti
+  // possono contenere la stessa chiave, e ritentarla è lavoro inutile. La
+  // candidata HKDF non ha un hex da confrontare — è il punto del fix — quindi se
+  // coincidesse con una delle altre verrebbe provata due volte: una decifratura
+  // in più, stesso esito.
   const seen = new Set<string>()
-  const push = async (hex: string) => {
+  const pushHex = async (hex: string) => {
     const clean = hex.trim().toLowerCase()
     if (!HEX64.test(clean) || seen.has(clean)) return
     seen.add(clean)
-    try { out.push({ key: await importAesKey(clean), hex: clean }) } catch { /* chiave non importabile */ }
+    try {
+      out.push({ key: await importAesKey(clean), escrowCt: await encryptSelf(clean, pubkey, loginMethod) })
+    } catch { /* chiave non importabile, o signer non disponibile */ }
   }
   // 1) HKDF: un Drive creato prima della convergenza da un login locale è cifrato così.
   if (isLocal(loginMethod)) {
-    try { await push(await getCryptoWorker().getDbKeyHex()) } catch { /* privkey non ancora nel worker */ }
+    try {
+      const w = getCryptoWorker()
+      const key = await w.deriveDbKey()
+      out.push({ key, escrowCt: await w.dbKeyEscrowCiphertext(pubkey) })
+    } catch { /* privkey non ancora nel worker */ }
   }
   // 2) Blob at-rest in localStorage (login remoti precedenti su questo browser).
   if (typeof localStorage !== 'undefined') {
     for (const k of Object.keys(localStorage).filter((k) => k.startsWith(BLOB_PREFIX))) {
       const ct = localStorage.getItem(k)
       if (!ct) continue
-      try { await push(await decryptSelf(ct, pubkey, loginMethod)) } catch { /* non decifrabile ora */ }
+      try { await pushHex(await decryptSelf(ct, pubkey, loginMethod)) } catch { /* non decifrabile ora */ }
     }
   }
-  // 3) Escrow sui relay (la chiave che un altro device ha reso canonica).
+  // 3) Escrow sui relay (la chiave che un altro device ha reso canonica). Si
+  // ripubblica il ciphertext letto: è già la chiave cifrata verso sé, e
+  // ri-cifrarla costerebbe un giro dal signer (per i login remoti, una
+  // operazione dell'utente) senza cambiare il contenuto.
   const esc = await fetchDbKeyEscrowStatus(pubkey)
   if (esc.status === 'found') {
-    try { await push(await decryptSelf(esc.ct, pubkey, loginMethod)) } catch { /* signer non disponibile */ }
+    try {
+      const clean = (await decryptSelf(esc.ct, pubkey, loginMethod)).trim().toLowerCase()
+      if (HEX64.test(clean) && !seen.has(clean)) {
+        seen.add(clean)
+        out.push({ key: await importAesKey(clean), escrowCt: esc.ct })
+      }
+    } catch { /* signer non disponibile */ }
   }
   return out
 }
@@ -99,7 +133,6 @@ async function candidateKeys(pubkey: string, loginMethod: LoginMethod): Promise<
 /** Esito della convergenza sul puntatore corrente (regola 4). */
 export interface ConvergenceResult {
   key: CryptoKey
-  hex: string
   manifest: DriveManifest | null // null se il blob corrente non scaricabile/validabile
 }
 
@@ -125,13 +158,15 @@ export async function convergeOnCurrentPointer(pubkey: string, loginMethod: Logi
     let manifest: DriveManifest | null = null
     try { manifest = validateManifest(await decryptManifest(bytes, c.key)) } catch { manifest = null }
     if (!manifest) continue
-    // Vincente: adotta e convergi l'escrow sul suo valore.
+    // Vincente: adotta e convergi l'escrow sul suo valore. Il ciphertext è già
+    // pronto (per la candidata HKDF l'ha costruito il worker): non serve il
+    // valore grezzo della chiave per pubblicarlo.
     try {
-      await publishDbKeyEscrowAny(loginMethod, await encryptSelf(c.hex, pubkey, loginMethod))
+      await publishDbKeyEscrowAny(loginMethod, c.escrowCt)
     } catch { /* relays giù: la convergenza si completa alla prossima occasione */ }
     _driveKey = c.key
     _driveKeyFor = pubkey
-    return { key: c.key, hex: c.hex, manifest }
+    return { key: c.key, manifest }
   }
   return null
 }
@@ -165,27 +200,41 @@ export async function resolveDriveDbKey(): Promise<CryptoKey | null> {
 
   if (esc.status === 'absent') {
     // Assenza PROVATA (EOSE dai relay): nessun escrow esiste → seed sicuro.
-    let seedHex: string | null = null
+    let seedKey: CryptoKey | null = null
+    // Ciphertext di escrow pronto da pubblicare. Può mancare (signer remoto che
+    // non risponde) senza invalidare la chiave: resta valida per questo device,
+    // esattamente come prima.
+    let escrowCt: string | null = null
     if (isLocal(loginMethod)) {
-      // HKDF: preserva l'eventuale Drive HKDF esistente senza re-encrypt.
-      try { seedHex = await getCryptoWorker().getDbKeyHex() } catch { seedHex = null }
+      // HKDF: preserva l'eventuale Drive HKDF esistente senza re-encrypt. Sia la
+      // chiave sia il ciphertext si costruiscono nel worker (FL-07): il valore
+      // grezzo della chiave non serve al main thread per pubblicare l'escrow.
+      try {
+        const w = getCryptoWorker()
+        seedKey = await w.deriveDbKey()
+        escrowCt = await w.dbKeyEscrowCiphertext(publicKey)
+      } catch { seedKey = null }
     } else {
       // Remoto: random solo se il Drive non esiste affatto. Se esiste, la sua
       // chiave è inconoscibile per questo login → generare la ombreggerebbe.
       const pf = await fetchDrivePointerEx(publicKey, loginMethod)
-      if (pf.status === 'absent') seedHex = bytesToHex(crypto.getRandomValues(new Uint8Array(32)))
+      if (pf.status === 'absent') {
+        const seedHex = bytesToHex(crypto.getRandomValues(new Uint8Array(32)))
+        try { seedKey = await importAesKey(seedHex) } catch { seedKey = null }
+        if (seedKey) {
+          try { escrowCt = await encryptSelf(seedHex, publicKey, loginMethod) } catch { escrowCt = null }
+        }
+      }
     }
-    if (!seedHex) return null
-    try {
-      await publishDbKeyEscrowAny(loginMethod, await encryptSelf(seedHex, publicKey, loginMethod))
-    } catch { /* best-effort: la chiave resta valida per questo device */ }
-    try {
-      _driveKey = await importAesKey(seedHex)
-      _driveKeyFor = publicKey
-      return _driveKey
-    } catch {
-      return null
+    if (!seedKey) return null
+    if (escrowCt) {
+      try {
+        await publishDbKeyEscrowAny(loginMethod, escrowCt)
+      } catch { /* best-effort: la chiave resta valida per questo device */ }
     }
+    _driveKey = seedKey
+    _driveKeyFor = publicKey
+    return _driveKey
   }
 
   // 'unreachable': nessuna certezza sull'escrow → MAI pubblicare (regola 3).
