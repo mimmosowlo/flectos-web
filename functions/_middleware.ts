@@ -26,8 +26,28 @@
 import { htmlLocalizzato } from './lib/seo'
 import { linguaDaPercorso } from './lib/lingua'
 import { combacia } from '../src/lib/routing/percorsiHash'
+import { conHeaderSicurezza } from './lib/sicurezza'
 
-export const onRequest: PagesFunction = async (context) => {
+// Il tipo del contesto si deriva dalla dichiarazione vera (`PagesFunction` senza
+// generico, com'era prima): questo middleware tocca solo `request` e `env.ASSETS`.
+type Contesto = Parameters<PagesFunction>[0]
+
+/**
+ * Unica uscita del middleware (FL-28).
+ *
+ * `_headers` NON si applica alle risposte delle Pages Functions: la
+ * documentazione Cloudflare lo dice esplicitamente, e la conseguenza era che
+ * `/api/*` e `/blossom/*` uscivano senza `nosniff` — cioè il percorso che serve
+ * CONTENUTO di terzi dallo stesso origin dell'app era l'unico senza la difesa
+ * contro lo sniffing del tipo. Le intestazioni si applicano qui, in un punto
+ * solo, invece che in ognuno dei ritorni: un `return` aggiunto domani non può
+ * dimenticarsele.
+ */
+export const onRequest: PagesFunction = async (context) =>
+  conHeaderSicurezza(await rispondi(context), context.request)
+
+/** Il corpo del middleware: riscrittura della `<head>` per `/en/` e `/it/`. */
+async function rispondi(context: Contesto): Promise<Response> {
   const url = new URL(context.request.url)
 
   // --- Deep link in forma di PATH -------------------------------------------
