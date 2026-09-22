@@ -83,7 +83,10 @@ export async function eliminaAccount(loginMethod: LoginMethod): Promise<EsitoEli
   // perche' e' un dato che sopravvive a una richiesta di cancellazione.
   const pubkey = useAuthStore.getState().publicKey
   if (pubkey) {
-    const esitoPurge = await purgeInbox(pubkey, loginMethod).catch(
+    // Timeout corto: la cancellazione non deve restare appesa 8 secondi per un
+    // relay che non risponde. Se il purge non riesce entro 3 s si prosegue e il
+    // fallimento resta nel log (sopra).
+    const esitoPurge = await purgeInbox(pubkey, loginMethod, 3000).catch(
       () => ({ ok: false, message: 'unreachable' }),
     )
     if (!esitoPurge.ok) {

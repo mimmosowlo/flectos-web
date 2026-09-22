@@ -305,12 +305,20 @@ async function runInboxVerb(
 export async function purgeInbox(
   pubkey: string,
   loginMethod: LoginMethod,
+  /**
+   * Attesa massima. Il default (8 s) è quello di un'azione che l'utente ha
+   * chiesto e sta guardando; chi chiama da un flusso che NON deve restare appeso
+   * (la cancellazione dell'account: il purge è best-effort e non blocca) passa un
+   * valore più corto.
+   */
+  timeoutMs = 8000,
 ): Promise<{ ok: boolean; message: string }> {
   const r = await runInboxVerb(
     pubkey,
     loginMethod,
     ['PURGE'],
     (m) => m[0] === 'OK' && m[1] === 'purge',
+    timeoutMs,
   )
   if (!r.ok) return { ok: false, message: r.reason }
   return { ok: r.msg[2] === true, message: String(r.msg[3] ?? '') }
