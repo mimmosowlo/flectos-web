@@ -36,15 +36,39 @@ const MAX_EVENT_BYTES = 128 * 1024
 const RATE_WINDOW_SEC = 10
 const RATE_MAX = 20
 const INBOX_QUOTA_BYTES = 200 * 1024 * 1024
+// FL-01 (audit 2026-09-21): budget SEPARATO per i gift wrap di TERZI. Prima non
+// esisteva: i wrap di sconosciuti potevano occupare l'intera quota da 200 MB e la
+// casella rifiutava ogni DM reale con `full:` senza che il titolare potesse fare
+// nulla (l'unica cancellazione era la scadenza di retention, 90 giorni).
+//
+// Ora i wrap di terzi stanno in questo budget, e quando si esaurisce si elimina
+// il PIU' VECCHIO invece di rifiutare il nuovo: un DM in arrivo entra SEMPRE. Il
+// prezzo dichiarato e' che con il budget pieno si perde lo storico dei mittenti
+// sconosciuti piu' vecchi (il DO non sa distinguere uno sconosciuto da un
+// contatto: i wrap NIP-59 hanno autori usa-e-getta), ed e' comunque meglio di
+// "non ricevi piu' niente". Il titolare puo' svuotare del tutto con il verbo
+// PURGE e vede il consumo con il verbo BUDGET.
+const THIRD_PARTY_BUDGET_BYTES = 64 * 1024 * 1024
+// Il NOTICE di "ho fatto spazio" e' strozzato: sotto attacco l'eviction avviene a
+// ogni messaggio accettato, e un avviso per messaggio sarebbe esso stesso spam.
+const EVICT_NOTICE_THROTTLE_SEC = 60
 // Tetto di scrittura PER-INBOX, condiviso da tutte le connessioni (F-31).
 // Il rate-limit per-connessione da solo non basta: apri K connessioni e il
 // limite diventa K volte piu' alto. Questo invece vive nel Durable Object, che
 // e' uno solo per pubkey, quindi K non conta.
 //
 // 120/minuto e' larghissimo per una casella vera (chi riceve piu' di due DM al
-// secondo, di continuo, non esiste) e stretto per chi vuole riempire 200 MB:
-// al tetto per-evento di 128 KB servono giorni invece di minuti, e nel
-// frattempo lo sweep di retention libera spazio.
+// secondo, di continuo, non esiste).
+//
+// ATTENZIONE, non e' una difesa contro chi vuole riempire la quota: al tetto
+// per-evento di 128 KB, 120 scritture/minuto fanno 15,36 MB/min, cioe' 200 MB
+// in ~13 MINUTI. Il commento precedente diceva "giorni" e sbagliava di tre
+// ordini di grandezza: e' esattamente il calcolo sbagliato che ha fatto
+// sottostimare il riempimento (finding FL-01/FL-84 dell'audit 2026-09). La
+// difesa vera e' il budget per mittente sconosciuto con sfratto del piu'
+// vecchio (UNKNOWN_BUDGET_BYTES) piu' la rotta di purge del titolare: il
+// rate-limit qui sopra serve solo a evitare che una singola connessione
+// saturi la casella in pochi secondi.
 const INBOX_WRITE_WINDOW_SEC = 60
 const INBOX_WRITE_MAX = 120
 // Dedup #12: cache in-memory degli id già accettati → un replay dello STESSO id
@@ -114,6 +138,14 @@ export class Inbox {
   private selfUrl = '' // URL pubblico di questo relay inbox (per la verifica NIP-42)
   private seenIds = new Set<string>() // id già accettati (dedup #12, bounded)
   private entitlementCache?: { active: boolean; retentionSec: number; until: number }
+  /**
+   * Quanti wrap di terzi sono stati eliminati per fare posto (FL-01). Persistito:
+   * serve alla UI per dire "abbiamo fatto spazio N volte", e con l'hibernation un
+   * contatore in memoria si azzererebbe a ogni sospensione.
+   */
+  private evictedThirdParty = 0
+  /** Ultimo NOTICE di "ho fatto spazio" inviato (epoch s), per non spammare. */
+  private lastEvictNoticeAt = 0
 
   constructor(state: DurableObjectState, env: Env) {
     this.env = env
@@ -131,6 +163,7 @@ export class Inbox {
     state.blockConcurrencyWhile(async () => {
       this.owner = (await this.storage.get<string>('owner')) ?? ''
       this.selfUrl = (await this.storage.get<string>('selfUrl')) ?? ''
+      this.evictedThirdParty = (await this.storage.get<number>('evictedThirdParty')) ?? 0
     })
     this.sql.exec(
       `CREATE TABLE IF NOT EXISTS events (
@@ -262,7 +295,125 @@ export class Inbox {
       case 'AUTH':
         this.onAuth(ws, msg[1])
         break
+      // FL-01 (audit 2026-09-21): il titolare svuota la casella dai wrap di terzi.
+      case 'PURGE':
+        this.onPurge(ws)
+        break
+      // FL-01: consumo del budget dei terzi, per il contatore nella UI.
+      case 'BUDGET':
+        this.onBudget(ws)
+        break
     }
+  }
+
+  /**
+   * Fa posto per `neededBytes` nel budget dei wrap di TERZI eliminando i piu'
+   * VECCHI (kind:1059 di autori diversi dal titolare), finche' il budget torna a
+   * stare. Ritorna quanti ne ha eliminati. Non lancia e non cicla all'infinito: se
+   * non c'e' piu' nulla da eliminare esce e lascia decidere alla rete di sicurezza
+   * sulla quota totale (vedi onEvent).
+   *
+   * Ordine di eliminazione: `rowid`, cioe' l'ordine di INSERIMENTO. Non
+   * `created_at`: nei NIP-59 il created_at del wrap e' randomizzato su una
+   * finestra di due settimane (anti-correlazione), quindi un wrap appena arrivato
+   * puo' avere un created_at piu' vecchio di uno arrivato un'ora fa: eliminare per
+   * created_at butterebbe via messaggi recenti e terrebbe i vecchi.
+   */
+  private evictThirdPartyFor(neededBytes: number, now: number): number {
+    const usati = () => this.sql
+      .exec<{ n: number }>(
+        `SELECT COALESCE(SUM(LENGTH(CAST(raw AS BLOB))), 0) AS n FROM events
+          WHERE kind = 1059 AND pubkey != ?`,
+        this.owner,
+      )
+      .one().n
+    let occupati = usati()
+    if (occupati + neededBytes <= THIRD_PARTY_BUDGET_BYTES) return 0
+    let eliminati = 0
+    while (occupati + neededBytes > THIRD_PARTY_BUDGET_BYTES) {
+      const riga = this.sql
+        .exec<{ id: string; n: number }>(
+          `SELECT id, LENGTH(CAST(raw AS BLOB)) AS n FROM events
+            WHERE kind = 1059 AND pubkey != ?
+            ORDER BY rowid ASC LIMIT 1`,
+          this.owner,
+        )
+        .toArray()[0]
+      if (!riga) break
+      this.sql.exec(`DELETE FROM events WHERE id = ?`, riga.id)
+      occupati -= riga.n
+      eliminati++
+    }
+    if (eliminati > 0) {
+      this.evictedThirdParty += eliminati
+      void this.storage.put('evictedThirdParty', this.evictedThirdParty)
+      // Il limite NON deve essere silenzioso (principio P1 del piano di rimedio):
+      // chi e' collegato lo vede subito. Strozzato a un NOTICE al minuto, perche'
+      // sotto attacco l'eviction avviene a ogni messaggio accettato.
+      if (now - this.lastEvictNoticeAt >= EVICT_NOTICE_THROTTLE_SEC) {
+        this.lastEvictNoticeAt = now
+        this.notifyOwner(`inbox: fatto spazio rimuovendo ${eliminati} messaggi da sconosciuti (budget pieno)`)
+      }
+    }
+    return eliminati
+  }
+
+  /** Manda un NOTICE a tutte le socket del titolare collegate adesso. */
+  private notifyOwner(message: string): void {
+    for (const ws of this.state.getWebSockets()) {
+      try { this.send(ws, ['NOTICE', message]) } catch { /* socket morta */ }
+    }
+  }
+
+  /**
+   * Verbo PURGE: il titolare svuota la casella dai wrap di TERZI.
+   *
+   * Autenticazione: NIP-42 sulla STESSA socket (l'AUTH che serve a leggere la
+   * casella). Il `owner` del Durable Object arriva dal path, e il path lo sceglie
+   * il client: da solo non prova nulla, quindi il verbo pretende `conn.authed`
+   * vero, cioe' una firma valida del titolare sulla sfida di questa connessione.
+   *
+   * Non esiste una rotta HTTP per questo: `fetch()` accetta solo l'upgrade
+   * WebSocket (426 altrimenti), quindi non c'e' superficie nuova da proteggere.
+   */
+  private onPurge(ws: WebSocket): void {
+    const conn = this.connOf(ws)
+    if (!conn) return
+    if (!conn.authed) {
+      this.send(ws, ['OK', 'purge', false, 'auth-required: autenticati con NIP-42 per svuotare la casella'])
+      return
+    }
+    const eliminati = this.sql
+      .exec<{ n: number }>(
+        `SELECT COUNT(*) AS n FROM events WHERE kind = 1059 AND pubkey != ?`,
+        this.owner,
+      )
+      .one().n
+    this.sql.exec(`DELETE FROM events WHERE kind = 1059 AND pubkey != ?`, this.owner)
+    // Il tetto di scrittura e' una finestra scorrevole sui wrap accettati: dopo un
+    // purge non ha senso continuare a contarli, altrimenti chi ha appena svuotato
+    // la casella non riceverebbe i DM dei minuti successivi. La dedup in memoria si
+    // azzera con loro (gli id non sono piu' nel DB, quindi non c'e' nulla da
+    // deduplicare).
+    this.sql.exec(`DELETE FROM write_log`)
+    this.seenIds.clear()
+    this.send(ws, ['OK', 'purge', true, `purged: ${eliminati}`])
+  }
+
+  /** Verbo BUDGET: quanto occupano i wrap di terzi, e quanti ne sono stati eliminati. */
+  private onBudget(ws: WebSocket): void {
+    const usati = this.sql
+      .exec<{ n: number }>(
+        `SELECT COALESCE(SUM(LENGTH(CAST(raw AS BLOB))), 0) AS n FROM events
+          WHERE kind = 1059 AND pubkey != ?`,
+        this.owner,
+      )
+      .one().n
+    this.send(ws, ['BUDGET', {
+      used: usati,
+      budget: THIRD_PARTY_BUDGET_BYTES,
+      evicted: this.evictedThirdParty,
+    }])
   }
 
   private onAuth(ws: WebSocket, event: unknown) {
@@ -322,14 +473,27 @@ export class Inbox {
       this.send(ws, ['OK', event.id, false, 'restricted: inbox non attivo per questo utente'])
       return
     }
-    // Anti-abuso: quota per-inbox. Solo per i gift wrap di TERZI (non il titolare):
-    // oltre la soglia RIFIUTA i nuovi, senza mai eliminare i messaggi già presenti.
-    // Il signaling chiamate è escluso: scade in poco più di un minuto, quindi non
-    // può riempire nulla, e rifiutarlo perché la casella dei MESSAGGI è piena
-    // renderebbe impossibile chiamare chi ha l'inbox quasi esaurita.
-    if (!isCall && event.pubkey !== this.owner && this.sql.databaseSize + raw.length > INBOX_QUOTA_BYTES) {
-      this.send(ws, ['OK', event.id, false, 'full: inbox piena (quota superata)'])
-      return
+    // Anti-abuso (FL-01, audit 2026-09-21). Il comportamento precedente RIFIUTAVA i
+    // gift wrap di terzi oltre la quota: chiunque riempiva i 200 MB in ~13 minuti e
+    // da quel momento OGNI DM reale veniva respinto con `full:`, in modo
+    // persistente, senza alcuna via di recupero per il titolare.
+    //
+    // Ora, per i wrap di TERZI: si fa posto eliminando il piu' VECCHIO (vedi
+    // evictThirdPartyFor) e il messaggio nuovo entra sempre. Le self-copy del
+    // titolare e il signaling delle chiamate restano intoccabili: sono l'unica cosa
+    // che il titolare non puo' recuperare altrove, e il signaling scade da solo in
+    // poco piu' di un minuto (rifiutarlo renderebbe impossibile chiamare chi ha la
+    // casella piena).
+    if (!isCall && event.pubkey !== this.owner) {
+      this.evictThirdPartyFor(raw.length, now)
+      // Rete di sicurezza: con i wrap di terzi gia' al minimo l'unica crescita
+      // rimasta e' quella del titolare (le sue self-copy non sono contingentate).
+      // Rifiutare e' meglio che far esplodere il Durable Object, ma con il budget
+      // separato questo ramo non si raggiunge in pratica.
+      if (this.sql.databaseSize + raw.length > INBOX_QUOTA_BYTES) {
+        this.send(ws, ['OK', event.id, false, 'full: inbox piena (quota superata)'])
+        return
+      }
     }
     // Anti-abuso: tetto di scrittura PER-INBOX (F-31). Il limite per-connessione
     // piu' sopra si aggira aprendo piu' connessioni, lo dice l'audit e ha

@@ -4,7 +4,13 @@ import { Icon } from '../ui/Icon'
 import { InboxUpgradeModal } from '../inbox/InboxUpgradeModal'
 import { useAuthStore } from '../../store/authStore'
 import { type EntitlementStatus } from '../../lib/nostr/entitlementClient'
-import { publishInboxDmRelay, inboxRelayUrl, reconcileInboxMembership } from '../../lib/nostr/inbox'
+import {
+  publishInboxDmRelay,
+  inboxRelayUrl,
+  reconcileInboxMembership,
+  purgeInbox,
+  fetchInboxBudget,
+} from '../../lib/nostr/inbox'
 import { useSettingsStore } from '../../store/settingsStore'
 import { useTranslation, type TranslationKey, type TranslationVars } from '../../i18n'
 import { useMessaggio, daErrore } from '../../i18n/messaggio'
@@ -30,6 +36,12 @@ function planLabel(tier: string | null, t: Traduci): string {
   return t('settings.inbox.plan.base')
 }
 
+/** Byte in MB leggibili: un decimale sotto i 10 MB, intero sopra. */
+function mb(bytes: number): string {
+  const v = bytes / (1024 * 1024)
+  return v < 10 ? v.toFixed(1) : String(Math.round(v))
+}
+
 export function InboxSection() {
   const { t } = useTranslation()
   const { loginMethod, publicKey } = useAuthStore()
@@ -42,6 +54,12 @@ export function InboxSection() {
   const [modal, setModal] = useState(false)
   const [copied, setCopied] = useState(false)
   const optOut = useSettingsStore((st) => (publicKey ? st.inboxOptOut[publicKey] === true : false))
+  // FL-01: consumo del budget dei messaggi da sconosciuti, e l'azione di recupero.
+  // `null` = non ancora letto (o relay muto): la UI dice "controllo…", non inventa 0.
+  const [budget, setBudget] = useState<{ used: number; budget: number; evicted: number } | null>(null)
+  const [confirmPurge, setConfirmPurge] = useState(false)
+  const [purging, setPurging] = useState(false)
+  const [purgeResult, setPurgeResult] = useState<string | null>(null)
 
   function load() {
     setErr(false)
@@ -64,8 +82,34 @@ export function InboxSection() {
         setPerche(daErrore(e, 'settings.inbox.reason.unknownError'))
       })
   }
+  function loadBudget() {
+    if (!publicKey) return
+    void fetchInboxBudget(publicKey, loginMethod).then(setBudget).catch(() => setBudget(null))
+  }
+
+  // FL-01: il purge e' distruttivo (perde lo storico degli sconosciuti), quindi
+  // chiede conferma e dice quanti messaggi ha eliminato. Non tocca le self-copy
+  // del titolare ne' il signaling delle chiamate: quello lo fa il relay.
+  async function doPurge() {
+    if (!publicKey) return
+    setPurging(true)
+    const esito = await purgeInbox(publicKey, loginMethod)
+    setPurging(false)
+    setConfirmPurge(false)
+    if (!esito.ok) {
+      setPurgeResult(t('settings.inbox.storage.failed'))
+      return
+    }
+    const n = Number(esito.message.replace(/[^0-9]/g, '')) || 0
+    setPurgeResult(t('settings.inbox.storage.done', { count: n }))
+    loadBudget()
+  }
+
   useEffect(() => {
-    if (publicKey) load()
+    if (publicKey) {
+      load()
+      loadBudget()
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [publicKey])
 
@@ -172,6 +216,65 @@ export function InboxSection() {
               >
                 <Icon name={copied ? 'check' : 'copy'} className="w-4 h-4" /> {copied ? t('settings.copied') : t('settings.copy')}
               </button>
+            </div>
+
+            {/* FL-01 (audit 2026-09-21). I gift wrap degli SCONOSCIUTI hanno un budget
+                separato e, quando si riempie, il relay elimina i più vecchi invece di
+                rifiutare i nuovi: quel limite deve essere VISIBILE (principio P1 del
+                piano di rimedio), altrimenti l'utente scopre la perdita di storico
+                quando è già avvenuta. Qui c'è il consumo, quante volte è stato fatto
+                spazio, e l'unica azione di recupero che esisteva prima solo come
+                `full:` definitivo. */}
+            <div className="pt-3 mt-1 space-y-2">
+              <div className="flex items-baseline justify-between gap-2">
+                <p className="text-xs font-medium text-gray-700 dark:text-gray-300">
+                  {t('settings.inbox.storage.title')}
+                </p>
+                <p className="text-[11px] text-gray-400 dark:text-gray-600">
+                  {budget
+                    ? t('settings.inbox.storage.usage', {
+                        used: mb(budget.used),
+                        budget: mb(budget.budget),
+                      })
+                    : t('settings.inbox.storage.checking')}
+                </p>
+              </div>
+              {budget && budget.evicted > 0 && (
+                <p className="text-[11px] text-amber-600 dark:text-amber-400">
+                  {t('settings.inbox.storage.evicted', { count: budget.evicted })}
+                </p>
+              )}
+              <p className="text-[11px] text-gray-400 dark:text-gray-600">
+                {t('settings.inbox.storage.note')}
+              </p>
+              {confirmPurge ? (
+                <div className="flex gap-2">
+                  <button
+                    onClick={doPurge}
+                    disabled={purging}
+                    className="flex-1 py-2 text-xs rounded-xl bg-red-500 text-white hover:bg-red-600 transition-colors font-medium disabled:opacity-50"
+                  >
+                    {purging ? t('settings.inbox.storage.purging') : t('settings.inbox.storage.confirm')}
+                  </button>
+                  <button
+                    onClick={() => setConfirmPurge(false)}
+                    className="flex-1 py-2 text-xs rounded-xl bg-gray-100 dark:bg-amoled-elevated text-gray-600 dark:text-gray-300 hover:bg-gray-200 transition-colors"
+                  >
+                    {t('chat.action.cancel')}
+                  </button>
+                </div>
+              ) : (
+                <button
+                  onClick={() => setConfirmPurge(true)}
+                  disabled={!budget || budget.used === 0}
+                  className="w-full py-2 text-xs rounded-xl border border-gray-200 dark:border-amoled-border text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-amoled-elevated transition-colors disabled:opacity-40"
+                >
+                  {t('settings.inbox.storage.action')}
+                </button>
+              )}
+              {purgeResult && (
+                <p className="text-[11px] text-gray-500 dark:text-gray-400">{purgeResult}</p>
+              )}
             </div>
           </div>
         )}

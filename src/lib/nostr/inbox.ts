@@ -29,8 +29,7 @@ export function inboxRelayUrl(pubkey: string, host?: string): string {
 /**
  * Pubblica la lista DM-relay NIP-17 (kind:10050) includendo il proprio inbox relay,
  * così i mittenti recapitano i gift wrap lì. Best-effort.
- */
-export async function publishInboxDmRelay(
+ */export async function publishInboxDmRelay(
   pubkey: string,
   loginMethod: LoginMethod,
   includeInbox = true,
@@ -212,6 +211,127 @@ export async function reconcileInboxMembership(pubkey: string, loginMethod: Logi
     store.removeDmRelayExtra(url)
   }
   return { stato: s }
+}
+
+/**
+ * FL-01 (audit 2026-09-21): verbo sul relay inbox su una connessione DEDICATA.
+ *
+ * Il purge e il contatore del budget sono azioni rare e manuali: non hanno senso
+ * sulla subscription sempre aperta, che resta così com'è (meno rischio di
+ * regressione sui messaggi). Qui si apre, si fa NIP-42 AUTH come la subscription,
+ * si manda il verbo e si aspetta la risposta, con un timeout.
+ *
+ * Ritorna il messaggio che soddisfa `match`, o null su timeout/errore.
+ */
+/** Esito di un verbo inbox: o la risposta del relay, o il motivo del silenzio. */
+export type InboxVerbResult =
+  | { ok: true; msg: unknown[] }
+  | { ok: false; reason: 'timeout' | 'unreachable' | 'no-host' }
+
+async function runInboxVerb(
+  pubkey: string,
+  loginMethod: LoginMethod,
+  verb: unknown[],
+  match: (msg: unknown[]) => boolean,
+  timeoutMs = 8000,
+): Promise<InboxVerbResult> {
+  const url = inboxRelayUrl(pubkey)
+  if (!url) return { ok: false, reason: 'no-host' }
+  return await new Promise<InboxVerbResult>((resolve) => {
+    let ws: WebSocket | null = null
+    let done = false
+    let inviato = false
+    const finish = (v: InboxVerbResult) => {
+      if (done) return
+      done = true
+      clearTimeout(timer)
+      try { ws?.close() } catch { /* già chiusa */ }
+      resolve(v)
+    }
+    const timer = setTimeout(() => finish({ ok: false, reason: 'timeout' }), timeoutMs)
+    try {
+      ws = new WebSocket(url)
+    } catch {
+      finish({ ok: false, reason: 'unreachable' })
+      return
+    }
+    ws.onmessage = async (ev) => {
+      let msg: unknown
+      try {
+        msg = JSON.parse(typeof ev.data === 'string' ? ev.data : '')
+      } catch {
+        return
+      }
+      if (!Array.isArray(msg)) return
+      if (msg[0] === 'AUTH' && typeof msg[1] === 'string') {
+        try {
+          const auth = await signEventAny(
+            {
+              kind: 22242,
+              content: '',
+              created_at: Math.floor(Date.now() / 1000),
+              tags: [['relay', url], ['challenge', msg[1]]],
+            },
+            loginMethod,
+          )
+          ws?.send(JSON.stringify(['AUTH', auth]))
+        } catch {
+          // Senza AUTH il verbo non ha senso: il DO pretende la firma del titolare.
+          finish({ ok: false, reason: 'unreachable' })
+        }
+        return
+      }
+      // Il primo OK positivo è la risposta all'AUTH (il DO risponde con l'id
+      // dell'evento di auth): solo allora si manda il verbo, una volta sola.
+      if (!inviato && msg[0] === 'OK' && msg[2] === true) {
+        inviato = true
+        ws?.send(JSON.stringify(verb))
+        return
+      }
+      if (match(msg)) finish({ ok: true, msg })
+    }
+    ws.onerror = () => finish({ ok: false, reason: 'unreachable' })
+    ws.onclose = () => finish({ ok: false, reason: 'unreachable' })
+  })
+}
+
+/**
+ * FL-01: svuota la casella dai gift wrap di TERZI (è quello che riempie la quota).
+ * Le self-copy del titolare e il signaling delle chiamate non si toccano.
+ *
+ * Esiste perché prima non esisteva alcuna via di recupero: `full:` era definitivo
+ * fino alla scadenza di retention (90 giorni di default).
+ */
+export async function purgeInbox(
+  pubkey: string,
+  loginMethod: LoginMethod,
+): Promise<{ ok: boolean; message: string }> {
+  const r = await runInboxVerb(
+    pubkey,
+    loginMethod,
+    ['PURGE'],
+    (m) => m[0] === 'OK' && m[1] === 'purge',
+  )
+  if (!r.ok) return { ok: false, message: r.reason }
+  return { ok: r.msg[2] === true, message: String(r.msg[3] ?? '') }
+}
+
+/**
+ * FL-01: consumo del budget dei wrap di terzi, per il contatore nella UI.
+ * Ritorna null se il relay non risponde (nessun dato inventato).
+ */
+export async function fetchInboxBudget(
+  pubkey: string,
+  loginMethod: LoginMethod,
+): Promise<{ used: number; budget: number; evicted: number } | null> {
+  const r = await runInboxVerb(pubkey, loginMethod, ['BUDGET'], (m) => m[0] === 'BUDGET')
+  if (!r.ok || typeof r.msg[1] !== 'object' || r.msg[1] === null) return null
+  const b = r.msg[1] as { used?: unknown; budget?: unknown; evicted?: unknown }
+  return {
+    used: typeof b.used === 'number' ? b.used : 0,
+    budget: typeof b.budget === 'number' ? b.budget : 0,
+    evicted: typeof b.evicted === 'number' ? b.evicted : 0,
+  }
 }
 
 /**
