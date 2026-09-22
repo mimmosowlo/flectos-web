@@ -126,3 +126,78 @@ describe('safeBlobMime', () => {
     expect(safeBlobMime('garbage')).toBe('application/octet-stream')
   })
 })
+
+
+// FL-20 (audit 2026-09-21): «il controllo di integrità lo può saltare il
+// mittente», perché gira solo `if (expectedHash)`. **La premessa non regge come
+// scenaria di contraffazione**, e questi test lo dimostrano: il tag `x` è un
+// controllo RIDONDANTE, e la barriera vera è l'AEAD. Un ciphertext sostituito
+// dall'host non decifra — AES-GCM autentica — quindi il residuo è un DoS (il
+// media non si apre), non contenuto scelto da un altro.
+//
+// Non sono test di un rimedio: **passano anche sul codice pre-fix**, perché il
+// codice non è cambiato. Sono la ragione per cui il finding è stato chiuso come
+// premessa corretta invece che con una patch che avrebbe rotto i client che non
+// mettono il tag `x`.
+describe('FL-20: senza il tag `x` l\'integrità la garantisce l\'AEAD', () => {
+  it('un ciphertext con byte diversi NON decifra: l\'host non può forgiare il tag GCM', async () => {
+    // L'host serve byte diversi da quelli attesi, senza la chiave: il tag GCM non
+    // torna e la decifratura fallisce. È il caso realistico, ed è per questo che
+    // il tag `x` non è la barriera contro la contraffazione.
+    const ct = await makeCiphertext(new TextEncoder().encode('contenuto vero'))
+    ct[0] ^= 0xff
+    ct[1] ^= 0xff
+    stubFetch(ct)
+
+    await expect(
+      decryptMediaToBlob('https://host-malevolo/x', KEY_HEX, NONCE_HEX, '', 'image/png'),
+    ).rejects.toThrow()
+  })
+
+  it("RESIDUO DICHIARATO: se il MITTENTE riusa (chiave, nonce), il ciphertext sostituito decifra", async () => {
+    // Il tag `x` coprirebbe esattamente questo caso, e la sua assenza lo lascia
+    // aperto. Ma per sfruttarlo serve la CHIAVE — cioè essere il mittente, che il
+    // contenuto può già sceglierlo liberamente. Un host che non ha la chiave non
+    // può produrre un tag GCM valido: è il test qui sopra.
+    //
+    // Questo test esiste per NON nascondere il residuo: se un giorno il formato
+    // passasse a un cifrario non autenticato, il test sopra smetterebbe di
+    // proteggere e questo qui diventerebbe il caso generale.
+    const altro = await makeCiphertext(new TextEncoder().encode('contenuto di un ALTRO messaggio'))
+    stubFetch(altro)
+
+    const blob = await decryptMediaToBlob('https://host-malevolo/x', KEY_HEX, NONCE_HEX, '', 'image/png')
+    expect(new TextDecoder().decode(new Uint8Array(await blob.arrayBuffer()))).toBe('contenuto di un ALTRO messaggio')
+  })
+
+  it('un ciphertext corrotto di UN byte non decifra (nessun hash da confrontare)', async () => {
+    const ct = await makeCiphertext(new TextEncoder().encode('contenuto vero'))
+    ct[ct.length - 1] ^= 0x01
+    stubFetch(ct)
+
+    await expect(
+      decryptMediaToBlob('https://host-malevolo/x', KEY_HEX, NONCE_HEX, '', 'image/png'),
+    ).rejects.toThrow()
+  })
+
+  it('una chiave diversa non decifra: il ciphertext è legato alla chiave del rumor', async () => {
+    const ct = await makeCiphertext(new TextEncoder().encode('contenuto vero'))
+    stubFetch(ct)
+    const altraChiave = bytesToHex(new Uint8Array(32).fill(8))
+
+    await expect(
+      decryptMediaToBlob('https://blossom/x', altraChiave, NONCE_HEX, '', 'image/png'),
+    ).rejects.toThrow()
+  })
+
+  it('il controllo dell\'hash resta utile quando c\'è: fallisce PRIMA di decifrare', async () => {
+    // È il valore vero del tag `x`: una diagnosi chiara e un rifiuto precoce. Non
+    // è la barriera contro la contraffazione, ed è per questo che renderlo
+    // obbligatorio sarebbe solo una rottura per i client che non lo mettono.
+    const ct = await makeCiphertext(new TextEncoder().encode('x'))
+    stubFetch(ct)
+    await expect(
+      decryptMediaToBlob('https://blossom/x', KEY_HEX, NONCE_HEX, 'b'.repeat(64), 'application/pdf'),
+    ).rejects.toThrow(/integrità/i)
+  })
+})
