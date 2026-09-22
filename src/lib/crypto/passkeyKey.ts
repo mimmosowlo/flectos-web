@@ -14,7 +14,16 @@
 // una chiave che conosceva. Il worker ora riceve il PRF e deriva da sé: per
 // ottenere quella chiave serve un'asserzione WebAuthn, cioè l'utente.
 
-const HKDF_SALT = new Uint8Array(0)
+/**
+ * Il salt HKDF dei blob scritti PRIMA della versione 2: vuoto.
+ *
+ * È esportato perché è un valore storico, non un dettaglio interno: i blob già
+ * sui relay sono stati cifrati con questo salt, e finché esistono va usato
+ * esattamente questo. Cambiarlo significa rendere illeggibili tutte le identità
+ * già salvate — nessun errore, solo "backup mancante" al primo sblocco su un
+ * device nuovo.
+ */
+export const HKDF_SALT_LEGACY = new Uint8Array(0)
 
 /** Separatore di dominio della chiave che protegge la nsec. */
 export const PASSKEY_HKDF_INFO = new TextEncoder().encode('flectos-passkey-aes-gcm-v1')
@@ -22,14 +31,24 @@ export const PASSKEY_HKDF_INFO = new TextEncoder().encode('flectos-passkey-aes-g
 /**
  * Chiave AES-GCM-256 dal segreto PRF, con HKDF-SHA256 (separazione di dominio).
  * Non estraibile: il materiale non deve poter uscire dal contesto che la usa.
+ *
+ * FL-10: il `salt` è un parametro, non più una costante di modulo. Con la
+ * costante, TUTTE le identità di TUTTE le installazioni condividevano lo stesso
+ * input della derivazione, e — molto peggio — i parametri della KDF non erano
+ * dati ma codice: cambiare la derivazione avrebbe reso indecifrabili i blob già
+ * pubblicati, quindi non si sarebbe potuta cambiare mai. Ora il salt sta nel
+ * blob (`src/lib/crypto/passkeyBlob.ts`), e il valore di default resta quello
+ * storico, così i blob vecchi continuano ad aprirsi con la stessa identica
+ * derivazione di prima.
  */
 export async function derivePasskeyKey(
   prfOutput: ArrayBuffer,
   info: BufferSource = PASSKEY_HKDF_INFO,
+  salt: BufferSource = HKDF_SALT_LEGACY,
 ): Promise<CryptoKey> {
   const ikm = await crypto.subtle.importKey('raw', prfOutput, 'HKDF', false, ['deriveKey'])
   return crypto.subtle.deriveKey(
-    { name: 'HKDF', hash: 'SHA-256', salt: HKDF_SALT, info },
+    { name: 'HKDF', hash: 'SHA-256', salt, info },
     ikm,
     { name: 'AES-GCM', length: 256 },
     false,

@@ -52,8 +52,16 @@ self.onmessage = async (e: MessageEvent) => {
         // `payload.aesKey` permetteva a qualunque script della stessa origin di
         // fornire una chiave propria e ricevere l'nsec avvolto sotto di essa.
         // Ora serve il segreto della passkey, cioe' un'asserzione WebAuthn.
+        //
+        // FL-10: `kdfSalt` e' il salt del blob da scrivere (assente = versione
+        // storica). Serve al ri-avvolgimento: un blob vecchio si riapre con il
+        // suo salt e si riscrive con uno nuovo.
         if (!_privkeyBytes) throw new Error(CODICE_CHIAVE_ASSENTE)
-        const key = await derivePasskeyKey(payload.prfOutput as ArrayBuffer)
+        const key = await derivePasskeyKey(
+          payload.prfOutput as ArrayBuffer,
+          undefined,
+          payload.kdfSalt as Uint8Array<ArrayBuffer> | undefined,
+        )
         const { iv, ct } = await wrapWithPasskey(key, new Uint8Array(_privkeyBytes))
         ;(self as unknown as DedicatedWorkerGlobalScope).postMessage(
           { id, type: 'WRAP_PRIVKEY_PRF', result: { iv: iv.buffer, ct } },
@@ -73,7 +81,14 @@ self.onmessage = async (e: MessageEvent) => {
       case 'UNWRAP_PRIVKEY_PRF': {
         let plain: Uint8Array
         try {
-          const key = await derivePasskeyKey(payload.prfOutput as ArrayBuffer)
+          // FL-10: il salt e' quello DICHIARATO DAL BLOB (assente = versione
+          // storica). E' cosi' che un blob vecchio continua ad aprirsi mentre i
+          // nuovi usano una derivazione diversa.
+          const key = await derivePasskeyKey(
+            payload.prfOutput as ArrayBuffer,
+            undefined,
+            payload.kdfSalt as Uint8Array<ArrayBuffer> | undefined,
+          )
           plain = await unwrapWithPasskey(
             key,
             payload.iv as Uint8Array,

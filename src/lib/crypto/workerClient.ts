@@ -96,8 +96,11 @@ class CryptoWorkerClient {
    * passkey. FL-07: il PRF, non una chiave già pronta — così il worker non può
    * essere usato come oracolo di esfiltrazione da uno script senza la passkey.
    */
-  wrapPrivkeyWithPrf(prfOutput: ArrayBuffer): Promise<{ iv: ArrayBuffer; ct: ArrayBuffer }> {
-    return this.send('WRAP_PRIVKEY_PRF', { prfOutput })
+  wrapPrivkeyWithPrf(
+    prfOutput: ArrayBuffer,
+    kdfSalt?: Uint8Array,
+  ): Promise<{ iv: ArrayBuffer; ct: ArrayBuffer }> {
+    return this.send('WRAP_PRIVKEY_PRF', { prfOutput, kdfSalt })
   }
 
   /**
@@ -118,8 +121,9 @@ class CryptoWorkerClient {
     iv: Uint8Array,
     ct: Uint8Array,
     expectedPubkey: string,
+    kdfSalt?: Uint8Array,
   ): Promise<{ pubkey: string }> {
-    return this.send('UNWRAP_PRIVKEY_PRF', { prfOutput, iv, ct, expectedPubkey })
+    return this.send('UNWRAP_PRIVKEY_PRF', { prfOutput, iv, ct, expectedPubkey, kdfSalt })
   }
 
   signEvent(event: EventTemplate): Promise<Event> {

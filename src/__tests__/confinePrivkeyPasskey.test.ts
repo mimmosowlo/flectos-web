@@ -46,6 +46,25 @@ function righeCon(files: string[], pattern: RegExp): string[] {
   return colpevoli
 }
 
+/**
+ * I nomi delle funzioni di primo livello che contengono `pattern`.
+ *
+ * Serve per dire "QUALE funzione decifra", non "quante righe lo fanno": dopo FL-10
+ * la decifratura della rivelazione ha un argomento in più (il salt del blob), e un
+ * conteggio di stringhe si romperebbe a ogni firma che cambia — segnalando un
+ * problema dove non c'è. Il nome della funzione, invece, è la proprietà vera.
+ */
+function funzioniCon(src: string, pattern: RegExp): string[] {
+  const out = new Set<string>()
+  let corrente = ''
+  for (const riga of src.split('\n')) {
+    const m = /^(?:export\s+)?(?:async\s+)?function\s+(\w+)/.exec(riga)
+    if (m) corrente = m[1]
+    if (corrente && pattern.test(riga)) out.add(corrente)
+  }
+  return [...out].sort()
+}
+
 describe('la privkey della passkey non passa dal main thread (FL-07)', () => {
   it('nessuno sblocco riceve la privkey: le due cose non compaiono mai insieme', () => {
     // Pre-fix questa asserzione fallisce tre volte, una per chiamante:
@@ -55,13 +74,16 @@ describe('la privkey della passkey non passa dal main thread (FL-07)', () => {
     ).toEqual([])
   })
 
-  it('sul main thread decifra il blob UN solo punto: la rivelazione su richiesta', () => {
-    // `deriveAesKey(got.prf)` è la chiave AES che apre il blob della privkey.
-    // Deve esistere in un posto solo (`revealPrivkeyWithPasskey`): ogni altra
-    // occorrenza è uno sblocco che si tiene la chiave.
-    const occorrenze = righeCon(tsFiles(SRC), /deriveAesKey\(got\.prf\)/)
-    expect(occorrenze).toHaveLength(1)
-    expect(occorrenze[0]).toContain('passkey.ts')
+  it('sul main thread decifra il blob la rivelazione, e nient\'altro', () => {
+    // `crypto.subtle.decrypt` è la decifratura con una chiave della passkey. Deve
+    // stare in due funzioni sole: i segreti generici (dominio HKDF separato, non è
+    // la privkey) e la rivelazione chiesta dall'utente. Pre-fix erano tre, perché
+    // c'erano anche i due sblocchi che si tenevano la chiave.
+    const passkey = readFileSync('src/lib/auth/passkey.ts', 'utf8')
+    expect(funzioniCon(passkey, /crypto\.subtle\.decrypt\(/)).toEqual([
+      'openWithPasskey',
+      'revealPrivkeyWithPasskey',
+    ])
   })
 
   it('lo sblocco passa dal worker, e il worker la chiave la CUSTODISCE', () => {
