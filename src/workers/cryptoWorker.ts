@@ -3,6 +3,7 @@ import { finalizeEvent, getPublicKey } from 'nostr-tools'
 import type { EventTemplate } from 'nostr-tools'
 import { getConversationKey, encrypt, decrypt } from 'nostr-tools/nip44'
 import { hexToBytes } from '@noble/hashes/utils.js'
+import { derivePasskeyKey, wrapWithPasskey } from '../lib/crypto/passkeyKey'
 
 let _privkeyBytes: Uint8Array | null = null
 
@@ -38,17 +39,17 @@ self.onmessage = async (e: MessageEvent) => {
       // passkey nel main thread) e restituisce SOLO il ciphertext. La privkey non
       // lascia mai il worker: rimpiazza EXPORT_NSEC (fix #9, niente estrazione
       // della master key da JS same-origin via il worker condiviso).
-      case 'WRAP_PRIVKEY': {
+      case 'WRAP_PRIVKEY_PRF': {
+        // FL-07: la chiave si deriva QUI dal PRF, non arriva dal chiamante. Prima
+        // `payload.aesKey` permetteva a qualunque script della stessa origin di
+        // fornire una chiave propria e ricevere l'nsec avvolto sotto di essa.
+        // Ora serve il segreto della passkey, cioe' un'asserzione WebAuthn.
         if (!_privkeyBytes) throw new Error(CODICE_CHIAVE_ASSENTE)
-        const iv = crypto.getRandomValues(new Uint8Array(12))
-        const ct = await crypto.subtle.encrypt(
-          { name: 'AES-GCM', iv },
-          payload.aesKey as CryptoKey,
-          new Uint8Array(_privkeyBytes)
-        )
+        const key = await derivePasskeyKey(payload.prfOutput as ArrayBuffer)
+        const { iv, ct } = await wrapWithPasskey(key, new Uint8Array(_privkeyBytes))
         ;(self as unknown as DedicatedWorkerGlobalScope).postMessage(
-          { id, type: 'WRAP_PRIVKEY', result: { iv: iv.buffer, ct } },
-          [iv.buffer, ct]
+          { id, type: 'WRAP_PRIVKEY_PRF', result: { iv: iv.buffer, ct } },
+          [iv.buffer as ArrayBuffer, ct]
         )
         break
       }

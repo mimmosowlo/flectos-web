@@ -87,8 +87,13 @@ class CryptoWorkerClient {
 
   // Cifra la privkey (in-worker) con una AES key derivata dal PRF passkey.
   // Ritorna solo il ciphertext: la master key non lascia il worker (fix #9).
-  wrapPrivkey(aesKey: CryptoKey): Promise<{ iv: ArrayBuffer; ct: ArrayBuffer }> {
-    return this.send<{ iv: ArrayBuffer; ct: ArrayBuffer }>('WRAP_PRIVKEY', { aesKey })
+  /**
+   * Cifra la privkey (che vive nel worker) con la chiave derivata dal PRF della
+   * passkey. FL-07: il PRF, non una chiave già pronta — così il worker non può
+   * essere usato come oracolo di esfiltrazione da uno script senza la passkey.
+   */
+  wrapPrivkeyWithPrf(prfOutput: ArrayBuffer): Promise<{ iv: ArrayBuffer; ct: ArrayBuffer }> {
+    return this.send('WRAP_PRIVKEY_PRF', { prfOutput })
   }
 
   signEvent(event: EventTemplate): Promise<Event> {

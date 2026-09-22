@@ -26,11 +26,13 @@ import { useRelayStore } from '../../store/relayStore'
 import { getCryptoWorker } from '../crypto/workerClient'
 import type { LoginMethod } from '../../store/authStore'
 import { t } from '../../i18n'
+import { derivePasskeyKey } from '../crypto/passkeyKey'
 
 // Salt FISSO passato a prf.eval.first: deve essere identico a enroll e unlock per
 // ottenere lo stesso output PRF. NON è un segreto, è un separatore di dominio.
 const PRF_SALT = new TextEncoder().encode('flectos-nostr-key-prf-v1')
-const HKDF_INFO = new TextEncoder().encode('flectos-passkey-aes-gcm-v1')
+// (il separatore di dominio della chiave della passkey vive in
+// `crypto/passkeyKey.ts`, accanto alla derivazione: una sola copia, vedi FL-07)
 const STORAGE_PREFIX = 'flectos-passkey-'
 // NIP-78: kind 30078 (dati app, replaceable) + `d` tag che identifica il backup Flectos.
 const BACKUP_KIND = 30078
@@ -110,17 +112,10 @@ export function clearPasskey(pubkey: string): void {
   localStorage.removeItem(blobKey(pubkey))
 }
 
-// Deriva la chiave AES-GCM dal segreto PRF (HKDF-SHA256 per separazione di dominio).
-async function deriveAesKey(prfOutput: ArrayBuffer, info: BufferSource = HKDF_INFO): Promise<CryptoKey> {
-  const ikm = await crypto.subtle.importKey('raw', prfOutput, 'HKDF', false, ['deriveKey'])
-  return crypto.subtle.deriveKey(
-    { name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(0), info },
-    ikm,
-    { name: 'AES-GCM', length: 256 },
-    false,
-    ['encrypt', 'decrypt']
-  )
-}
+// La derivazione vive in `crypto/passkeyKey.ts` perche' la usa anche il crypto
+// worker (FL-07): due copie che divergono renderebbero illeggibili i blob gia'
+// scritti, e nessun test se ne accorgerebbe.
+const deriveAesKey = derivePasskeyKey
 
 // --- segreti generici protetti dalla passkey (#5) ---
 // Stesso PRF, ma HKDF `info` DIVERSA da quella che protegge la nsec: la chiave che
@@ -236,7 +231,9 @@ export async function enrollPasskey(
     ivB64 = abToB64(iv)
     ctB64 = abToB64(ct)
   } else {
-    const { iv, ct } = await getCryptoWorker().wrapPrivkey(aesKey)
+    // FL-07: al worker si passa il PRF, non la chiave derivata: la derivazione
+    // avviene dentro, dove sta la privkey che si sta cifrando.
+    const { iv, ct } = await getCryptoWorker().wrapPrivkeyWithPrf(prfOutput)
     ivB64 = abToB64(iv)
     ctB64 = abToB64(ct)
   }
