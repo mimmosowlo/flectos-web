@@ -63,9 +63,12 @@ export function dumpCanonicalStores(pubkey: string): CanonicalStoresDump {
   const blocked_users: CanonicalBlockedUser[] = useBlockStore.getState().listBlocked(owner)
     .map((pk) => ({ pubkey: pk, blockedAt: 0 }))
 
+  // FL-37: per un rumorId possono coesistere PIÙ richiedenti (il fatto dell'autore
+  // non è cancellabile da un estraneo), quindi il dump è una riga per coppia —
+  // che è già il formato canonico letto dal restore e dalla controparte Android.
   const deletedMap = useDeletedMessagesStore.getState().deleted[owner] ?? {}
   const deleted_messages: CanonicalDeletedMessage[] = Object.entries(deletedMap)
-    .map(([rumorId, deleterPubkey]) => ({ rumorId, deleterPubkey }))
+    .flatMap(([rumorId, deleter]) => (Array.isArray(deleter) ? deleter : []).map((deleterPubkey) => ({ rumorId, deleterPubkey })))
 
   const timerMap = useEphemeralTimerStore.getState().timers[owner] ?? {}
   const ephemeral_timers: CanonicalEphemeralTimer[] = Object.entries(timerMap)

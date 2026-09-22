@@ -487,7 +487,9 @@ export function ChatLayout() {
           // Tombstone Tipo B: un kind:1060 già eliminato dal suo autore non va
           // ri-mostrato quando i relay lo ri-consegnano (i messaggi Tipo B si
           // salvano con id=event.id, quindi il tombstone è keyed su event.id).
-          if (publicKey && useDeletedMessagesStore.getState().deleterOf(publicKey, event.id) === event.pubkey) {
+          // FL-37: il fatto è per (rumorId, deleter), non un vincitore: un kind:5
+          // estraneo non spegne la soppressione di quello dell'autore.
+          if (publicKey && useDeletedMessagesStore.getState().isDeletedBy(publicKey, event.id, event.pubkey)) {
             console.debug('[onEvent] kind:1060 eliminato (tombstone), ignorato:', event.id.slice(0, 8))
             return
           }
@@ -736,7 +738,7 @@ export function ChatLayout() {
       // Tombstone: un messaggio già eliminato "per tutti" dal suo autore non va
       // ri-mostrato quando il suo gift wrap viene ri-consegnato dai relay.
       if (rumorKind !== 7 && rumorKind !== 5 && rumorId && publicKey &&
-          useDeletedMessagesStore.getState().deleterOf(publicKey, rumorId) === senderPubkey) {
+          useDeletedMessagesStore.getState().isDeletedBy(publicKey, rumorId, senderPubkey)) {
         console.debug('[onEvent] messaggio eliminato (tombstone), ignorato:', rumorId.slice(0, 8))
         return
       }
