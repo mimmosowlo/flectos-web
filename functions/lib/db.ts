@@ -34,6 +34,11 @@ export interface Env {
   // ripiegano sullo stub (utile finché il tunnel non è attivo).
   PHOENIXD_URL?: string        // es. https://ln.flectos.com
   PHOENIXD_PASSWORD?: string   // http-password-limited-access (NON la full)
+  // IP del nodo phoenixd (FL-08). Opzionale e di sola esenzione: se impostato e
+  // CF-Connecting-IP combacia, i webhook ln-webhook di quel mittente non passano
+  // dal rate limit, perche' il nodo e' l'unica sorgente legittima di quei POST.
+  // Configurarlo in produzione e' la scelta consigliata (vedi wrangler.example.toml).
+  PHOENIXD_WEBHOOK_IP?: string
   // nsec dell'account di servizio Flectos per i reminder NIP-17 (hex o nsec1...).
   // Se assente, i reminder si saltano. MAI nel codice/repo: solo Secret Pages.
   // È anche la chiave che firma le zap receipt (kind:9735) delle donazioni e la
