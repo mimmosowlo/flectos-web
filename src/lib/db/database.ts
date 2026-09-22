@@ -7,6 +7,10 @@ import type { CanonicalMessage, CanonicalGroup, CanonicalGroupMember, CanonicalG
 // Solo il tipo: `import type` viene cancellato in compilazione, quindi non crea
 // un ciclo a runtime con callHistory.ts, che importa `db` da qui.
 import type { CallRecord } from '../calls/callHistory'
+// FL-06 (audit 2026-09-21): senza chiave at-rest e senza consenso esplicito al
+// chiaro, le scritture si RINVIANO invece di finire in IndexedDB in chiaro.
+import { atRestWriteMode, deferWrite } from './atRestPolicy'
+import { useAtRestStore } from '../../store/atRestStore'
 
 // Prefisso che distingue i campi cifrati AES-GCM da quelli legacy in chiaro.
 // Formato: "enc:" + base64(IV[12] || ciphertext)
@@ -277,7 +281,27 @@ export function setDbChangeListener(fn: (() => void) | null): void {
   onDbChange = fn
 }
 
+/**
+ * FL-06: la scrittura va rinviata?
+ *
+ * Sì quando manca la DB key E l'utente non ha acconsentito al chiaro. In quello
+ * stato il codice precedente scriveva in chiaro, in silenzio, mentre
+ * l'impostazione diceva "cifratura attiva".
+ */
+function _atRestDefer(): boolean {
+  return (
+    atRestWriteMode({
+      hasKey: getDbKey() != null,
+      plaintextOptIn: useAtRestStore.getState().plaintextOptIn,
+    }) === 'defer'
+  )
+}
+
 export async function saveMessage(msg: DecryptedMessage): Promise<void> {
+  // FL-06: si accoda la scrittura ORIGINALE (non una copia) e si torna subito: il
+  // messaggio è già in memoria e parte verso i relay, si rinvia solo il salvataggio
+  // locale. Alla chiave (o al consenso al chiaro) la coda si esegue da sola.
+  if (_atRestDefer()) { deferWrite(() => saveMessage(msg)); return }
   try {
     await db.messages.put(await _maybeEncrypt(msg))
     onDbChange?.() // conta la modifica per l'auto-backup (best-effort)
@@ -570,6 +594,10 @@ function _validCanonicalKey(r: unknown): r is CanonicalGroupKey {
  * prima della scrittura. Righe malformate: scartate, il restore prosegue.
  */
 export async function restoreCanonicalTables(t: CanonicalDbDump): Promise<void> {
+  // FL-06: il ripristino scrive corpi, chiavi di gruppo e inviti. Senza chiave li
+  // scriverebbe in chiaro, vanificando il backup cifrato appena scaricato: si rinvia
+  // tutto il ripristino, che e' idempotente (INSERT OR IGNORE / merge).
+  if (_atRestDefer()) { deferWrite(() => restoreCanonicalTables(t)); return }
   await db.transaction('rw', db.messages, db.groups, db.groupMembers, db.groupKeys, async () => {
     const msgs = t.messages.filter(_validCanonicalMessage)
     if (msgs.length) {
@@ -689,6 +717,8 @@ export async function getConversationSummaries(): Promise<ConversationSummary[]>
 // --- API gruppi ---
 
 export async function upsertGroup(group: GroupRecord): Promise<void> {
+  // FL-06: nome e foto del gruppo sono cifrati at-rest; stessa regola dei messaggi.
+  if (_atRestDefer()) { deferWrite(() => upsertGroup(group)); return }
   await db.groups.put(await _maybeEncryptGroup(group))
 }
 
@@ -841,6 +871,9 @@ export async function getAllGroupKeys(groupId: string): Promise<GroupKeyRecord[]
 }
 
 export async function upsertGroupKey(key: GroupKeyRecord): Promise<void> {
+  // FL-06: una chiave di gruppo in chiaro in IndexedDB e' peggio di un messaggio in
+  // chiaro: apre lo storico cifrato del gruppo, non solo una conversazione.
+  if (_atRestDefer()) { deferWrite(() => upsertGroupKey(key)); return }
   await db.groupKeys.put(await _maybeEncryptGroupKey(key))
 }
 
@@ -867,6 +900,8 @@ async function _maybeDecryptInvite(rec: PendingGroupInviteRecord | undefined): P
 }
 
 export async function upsertPendingGroupInvite(invite: PendingGroupInviteRecord): Promise<void> {
+  // FL-06: un invito in attesa contiene una chiave pienamente valida.
+  if (_atRestDefer()) { deferWrite(() => upsertPendingGroupInvite(invite)); return }
   await db.pendingGroupInvites.put(await _maybeEncryptInvite(invite))
 }
 

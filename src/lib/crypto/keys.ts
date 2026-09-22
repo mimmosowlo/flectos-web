@@ -2,6 +2,7 @@ import { generateSecretKey, getPublicKey, nip19 } from 'nostr-tools'
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils.js'
 import { getCryptoWorker } from './workerClient'
 import { flushDbKeyReady } from './dbKeyEvents'
+import { flushDeferredWrites } from '../db/atRestPolicy'
 import { t } from '../../i18n'
 
 // Chiave AES-GCM-256 derivata dalla privkey tramite HKDF nel Worker.
@@ -14,6 +15,9 @@ export async function storeKeyBytes(privkeyHex: string): Promise<void> {
   // La DB key è ora disponibile: ricarica gli store cifrati at-rest (che all'import
   // non potevano decifrarsi), vedi encryptedStorage.
   flushDbKeyReady()
+  // FL-06: e finalmente esegui le scritture che erano state RINVIATE invece di
+  // finire in chiaro in IndexedDB (vedi atRestPolicy).
+  void flushDeferredWrites()
 }
 
 export async function zeroizeKeyBytes(): Promise<void> {
@@ -36,6 +40,10 @@ export async function setDbKeyFromRawHex(hex: string): Promise<void> {
   if (!/^[0-9a-f]{64}$/.test(hex)) throw new Error(t('auth.error.dbKeyInvalid'))
   _dbKey = await crypto.subtle.importKey('raw', new Uint8Array(hexToBytes(hex)), { name: 'AES-GCM' }, false, ['encrypt', 'decrypt'])
   flushDbKeyReady()
+  // FL-06: percorso at-rest dei login remoti. La chiave e' appena arrivata (dopo il
+  // signer, anche a distanza di secondi): le scritture rinviate partono adesso, in
+  // cifrato. Senza questa riga resterebbero in coda fino al prossimo sblocco.
+  void flushDeferredWrites()
 }
 
 // Azzera la DB key senza toccare il worker (percorso signer remoto: non c'è privkey

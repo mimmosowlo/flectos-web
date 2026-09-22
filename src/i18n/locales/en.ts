@@ -186,6 +186,23 @@ export const en = {
     'Anyone looking at the screen reads the last message without opening the chat.',
   'settings.privacy.preview.off': 'The last message appears as •••',
 
+  // FL-06: cifratura at-rest accesa ma NON sbloccata. Il testo deve dire tre cose:
+  // che i dati non stanno andando in chiaro, che c'e' una coda, e che si puo'
+  // ritentare. Il chiaro resta possibile, ma come scelta esplicita.
+  'settings.privacy.atRestDegraded.title': 'Encryption is on but locked',
+  'settings.privacy.atRestDegraded.body':
+    'This device cannot unlock the at-rest key right now. Messages and group keys stay pending: they are NOT being written here in the clear.',
+  'settings.privacy.atRestDegraded.queued': {
+    zero: 'Nothing waiting',
+    one: '{count} write waiting',
+    other: '{count} writes waiting',
+  },
+  'settings.privacy.atRestDegraded.reason': 'Reason: {reason}',
+  'settings.privacy.atRestDegraded.retry': 'Try again',
+  'settings.privacy.atRestDegraded.retrying': 'Trying…',
+  'settings.privacy.atRestDegraded.plaintext': 'Save in the clear',
+  'settings.privacy.atRestDegraded.plaintextWhy':
+    'Use it only if the signer keeps failing: it lowers the protection for this session.',
   'settings.privacy.encryptRemote.title': 'Encrypt data with an external signer too',
   'settings.privacy.encryptRemote.on':
     'On. It asks the signer for a confirmation at startup.',

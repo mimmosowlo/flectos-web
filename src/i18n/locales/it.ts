@@ -147,6 +147,23 @@ export const it: Record<TranslationKey, TranslationValue> = {
     'Chi guarda lo schermo legge l’ultimo messaggio senza aprire la chat.',
   'settings.privacy.preview.off': 'L’ultimo messaggio appare come •••',
 
+  // FL-06: cifratura at-rest accesa ma NON sbloccata. Il testo deve dire tre cose:
+  // che i dati non stanno andando in chiaro, che c'e' una coda, e che si puo'
+  // ritentare. Il chiaro resta possibile, ma come scelta esplicita.
+  'settings.privacy.atRestDegraded.title': 'Cifratura accesa ma bloccata',
+  'settings.privacy.atRestDegraded.body':
+    'Questo dispositivo non riesce a sbloccare la chiave at-rest adesso. Messaggi e chiavi di gruppo restano in attesa: NON vengono scritti qui in chiaro.',
+  'settings.privacy.atRestDegraded.queued': {
+    zero: 'Niente in attesa',
+    one: '{count} scrittura in attesa',
+    other: '{count} scritture in attesa',
+  },
+  'settings.privacy.atRestDegraded.reason': 'Motivo: {reason}',
+  'settings.privacy.atRestDegraded.retry': 'Riprova',
+  'settings.privacy.atRestDegraded.retrying': 'Tentativo…',
+  'settings.privacy.atRestDegraded.plaintext': 'Salva in chiaro',
+  'settings.privacy.atRestDegraded.plaintextWhy':
+    'Usalo solo se il signer continua a fallire: abbassa la protezione per questa sessione.',
   'settings.privacy.encryptRemote.title': 'Cifra i dati anche con signer esterno',
   'settings.privacy.encryptRemote.on':
     'Attivo. Richiede una conferma del signer all’avvio.',

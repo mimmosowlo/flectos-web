@@ -24,6 +24,8 @@ import { pushMuteList, mergeAndPublishMuteList } from '../../lib/nostr/nip51Mute
 import { mergeAndPublishContactList } from '../../lib/nostr/nip51Contacts'
 import { mergeAndPublishNicknames } from '../../lib/nostr/nip51Nicknames'
 import { ensureRemoteDbKeyReady, downgradeRemoteAtRest } from '../../lib/nostr/remoteDbKey'
+import { useAtRestStore } from '../../store/atRestStore'
+import { flushDeferredWrites } from '../../lib/db/atRestPolicy'
 import { deleteAllData } from '../../lib/db/database'
 import { esportaAccount, eliminaAccount, scaricaJson } from '../../lib/nostr/accountClient'
 import { Avatar } from '../ui/Avatar'
@@ -206,6 +208,10 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
   const [wipeInCorso, setWipeInCorso] = useState(false)
   const [wipeEsito, setWipeEsito] = useMessaggio()
   const [accountBusy, setAccountBusy] = useState<'export' | 'delete' | null>(null)
+  // FL-06: stato dello sblocco at-rest (degradato = richiesto ma non attivo) e
+  // contatore delle scritture rinviate, per non rendere muto un rinvio.
+  const atRest = useAtRestStore()
+  const [atRestRetry, setAtRestRetry] = useState(false)
   const [accountEsito, setAccountEsito] = useMessaggio()
   const { enabled, setEnabled, showPreview, setShowPreview } = useNotificationStore()
   const { permissionStatus, requestPermission, canNotify } = useNotifications()
@@ -503,6 +509,66 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
                     />
                   }
                 />
+              )}
+
+              {/* FL-06 (audit 2026-09-21): l'opzione è ACCESA ma la chiave non si è
+                  sbloccata (signer in timeout, relay muti). Prima si scriveva in
+                  chiaro in silenzio, mentre questa schermata diceva "cifratura
+                  attiva": la bugia peggiore, perché arriva a chi si è preso la briga
+                  di accenderla. Ora le scritture restano IN CODA (nessun dato in
+                  chiaro) e da qui si può ritentare o accettare esplicitamente il
+                  chiaro per questa sessione. */}
+              {encryptAtRestRemote && atRest.degradato && (
+                <div className="mt-2 p-3 rounded-xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/25">
+                  <p className="text-xs font-semibold text-amber-700 dark:text-amber-300">
+                    {t('settings.privacy.atRestDegraded.title')}
+                  </p>
+                  <p className="mt-1 text-xs text-gray-700 dark:text-gray-300">
+                    {t('settings.privacy.atRestDegraded.body')}
+                  </p>
+                  <p className="mt-1 text-xs text-gray-600 dark:text-gray-400">
+                    {t('settings.privacy.atRestDegraded.queued', { count: atRest.inCoda })}
+                  </p>
+                  {atRest.motivo && (
+                    <p className="mt-1 text-[11px] text-gray-500 dark:text-gray-500">
+                      {t('settings.privacy.atRestDegraded.reason', { reason: atRest.motivo })}
+                    </p>
+                  )}
+                  <div className="flex flex-wrap gap-2 mt-2.5">
+                    <button
+                      type="button"
+                      disabled={atRestRetry || !publicKey}
+                      onClick={() => {
+                        if (!publicKey) return
+                        setAtRestRetry(true)
+                        // Stessa entry point dell'avvio: idempotente, ritenta lo
+                        // sblocco e alla riuscita fa partire la coda (keys.ts).
+                        ensureRemoteDbKeyReady(publicKey, loginMethod ?? 'generated')
+                          .catch((e) => console.debug('[at-rest] retry fallito:', e))
+                          .finally(() => setAtRestRetry(false))
+                      }}
+                      className="px-3 py-1.5 text-xs rounded-xl bg-amber-500 text-white hover:bg-amber-600 transition-colors font-medium disabled:opacity-50"
+                    >
+                      {atRestRetry
+                        ? t('settings.privacy.atRestDegraded.retrying')
+                        : t('settings.privacy.atRestDegraded.retry')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        // Consenso ESPLICITO al chiaro: la coda va eseguita subito,
+                        // perché da adesso le scritture in chiaro sono una scelta
+                        // dell'utente e non un effetto collaterale.
+                        useAtRestStore.getState().setPlaintextOptIn(true)
+                        void flushDeferredWrites()
+                      }}
+                      className="px-3 py-1.5 text-xs rounded-xl bg-gray-100 dark:bg-amoled-elevated text-gray-600 dark:text-gray-300 hover:bg-gray-200 transition-colors"
+                      title={t('settings.privacy.atRestDegraded.plaintextWhy')}
+                    >
+                      {t('settings.privacy.atRestDegraded.plaintext')}
+                    </button>
+                  </div>
+                </div>
               )}
 
               {/* Il logout NON cancella i dati locali, ed è deliberato: gli

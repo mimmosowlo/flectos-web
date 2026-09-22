@@ -21,11 +21,30 @@ interface AtRestState {
   motivo: string | null
   segnalaDegrado: (motivo: string) => void
   segnalaAttiva: () => void
+  /**
+   * L'utente ha scelto ESPLICITAMENTE di salvare in chiaro su questo dispositivo
+   * (FL-06, audit 2026-09-21). Prima del fix era il comportamento AUTOMATICO:
+   * senza chiave si scriveva in chiaro e basta. Ora senza chiave si rinvia, e
+   * scrivere in chiaro richiede questo consenso.
+   *
+   * Di SESSIONE e non persistito, di proposito: è una riduzione di protezione, e
+   * chiederla di nuovo dopo un riavvio è la parte "deliberata". Al riavvio si
+   * ritenta lo sblocco, che è la strada giusta.
+   */
+  plaintextOptIn: boolean
+  setPlaintextOptIn: (v: boolean) => void
+  /** Scritture in attesa della chiave, per non rendere muto il rinvio. */
+  inCoda: number
+  setInCoda: (n: number) => void
 }
 
 export const useAtRestStore = create<AtRestState>((set) => ({
   degradato: false,
   motivo: null,
+  plaintextOptIn: false,
+  inCoda: 0,
   segnalaDegrado: (motivo) => set({ degradato: true, motivo }),
   segnalaAttiva: () => set({ degradato: false, motivo: null }),
+  setPlaintextOptIn: (v) => set({ plaintextOptIn: v }),
+  setInCoda: (n) => set({ inCoda: n }),
 }))

@@ -1,6 +1,8 @@
 import { type StateStorage } from 'zustand/middleware'
 import { getDbKey } from './keys'
 import { useAuthStore } from '../../store/authStore'
+import { atRestWriteMode, deferWrite } from '../db/atRestPolicy'
+import { useAtRestStore } from '../../store/atRestStore'
 
 // StateStorage per zustand/persist che cifra i valori AES-GCM a riposo con la DB key
 // (la stessa dei messaggi, derivata nel worker dalla privkey). Usata dagli store che
@@ -112,6 +114,28 @@ export function createEncryptedStorage(): StateStorage {
       // Nessuna chiave: NON sovrascrivere un blob cifrato esistente (anti-clobber),
       // altrimenti un write pre-rehydrate (stato vuoto) distruggerebbe i dati.
       const existing = localStorage.getItem(scoped)
+
+      // FL-06 (audit 2026-09-21): senza chiave e senza consenso esplicito al chiaro
+      // la scrittura si RINVIA. Prima finiva in chiaro in localStorage mentre
+      // l'impostazione diceva "cifratura attiva": qui ci passano block list,
+      // contatti, soprannomi, profilo, override TURN e lo stato anti-rollback.
+      if (!(existing && existing.startsWith(ENC_PREFIX)) &&
+          atRestWriteMode({ hasKey: false, plaintextOptIn: useAtRestStore.getState().plaintextOptIn }) === 'defer') {
+        deferWrite(async () => {
+          const k = getDbKey()
+          if (k) {
+            localStorage.setItem(scoped, await encryptValue(value, k))
+            return
+          }
+          // L'utente ha acconsentito al chiaro mentre eravamo in coda: la scrittura
+          // si fa come prima del fix, con lo stesso anti-clobber.
+          const now = localStorage.getItem(scoped)
+          if (now && now.startsWith(ENC_PREFIX)) return
+          localStorage.setItem(scoped, value)
+        })
+        return
+      }
+
       if (existing && existing.startsWith(ENC_PREFIX)) return
       localStorage.setItem(scoped, value) // NIP-07/46 o pre-login: plaintext, come i messaggi
     },
