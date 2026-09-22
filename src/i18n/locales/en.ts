@@ -935,6 +935,25 @@ export const en = {
     '[[Browser vendor push services]] (Google, Mozilla, Apple), they deliver the notification signal. The content is empty, they only see that your browser received a wake-up from us.',
   'privacy.processors.relays':
     '[[Nostr relay operators]], they are not our processors: they are independent third parties, each with its own policy.',
+  'privacy.limits.title': 'What we protect, and what we do not',
+  'privacy.limits.lead':
+    'This section lists the limits we know about and that concern you. They are not defects to be fixed quietly: they are things worth knowing so you can decide what to write and how far to protect your key. Where there is something you can do, it says so.',
+  'privacy.limits.fs':
+    'Message encryption (NIP-44) protects content in transit and at rest, but it has [[no forward secrecy]]: the key that decrypts a message is your identity key, and it stays the same. If your private key is ever compromised, whoever gets it can decrypt [[old messages too]], if they kept a copy. This is a property of the protocol, not a Flectos choice: every NIP-17 client shares it.',
+  'privacy.limits.stun':
+    'To set up a call, the two devices have to discover how to reach each other. In the default configuration this also goes through a [[third-party]] service (stun.cloudflare.com), which therefore sees both endpoints’ IP addresses. You can change or remove them in the call configuration: with fewer servers, some calls may take more than one attempt.',
+  'privacy.limits.notifiche':
+    'The notification title carries the [[resolved name of the sender]], so it is visible on the lock screen. If this matters to you, turn off Flectos notifications in the system settings: the app keeps working, it just does not alert you.',
+  'privacy.limits.grafo':
+    'The local database is encrypted, but [[inside it]] the columns that identify who you talk to are in clear: whoever manages to open the database sees the conversation graph, not just individual messages. We are working on an encrypted index that allows lookups without keeping the keys in clear; until then we say it, because "encrypted database" and "encrypted graph" are not the same thing.',
+  'privacy.limits.cache':
+    'When you open or preview a file (chat media, Drive previews), Flectos decrypts it: [[to show it, it has to exist in clear somewhere]]. On the site that "somewhere" is the page’s memory: we do not write decrypted copies to disk, and they disappear when you close the tab or log out (a file you download yourself stays where you save it). On Android they are real files, in an app cache: they are wiped at [[app lock]], at logout and by "delete all local data", but while the app is unlocked they exist in clear on the device.',
+  'privacy.limits.push':
+    'If you enable push notifications, the server keeps the notification service endpoint and the two keys used to encrypt the push payload. They are stored [[in clear]] in our database: whoever gained access to the server could use them to send notifications to that device. Message content does not go through there (the push is empty: it only wakes the app), and turning notifications off removes the registration.',
+  'privacy.limits.inbox':
+    'To read messages stored while you were offline, the client requests your inbox at an address that [[contains your pubkey]] (…/<pubkey>). The operator of that relay therefore learns which identity is reading, and when. That is the cost of an inbox that works without handing the key to the server; if you prefer, you can turn the inbox off and receive messages only from the relays you choose.',
+  'privacy.limits.esterni':
+    'Profile and group pictures have an address chosen by whoever publishes them, and loading them would tell that server your IP. For this reason the app, [[by default]], does not load them from external hosts and asks for explicit consent when you open a share link pointing elsewhere. Network connections are limited to the hosts the app needs to work, not to a closed list of domains: the defence is consent, not an allowlist.',
   'privacy.rights.title': 'Your rights (GDPR)',
   'privacy.rights.body':
     'From the settings screen you can [[export]] all the data we hold about your public key (art. 15 and 20) and [[delete your account]] (art. 17): revoked names, subscriptions, blobs, notifications, logs removed, and you are given back a final copy of what was deleted. The request is signed with your key, so only access to the app is needed: no verification email.',

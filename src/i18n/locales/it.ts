@@ -877,6 +877,30 @@ export const it: Record<TranslationKey, TranslationValue> = {
     '[[Servizi push del produttore del browser]] (Google, Mozilla, Apple), consegnano il segnale di notifica. Il contenuto è vuoto, vedono solo che il tuo browser ha ricevuto una sveglia da noi.',
   'privacy.processors.relays':
     '[[Gestori dei relay Nostr]], non sono nostri responsabili: sono terzi indipendenti, ognuno con la propria informativa.',
+  // FL-14, FL-39, FL-55, FL-57, FL-58, FL-71, FL-72, FL-74: i limiti che
+  // conosciamo e che riguardano l'utente. Sono dichiarazioni CONSERVATIVE — dicono
+  // cosa non è protetto — e ognuna dice cosa l'utente può fare, dove può farlo.
+  // Se un giorno un fix toglie il limite, questa voce va aggiornata CON il fix,
+  // non dopo: `privacy.limits.cache` è già stata riscritta una volta così.
+  'privacy.limits.title': 'Cosa proteggiamo, e cosa no',
+  'privacy.limits.lead':
+    'Questa sezione elenca i limiti che conosciamo e che riguardano te. Non sono difetti da correggere in silenzio: sono cose che conviene sapere per decidere cosa scrivere e quanto proteggere la tua chiave. Dove c’è qualcosa che puoi fare, è scritto.',
+  'privacy.limits.fs':
+    'La cifratura dei messaggi (NIP-44) protegge il contenuto mentre viaggia e mentre è conservato, ma [[non ha forward secrecy]]: la chiave che decifra un messaggio è quella della tua identità, e resta la stessa. Se un giorno la tua chiave privata viene compromessa, chi la ottiene può decifrare [[anche i messaggi vecchi]], se ne conserva una copia. È una proprietà del protocollo, non una scelta di Flectos: la conoscono tutti i client NIP-17.',
+  'privacy.limits.stun':
+    'Per stabilire una chiamata, i due dispositivi devono scoprire come raggiungersi. Nella configurazione predefinita questo passa anche da un servizio [[di terzi]] (stun.cloudflare.com), che quindi vede gli indirizzi IP dei due capi. Puoi cambiare o rimuovere i server nella configurazione delle chiamate: con meno server qualcuna potrebbe non agganciarsi al primo tentativo.',
+  'privacy.limits.notifiche':
+    'Il titolo della notifica contiene il [[nome risolto del mittente]], quindi è visibile nella schermata di blocco. Se questo ti riguarda, disattiva le notifiche di Flectos dalle impostazioni di sistema: l’app continua a funzionare, semplicemente non ti avvisa.',
+  'privacy.limits.grafo':
+    'Il database locale è cifrato, ma [[al suo interno]] le colonne che identificano con chi parli sono in chiaro: chi riesce ad aprire il database vede il grafo delle conversazioni, non solo i singoli messaggi. Stiamo lavorando a un indice cifrato che permetta le ricerche senza tenere le chiavi in chiaro; nel frattempo lo diciamo, perché «database cifrato» e «grafo cifrato» non sono la stessa cosa.',
+  'privacy.limits.cache':
+    'Quando apri o vedi in anteprima un file (media delle chat, anteprime del Drive), Flectos lo decifra: [[per mostrarlo deve esistere in chiaro da qualche parte]]. Sul sito quel «qualche parte» è la memoria della pagina: non scriviamo copie decifrate su disco, e spariscono chiudendo la scheda o uscendo (un file che scarichi tu, invece, resta dove lo salvi). Su Android sono file veri, in una cache dell’app: si svuotano al [[blocco dell’app]], al logout e con «cancella tutti i dati locali», ma mentre l’app è sbloccata esistono in chiaro sul dispositivo.',
+  'privacy.limits.push':
+    'Se attivi le notifiche push, il server conserva l’endpoint del servizio di notifica e le due chiavi che servono a cifrare il contenuto del push. Sono dati [[in chiaro]] nel nostro database: chi ottenesse accesso al server potrebbe usarli per inviare notifiche a quel dispositivo. Il contenuto del messaggio non passa da lì (il push è vuoto: serve solo a svegliare l’app), e disattivando le notifiche la registrazione viene rimossa.',
+  'privacy.limits.inbox':
+    'Per leggere i messaggi conservati mentre eri offline, il client chiede il tuo inbox a un indirizzo che [[contiene la tua pubkey]] (…/<pubkey>). Il gestore di quel relay impara quindi quale identità sta leggendo, oltre a quando. È il costo di un inbox che funziona senza consegnare la chiave al server; se preferisci, puoi disattivare l’inbox e ricevere i messaggi solo dai relay che scegli.',
+  'privacy.limits.esterni':
+    'Le immagini di profilo e dei gruppi hanno un indirizzo scelto da chi le pubblica, e caricarle direbbe a quel server il tuo IP. Per questo l’app, [[per impostazione predefinita]], non le carica da host esterni e ti chiede un consenso esplicito quando apri un link di condivisione che punta altrove. Le connessioni di rete sono ristrette agli host che l’app deve contattare per funzionare, non a un elenco chiuso di domini: la difesa è il consenso, non l’allowlist.',
   'privacy.rights.title': 'I tuoi diritti (GDPR)',
   'privacy.rights.body':
     'Dalla schermata delle impostazioni puoi [[esportare]] tutti i dati che deteniamo sulla tua chiave pubblica (art. 15 e 20) e [[cancellare il tuo account]] (art. 17): nomi revocati, abbonamenti, blob, notifiche, log rimossi, e ti viene restituita una copia finale di ciò che è stato eliminato. La richiesta è firmata con la tua chiave, quindi serve solo l’accesso all’app: nessuna email di verifica.',
