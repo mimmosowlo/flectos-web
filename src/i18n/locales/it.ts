@@ -1136,6 +1136,13 @@ export const it: Record<TranslationKey, TranslationValue> = {
   'share.title': 'File condiviso · cifrato E2EE',
   'share.error.incomplete': 'Link di condivisione incompleto.',
   'share.error.invalid': 'Link di condivisione non valido.',
+  // FL-33: il link porta un host scelto da chi l'ha mandato, e contattarlo
+  // rivela al suo gestore l'IP di chi apre. Si chiede prima.
+  'share.consent.title': 'Questo link scarica da un altro server',
+  'share.consent.body': 'Per aprirlo, il browser deve contattare {host}. Chi gestisce quel server vede il tuo indirizzo IP e che hai aperto questo link.',
+  'share.consent.confirm': 'Apri comunque',
+  'share.consent.cancel': 'Annulla',
+  'share.error.consentDenied': 'Apertura annullata: non è stata contattata nessuna rete esterna.',
   'share.error.open': 'Impossibile aprire la condivisione.',
   'share.error.download': 'Download non riuscito.',
   'share.error.preview': 'Anteprima non riuscita.',
