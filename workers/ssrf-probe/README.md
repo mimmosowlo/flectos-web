@@ -1,0 +1,85 @@
+# Probe SSRF — la misura che chiude il dubbio di FL-11
+
+Usa-e-getta. **Non fa parte del sito**: sta in `workers/`, non in `functions/`, e
+si deploya e si cancella a mano. Serve una volta sola, per rispondere a una
+domanda che il codice non può rispondere da solo.
+
+## La domanda
+
+`/blossom/mirror` fetcha un URL scelto dall'utente. La guardia
+(`functions/lib/blossom/ssrf.ts`) valida **il nome** e i literal pericolosi: per
+un hostname DNS pubblico risponde `ok`, perché da dentro un Worker non si può
+risolvere-e-pinnare. Un hostname che cambia risoluzione fra il controllo e la
+connessione aggira quindi la guardia — **se** la connessione poi raggiunge un
+indirizzo privato.
+
+La guardia, nel suo commento di testa, afferma che non li raggiunge («CF edge non
+raggiunge comunque le RFC1918 di reti arbitrarie, e i Worker non hanno un
+metadata endpoint cloud raggiungibile»). È un'affermazione sul **runtime**, e
+finora nessuno l'aveva verificata: è quello che il registro chiama «serve una
+misura».
+
+## Come si esegue (dieci minuti, nessun DNS da configurare)
+
+```bash
+cd workers/ssrf-probe
+npx wrangler deploy            # stampa l'URL: https://flectos-ssrf-probe.<account>.workers.dev
+curl -s https://flectos-ssrf-probe.<account>.workers.dev | python3 -m json.tool
+```
+
+Poi **cancellare**:
+
+```bash
+npx wrangler delete
+```
+
+Il `curl` restituisce un JSON con il controllo positivo (`controllo`) e le
+quattro prove sui nomi che risolvono a indirizzi privati (`raggiunti`), più
+`verdetto` e `conseguenza` già scritti in italiano.
+
+Perché non serve configurare DNS: `nip.io` risolve un indirizzo **scritto nel
+nome** (`10.0.0.1.nip.io` → `10.0.0.1`). Nessuna zona, nessun record da
+cambiare, nessuna attesa di propagazione.
+
+## Come si legge
+
+| `verdetto` | Controllo pubblico | Indirizzi privati | Cosa significa per FL-11 |
+|---|---|---|---|
+| `no-target` | HTTP 2xx/3xx | tutti bloccati o in timeout | **Non ha un bersaglio**: il rebinding resta teorico. Severità **Info**, con questa misura come prova. L'IP-pinning non è applicabile su Workers, e non serve. |
+| `target-reachable` | HTTP 2xx/3xx | almeno uno risponde (qualunque status) | **Ha un bersaglio**: SSRF reale su questa piattaforma. **Medium** confermata, e la difesa dev'essere strutturale: allowlist di host su `/mirror`, o rimozione della funzione. |
+| `inconclusive` | non risponde | qualunque | **Non conclusivo**: senza egress non si conclude niente. Ripetere la misura. |
+
+Il campo `conseguenza` ripete il verdetto in forma breve (`fl-11-info`,
+`fl-11-medium`, `retry`): il report è per un operatore, la lettura per esteso è
+questa tabella. Le stringhe del JSON sono slug e non prosa italiana perché ogni
+frase italiana nel codice passa dal guardiano delle traduzioni — e il probe non
+parla a un utente.
+
+Attenzione a leggere il *tipo* di fallimento: `timeout` significa «non ha
+risposto» (coerente con una rete che non c'è); un errore immediato di
+connessione o di risoluzione significa «la policy l'ha fermata prima». Il probe
+li distingue nel campo `esito`.
+
+## Se il primo esperimento dice che i privati SONO raggiungibili
+
+Allora vale la pena il secondo esperimento, il rebinding vero: serve una zona DNS
+tua e due canary che registrano chi li ha chiamati.
+
+1. due Worker canary (`A` e `B`) che rispondono e loggano l'hit (`wrangler tail`);
+2. un record `rebind.<zona-tua>` che punta ad `A`;
+3. il probe (o un `wrangler dev` locale) fa: fetch di `http://rebind.<zona-tua>/`,
+   e **fra** il controllo e la connessione il record viene spostato su `B` —
+   scriptabile con l'API DNS di Cloudflare;
+4. si guarda **quale** canary ha ricevuto la richiesta: `B` = il runtime ha
+   ri-risolto (rebinding reale), `A` = la connessione ha usato la risoluzione
+   validata.
+
+Il secondo esperimento non serve a decidere la severità — quella la decide il
+primo — ma a capire *quanto* è sfruttabile se il primo dice che lo è.
+
+## Cosa resta da fare alla fine
+
+Il risultato va scritto nel registro: `security-problemi-reali-consolidato-2026-09-22.md`
+§6 (gli unknown che decidono la severità) e nello stato del rimedio, con la data,
+l'esito del controllo e quello delle quattro prove. Una misura che non finisce in
+un documento non è una misura: è un esperimento.
