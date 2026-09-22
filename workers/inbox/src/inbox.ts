@@ -243,7 +243,14 @@ export class Inbox {
     // stato in memoria: vedi Conn e l'attachment.
     this.state.acceptWebSocket(server)
     const conn: Conn = { subs: [], challenge: crypto.randomUUID(), authed: false, evTimes: [], callTimes: [] }
-    this.saveConn(server, conn)
+    if (!this.saveConn(server, conn)) {
+      // FL-59 (audit 2026-09-21): senza attachment la connessione non può
+      // autenticarsi (la sfida vive lì) né essere limitata per-connessione. Prima
+      // il fallimento era ignorato e la socket restava aperta in uno stato
+      // degradato: si chiude subito, e il client riconnette.
+      try { server.close(1011, 'attachment non scrivibile') } catch { /* già chiusa */ }
+      return new Response(null, { status: 101, webSocket: client })
+    }
     this.send(server, ['AUTH', conn.challenge]) // NIP-42: sfida per l'autenticazione
     return new Response(null, { status: 101, webSocket: client })
   }
@@ -475,7 +482,17 @@ export class Inbox {
     // signaling chiamate (vedi CALL_RATE_MAX: una raffica di candidate ICE
     // supererebbe il limite dei messaggi a meta' handshake).
     const conn = this.connOf(ws)
-    if (conn) {
+    if (!conn) {
+      // FL-59 (audit 2026-09-21): con l'attachment illeggibile il limite
+      // per-connessione veniva SALTATO e l'evento proseguiva (restavano il tetto
+      // per-inbox e la quota). Uno stato che non sappiamo leggere non è un motivo
+      // per applicare MENO controlli: si rifiuta e si chiude, il client riconnette
+      // e riparte con uno stato sano.
+      this.send(ws, ['OK', event.id, false, 'error: stato della connessione illeggibile, riconnetti'])
+      try { ws.close(1011, 'attachment illeggibile') } catch { /* già chiusa */ }
+      return
+    }
+    {
       const window = isCall ? CALL_RATE_WINDOW_SEC : RATE_WINDOW_SEC
       const max = isCall ? CALL_RATE_MAX : RATE_MAX
       const times = (isCall ? conn.callTimes : conn.evTimes).filter((t) => now - t < window)
