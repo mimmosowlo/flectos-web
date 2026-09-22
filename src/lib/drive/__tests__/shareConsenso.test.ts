@@ -69,3 +69,30 @@ describe('il gate di consenso è cablato dove serve (sorgente)', () => {
     }
   })
 })
+
+describe('il consenso è SUFFICIENTE: ogni fetch va a quell\'host, e a nessun altro', () => {
+  // Verifica di completezza del fix, non del gate. Se i chunk potessero portarsi
+  // dietro un server, il descriptor sarebbe un modo per far contattare al
+  // destinatario un SECONDO host dopo il consenso — e il gate coprirebbe solo il
+  // primo. Oggi `DriveChunk` non ha un campo server: l'URL si costruisce dal
+  // parametro `server`, che è quello del link. Questa proprietà va fissata,
+  // perché "i chunk possono stare su server diversi" è una funzione plausibile
+  // che romperebbe la privacy in silenzio.
+  it('`DriveChunk` non porta un server: l\'host è UNO, quello del link', () => {
+    const src = readFileSync('src/lib/drive/manifest.ts', 'utf8')
+    const m = /export interface DriveChunk \{([\s\S]*?)\}n/.exec(src) ?? /export interface DriveChunk \{([\s\S]*?)\}/
+      .exec(src)
+    expect(m, 'interfaccia DriveChunk non trovata').toBeTruthy()
+    const campi = [...(m as RegExpExecArray)[1].matchAll(/^\s*(\w+)\??:/gm)].map((x) => x[1])
+    expect(campi).toEqual(['sha256', 'size'])
+  })
+
+  it('i due percorsi di download costruiscono l\'URL dal parametro `server`', () => {
+    const src = readFileSync('src/lib/drive/driveService.ts', 'utf8')
+    // `fetchDecryptChunk(server, sha, key)`: server è un parametro senza default
+    // nascosto, quindi chi chiama lo decide — e chi chiama (SharePage) ha già
+    // chiesto il consenso per quell'host.
+    expect(src).toMatch(/fetchDecryptChunk\(server,/)
+    expect(src).toMatch(/function fetchDecryptChunk\(\s*server: string/)
+  })
+})
