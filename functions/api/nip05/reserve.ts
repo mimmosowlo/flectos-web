@@ -180,16 +180,25 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   } else {
     // Sovrascrive una entry ri-prenotabile (pending scaduto o revoked liberato/
     // reclaim del titolare): nuova pubkey/tier/TTL, ripulisce stato e revoca.
-    // La ri-prenotabilità è già stata validata sopra → niente guard su status.
-    await env.DB.prepare(
+    // La ri-prenotabilità è già stata validata sopra, MA validazione e scrittura
+    // non sono atomiche: tra le due il settle può aver portato la entry ad
+    // `active` (FL-02). La CAS sotto ripete la condizione sullo stato e
+    // sull'invoice vista, così non si declassa un nome appena attivato.
+    const updates = await env.DB.prepare(
       `UPDATE names
          SET pubkey_hex = ?, status = 'pending', tier = ?, updated_at = ?,
              reserved_until = ?, invoice_id = ?, expires_at = NULL, grace_until = NULL,
              revoked_reason = NULL
-       WHERE name = ?`,
+       WHERE name = ? AND status IN ('pending','revoked') AND invoice_id IS ?`,
     )
-      .bind(pubkey, tier, now, reservedUntil, invoiceId, name)
+      .bind(pubkey, tier, now, reservedUntil, invoiceId, name, existing.invoice_id)
       .run()
+    if ((updates.meta.changes ?? 0) === 0) {
+      // La entry è cambiata sotto (tipicamente attivata dal settle): l'invoice
+      // appena coniata non è stata registrata, e non si finge che la
+      // prenotazione sia riuscita. L'invoice non usata scade da sola col TTL.
+      return err(CODICI.NIP05_NAME_TAKEN, 409)
+    }
   }
 
   return json(

@@ -5,15 +5,32 @@
 
 import { consumeAuthEvent, nowSec, type Env } from '../../lib/db'
 import { verifyNip98 } from '../../lib/nip98'
+import { checkAndRecordRate, clientIp } from '../../lib/ratelimit'
 import { phoenixdConfigured, phoenixd } from '../../lib/lightning'
-import { isService, getTierDef, tierToPaidUntil } from '../../lib/pay/services'
+import { isService, getTierDef, tierToPaidUntil, priceForTier } from '../../lib/pay/services'
 import { createEntitlementInvoice } from '../../lib/pay/invoice'
-import { getEntitlement, reservePaidEntitlement, grantFreeEntitlement } from '../../lib/pay/entitlement'
+import {
+  getEntitlement,
+  reservePaidEntitlement,
+  grantFreeEntitlement,
+  planEntitlementReserve,
+} from '../../lib/pay/entitlement'
+import { settleGenericOutcome } from '../../lib/pay/settle'
 import { CODICI, type CodiceApi } from '../../lib/codici'
 import { corpoErrore } from '../../lib/errore'
 
 // TTL prenotazione = scadenza invoice.
 const RESERVE_TTL_SEC = 15 * 60
+
+// Freni anti-abuso (FL-02). Stessi default e stessa meccanica del gemello
+// NIP-05 (checkAndRecordRate), con bucket dedicati: un limite non consuma il
+// budget dell'altro rail. Generosi per chi prenota davvero una volta (il riuso
+// idempotente fa sì che una ricarica non consumi nulla), stretti per una chiave
+// usa-e-getta che ne conia a raffica. Due soggetti perché uno solo si aggira:
+// la pubkey si rigenera in un millisecondo, l'IP no (e viceversa dietro NAT).
+const RESERVE_MAX = 10
+const RESERVE_IP_MAX = 30
+const RESERVE_WINDOW_SEC = 3600
 
 function json(body: unknown, status: number): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -48,8 +65,8 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   const pubkey = auth.pubkey
 
   // Già attivo o in grace: si rinnova, non si ri-prenota (eviterebbe il declassamento).
-  const existing = await getEntitlement(env.DB, pubkey, service)
-  if (existing && (existing.status === 'active' || existing.status === 'grace')) {
+  let row = await getEntitlement(env.DB, pubkey, service)
+  if (row && (row.status === 'active' || row.status === 'grace')) {
     return err(CODICI.ENTITLEMENT_ALREADY_ACTIVE, 409)
   }
 
@@ -57,6 +74,17 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   const fresh = await consumeAuthEvent(env.DB, auth.event.id, now)
   if (!fresh) {
     return err(CODICI.AUTH_REPLAY, 401)
+  }
+
+  // Freno al mint illimitato (FL-02). Ogni prenotazione crea una invoice vera su
+  // phoenixd, e con chiavi usa-e-getta il conio era illimitato. Il limite sta
+  // DOPO l'anti-replay e PRIMA di qualunque chiamata al provider: un 429 non
+  // deve costare una invoice.
+  if (!(await checkAndRecordRate(env.DB, { bucket: 'entitlement_reserve_pk', subject: pubkey, max: RESERVE_MAX, windowSec: RESERVE_WINDOW_SEC }, now))) {
+    return err(CODICI.ENTITLEMENT_RESERVE_RATE_LIMITED, 429)
+  }
+  if (!(await checkAndRecordRate(env.DB, { bucket: 'entitlement_reserve_ip', subject: clientIp(request), max: RESERVE_IP_MAX, windowSec: RESERVE_WINDOW_SEC }, now))) {
+    return err(CODICI.ENTITLEMENT_RESERVE_RATE_LIMITED, 429)
   }
 
   const def = getTierDef(service, tier)!
@@ -68,15 +96,92 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
     return json({ service, tier, status: 'active', paid_until: paidUntil }, 201)
   }
 
-  // Tier a pagamento: invoice phoenixd (o stub finché il tunnel non è su).
   const cfg = phoenixdConfigured(env)
+  const provider = cfg ? phoenixd(cfg) : null
+
+  // Prima di qualunque conio si guarda l'invoice pendente, se c'è. Si passa dal
+  // percorso di settle ESISTENTE (settleGenericOutcome, lo stesso del webhook e
+  // del cron) invece di interrogare phoenixd a mano: niente logica duplicata.
+  let check = { settled: false, paid: false }
+  if (provider && row?.status === 'pending' && row.invoice_id && !row.invoice_id.startsWith('stub_')) {
+    try {
+      const outcome = await settleGenericOutcome(env.DB, provider, row.invoice_id, now)
+      check = { settled: outcome.result === 'activated' || outcome.result === 'renewed', paid: outcome.paid }
+      if (!check.settled) {
+        // Il settle può aver scoperto che la riga è già attiva (es. webhook
+        // arrivato per primo) o averla appena attivata: rileggere evita di
+        // rispondere `pending` a un servizio già attivo.
+        const after = await getEntitlement(env.DB, pubkey, service)
+        if (after) row = after
+        if (row.status === 'active' || row.status === 'grace') check.settled = true
+      }
+    } catch {
+      // phoenixd irraggiungibile: non si può dimostrare che l'invoice pendente
+      // NON sia pagata, quindi non la si sovrascrive. Meglio un 503 che un
+      // incasso perso.
+      return err(CODICI.PAY_UNAVAILABLE, 503)
+    }
+  }
+
+  const plan = planEntitlementReserve(row, now, check)
+
+  if (plan.kind === 'already_active') {
+    const after = await getEntitlement(env.DB, pubkey, service)
+    return json({ service, tier, status: 'active', paid_until: after?.paid_until ?? null }, 200)
+  }
+
+  if (plan.kind === 'paid_uncredited') {
+    // L'invoice È pagata, ma il settle non ha potuto accreditarla (importo
+    // insufficiente, externalId non combaciante): l'orfano è già stato
+    // registrato da settleGenericOutcome. NON si conia e NON si sovrascrive: la
+    // riga resta com'è e la chiusura è manuale (TODO in pay/orphans.ts).
+    return json(
+      {
+        service,
+        tier,
+        status: 'pending',
+        reserved_until: row?.reserved_until ?? null,
+        payment: {
+          provider: 'phoenixd',
+          bolt11: row?.bolt11 ?? undefined,
+          amount_sat: priceForTier(service, tier),
+          payment_hash: plan.invoiceId,
+        },
+      },
+      200,
+    )
+  }
+
+  if (plan.kind === 'reuse') {
+    // Stessa invoice di prima, non una nuova: ricaricare la pagina non cambia
+    // più l'invoice sotto i piedi, e non si conia nulla su phoenixd.
+    return json(
+      {
+        service,
+        tier,
+        status: 'pending',
+        reserved_until: plan.reservedUntil,
+        payment: {
+          provider: 'phoenixd',
+          bolt11: plan.bolt11,
+          amount_sat: priceForTier(service, tier),
+          payment_hash: plan.invoiceId,
+        },
+      },
+      200,
+    )
+  }
+
+  // plan.kind === 'mint': nessuna invoice pendente riusabile, e la vecchia (se
+  // c'era) NON risulta pagata. Solo qui si conia.
   let invoiceId: string
+  let bolt11: string | null
   let payment: Record<string, unknown>
-  if (cfg) {
+  if (provider) {
     try {
       const origin = new URL(request.url).origin
       const inv = await createEntitlementInvoice({
-        provider: phoenixd(cfg),
+        provider,
         service,
         pubkey,
         tier,
@@ -85,17 +190,38 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
       })
       if (!inv) return err(CODICI.PAY_TIER_NOT_PURCHASABLE, 422)
       invoiceId = inv.paymentHash
+      bolt11 = inv.bolt11
       payment = { provider: 'phoenixd', bolt11: inv.bolt11, amount_sat: inv.amountSat, payment_hash: inv.paymentHash }
     } catch {
       return err(CODICI.PAY_UNAVAILABLE, 503)
     }
   } else {
     invoiceId = `stub_${crypto.randomUUID()}`
+    bolt11 = null
     payment = { provider: 'stub', invoice_id: invoiceId, note: 'stub' }
   }
 
   const reservedUntil = now + RESERVE_TTL_SEC
-  await reservePaidEntitlement(env.DB, { pubkey, service, tier, invoiceId, reservedUntil, now })
+  const written = await reservePaidEntitlement(env.DB, {
+    pubkey,
+    service,
+    tier,
+    invoiceId,
+    bolt11,
+    reservedUntil,
+    now,
+    expectedInvoiceId: row?.invoice_id ?? null,
+  })
+  if (written === 0) {
+    // CAS fallita: tra la lettura e la scrittura la riga è cambiata, tipicamente
+    // perché il settle ha attivato la vecchia invoice. Non si presenta come
+    // successo un'invoice che il DB non ha accettato.
+    const after = await getEntitlement(env.DB, pubkey, service)
+    if (after && (after.status === 'active' || after.status === 'grace')) {
+      return json({ service, tier, status: 'active', paid_until: after.paid_until ?? null }, 200)
+    }
+    return err(CODICI.ENTITLEMENT_ALREADY_ACTIVE, 409)
+  }
 
   return json({ service, tier, status: 'pending', reserved_until: reservedUntil, payment }, 201)
 }

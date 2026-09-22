@@ -70,6 +70,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
 
   const cfg = phoenixdConfigured(env)
   let invoiceId: string
+  let bolt11: string | null
   let payment: Record<string, unknown>
   if (cfg) {
     try {
@@ -84,16 +85,18 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
       })
       if (!inv) return err(CODICI.PAY_TIER_NOT_PURCHASABLE, 422)
       invoiceId = inv.paymentHash
+      bolt11 = inv.bolt11
       payment = { provider: 'phoenixd', bolt11: inv.bolt11, amount_sat: inv.amountSat, payment_hash: inv.paymentHash }
     } catch {
       return err(CODICI.PAY_UNAVAILABLE, 503)
     }
   } else {
     invoiceId = `stub_${crypto.randomUUID()}`
+    bolt11 = null
     payment = { provider: 'stub', invoice_id: invoiceId, note: 'stub' }
   }
 
-  await setEntitlementRenewalInvoice(env.DB, { pubkey, service, invoiceId, now })
+  await setEntitlementRenewalInvoice(env.DB, { pubkey, service, invoiceId, bolt11, now })
 
   return json({ service, tier, status: row.status, would_paid_until: wouldPaidUntil, payment }, 201)
 }

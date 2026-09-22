@@ -111,6 +111,7 @@ export const CODICI = {
   /** `dettaglio` = lo stato corrente dell'entitlement. */
   ENTITLEMENT_STATUS_NOT_RENEWABLE: 'ENTITLEMENT_STATUS_NOT_RENEWABLE',
   ENTITLEMENT_ALREADY_ACTIVE: 'ENTITLEMENT_ALREADY_ACTIVE',
+  ENTITLEMENT_RESERVE_RATE_LIMITED: 'ENTITLEMENT_RESERVE_RATE_LIMITED',
 
   // ── Pagamento (condiviso fra NIP-05 ed entitlement) ─────────────────────
   PAY_UNAVAILABLE: 'PAY_UNAVAILABLE',

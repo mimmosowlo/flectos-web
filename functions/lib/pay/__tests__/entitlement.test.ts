@@ -17,6 +17,7 @@ function row(over: Partial<EntitlementRow>): EntitlementRow {
     paid_until: NOW + 30 * DAY,
     grace_until: null,
     invoice_id: null,
+    bolt11: null,
     payment_ref: 'ref',
     reserved_until: null,
     reminded_stage: null,
