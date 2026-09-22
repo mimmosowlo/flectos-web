@@ -314,6 +314,23 @@ export const it: Record<TranslationKey, TranslationValue> = {
   'settings.inbox.receive.note':
     'Spegnendolo, i messaggi tornano a passare solo dai tuoi relay: non perdi il piano, ma perdi la retention garantita e i messaggi inviati mentre sei offline possono andare persi.',
   'settings.inbox.receive.aria': 'Ricevi sull’inbox relay',
+  // FL-01: budget dei messaggi da SCONOSCIUTI. Quando lo spazio finisce il relay
+  // elimina i piu' vecchi invece di rifiutare i nuovi: il limite e' visibile e c'e'
+  // un'azione di recupero. Testi brevi: stanno in una riga di stato.
+  'settings.inbox.storage.title': 'Messaggi da sconosciuti',
+  'settings.inbox.storage.usage': '{used} MB di {budget} MB',
+  'settings.inbox.storage.checking': 'Controllo…',
+  'settings.inbox.storage.evicted': {
+    one: 'Fatto spazio {count} volta',
+    other: 'Fatto spazio {count} volte',
+  },
+  'settings.inbox.storage.note':
+    'Quando lo spazio finisce, il relay elimina i messaggi più vecchi di chi non è nei tuoi contatti invece di rifiutare quelli nuovi. I tuoi messaggi e le chiamate non vengono mai toccati.',
+  'settings.inbox.storage.action': 'Svuota i messaggi da sconosciuti',
+  'settings.inbox.storage.confirm': 'Confermi? I messaggi di chi non è nei tuoi contatti verranno eliminati da questo relay.',
+  'settings.inbox.storage.purging': 'Svuotamento…',
+  'settings.inbox.storage.done': 'Eliminati {count} messaggi',
+  'settings.inbox.storage.failed': 'Non è stato possibile svuotare la casella. Riprova.',
   'settings.inbox.url.note':
     'URL del tuo relay (usabile in altri client Nostr con NIP-42):',
   'settings.inbox.changePlan': 'Cambia piano / rinnova',
@@ -1629,6 +1646,13 @@ export const it: Record<TranslationKey, TranslationValue> = {
   'chat.group.encrypted': 'I messaggi del gruppo sono cifrati',
   'chat.group.removed':
     'Non fai più parte di questo gruppo. Puoi ancora leggere i messaggi.',
+  // FL-03: stesso blocco dell'inglese. I messaggi arrivano lo stesso: il testo
+  // non deve far credere che la chat sia rotta, sta chiedendo se dare autorità.
+  'chat.group.unconfirmed.title': 'Gruppo non verificato',
+  'chat.group.unconfirmed.body':
+    'Sei stato aggiunto da qualcuno che non è nei tuoi contatti. I messaggi arrivano, ma nessuno può modificare l’elenco dei membri finché non confermi.',
+  'chat.group.unconfirmed.confirm': 'Conferma gruppo',
+  'chat.group.unconfirmed.reject': 'Esci dal gruppo',
   'chat.forward.failed': 'Inoltro fallito',
   'chat.error.relayFailed': 'Invio ai relay non riuscito, riprova',
   'chat.error.sendFailed': 'Invio fallito',
@@ -2074,6 +2098,7 @@ export const it: Record<TranslationKey, TranslationValue> = {
   'api.ENTITLEMENT_NOT_RENEWABLE_FREE': 'Un tier gratuito non si rinnova a pagamento.',
   'api.ENTITLEMENT_STATUS_NOT_RENEWABLE': 'Stato "{stato}" non rinnovabile.',
   'api.ENTITLEMENT_ALREADY_ACTIVE': 'Servizio già attivo: usa /api/entitlement/renew.',
+  'api.ENTITLEMENT_RESERVE_RATE_LIMITED': 'Troppe prenotazioni, riprova più tardi.',
   'api.PAY_UNAVAILABLE': 'Pagamento momentaneamente non disponibile, riprova tra poco.',
   'api.PAY_TIER_NOT_PURCHASABLE': 'Tier non acquistabile.',
   'api.TURN_CREDENTIALS_RATE_LIMITED': 'Troppe richieste di credenziali, riprova più tardi.',

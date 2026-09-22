@@ -493,6 +493,10 @@ function _groupToCanonical(g: GroupRecord): CanonicalGroup {
   if (g.keyVersion != null) out.keyVersion = g.keyVersion
   if (g.removed != null) out.removed = g.removed
   if (g.membersProvisional != null) out.membersProvisional = g.membersProvisional
+  // FL-03: il flag "gruppo non verificato" deve sopravvivere al reload e al backup.
+  // Se andasse perso, un ripristino lo trasformerebbe in un gruppo CONFERMATO e
+  // restituirebbe autorità a un admin che l'utente non ha mai accettato.
+  if (g.unconfirmed != null) out.unconfirmed = g.unconfirmed
   return out
 }
 

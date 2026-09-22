@@ -11,6 +11,24 @@ import type { NostrClient } from './client'
 import type { Group, GroupType, GroupAccess, GroupKey, GroupMember } from '../../types/nostr'
 import type { LoginMethod } from './nip17Group'
 
+/**
+ * FL-12 (audit 2026-09-21): marcatore di versione del roster dentro il payload
+ * `group_invite`.
+ *
+ * Un client che lo manda dichiara di saper gestire l'anti-replay: chi lo riceve
+ * applica il confronto di recency OBBLIGATORIO sulla timeline del gruppo (vedi
+ * canApplyRosterUpdate). Il VALORE non decide l'ordine — l'ordine lo decide il
+ * `created_at` del rumor, che è firmato dall'autore — serve solo a distinguere un
+ * client aggiornato da uno vecchio, che durante la finestra di migrazione
+ * continua ad applicarsi senza versione.
+ *
+ * Conseguenza voluta: un vecchio `group_invite` replicato da un relay non
+ * riammette più un membro rimosso, perché non è più nuovo dell'ultimo applicato.
+ */
+function rosterVersion(): number {
+  return Math.floor(Date.now() / 1000)
+}
+
 export async function createGroup(params: {
   name: string
   picture?: string
@@ -100,6 +118,7 @@ export async function createGroup(params: {
       // [creatore, sé] e i suoi messaggi non arrivavano agli altri.
       const invitePayload = JSON.stringify({
         type: 'group_invite', groupId, groupName: name.trim(), picture, access,
+        rosterVersion: rosterVersion(),
         members: members.map(m => ({ pubkey: m.pubkey, role: m.role }))
       })
       try {
@@ -190,7 +209,8 @@ export async function addMember(params: {
     const fullMembers = [...memberMap].map(([pubkey, role]) => ({ pubkey, role }))
     const invitePayload = JSON.stringify({
       type: 'group_invite', groupId: group.groupId, groupName: group.name,
-      picture: group.picture, access: group.access, members: fullMembers
+      picture: group.picture, access: group.access, rosterVersion: rosterVersion(),
+      members: fullMembers
     })
     const recipients = [...new Set([...fullMembers.map(m => m.pubkey), publicKey])]
     for (const recipient of recipients) {
@@ -229,6 +249,7 @@ export async function updateGroupMetadata(params: {
       type: 'group_invite', groupId: group.groupId, groupName: name,
       // null esplicito = foto rimossa (distinto da chiave assente = invariata).
       picture: picture ?? null,
+      rosterVersion: rosterVersion(),
       members: group.members.map(m => ({ pubkey: m.pubkey, role: m.role }))
     })
     const recipients = [...new Set([...group.members.map(m => m.pubkey), publicKey])]
@@ -318,7 +339,7 @@ export async function removeMember(params: {
   const remaining = await getMembersForGroup(group.groupId)
   const invitePayload = JSON.stringify({
     type: 'group_invite', groupId: group.groupId, groupName: group.name,
-    picture: group.picture, access: group.access,
+    picture: group.picture, access: group.access, rosterVersion: rosterVersion(),
     members: remaining.map(m => ({ pubkey: m.pubkey, role: m.role }))
   })
   const recipients = [...new Set([...remaining.map(m => m.pubkey), publicKey])]

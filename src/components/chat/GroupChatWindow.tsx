@@ -22,7 +22,8 @@ import { useDeletedMessagesStore } from '../../store/deletedMessagesStore'
 import { useHiddenMessagesStore } from '../../store/hiddenMessagesStore'
 import { useEphemeralTimerStore } from '../../store/ephemeralTimerStore'
 import { fetchAndStoreProfile } from '../../lib/nostr/profile'
-import { getMessagesByConversation, saveMessage, getCurrentGroupKey, deleteMessageById, getMembersForGroup } from '../../lib/db/database'
+import { getMessagesByConversation, saveMessage, getCurrentGroupKey, deleteMessageById, getMembersForGroup, upsertGroup, deleteGroup } from '../../lib/db/database'
+import { useLeftGroupsStore } from '../../store/leftGroupsStore'
 import type { NostrClient } from '../../lib/nostr/client'
 import type { DecryptedMessage } from '../../types/nostr'
 import type { LoginMethod } from '../../lib/nostr/nip17Group'
@@ -82,7 +83,7 @@ function DateSep({ timestamp }: { timestamp: number }) {
 export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: Props) {
   const { t } = useTranslation()
   const { publicKey } = useAuthStore()
-  const { groups, groupMessages, setGroupMessages, addGroupMessage, upsertGroupConversation, removeGroupMessage, groupKeys } = useGroupStore()
+  const { groups, groupMessages, setGroupMessages, addGroupMessage, upsertGroupConversation, removeGroupMessage, groupKeys, updateGroup, deleteGroup: deleteGroupStore } = useGroupStore()
   const { conversations, addMessage, upsertConversation } = useChatStore()
   const { getProfile, isStale } = useProfileStore()
   const { getNickname } = useNicknameStore()
@@ -516,6 +517,29 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
     )
   }
 
+  // FL-03 (audit 2026-09-21): conferma di un gruppo nato da un `group_invite` di
+  // uno SCONOSCIUTO. Fino a qui la lista dichiarata serviva solo a far arrivare i
+  // messaggi; dalla conferma diventa AUTOREVOLE (gli admin in essa possono
+  // aggiornare il roster e distribuire chiavi). E' l'unico tap che il fix aggiunge,
+  // e solo per i gruppi che arrivano da chi non e' in rubrica.
+  const handleConfirmGroup = async () => {
+    if (!group) return
+    // `members` vive in group_members, non nel record del gruppo: si toglie.
+    const { members: _m, ...rec } = group
+    await upsertGroup({ ...rec, unconfirmed: false })
+    updateGroup({ groupId, unconfirmed: false })
+  }
+
+  // Rifiuto: stesso percorso di "esci dal gruppo" (tombstone leftGroups PRIMA della
+  // cancellazione locale), altrimenti il replay dell'invito dai relay lo
+  // ricreerebbe al reload e il badge tornerebbe.
+  const handleRejectGroup = async () => {
+    if (publicKey) useLeftGroupsStore.getState().markLeft(publicKey, groupId)
+    await deleteGroup(groupId)
+    deleteGroupStore(groupId)
+    onBack?.()
+  }
+
   return (
     <div className="flex-1 flex flex-col min-h-0 bg-white dark:bg-amoled-bg">
 
@@ -658,6 +682,41 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
       {sendError && (
         <div className="px-4 py-1.5 bg-red-50 dark:bg-red-950/30 border-t border-red-100 dark:border-red-900/30 shrink-0">
           <p className="text-xs text-red-600 dark:text-red-400">{sendError}</p>
+        </div>
+      )}
+
+      {group?.unconfirmed && (
+        // FL-03: il gruppo esiste, i messaggi arrivano, ma nessuno ha autorità su di
+        // esso perché è nato da un invito di uno sconosciuto. Il banner NON prende il
+        // posto dell'input (la chat resta usabile): chiede solo una decisione, come
+        // faceva la lista degli inviti in attesa per il Tipo B. Chi non conferma non
+        // perde nulla; chi conferma abilita gli admin veri.
+        <div className="px-4 py-3 bg-amber-50 dark:bg-amber-950/30 border-t border-amber-100 dark:border-amber-900/30 shrink-0">
+          <div className="flex items-start gap-2.5">
+            <Icon name="alert" className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
+            <div className="flex-1 min-w-0">
+              <p className="text-xs font-medium text-amber-700 dark:text-amber-300">
+                {t('chat.group.unconfirmed.title')}
+              </p>
+              <p className="text-xs text-amber-600/90 dark:text-amber-400/80 mt-0.5">
+                {t('chat.group.unconfirmed.body')}
+              </p>
+              <div className="flex gap-2 mt-2.5">
+                <button
+                  onClick={handleConfirmGroup}
+                  className="px-3 py-1.5 text-xs rounded-xl bg-amber-500 text-white hover:bg-amber-600 transition-colors font-medium"
+                >
+                  {t('chat.group.unconfirmed.confirm')}
+                </button>
+                <button
+                  onClick={handleRejectGroup}
+                  className="px-3 py-1.5 text-xs rounded-xl bg-gray-100 dark:bg-amoled-elevated text-gray-600 dark:text-gray-300 hover:bg-gray-200 transition-colors"
+                >
+                  {t('chat.group.unconfirmed.reject')}
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
       )}
 

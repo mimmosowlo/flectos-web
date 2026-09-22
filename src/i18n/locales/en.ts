@@ -355,6 +355,23 @@ export const en = {
   'settings.inbox.receive.note':
     'When you turn it off, messages go back to passing only through your relays: you do not lose the plan, but you lose the guaranteed retention and messages sent while you are offline can be lost.',
   'settings.inbox.receive.aria': 'Receive on the inbox relay',
+  // FL-01: budget dei messaggi da SCONOSCIUTI. Il relay, quando lo spazio finisce,
+  // elimina i piu' vecchi invece di rifiutare i nuovi: un limite visibile, con
+  // l'azione di recupero. Stringhe corte, perche' stanno in una riga di stato.
+  'settings.inbox.storage.title': 'Messages from strangers',
+  'settings.inbox.storage.usage': '{used} MB of {budget} MB',
+  'settings.inbox.storage.checking': 'Checking…',
+  'settings.inbox.storage.evicted': {
+    one: 'Made room {count} time',
+    other: 'Made room {count} times',
+  },
+  'settings.inbox.storage.note':
+    'When this space runs out, the relay deletes the oldest messages from people who are not in your contacts instead of refusing new ones. Your own messages and calls are never touched.',
+  'settings.inbox.storage.action': 'Clear messages from strangers',
+  'settings.inbox.storage.confirm': 'Confirm? Messages from people not in your contacts will be deleted from this relay.',
+  'settings.inbox.storage.purging': 'Clearing…',
+  'settings.inbox.storage.done': 'Deleted {count} messages',
+  'settings.inbox.storage.failed': 'Could not clear the inbox. Try again.',
   'settings.inbox.url.note': 'Your relay URL (usable in other Nostr clients with NIP-42):',
   'settings.inbox.changePlan': 'Change plan / renew',
   'settings.inbox.activate': 'Activate inbox',
@@ -1821,6 +1838,14 @@ export const en = {
   'chat.group.encrypted': 'Group messages are encrypted',
   'chat.group.removed':
     'You are no longer part of this group. You can still read the messages.',
+  // FL-03: gruppo nato da un invito di uno sconosciuto e non ancora confermato.
+  // Testo breve e non allarmistico: la chat FUNZIONA, si sta solo chiedendo se
+  // quella persona può avere autorità sull'elenco dei membri.
+  'chat.group.unconfirmed.title': 'Unverified group',
+  'chat.group.unconfirmed.body':
+    'You were added by someone who is not in your contacts. Messages arrive, but nobody can change the member list until you confirm.',
+  'chat.group.unconfirmed.confirm': 'Confirm group',
+  'chat.group.unconfirmed.reject': 'Leave group',
   'chat.forward.failed': 'Forward failed',
   // Stanno con gli altri `chat.error.*`: sono gli esiti di un invio, non
   // messaggi di una schermata.
@@ -2312,6 +2337,7 @@ export const en = {
   'api.ENTITLEMENT_NOT_RENEWABLE_FREE': 'A free tier cannot be renewed as paid.',
   'api.ENTITLEMENT_STATUS_NOT_RENEWABLE': 'Status "{stato}" is not renewable.',
   'api.ENTITLEMENT_ALREADY_ACTIVE': 'Service already active: use /api/entitlement/renew.',
+  'api.ENTITLEMENT_RESERVE_RATE_LIMITED': 'Too many reservations, try again later.',
   'api.PAY_UNAVAILABLE': 'Payment temporarily unavailable, try again shortly.',
   'api.PAY_TIER_NOT_PURCHASABLE': 'Tier not purchasable.',
   'api.TURN_CREDENTIALS_RATE_LIMITED': 'Too many credential requests, try again later.',

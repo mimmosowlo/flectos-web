@@ -26,7 +26,12 @@ import { getSigner, isRemoteLogin } from '../../lib/nostr/remoteSigner'
 import { decryptGroupMessage, parseGroupContent, parseGroupControl } from '../../lib/nostr/nip17Group'
 import { addMember, removeMember } from '../../lib/nostr/groupService'
 import { evaluateIncomingGroupKey } from '../../lib/nostr/groupKeyTrust'
-import { evaluateGroupSender, initialMembersForInvite } from '../../lib/nostr/groupMembershipTrust'
+import {
+  evaluateGroupSender,
+  planInviteBootstrap,
+  canApplyRosterUpdate,
+} from '../../lib/nostr/groupMembershipTrust'
+import { useContactsStore } from '../../store/contactsStore'
 import { useDeclinedGroupInvitesStore } from '../../store/declinedGroupInvitesStore'
 import { useHiddenMessagesStore } from '../../store/hiddenMessagesStore'
 
@@ -910,13 +915,29 @@ export function ChatLayout() {
           const now = Math.floor(Date.now() / 1000)
 
           if (!existing && publicKey) {
-            // La lista dichiarata dall'invitante viene accettata. Il tentativo di
-            // non fidarsene (fix F3) e' stato rimosso: non proteggeva (bastava un
-            // secondo group_invite per far applicare la lista fabbricata) e rompeva
-            // ogni gruppo nuovo, perche' il gate scartava i messaggi di tutti i
-            // membri veri tranne l'invitante. Vedi
+            // La lista dichiarata dall'invitante viene accettata INTERA: il fix F3,
+            // che la troncava, era stato rimosso perche' non proteggeva (bastava un
+            // secondo group_invite per applicare la lista fabbricata) e perche'
+            // rompeva ogni gruppo nuovo (il gate scartava i messaggi di tutti i
+            // membri veri tranne l'invitante, e nessuno li recuperava). Vedi
             // groupMembershipTrust.initialMembersForInvite.
-            const members: GroupMember[] = initialMembersForInvite(incoming, senderPubkey, publicKey)
+            //
+            // FL-03 (audit 2026-09-21): quello che non si accetta piu' e' l'AUTORITA'
+            // che quella lista si attribuisce da sola. Un `role: "admin"` scritto da
+            // uno sconosciuto dentro un DM non e' una nomina: il gruppo nasce NON
+            // confermato, nessun admin dichiarato puo' riscriverne il roster, e il
+            // titolare vede un badge con un tap per confermare (GroupChatWindow).
+            // Se l'invitante e' gia' un contatto salvato, o e' un nostro altro
+            // dispositivo, il gruppo nasce confermato: la frizione sta solo dove sta
+            // il rischio.
+            const inviterIsKnownContact = useContactsStore.getState().isContact(publicKey, senderPubkey)
+            const plan = planInviteBootstrap({
+              declared: incoming,
+              inviterPubkey: senderPubkey,
+              myPubkey: publicKey,
+              inviterIsKnownContact,
+            })
+            const members: GroupMember[] = plan.members
             const myRole = (members.find(m => m.pubkey === publicKey)?.role ?? 'member') as GroupRole
             const groupRecord = {
               groupId: payload.groupId,
@@ -931,12 +952,20 @@ export function ChatLayout() {
               // vanno messi in attesa. Se la lista c'e', e' completa e il gate puo'
               // lavorare subito, vedi initialMembersForInvite sul perche' non la
               // trattiamo piu' come non fidata.
-              membersProvisional: !incoming || incoming.length === 0,
+              membersProvisional: plan.membersProvisional,
+              // FL-03: da sconosciuto e non confermato = nessuna autorita' finche'
+              // l'utente non conferma. `undefined` quando il gruppo nasce fidato.
+              unconfirmed: plan.confirmed ? undefined : true,
               createdAt: now, lastMessageAt: now, unreadCount: 0
             }
             await upsertGroup(groupRecord)
             await upsertGroupMembers(members.map(m => ({ groupId: payload.groupId, pubkey: m.pubkey, role: m.role, addedAt: now })))
             addGroup({ ...groupRecord, members })
+            // FL-12: il roster iniziale occupa la SUA posizione nella timeline del
+            // gruppo (chiave condivisa col kind:39101). Senza, il primo aggiornamento
+            // non avrebbe un termine di confronto e il replay dell'invito originale
+            // potrebbe essere riapplicato.
+            useReplaceableSyncStore.getState().markApplied(groupReplaceableKey(payload.groupId, 39101), createdAt)
             // La lista iniziale esiste ora: rivaluta gli eventi bufferizzati in
             // attesa della member list (gate membership Tipo A, fix F2).
             flushPendingGroupEvents(payload.groupId)
@@ -948,12 +977,32 @@ export function ChatLayout() {
             // Stessa logica del tombstone leftGroups per chi esce di sua volonta'.
             return
           } else if (existing && incoming && incoming.length && publicKey) {
-            // Aggiornamento (addMember, rimozione o rinomina/foto): applichiamo
-            // lista + metadata SOLO se il mittente è admin del gruppo, un membro
-            // qualsiasi non può riscrivere membership/metadata altrui (anti-spoofing).
+            // Aggiornamento (addMember, rimozione o rinomina/foto). Tre gate, in
+            // quest'ordine, dentro la funzione pura:
+            //  1. FL-03: se il gruppo non e' confermato NESSUNO ha autorita', nemmeno
+            //     chi il payload dichiara admin. E' questo che rende inutile il
+            //     "secondo group_invite" con cui si aggirava il vecchio fix F3.
+            //  2. anti-spoofing: il mittente dev'essere admin della lista LOCALE.
+            //  3. FL-12: il roster dev'essere piu' nuovo dell'ultimo applicato, o un
+            //     relay che ri-serve un vecchio invito riammette un membro rimosso
+            //     (regressione di riservatezza: si ricomincia a incapsulare verso di
+            //     lui), e in piu' rimetterebbe il conteggio membri a quello di prima.
             const currentMembers = await getMembersForGroup(payload.groupId)
-            const isFromAdmin = currentMembers.some(m => m.pubkey === senderPubkey && m.role === 'admin')
-            if (isFromAdmin) {
+            const syncKey = groupReplaceableKey(payload.groupId, 39101)
+            const sync = useReplaceableSyncStore.getState()
+            const verdict = canApplyRosterUpdate({
+              senderPubkey,
+              members: currentMembers.map(m => ({ pubkey: m.pubkey, role: m.role })),
+              groupConfirmed: !existing.unconfirmed,
+              incomingCreatedAt: createdAt,
+              lastAppliedCreatedAt: sync.applied[syncKey],
+              // Un client aggiornato dichiara la versione del roster nel payload, e da
+              // quel momento il confronto e' obbligatorio. Chi non la dichiara e' un
+              // client vecchio e resta nella finestra di migrazione: vedi
+              // ROSTER_VERSION_REQUIRED in groupMembershipTrust.ts.
+              payloadDeclaresVersion: typeof payload.rosterVersion === 'number',
+            })
+            if (verdict.apply) {
               const name = typeof payload.groupName === 'string' && payload.groupName.trim() ? payload.groupName : existing.name
               // undefined = invariata → tieni; null = rimossa → undefined; stringa = nuova.
               const picture = incomingPicture === undefined ? existing.picture
@@ -967,9 +1016,17 @@ export function ChatLayout() {
               // significa davvero "non e' membro", e il gate puo' rifiutare.
               await upsertGroup({ ...existing, name, picture, membersProvisional: false })
               updateGroup({ groupId: payload.groupId, members: incoming, name, picture, membersProvisional: false })
+              // FL-12: si marca DOPO l'adozione, cosi' un fallimento a meta' non
+              // blocca per sempre gli aggiornamenti successivi.
+              sync.markApplied(syncKey, createdAt)
               // La lista è cambiata: rivaluta gli eventi bufferizzati in attesa
               // della member list (gate membership Tipo A, fix F2).
               flushPendingGroupEvents(payload.groupId)
+            } else if (verdict.reason !== 'not-admin') {
+              // "Non admin" resta silenzioso come prima (nessun oracolo a chi prova a
+              // riscrivere la lista); un replay o un gruppo da confermare no: sono due
+              // stati che vale la pena vedere nei log di chi usa l'app.
+              console.debug('[onEvent] aggiornamento roster non applicato (%s), gruppo:', verdict.reason, payload.groupId.slice(0, 8))
             }
           }
           return

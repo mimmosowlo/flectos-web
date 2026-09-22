@@ -74,6 +74,14 @@ export interface Group {
   // dall'admin ormai noto. Finche' e' true, un mittente fuori lista va messo in
   // attesa e non rifiutato: non sappiamo ancora chi siano i membri veri.
   membersProvisional?: boolean
+  // FL-03 (audit 2026-09-21): gruppo Tipo A nato da un `group_invite` di uno
+  // SCONOSCIUTO e non ancora confermato dal titolare. La lista dichiarata resta
+  // buona per la CONSEGNA (nessun troncamento: lezione di F3), ma nessun ruolo
+  // `admin` scritto nel payload ha autorità finché l'utente non conferma: senza
+  // questo flag un solo DM non richiesto bastava a installare come admin
+  // l'attaccante e a lasciargli riscrivere il roster a piacere. Si azzera alla
+  // conferma esplicita (o subito, se l'invitante è già un contatto salvato).
+  unconfirmed?: boolean
 }
 
 export interface GroupKey {

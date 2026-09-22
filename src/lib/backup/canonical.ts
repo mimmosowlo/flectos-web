@@ -97,6 +97,12 @@ export interface CanonicalGroup {
   unreadCount: number
   removed?: boolean
   membersProvisional?: boolean
+  // FL-03: gruppo Tipo A da sconosciuto, non ancora confermato dal titolare. Va
+  // nel formato canonico perché è uno STATO DI SICUREZZA: se il backup lo
+  // perdesse, un ripristino lo farebbe apparire confermato e restituirebbe
+  // autorità a un admin mai accettato. Opzionale: i backup vecchi restano
+  // leggibili (campo assente = confermato, come prima del fix).
+  unconfirmed?: boolean
   keyVersion?: number // web lo persiste sul gruppo; Android lo deriva da group_keys
 }
 
