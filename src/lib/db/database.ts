@@ -289,10 +289,12 @@ export function setDbChangeListener(fn: (() => void) | null): void {
  * l'impostazione diceva "cifratura attiva".
  */
 function _atRestDefer(): boolean {
+  const st = useAtRestStore.getState()
   return (
     atRestWriteMode({
       hasKey: getDbKey() != null,
-      plaintextOptIn: useAtRestStore.getState().plaintextOptIn,
+      atRestRequested: st.richiesta,
+      plaintextOptIn: st.plaintextOptIn,
     }) === 'defer'
   )
 }

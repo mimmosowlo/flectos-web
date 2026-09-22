@@ -123,6 +123,10 @@ async function doSetup(pubkey: string, loginMethod: 'nip07' | 'nip46'): Promise<
  */
 export async function ensureRemoteDbKeyReady(pubkey: string, loginMethod: LoginMethod): Promise<void> {
   if (!isRemote(loginMethod)) return
+  // FL-06: il flag va impostato PRIMA dell'uscita per opt-out, altrimenti per un
+  // login remoto senza cifratura resterebbe il valore precedente (o il default) e
+  // le scritture verrebbero rinviate in attesa di una chiave che non arriverà mai.
+  useAtRestStore.getState().setRichiesta(useSettingsStore.getState().encryptAtRestRemote)
   if (!useSettingsStore.getState().encryptAtRestRemote) return
   const timeout = new Promise<never>((_, reject) =>
     setTimeout(() => reject(new Error('signer timeout')), SETUP_TIMEOUT_MS)

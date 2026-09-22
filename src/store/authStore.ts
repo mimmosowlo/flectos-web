@@ -9,6 +9,8 @@ import { revokeAllDecryptedMedia } from '../lib/media/mediaCrypto'
 import { syncPushForActiveIdentity } from '../lib/push/pushClient'
 import { cancelBackgroundProfileRetries } from '../lib/nostr/profile'
 import { useSettingsStore } from './settingsStore'
+import { useAtRestStore } from './atRestStore'
+import { atRestRequestedFor, dropDeferredWrites } from '../lib/db/atRestPolicy'
 import { clearIceCache } from '../lib/calls/iceServers'
 import { t } from '../i18n'
 
@@ -99,6 +101,13 @@ export const useAuthStore = create<AuthStore>()(
         // NIP-46 (nessuna privkey locale, quindi nessun storeKeyBytes) questo
         // è per giunta l'unico flush del login.
         flushDbKeyReady()
+        // FL-06: la cifratura at-rest è RICHIESTA su questo dispositivo? Distingue
+        // "chiave non ancora pronta" (si rinvia) da "opzione spenta" (il chiaro è
+        // voluto). Senza, un login remoto senza cifratura rinvierebbe ogni
+        // scrittura per sempre, perché la chiave non arriverà mai.
+        useAtRestStore.getState().setRichiesta(
+          atRestRequestedFor(state.loginMethod, useSettingsStore.getState().encryptAtRestRemote),
+        )
         // Riallinea il push all'identità appena attivata. Senza, la sottoscrizione
         // restava legata alla PRIMA identità: le altre non ricevevano nulla, e
         // arrivavano invece notifiche generiche della prima mentre se ne usava
@@ -118,6 +127,11 @@ export const useAuthStore = create<AuthStore>()(
 
       logout: async () => {
         zeroizeKeyBytes().catch(() => {})
+        // FL-06: le scritture in coda appartengono all'identità che se ne sta
+        // andando. Flusharle dopo il login di un'altra scriverebbe i dati di A nel
+        // database di B, cifrati con la chiave di B: si buttano.
+        useAtRestStore.getState().setRichiesta(false)
+        dropDeferredWrites()
         // Vedi setAuth: la cache TURN non deve sopravvivere all'identità che
         // l'ha ottenuta.
         clearIceCache()

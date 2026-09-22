@@ -120,7 +120,11 @@ export function createEncryptedStorage(): StateStorage {
       // l'impostazione diceva "cifratura attiva": qui ci passano block list,
       // contatti, soprannomi, profilo, override TURN e lo stato anti-rollback.
       if (!(existing && existing.startsWith(ENC_PREFIX)) &&
-          atRestWriteMode({ hasKey: false, plaintextOptIn: useAtRestStore.getState().plaintextOptIn }) === 'defer') {
+          atRestWriteMode({
+            hasKey: false,
+            atRestRequested: useAtRestStore.getState().richiesta,
+            plaintextOptIn: useAtRestStore.getState().plaintextOptIn,
+          }) === 'defer') {
         deferWrite(async () => {
           const k = getDbKey()
           if (k) {

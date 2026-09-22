@@ -9,27 +9,56 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import {
   atRestWriteMode,
+  atRestRequestedFor,
   deferWrite,
   deferredWriteCount,
   flushDeferredWrites,
+  dropDeferredWrites,
   drainDeferredWritesForTest,
 } from '../atRestPolicy'
 import { useAtRestStore } from '../../../store/atRestStore'
 
+describe('atRestRequestedFor', () => {
+  it('login locali: la cifratura e richiesta per costruzione (la chiave si deriva)', () => {
+    // L'opzione in Impostazioni riguarda i signer remoti; per nsec/generated la
+    // chiave si deriva sempre, quindi il chiaro non e' mai "voluto".
+    expect(atRestRequestedFor('nsec', false)).toBe(true)
+    expect(atRestRequestedFor('generated', false)).toBe(true)
+  })
+
+  it('login remoti: dipende dall opzione', () => {
+    expect(atRestRequestedFor('nip07', true)).toBe(true)
+    expect(atRestRequestedFor('nip46', true)).toBe(true)
+    expect(atRestRequestedFor('nip07', false)).toBe(false)
+    expect(atRestRequestedFor('nip46', false)).toBe(false)
+  })
+
+  it('nessuna identita: non richiesta', () => {
+    expect(atRestRequestedFor(null, true)).toBe(false)
+  })
+})
+
 describe('atRestWriteMode', () => {
   it('con la chiave si cifra, sempre', () => {
-    expect(atRestWriteMode({ hasKey: true, plaintextOptIn: false })).toBe('encrypt')
+    expect(atRestWriteMode({ hasKey: true, atRestRequested: true, plaintextOptIn: false })).toBe('encrypt')
     // Anche con l'opt-in al chiaro: la chiave c'e', quindi si cifra. L'opt-in non
     // declassa i dati esistenti, decide solo cosa fare QUANDO la chiave manca.
-    expect(atRestWriteMode({ hasKey: true, plaintextOptIn: true })).toBe('encrypt')
+    expect(atRestWriteMode({ hasKey: true, atRestRequested: true, plaintextOptIn: true })).toBe('encrypt')
   })
 
   it('senza chiave e senza consenso si RINVIA (il comportamento pre-fix era scrivere in chiaro)', () => {
-    expect(atRestWriteMode({ hasKey: false, plaintextOptIn: false })).toBe('defer')
+    expect(atRestWriteMode({ hasKey: false, atRestRequested: true, plaintextOptIn: false })).toBe('defer')
   })
 
   it('senza chiave ma con consenso esplicito si scrive in chiaro', () => {
-    expect(atRestWriteMode({ hasKey: false, plaintextOptIn: true })).toBe('plaintext')
+    expect(atRestWriteMode({ hasKey: false, atRestRequested: true, plaintextOptIn: true })).toBe('plaintext')
+  })
+
+  it('cifratura NON richiesta: si scrive in chiaro, NON si rinvia', () => {
+    // La regressione da non introdurre: un login remoto con l'opzione SPENTA non
+    // avra' mai una chiave. Rinviare qui significherebbe non salvare mai nulla.
+    expect(atRestWriteMode({ hasKey: false, atRestRequested: false, plaintextOptIn: false })).toBe('plaintext')
+    expect(atRestWriteMode({ hasKey: false, atRestRequested: false, plaintextOptIn: true })).toBe('plaintext')
   })
 })
 
@@ -93,11 +122,30 @@ describe('coda delle scritture rinviate', () => {
     deferWrite(async () => {
       modi.push(atRestWriteMode({
         hasKey: false,
+        atRestRequested: useAtRestStore.getState().richiesta,
         plaintextOptIn: useAtRestStore.getState().plaintextOptIn,
       }))
     })
     useAtRestStore.getState().setPlaintextOptIn(true)
     await flushDeferredWrites()
     expect(modi).toEqual(['plaintext'])
+  })
+})
+
+describe('dropDeferredWrites (cambio identità)', () => {
+  beforeEach(() => {
+    drainDeferredWritesForTest()
+  })
+
+  it('butta via la coda senza eseguirla: i dati di A non finiscono nel DB di B', async () => {
+    let eseguita = false
+    deferWrite(async () => { eseguita = true })
+    expect(deferredWriteCount()).toBe(1)
+    dropDeferredWrites()
+    expect(deferredWriteCount()).toBe(0)
+    expect(useAtRestStore.getState().inCoda).toBe(0)
+    // Nemmeno un flush successivo la esegue: non è più in coda.
+    await flushDeferredWrites()
+    expect(eseguita).toBe(false)
   })
 })

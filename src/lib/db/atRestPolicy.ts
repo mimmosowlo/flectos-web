@@ -23,8 +23,32 @@
 // implicita che perde dati in silenzio resta peggiore di una esplicita che li
 // perde solo se chiudi subito.
 import { useAtRestStore } from '../../store/atRestStore'
+import type { LoginMethod } from '../../store/authStore'
 
 export type AtRestWriteMode = 'encrypt' | 'defer' | 'plaintext'
+
+/**
+ * La cifratura at-rest è stata CHIESTA su questo dispositivo?
+ *
+ * Non è la stessa domanda di "la chiave è pronta", ed è la differenza che evita
+ * una regressione: per un login remoto con l'opzione SPENTA il chiaro è il
+ * comportamento VOLUTO, non un degrado. Rinviare le scritture in quel caso
+ * significherebbe non salvare mai nulla.
+ *
+ * - login locali (generated/nsec): la chiave si deriva dalla privkey, quindi la
+ *   cifratura è richiesta per costruzione (l'opzione in Impostazioni riguarda i
+ *   signer remoti, dove la chiave non è derivabile);
+ * - login remoti: dipende dall'opzione;
+ * - non loggato: no.
+ */
+export function atRestRequestedFor(
+  loginMethod: LoginMethod | null,
+  encryptAtRestRemote: boolean,
+): boolean {
+  if (!loginMethod) return false
+  if (loginMethod === 'nip07' || loginMethod === 'nip46') return encryptAtRestRemote
+  return true
+}
 
 /**
  * Decisione PURA: cosa fare di una scrittura at-rest adesso.
@@ -32,9 +56,14 @@ export type AtRestWriteMode = 'encrypt' | 'defer' | 'plaintext'
  */
 export function atRestWriteMode(args: {
   hasKey: boolean
+  /** L'utente ha chiesto la cifratura at-rest su questo dispositivo. */
+  atRestRequested: boolean
   plaintextOptIn: boolean
 }): AtRestWriteMode {
   if (args.hasKey) return 'encrypt'
+  // Non richiesta: il chiaro è voluto (login remoto con l'opzione spenta, o
+  // nessuna identità attiva). Rinviare qui sarebbe un guasto, non una protezione.
+  if (!args.atRestRequested) return 'plaintext'
   return args.plaintextOptIn ? 'plaintext' : 'defer'
 }
 
@@ -98,7 +127,21 @@ export async function flushDeferredWrites(): Promise<number> {
   return fatte
 }
 
-/** Solo per i test: svuota la coda senza eseguirla. */
+/**
+ * Butta via la coda senza eseguirla.
+ *
+ * Serve al CAMBIO DI IDENTITÀ (logout): le scritture in coda appartengono
+ * all'identità che se ne sta andando, e flusharle dopo il login di un'altra
+ * significherebbe scrivere i dati di A nel database di B, cifrati con la chiave
+ * di B. La coda vive in memoria, quindi un reload la azzera comunque: qui si
+ * chiude la finestra fra logout e login nella stessa pagina.
+ */
+export function dropDeferredWrites(): void {
+  coda.length = 0
+  useAtRestStore.getState().setInCoda(0)
+}
+
+/** Solo per i test: come dropDeferredWrites, con anche `inCorso` azzerato. */
 export function drainDeferredWritesForTest(): void {
   coda.length = 0
   inCorso = false
