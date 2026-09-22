@@ -18,6 +18,28 @@ async function filePayloadHash(file: File): Promise<string> {
   return bytesToHex(sha256(new Uint8Array(buf)))
 }
 
+/**
+ * Nonce dell'evento NIP-98: 16 byte casuali in esadecimale (FL-24).
+ *
+ * L'evento di auth ha `created_at` in SECONDI e i tag sono solo `u`/`method`/
+ * `payload`: due richieste identiche partite nello stesso secondo producevano un
+ * evento byte per byte identico, quindi con lo STESSO id. Finché il server non
+ * consumava gli eventi la cosa non si notava; da FL-24 gli endpoint firmati sono
+ * monouso (`used_auth_events`, 401 AUTH_REPLAY al riuso), quindi la seconda delle
+ * due veniva rifiutata — un doppio clic su "Revoca", o due componenti che chiedono
+ * lo stesso servizio nello stesso istante, mostravano un errore su
+ * un'operazione riuscita.
+ *
+ * Il tag non è nella spec NIP-98 (che elenca `u` e `method` come obbligatori e non
+ * vieta tag aggiuntivi) e il server non lo legge: serve solo a rendere diverso
+ * l'id, che copre tutti i tag. Vale per QUALSIASI server NIP-98, non solo il
+ * nostro: un evento riusabile è riusabile ovunque venga accettato.
+ */
+function nonceNip98(): string {
+  const b = crypto.getRandomValues(new Uint8Array(16))
+  return [...b].map((x) => x.toString(16).padStart(2, '0')).join('')
+}
+
 export async function createNip98AuthEvent(
   url: string,
   method: string,
@@ -25,6 +47,7 @@ export async function createNip98AuthEvent(
 ): Promise<object> {
   const tags: string[][] = [['u', url], ['method', method]]
   if (payloadHash) tags.push(['payload', payloadHash])
+  tags.push(['nonce', nonceNip98()])
   return getCryptoWorker().signEvent(
     { kind: 27235, content: '', created_at: Math.floor(Date.now() / 1000), tags }
   )
@@ -38,6 +61,7 @@ export async function createNip98AuthEventNip07(
 ): Promise<object> {
   const tags: string[][] = [['u', url], ['method', method]]
   if (payloadHash) tags.push(['payload', payloadHash])
+  tags.push(['nonce', nonceNip98()])
   return await signer.signEvent({
     kind: 27235,
     content: '',

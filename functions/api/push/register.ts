@@ -93,6 +93,13 @@ export const onRequestDelete: PagesFunction<Env> = async ({ request, env }) => {
   const now = nowSec()
   const auth = await verifyNip98(request.headers.get('Authorization'), request.url, 'DELETE', rawBody, now)
   if (!auth.ok) return err(auth.code, 401, auth.dettaglio)
+  // Monouso anche qui (FL-24): il POST lo era, il DELETE no, e la disiscrizione
+  // non è meno definitiva di una revoca di nome — un header catturato poteva
+  // spegnere le notifiche di un altro dispositivo entro i 60s di freschezza.
+  // La guardia `authMonouso.test.ts` verifica che TUTTI gli handler firmati
+  // consumino l'evento, così il prossimo endpoint non nasce fail-open.
+  const fresh = await consumeAuthEvent(env.DB, auth.event.id, now)
+  if (!fresh) return err(CODICI.AUTH_REPLAY, 401)
 
   await env.DB.prepare('DELETE FROM push_subs WHERE pubkey_hex = ? AND endpoint = ?')
     .bind(auth.pubkey, parsed.endpoint)

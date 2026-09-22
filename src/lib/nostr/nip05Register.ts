@@ -218,7 +218,12 @@ interface MyNamesResult {
 /**
  * Elenca i nomi del titolare loggato. Firma NIP-98 su GET (body vuoto): il
  * server ricava la pubkey dalla firma e ritorna SOLO i nomi di quella pubkey
- * (niente reverse-enumeration via query param). Lettura: non brucia auth event.
+ * (niente reverse-enumeration via query param).
+ *
+ * L'endpoint e' monouso come tutti gli altri (FL-24): ogni chiamata firma un
+ * evento nuovo, e da FL-24 quel nuovo evento porta anche un tag `nonce` casuale
+ * (vedi `nonceNip98` in nip96.ts), quindi due letture nello stesso secondo non
+ * collidono sull'id.
  */
 export async function listMyNames(loginMethod: LoginMethod): Promise<MyName[]> {
   const url = `${location.origin}/api/nip05/names`
@@ -276,9 +281,10 @@ export interface ReminderLogPage {
 
 /**
  * Legge il log dei reminder inviati. Firma NIP-98 su GET (body vuoto); il server
- * ammette solo pubkey in ADMIN_PUBKEYS (403 altrimenti). Lettura idempotente:
- * non brucia auth event. `before` pagina "più vecchi di" (next_before), `name`
- * filtra un singolo nome.
+ * ammette solo pubkey in ADMIN_PUBKEYS (403 altrimenti). Monouso: e' l'unico
+ * endpoint firmato che espone dati di nomi ALTRUI, e il consumo dell'evento c'e'
+ * dal fix che lo ha reso tale. `before` pagina "più vecchi di" (next_before),
+ * `name` filtra un singolo nome.
  */
 export async function listReminderLog(params: {
   loginMethod: LoginMethod
