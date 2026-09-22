@@ -1,7 +1,7 @@
 // Roundtrip della cifratura media E2EE (kind:15): cifra → "upload" → decifra.
 // Gira in Node ≥ 20 (WebCrypto globale). fetch è mockato con il ciphertext.
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { encryptFileForUpload, decryptMediaToObjectUrl } from '../mediaCrypto'
+import { encryptFileForUpload, decryptMediaToObjectUrl, getCachedDecryptedMediaUrl } from '../mediaCrypto'
 
 // Intercetta i blob passati a createObjectURL (Node ha già l'API: la wrappiamo
 // sempre, così il test legge il blob decifrato indipendentemente dal runtime).
@@ -50,5 +50,48 @@ describe('media E2EE (NIP-17 kind:15)', () => {
     await expect(
       decryptMediaToObjectUrl('https://example.com/tampered.bin', meta.decryptionKey, meta.decryptionNonce, meta.hash, meta.fileType)
     ).rejects.toThrow(/Integrità/)
+  })
+})
+
+// FL-21 (audit 2026-09-21): la cache degli object URL era chiavata sul SOLO url,
+// quindi una cache hit restituiva il contenuto decifrato senza guardare chiave,
+// nonce, hash e mime del messaggio. Con la chiave completa, parametri diversi
+// sono una entry diversa: il fallimento di decifratura non sparisce dietro una
+// hit, e la sidebar non può mostrare la thumbnail di un altro media.
+describe('cache media, chiave completa (FL-21)', () => {
+  const URL_MEDIA = 'https://example.com/cache-probe.bin'
+
+  async function prepara(): Promise<{ ct: ArrayBuffer; meta: { decryptionKey: string; decryptionNonce: string; hash: string; fileType: string } }> {
+    const file = new File([new Uint8Array([4, 5, 6])], 'x.bin', { type: 'image/png' })
+    const { encryptedFile, meta } = await encryptFileForUpload(file)
+    return { ct: await encryptedFile.arrayBuffer(), meta }
+  }
+
+  it('stesso url ma chiave diversa: NON restituisce il contenuto in cache, e fallisce', async () => {
+    const { ct, meta } = await prepara()
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(ct.slice(0), { status: 200 })))
+
+    // Prima decifratura: riempie la cache con la chiave giusta.
+    const primo = await decryptMediaToObjectUrl(URL_MEDIA, meta.decryptionKey, meta.decryptionNonce, meta.hash, meta.fileType)
+    expect(primo).toMatch(/^blob:/)
+
+    // Stesso url, chiave sbagliata: pre-fix si otteneva `primo` senza decifrare.
+    const chiaveSbagliata = 'f'.repeat(64)
+    await expect(
+      decryptMediaToObjectUrl(URL_MEDIA, chiaveSbagliata, meta.decryptionNonce, meta.hash, meta.fileType)
+    ).rejects.toThrow()
+  })
+
+  it('la thumbnail in sidebar si trova solo con TUTTI i parametri giusti', async () => {
+    const { ct, meta } = await prepara()
+    const urlThumb = 'https://example.com/thumb-probe.bin'
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(ct.slice(0), { status: 200 })))
+    await decryptMediaToObjectUrl(urlThumb, meta.decryptionKey, meta.decryptionNonce, meta.hash, meta.fileType)
+
+    expect(getCachedDecryptedMediaUrl(urlThumb, meta.decryptionKey, meta.decryptionNonce, meta.hash, meta.fileType)).toMatch(/^blob:/)
+    // Chiave sbagliata → nessuna thumbnail (pre-fix: la restituiva).
+    expect(getCachedDecryptedMediaUrl(urlThumb, 'a'.repeat(64), meta.decryptionNonce, meta.hash, meta.fileType)).toBeNull()
+    // Mime diverso → entry diversa.
+    expect(getCachedDecryptedMediaUrl(urlThumb, meta.decryptionKey, meta.decryptionNonce, meta.hash, 'application/pdf')).toBeNull()
   })
 })

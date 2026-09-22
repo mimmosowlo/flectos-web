@@ -473,9 +473,20 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
             : ''
           // Thumbnail SOLO per immagini GIÀ decifrate (cache-only: nessun fetch/
           // decrypt in sidebar → nessun IP leak). Cache miss → resta l'etichetta.
-          const lastThumb = lastMedia === 'image' && conv.lastMessage?.mediaUrl
-            ? getCachedDecryptedMediaUrl(conv.lastMessage.mediaUrl)
-            : null
+          // FL-21: la cache si interroga con TUTTI i parametri del media, non col
+          // solo url. Se manca uno dei campi, nessuna thumbnail: la sidebar non
+          // scarica e non decifra, quindi l'alternativa sarebbe indovinare.
+          const lm = conv.lastMessage
+          const lastThumb =
+            lastMedia === 'image' && lm?.mediaUrl && lm.mediaKey && lm.mediaNonce
+              ? getCachedDecryptedMediaUrl(
+                  lm.mediaUrl,
+                  lm.mediaKey,
+                  lm.mediaNonce,
+                  lm.mediaHash ?? '',
+                  lm.mediaMime ?? '',
+                )
+              : null
           const lastTime = conv.lastMessage
             ? formatDistanceToNow(conv.lastMessage.createdAt * 1000, { addSuffix: true, locale: dataLocale })
             : ''

@@ -75,15 +75,36 @@ export async function encryptFileForUpload(file: File): Promise<EncryptedUpload>
   }
 }
 
-// Cache LRU degli object URL già decifrati (chiave: url del ciphertext).
+// Cache LRU degli object URL già decifrati.
+//
+// FL-21 (audit 2026-09-21): la chiave è il TUPLO COMPLETO — url, chiave, nonce,
+// hash, mime — e non il solo url. Con la chiave ridotta all'url, una cache hit
+// restituiva il contenuto decifrato SENZA guardare chiave/nonce/hash del
+// messaggio: bastava che due messaggi nominassero lo stesso url perché il secondo
+// ricevesse il contenuto del primo, e il fallimento di decifratura (chiave
+// sbagliata, ciphertext sostituito) sparisse dietro una hit. Gli url del Blossom
+// sono content-addressed, quindi il caso peggiore era limitato, ma una cache che
+// scavalca i parametri di sicurezza non è una cache: è un modo per non applicarli.
+//
 // Evita di ri-scaricare e ri-decifrare a ogni re-render della bolla. Bounded:
 // oltre MAX_CACHED il blob meno recente viene revocato (URL.revokeObjectURL),
 // liberando la memoria invece di accumulare object URL per tutta la sessione.
 const MAX_CACHED = 60
 const _decryptedUrlCache = new Map<string, string>()
 
-function _cachePut(url: string, objectUrl: string): void {
-  _decryptedUrlCache.set(url, objectUrl)
+/** Chiave della cache: tutto ciò che decide COSA si vede, non solo da dove arriva. */
+function _cacheKey(
+  url: string,
+  keyHex: string,
+  nonceHex: string,
+  expectedHash: string,
+  mimeType: string
+): string {
+  return `${url}|${keyHex}|${nonceHex}|${expectedHash}|${mimeType}`
+}
+
+function _cachePut(cacheKey: string, objectUrl: string): void {
+  _decryptedUrlCache.set(cacheKey, objectUrl)
   while (_decryptedUrlCache.size > MAX_CACHED) {
     const oldestKey = _decryptedUrlCache.keys().next().value as string | undefined
     if (oldestKey === undefined) break
@@ -93,11 +114,21 @@ function _cachePut(url: string, objectUrl: string): void {
   }
 }
 
-// Object URL già decifrato per questo media, SENZA scaricare/decifrare nulla:
+// Object URL già decifrato per QUESTO media, SENZA scaricare/decifrare nulla:
 // ritorna il blob: dalla cache se presente, altrimenti null. Usato per la
 // thumbnail in sidebar solo sui media già visti (nessun fetch → nessun IP leak).
-export function getCachedDecryptedMediaUrl(url: string): string | null {
-  return _decryptedUrlCache.get(url) ?? null
+//
+// FL-21: servono anche chiave, nonce, hash e mime, non solo l'url. Chi non li ha
+// non può chiedere la thumbnail — ed è corretto: senza sapere con quale chiave è
+// stato decifrato quel contenuto, "è lo stesso media" è un'assunzione.
+export function getCachedDecryptedMediaUrl(
+  url: string,
+  keyHex: string,
+  nonceHex: string,
+  expectedHash: string,
+  mimeType: string
+): string | null {
+  return _decryptedUrlCache.get(_cacheKey(url, keyHex, nonceHex, expectedHash, mimeType)) ?? null
 }
 
 /** Revoca tutti i blob decifrati e svuota la cache (usare al logout/wipe). */
@@ -197,10 +228,11 @@ export async function decryptMediaToObjectUrl(
   expectedHash: string,
   mimeType: string
 ): Promise<string> {
-  const cached = _decryptedUrlCache.get(url)
+  const cacheKey = _cacheKey(url, keyHex, nonceHex, expectedHash, mimeType)
+  const cached = _decryptedUrlCache.get(cacheKey)
   if (cached) return cached
 
   const objectUrl = URL.createObjectURL(await decryptMediaToBlob(url, keyHex, nonceHex, expectedHash, mimeType))
-  _cachePut(url, objectUrl)
+  _cachePut(cacheKey, objectUrl)
   return objectUrl
 }
