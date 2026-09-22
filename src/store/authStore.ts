@@ -135,12 +135,34 @@ export const useAuthStore = create<AuthStore>()(
         // esplicita del client. Resta la subscription del browser: la prossima
         // identita' la riusa, syncPushForActiveIdentity la riregistra al login.
         await deregisterPushFromGateway(get().loginMethod).catch(() => {})
-        zeroizeKeyBytes().catch(() => {})
+
         // FL-06: le scritture in coda appartengono all'identità che se ne sta
         // andando. Flusharle dopo il login di un'altra scriverebbe i dati di A nel
         // database di B, cifrati con la chiave di B: si buttano.
-        useAtRestStore.getState().setRichiesta(false)
+        //
+        // L'ORDINE conta e non è ovvio: `setRichiesta(false)` fa partire un flush in
+        // coda (perché da quel momento la cifratura non è più richiesta e quelle
+        // scritture potrebbero essere fatte in chiaro, che è il comportamento voluto
+        // in un login senza cifratura). Al logout quel flush NON deve trovare nulla,
+        // quindi la coda si svuota PRIMA. Oggi il flush passa da un `import()`
+        // dinamico e quindi non può precedere queste righe, ma dipendere da quel
+        // dettaglio di scheduling sarebbe una scommessa: qui l'ordine è esplicito.
         dropDeferredWrites()
+        useAtRestStore.getState().setRichiesta(false)
+
+        // FL-30 (audit 2026-09-21): la zeroizzazione va ATTESA. Prima era
+        // `zeroizeKeyBytes().catch(() => {})` senza await: il logout proseguiva
+        // mentre la chiave era ancora nello slot del worker e `_dbKey` ancora
+        // valorizzata, quindi per una finestra (breve, ma reale) l'identità che
+        // stava uscendo restava in memoria e gli store cifrati ancora idratati.
+        // Su un cambio identità veloce — o su un logout seguito subito da un
+        // login — quella finestra è esattamente il momento in cui i due account
+        // si sovrappongono.
+        await zeroizeKeyBytes().catch((e) => {
+          // Non si blocca l'uscita, ma il fallimento non si nasconde: una chiave
+          // non azzerata è una condizione che deve restare osservabile.
+          console.warn('[logout] zeroizzazione della chiave fallita:', e)
+        })
         // Vedi setAuth: la cache TURN non deve sopravvivere all'identità che
         // l'ha ottenuta.
         clearIceCache()
