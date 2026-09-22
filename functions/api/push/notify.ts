@@ -7,6 +7,7 @@
 
 import { nowSec, type Env } from '../../lib/db'
 import { getVapidConfig, loadDevicesForPubkey, pushToDevices } from '../../lib/push/tick'
+import { timingSafeEqual } from '../../lib/timing'
 
 const HEX64 = /^[0-9a-f]{64}$/i
 
@@ -17,11 +18,13 @@ function json(body: unknown, status: number): Response {
 export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   const secret = env.PUSH_NOTIFY_SECRET
   if (!secret) return json({ error: 'not_configured' }, 503)
-  // Auth: Bearer col secret condiviso Worker↔Pages. HTTPS + confronto su lunghezza
-  // uguale (il timing non rivela nulla di utile con un secret ad alta entropia).
+  // Auth: Bearer col secret condiviso Worker↔Pages. FL-66: confronto a tempo
+  // costante, la stessa funzione del cron. Questo è l'endpoint più esposto dei
+  // due (lo chiama il Durable Object, ma è pubblico), quindi non è il posto dove
+  // tenere la versione debole dello stesso controllo.
   const header = request.headers.get('Authorization') ?? ''
   const token = header.startsWith('Bearer ') ? header.slice(7) : ''
-  if (token.length !== secret.length || token !== secret) return json({ error: 'unauthorized' }, 401)
+  if (!timingSafeEqual(token, secret)) return json({ error: 'unauthorized' }, 401)
 
   const vapid = getVapidConfig(env)
   if (!vapid) return json({ error: 'push_not_configured' }, 503)

@@ -78,7 +78,11 @@ function sameUrl(a: string, b: string): boolean {
     const ub = new URL(b)
     const pa = ua.pathname.replace(/\/$/, '')
     const pb = ub.pathname.replace(/\/$/, '')
-    return ua.host === ub.host && pa === pb && ua.search === ub.search
+    // FL-25: anche lo SCHEMA. `https://host/path` e `http://host/path` hanno
+    // host, path e query identici, quindi un header firmato per la richiesta in
+    // chiaro superava il confronto su quella cifrata (e viceversa): il binding
+    // deve coprire l'URL che il firmatario ha visto, non solo la sua parte finale.
+    return ua.protocol === ub.protocol && ua.host === ub.host && pa === pb && ua.search === ub.search
   } catch {
     return false
   }

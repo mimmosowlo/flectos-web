@@ -2,7 +2,7 @@
 // oppure { url, file }. parseGroupContent deve distinguerli e restare
 // retrocompatibile con i messaggi di testo storici (nessun envelope).
 import { describe, it, expect } from 'vitest'
-import { encodeGroupFileContent, parseGroupContent } from '../nip17Group'
+import { encodeGroupFileContent, parseGroupContent, encryptGroupMessage, generateGroupKey } from '../nip17Group'
 import type { FileMeta } from '../nip17'
 
 const meta: FileMeta = {
@@ -42,5 +42,25 @@ describe('nip17Group, envelope media Tipo B', () => {
     const parsed = parseGroupContent(JSON.stringify({ url: 'x', file: { decryptionKey: 'y' } }))
     expect(parsed.file).toBeUndefined()
     expect(parsed.url).toBeUndefined()
+  })
+})
+
+// FL-63 (audit 2026-09-21): la group key arriva anche da un ripristino o da un
+// client vecchio, quindi va validata PRIMA di usarla come conversation key.
+// Su un valore corrotto il codice precedente faceva esplodere un TypeError opaco
+// (`match` → null con il `!`), che non dice niente su chi fosse il colpevole.
+describe('nip17Group, validazione della group key (FL-63)', () => {
+  it('una chiave non esadecimale viene rifiutata con un errore che nomina il dato', () => {
+    expect(() => encryptGroupMessage('ciao', 'non-una-chiave')).toThrow(/Chiave di gruppo non valida/)
+  })
+
+  it('una chiave di lunghezza sbagliata viene rifiutata', () => {
+    expect(() => encryptGroupMessage('ciao', 'ab'.repeat(16))).toThrow(/64 caratteri/)
+  })
+
+  it('una chiave valida (64 hex) continua a funzionare', () => {
+    const key = generateGroupKey()
+    expect(key).toMatch(/^[0-9a-f]{64}$/)
+    expect(typeof encryptGroupMessage('ciao', key)).toBe('string')
   })
 })

@@ -16,6 +16,7 @@ import { sendDueReminders, type ReminderSummary } from './reminders'
 import { sendDueEntitlementReminders } from './pay/reminders'
 import { runBlobRetention, type BlobRetentionSummary } from './blossom/retention'
 import { runPushTick, type PushTickSummary } from './push/tick'
+import { timingSafeEqual } from './timing'
 
 // Righe zap non pagate più vecchie di un giorno: spazzatura da ripulire.
 // Stessa soglia che aveva callback.ts, da cui questa potatura è stata spostata.
@@ -30,12 +31,6 @@ function json(body: unknown, status: number): Response {
 }
 
 // Confronto a tempo costante per il segreto (evita timing oracle sul Bearer).
-function timingSafeEqual(a: string, b: string): boolean {
-  if (a.length !== b.length) return false
-  let diff = 0
-  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i)
-  return diff === 0
-}
 
 export async function handleCron(request: Request, env: Env): Promise<Response> {
   // Se il segreto non è configurato, l'endpoint resta CHIUSO (mai aperto a caso).
@@ -143,8 +138,13 @@ export async function handleCron(request: Request, env: Env): Promise<Response> 
     reminders = await sendDueReminders(env.DB, env, now)
     entitlementReminders = await sendDueEntitlementReminders(env.DB, env, now)
   } catch (e) {
+    // FL-60: il dettaglio resta nel log del Worker, non nella risposta. La
+    // risposta è autenticata, ma un testo d'eccezione può contenere frammenti di
+    // query, path o configurazione, e chi legge la risposta non ha bisogno di
+    // saperlo per capire che qualcosa è fallito: basta il codice.
+    console.error('[cron] invio dei solleciti fallito:', e)
     return json(
-      { ok: true, now, reconciled, names, entitlements, blob_retention: blobRetention, push, reminders, entitlement_reminders: entitlementReminders, zap_pruned: zapPruned, rate_limit_pruned: rateLimitPruned, reminders_error: String(e) },
+      { ok: true, now, reconciled, names, entitlements, blob_retention: blobRetention, push, reminders, entitlement_reminders: entitlementReminders, zap_pruned: zapPruned, rate_limit_pruned: rateLimitPruned, reminders_error: 'reminders-failed' },
       200,
     )
   }

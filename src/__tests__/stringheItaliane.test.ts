@@ -747,6 +747,13 @@ const ECCEZIONI: Record<string, string[]> = {
     'Rumor hash non valido',
     'Firma Seal non valida',
   ],
+  // Stesso caso, per l'envelope del Tipo B (NIP-44 con chiave simmetrica): la
+  // chiave arriva anche da un ripristino o da un client vecchio, quindi va
+  // validata, e l'errore nomina il DATO (FL-63). Chi lo raccoglie lo registra e
+  // scarta il messaggio: nessun percorso lo porta a schermo.
+  'src/lib/nostr/nip17Group.ts': [
+    'Chiave di gruppo non valida: attesi 64 caratteri esadecimali',
+  ],
   // Errore di programmazione: scatta solo se un modulo chiede uno script
   // cross-origin, cioè mai in condizioni normali.
   'src/lib/trustedTypes.ts': ['TrustedScriptURL cross-origin bloccato:'],

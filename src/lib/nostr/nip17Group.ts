@@ -98,6 +98,16 @@ export function generateGroupKey(): string {
 function _hexToConvKey(groupKeyHex: string): Uint8Array {
   // La group key viene passata direttamente come conversation key NIP-44,
   // bypassando lo step ECDH (design scelto: group key = shared conversation key).
+  //
+  // FL-63 (audit 2026-09-21): la chiave va VALIDATA qui. Su un valore corrotto
+  // (chiave ripristinata da un backup, payload di un client vecchio) `match`
+  // restituisce `null` e il `!` fa esplodere un TypeError opaco; su un hex di
+  // lunghezza sbagliata si otterrebbero byte di lunghezza sbagliata, e NIP-44
+  // fallirebbe più avanti con un errore che non dice niente su CHI ERA il
+  // colpevole. Il tipo di errore deve nominare il dato, non il parser.
+  if (!/^[0-9a-f]{64}$/i.test(groupKeyHex)) {
+    throw new Error('Chiave di gruppo non valida: attesi 64 caratteri esadecimali')
+  }
   return new Uint8Array(groupKeyHex.match(/.{2}/g)!.map(h => parseInt(h, 16)))
 }
 
