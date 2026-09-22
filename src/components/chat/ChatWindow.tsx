@@ -9,6 +9,7 @@ import { useContactsStore } from '../../store/contactsStore'
 import { pushContactList } from '../../lib/nostr/nip51Contacts'
 import { pushNicknames } from '../../lib/nostr/nip51Nicknames'
 import { useReactionStore } from '../../store/reactionStore'
+import { contestoDm, reazioniNelContesto } from '../../lib/chat/contestoReazione'
 import { useEphemeralTimerStore } from '../../store/ephemeralTimerStore'
 import { useDeletedMessagesStore } from '../../store/deletedMessagesStore'
 import { useHiddenMessagesStore } from '../../store/hiddenMessagesStore'
@@ -551,7 +552,8 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
         recipientPubkeyHex: contactPubkey,
         loginMethod: loginMethod ?? 'generated',
       })
-      useReactionStore.getState().setReaction(message.rumorId, publicKey, emoji, Math.floor(Date.now() / 1000))
+      // FL-23: reazione locale, contesto = questa conversazione (l'altra persona).
+      useReactionStore.getState().setReaction(message.rumorId, publicKey, emoji, Math.floor(Date.now() / 1000), contestoDm(contactPubkey))
       await nostrClient.publishDmPair(toRecipient, toSelf, contactPubkey)
     } catch (e) {
       console.error('Reazione fallita:', e)
@@ -825,7 +827,8 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
               ? (msg.replyToIsOwn ? 'Tu' : effectiveName)
               : undefined
           }
-          reactions={msg.rumorId ? emojiMap(reactionsByRumor[msg.rumorId]) : undefined}
+          // FL-23: si mostrano solo le reazioni di QUESTA conversazione.
+          reactions={msg.rumorId ? emojiMap(reazioniNelContesto(reactionsByRumor[msg.rumorId], contestoDm(contactPubkey))) : undefined}
           myPubkey={publicKey ?? undefined}
           onForward={handleForward}
           onDelete={handleDeleteMessage}

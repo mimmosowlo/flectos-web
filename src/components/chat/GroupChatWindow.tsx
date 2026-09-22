@@ -18,6 +18,7 @@ import { it } from 'date-fns/locale'
 import { createGroupGiftWraps, createGroupControlGiftWraps, buildAndPublishGroupEvent, encodeGroupFileContent, encodeGroupControl } from '../../lib/nostr/nip17Group'
 import { createGiftWrapsAny } from '../../lib/nostr/nip17'
 import { useReactionStore } from '../../store/reactionStore'
+import { contestoGruppo, reazioniNelContesto } from '../../lib/chat/contestoReazione'
 import { useDeletedMessagesStore } from '../../store/deletedMessagesStore'
 import { useHiddenMessagesStore } from '../../store/hiddenMessagesStore'
 import { useEphemeralTimerStore } from '../../store/ephemeralTimerStore'
@@ -205,7 +206,8 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
         const { wraps } = await createGroupControlGiftWraps(
           7, emoji, groupId, memberPubkeys, publicKey, loginMethod, [['e', target]]
         )
-        useReactionStore.getState().setReaction(target, publicKey, emoji, Math.floor(Date.now() / 1000))
+        // FL-23: reazione locale, contesto = questo gruppo.
+        useReactionStore.getState().setReaction(target, publicKey, emoji, Math.floor(Date.now() / 1000), contestoGruppo(groupId))
         await Promise.all(wraps.map(w => nostrClient.publish(w)))
       } else {
         const key = groupKey ?? await getCurrentGroupKey(groupId)
@@ -213,7 +215,8 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
         const event = await buildAndPublishGroupEvent(
           encodeGroupControl('reaction', target, emoji), groupId, key.keyHex, loginMethod, key.keyVersion
         )
-        useReactionStore.getState().setReaction(target, publicKey, emoji, Math.floor(Date.now() / 1000))
+        // FL-23: reazione locale, contesto = questo gruppo.
+        useReactionStore.getState().setReaction(target, publicKey, emoji, Math.floor(Date.now() / 1000), contestoGruppo(groupId))
         await nostrClient.publishGroupEvent(event as any)  // eslint-disable-line @typescript-eslint/no-explicit-any
       }
     } catch (e) {
@@ -651,7 +654,8 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
                       grouped={grouped}
                       message={msg}
                       replyToSenderLabel={citedAuthorLabel(msg)}
-                      reactions={emojiMap(reactionsByRumor[reactionTargetId(msg) ?? ''])}
+                      // FL-23: si mostrano solo le reazioni di QUESTO gruppo.
+                      reactions={emojiMap(reazioniNelContesto(reactionsByRumor[reactionTargetId(msg) ?? ''], contestoGruppo(groupId)))}
                       myPubkey={publicKey ?? undefined}
                       onReply={group?.groupType === 'small' ? () => setReplyTo(msg) : undefined}
                       onDelete={() => handleDeleteMessage(msg)}

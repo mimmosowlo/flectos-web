@@ -3,6 +3,7 @@ import { useAuthStore } from '../../store/authStore'
 import { useLeftGroupsStore } from '../../store/leftGroupsStore'
 import { useBlockStore } from '../../store/blockStore'
 import { useReactionStore } from '../../store/reactionStore'
+import { contestoDiReazione, contestoGruppo } from '../../lib/chat/contestoReazione'
 import { useDeletedMessagesStore } from '../../store/deletedMessagesStore'
 import { useEphemeralTimerStore } from '../../store/ephemeralTimerStore'
 import { pullMuteList } from '../../lib/nostr/nip51Mute'
@@ -469,7 +470,8 @@ export function ChatLayout() {
           if (ctrl) {
             if (!publicKey) return
             if (ctrl.ctrl === 'reaction') {
-              if (ctrl.emoji) useReactionStore.getState().setReaction(ctrl.target, event.pubkey, ctrl.emoji, event.created_at)
+              // FL-23: il contesto è il gruppo di questo controllo (tag `g` del kind:1060).
+              if (ctrl.emoji) useReactionStore.getState().setReaction(ctrl.target, event.pubkey, ctrl.emoji, event.created_at, contestoGruppo(groupId))
             } else {
               // Elimina per tutti: solo l'AUTORE del messaggio target può eliminarlo.
               const target = await getMessageById(ctrl.target)
@@ -701,7 +703,17 @@ export function ChatLayout() {
         if (rumorKind === 7) {
           // Reazione: applica l'emoji per autore sul messaggio target, ordinando per
           // created_at reale del rumor (i wrap arrivano fuori ordine dai relay).
-          if (content) useReactionStore.getState().setReaction(targetRumorId, senderPubkey, content, createdAt)
+          // FL-23: la reazione si lega alla conversazione in cui è arrivata. Il
+          // contesto di un DM è l'ALTRA persona: chi ha reagito se non sono io, il
+          // destinatario se sono io (self-copy della mia reazione). Senza questo,
+          // un id trapelato da un'altra conversazione basta a far comparire una
+          // reazione dove chi l'ha messa non è nemmeno membro.
+          if (content) {
+            useReactionStore.getState().setReaction(
+              targetRumorId, senderPubkey, content, createdAt,
+              contestoDiReazione(groupId, senderPubkey, publicKey, recipientPubkey),
+            )
+          }
           return
         }
         // kind:5, elimina per tutti (best-effort). Solo l'AUTORE del messaggio può
