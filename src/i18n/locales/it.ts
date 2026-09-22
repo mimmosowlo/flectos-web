@@ -551,6 +551,9 @@ export const it: Record<TranslationKey, TranslationValue> = {
     'Sblocco biometrico non disponibile qui: la passkey non è presente/sincronizzata su questo dispositivo (e non viaggia via QR/«usa un altro dispositivo»). Accedi con la nsec e attiva la passkey da Impostazioni su QUESTO dispositivo, oppure usa un device dove la passkey è già sincronizzata (stesso account iCloud/Google).',
   'auth.error.passkeyMismatch': 'La passkey non corrisponde all’account selezionato',
   'auth.error.keyInconsistent': 'Chiave decifrata incoerente',
+  // FL-31: il signer NIP-46 ha risposto con un evento che non è quello richiesto.
+  // Il campo dice QUALE controllo ha fallito, per un bug report.
+  'auth.error.nip46ResponseMismatch': 'Il signer ha restituito un evento diverso da quello richiesto ({campo}). Firma annullata.',
   'auth.error.passkeyIdentityUnknown': 'Impossibile determinare l’identità della passkey',
   'auth.error.keyBackupMissing': 'Backup della chiave non trovato, registra di nuovo la passkey',
   'auth.error.dbKeyInvalid': 'DB key non valida (attesi 32 byte hex)',

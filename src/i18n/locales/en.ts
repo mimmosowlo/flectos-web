@@ -591,6 +591,7 @@ export const en = {
     'Biometric unlock is not available here: the passkey is not present or synced on this device (and it does not travel over a QR code or “use another device”). Sign in with the nsec and enable the passkey from Settings on THIS device, or use a device where the passkey is already synced (same iCloud/Google account).',
   'auth.error.passkeyMismatch': 'The passkey does not match the selected account',
   'auth.error.keyInconsistent': 'Decrypted key is inconsistent',
+  'auth.error.nip46ResponseMismatch': 'The signer returned an event different from the one requested ({campo}). Signing cancelled.',
   'auth.error.passkeyIdentityUnknown': 'Could not determine the passkey identity',
   'auth.error.keyBackupMissing': 'Key backup not found, register the passkey again',
   'auth.error.dbKeyInvalid': 'Invalid DB key (expected 32 hex bytes)',
