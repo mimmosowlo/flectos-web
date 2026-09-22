@@ -6,7 +6,7 @@ import { openDbForIdentity, closeDb } from '../lib/db/database'
 import { useAccountsStore } from './accountsStore'
 import { restoreBunkerSession, disconnectBunker } from '../lib/nostr/remoteSigner'
 import { revokeAllDecryptedMedia } from '../lib/media/mediaCrypto'
-import { syncPushForActiveIdentity } from '../lib/push/pushClient'
+import { syncPushForActiveIdentity, deregisterPushFromGateway } from '../lib/push/pushClient'
 import { cancelBackgroundProfileRetries } from '../lib/nostr/profile'
 import { useSettingsStore } from './settingsStore'
 import { useAtRestStore } from './atRestStore'
@@ -126,6 +126,15 @@ export const useAuthStore = create<AuthStore>()(
       },
 
       logout: async () => {
+        // FL-50: la registrazione push si toglie QUI, mentre la chiave
+        // dell'identita' che esce e' ancora disponibile per firmare la DELETE.
+        // Prima la pulizia del device condiviso era implicita: il server, alla
+        // registrazione di una nuova identita', cancellava le righe di ALTRE
+        // pubkey sullo stesso endpoint, su indicazione del richiedente. Ora il
+        // server tocca solo la pubkey firmata, quindi la pulizia e' un'azione
+        // esplicita del client. Resta la subscription del browser: la prossima
+        // identita' la riusa, syncPushForActiveIdentity la riregistra al login.
+        await deregisterPushFromGateway(get().loginMethod).catch(() => {})
         zeroizeKeyBytes().catch(() => {})
         // FL-06: le scritture in coda appartengono all'identità che se ne sta
         // andando. Flusharle dopo il login di un'altra scriverebbe i dati di A nel

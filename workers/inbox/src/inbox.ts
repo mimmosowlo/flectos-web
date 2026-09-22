@@ -98,6 +98,20 @@ const CALL_RATE_MAX = 90
 // e' leggibile e non si puo' deduplicare per chiamata. Si strozza sul tempo - 
 // una finestra piu' lunga della raffica di candidate di un singolo handshake.
 const CALL_PUSH_THROTTLE_SEC = 25
+// FL-49 (audit 2026-09-21): OGNI gift wrap accettato genera una push. Chiunque
+// puo' depositare wrap nell'inbox (FL-01, chiuso per la quota ma non per il
+// push), quindi senza freno un estraneo tempesta di notifiche il dispositivo
+// della vittima. Il call-id qui sta dentro il ciphertext esattamente come per le
+// chiamate, quindi vale lo stesso rimedio: si strozza sul TEMPO, non per evento.
+//
+// La push e' un CAMPANELLO, non il messaggio: il messaggio e' gia' nella casella
+// e il client lo scarica appena si connette. Perdere una push significa
+// "notifica in ritardo", non "messaggio perso", ed e' per questo che una
+// finestra di 20 secondi e' accettabile. Piu' lunga (un minuto o piu') fa
+// sembrare la chat muta a chi aspetta l'avviso; piu' corta (5-10 s) non
+// protegge: poche decine di wrap al minuto bastano a tenere sveglio il device
+// della vittima di continuo.
+const MESSAGE_PUSH_THROTTLE_SEC = 20
 
 /**
  * Stato per-connessione. Con l'hibernation NON puo' vivere in un campo di
@@ -135,6 +149,18 @@ export class Inbox {
   private owner = ''
   /** Ultimo push di chiamata inviato (epoch s), per lo throttle. */
   private lastCallPushAt = 0
+  /**
+   * Ultimo push di MESSAGGIO inviato (epoch s), per lo throttle di FL-49.
+   *
+   * A differenza di `lastCallPushAt` questo NON puo' restare un campo di
+   * istanza: i messaggi sono radi, quindi fra uno e l'altro il Durable Object
+   * va in hibernation e viene ricostruito da zero (vedi Conn e il commento
+   * sull'hibernation). Un campo di istanza ripartirebbe da 0 a ogni risveglio e
+   * il freno non esisterebbe proprio. Il valore e' quindi persistito, come
+   * `evictedThirdParty`. Per le chiamate il campo di istanza basta: la raffica
+   * di signaling tiene il DO sveglio per tutta la durata dell'handshake.
+   */
+  private lastMessagePushAt = 0
   private selfUrl = '' // URL pubblico di questo relay inbox (per la verifica NIP-42)
   private seenIds = new Set<string>() // id già accettati (dedup #12, bounded)
   private entitlementCache?: { active: boolean; retentionSec: number; until: number }
@@ -164,6 +190,7 @@ export class Inbox {
       this.owner = (await this.storage.get<string>('owner')) ?? ''
       this.selfUrl = (await this.storage.get<string>('selfUrl')) ?? ''
       this.evictedThirdParty = (await this.storage.get<number>('evictedThirdParty')) ?? 0
+      this.lastMessagePushAt = (await this.storage.get<number>('lastMessagePushAt')) ?? 0
     })
     this.sql.exec(
       `CREATE TABLE IF NOT EXISTS events (
@@ -520,8 +547,9 @@ export class Inbox {
     this.broadcast(event)
     // Push event-driven (#22): un gift wrap NUOVO per il titolare → avvisa il
     // gateway push. La dedup a inizio onEvent (seenIds) garantisce che ci si
-    // arrivi solo per eventi non già visti.
-    if (event.kind === 1059) this.triggerPush(event.id)
+    // arrivi solo per eventi non già visti. FL-49: triggerPush e' strozzato, e
+    // il freno non dipende da questa dedup (che in memoria si azzera al risveglio).
+    if (event.kind === 1059) void this.triggerPush(event.id, now)
     else if (isCall) this.triggerCallPush(event.id, now)
   }
 
@@ -529,10 +557,24 @@ export class Inbox {
   // un gift wrap nuovo per il titolare. Fire-and-forget: se fallisce, il messaggio
   // è comunque memorizzato (e il cron di riconciliazione fa da rete). Zero polling
   // di relay esterni → nessun leak di metadati per gli utenti inbox.
-  private triggerPush(eventId: string): void {
+  //
+  // FL-49: strozzato sul tempo con MESSAGE_PUSH_THROTTLE_SEC. Si confronta
+  // l'ULTIMO invio e non un contatore a finestra fissa: cosi' la PRIMA push dopo
+  // un periodo di silenzio parte subito, ed e' la piu' importante (una finestra
+  // contata dall'inizio del traffico la rimanderebbe di decine di secondi).
+  private async triggerPush(eventId: string, now: number): Promise<void> {
     const url = this.env.PUSH_NOTIFY_URL
     const secret = this.env.PUSH_NOTIFY_SECRET
     if (!url || !secret) return
+    if (now - this.lastMessagePushAt < MESSAGE_PUSH_THROTTLE_SEC) return
+    this.lastMessagePushAt = now
+    // Persistito PRIMA della fetch: se la richiesta fallisce il freno e' gia'
+    // avanzato, quindi un attacco non puo' usare gli errori di rete per farsi
+    // mandare una push per ogni wrap. Se invece e' lo storage a fallire si manda
+    // comunque la push (il freno resta valido per questa istanza, si perde solo
+    // la persistenza attraverso l'hibernation): meglio una notifica in piu' che
+    // un messaggio senza avviso per un errore di housekeeping.
+    try { await this.storage.put('lastMessagePushAt', now) } catch { /* best-effort */ }
     void fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${secret}` },

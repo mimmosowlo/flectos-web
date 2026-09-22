@@ -86,12 +86,62 @@ export async function subscribeToPush(
 /** Disattiva il push: rimuove la subscription dal browser e dal gateway. */
 export async function unsubscribeFromPush(loginMethod: LoginMethod): Promise<void> {
   if (!isPushSupported()) return
-  const reg = await navigator.serviceWorker.ready
-  const sub = await reg.pushManager.getSubscription()
+  const reg = await navigator.serviceWorker.getRegistration()
+  const sub = await reg?.pushManager.getSubscription()
   if (!sub) return
   const endpoint = sub.endpoint
   await sub.unsubscribe().catch(() => {})
+  await deleteRegistration(endpoint, loginMethod)
+}
+
+/**
+ * Endpoint della subscription attiva su questo browser, o null.
+ *
+ * `getRegistration()` e non `serviceWorker.ready`: `ready` resta in attesa per
+ * sempre quando non c'e' un service worker attivo (sviluppo, o primissima
+ * visita), e al logout bloccherebbe l'uscita. Qui non serve aspettare: senza
+ * registrazione non c'e' nemmeno una subscription da deregistrare.
+ */
+async function currentEndpoint(): Promise<string | null> {
+  if (!isPushSupported()) return null
+  const reg = await navigator.serviceWorker.getRegistration()
+  const sub = await reg?.pushManager.getSubscription()
+  return sub?.endpoint ?? null
+}
+
+/** DELETE firmato della registrazione (pubkey attiva, endpoint) sul gateway. */
+async function deleteRegistration(endpoint: string, loginMethod: LoginMethod): Promise<void> {
   await signedFetch('/api/push/register', 'DELETE', { endpoint }, loginMethod).catch(() => {})
+}
+
+// Tetto alla deregistrazione al logout: una fetch che resta appesa (rete mobile
+// che non risponde) non deve impedire di uscire. La firma e' gia' stata prodotta
+// quando scatta, quindi la richiesta puo' arrivare comunque: al massimo la riga
+// resta sul gateway qualche secondo in piu'.
+const DEREGISTER_TIMEOUT_MS = 3000
+
+/**
+ * Rimuove dal gateway la registrazione della pubkey ATTIVA per questo endpoint,
+ * lasciando intatta la subscription del browser.
+ *
+ * FL-50: prima era il server a cancellare, alla registrazione di una nuova
+ * identita', le righe di ALTRE pubkey che condividevano l'endpoint. Quella
+ * decisione si basava su un valore scelto dal richiedente (l'endpoint), quindi
+ * chiunque poteva cancellare la subscription altrui senza possederne la chiave.
+ * Ora il server tocca solo la pubkey firmata, e il dispositivo condiviso si
+ * pulisce qui, esplicitamente, quando l'utente lascia l'identita' (logout): e'
+ * l'unico momento in cui la chiave di quell'identita' e' ancora disponibile per
+ * firmare. Si tiene la subscription del browser perche' la prossima identita' la
+ * possa riusare senza ri-chiedere il permesso: syncPushForActiveIdentity la
+ * riregistra al login.
+ */
+export async function deregisterPushFromGateway(loginMethod: LoginMethod): Promise<void> {
+  const endpoint = await currentEndpoint()
+  if (!endpoint) return
+  await Promise.race([
+    deleteRegistration(endpoint, loginMethod),
+    new Promise<void>((r) => setTimeout(r, DEREGISTER_TIMEOUT_MS)),
+  ])
 }
 
 /**

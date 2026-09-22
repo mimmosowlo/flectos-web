@@ -32,30 +32,50 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   const fresh = await consumeAuthEvent(env.DB, auth.event.id, now)
   if (!fresh) return err(CODICI.AUTH_REPLAY, 401)
 
+  // `exclusive` (default true): questo endpoint notifica SOLO l'identità che si è
+  // appena registrata. È il default perché un endpoint è un dispositivo: legarlo a
+  // più pubkey direbbe al gateway che quelle identità sono la stessa persona,
+  // proprio la correlazione che il multi-account serve a evitare. Chi la accetta in
+  // cambio della comodità passa exclusive:false (impostazione esplicita nell'app,
+  // con l'avviso).
+  //
+  // FL-50 (audit 2026-09-21): la pulizia delle associazioni precedenti NON è più
+  // una DELETE di righe altrui. Qui c'era
+  //   DELETE FROM push_subs WHERE endpoint = ? AND pubkey_hex != ?
+  // e la giustificazione era che l'endpoint è una URL capability, quindi conoscerlo
+  // implica possedere quella subscription. Il punto debole è che la decisione si
+  // basava su un valore fornito dal RICHIEDENTE, non su una prova di proprietà
+  // legata alla firma: chi conosceva, indovinava o intercettava un endpoint poteva
+  // cancellare la subscription altrui senza possederne la chiave.
+  //
+  // Ora la DELETE tocca SOLO righe della pubkey firmata. Il vincolo "un endpoint =
+  // una identità" resta raggiungibile, ma è un'azione ESPLICITA del client: quando
+  // l'utente disattiva le notifiche o esce dall'identità, il client chiama la
+  // deregistrazione (DELETE firmato, vedi unsubscribeFromPush/deregisterPushFromGateway
+  // nel client web) mentre la chiave di quell'identità è ancora disponibile.
+  // `exclusive` resta nel payload e nella risposta, con la forma invariata, solo
+  // come intenzione dichiarata dal client: il server non tocca più registrazioni
+  // che non siano della pubkey che ha firmato.
+  //
+  // La DELETE precede l'INSERT: ristretta alla coppia (pubkey, endpoint)
+  // cancellerebbe la riga appena scritta se stesse dopo. Così invece azzera
+  // l'eventuale registrazione precedente della stessa identità su questo endpoint
+  // e l'INSERT che segue la ricrea. Effetto noto e accettato: si perde il
+  // `seen_ids` del device, quindi il cron può rimandare al più una notifica già
+  // inviata, mai perderne una.
+  const exclusive = (parsed as { exclusive?: unknown }).exclusive !== false
+  if (exclusive) {
+    await env.DB.prepare('DELETE FROM push_subs WHERE endpoint = ? AND pubkey_hex = ?')
+      .bind(sub.endpoint, auth.pubkey)
+      .run()
+  }
+
   await env.DB.prepare(
     'INSERT INTO push_subs (pubkey_hex, endpoint, p256dh, auth, created_at) VALUES (?, ?, ?, ?, ?) ' +
       'ON CONFLICT(pubkey_hex, endpoint) DO UPDATE SET p256dh = excluded.p256dh, auth = excluded.auth',
   )
     .bind(auth.pubkey, sub.endpoint, sub.p256dh, sub.auth, now)
     .run()
-
-  // `exclusive` (default true): questo endpoint notifica SOLO l'identità che si è
-  // appena registrata, e le associazioni precedenti vengono rimosse.
-  //
-  // È il default perché un endpoint è un dispositivo: legarlo a più pubkey direbbe al
-  // gateway che quelle identità sono la stessa persona, proprio la correlazione che
-  // il multi-account serve a evitare. Chi la accetta in cambio della comodità passa
-  // exclusive:false (impostazione esplicita nell'app, con l'avviso).
-  //
-  // Rimuovere associazioni altrui è legittimo qui e solo qui: l'endpoint è una URL
-  // capability: conoscerla implica possedere quella subscription, cioè quel browser.
-  // Il vincolo su endpoint nella WHERE è ciò che impedisce di toccare altri device.
-  const exclusive = (parsed as { exclusive?: unknown }).exclusive !== false
-  if (exclusive) {
-    await env.DB.prepare('DELETE FROM push_subs WHERE endpoint = ? AND pubkey_hex != ?')
-      .bind(sub.endpoint, auth.pubkey)
-      .run()
-  }
 
   return json({ ok: true, exclusive }, 201)
 }
