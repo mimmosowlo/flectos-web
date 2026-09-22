@@ -4,6 +4,8 @@
 // ID (per il dedup del push): il contenuto è opaco e non ci serve.
 // Spec: design interno Fase 3 (push gateway) §3.3.
 
+import { suffissoCasuale } from '../casuale'
+
 async function fetchIdsFromRelay(url: string, pubkey: string, timeoutMs: number, limit: number): Promise<string[]> {
   const httpUrl = url.replace(/^ws/i, 'http')
   const resp = await fetch(httpUrl, { headers: { Upgrade: 'websocket' } })
@@ -11,7 +13,8 @@ async function fetchIdsFromRelay(url: string, pubkey: string, timeoutMs: number,
   if (!ws) return []
   ws.accept()
 
-  const subId = 'px' + Math.random().toString(36).slice(2, 10)
+  // FL-61: come in relayQuery, ma qui l'id viaggia nel percorso del push.
+  const subId = 'px' + suffissoCasuale(8)
   return await new Promise<string[]>((resolve) => {
     let done = false
     const ids = new Set<string>()

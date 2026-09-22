@@ -8,6 +8,7 @@ import { DEFAULT_FLECTOS_RELAYS } from '../relays'
 import { fetchRecentGiftWrapIds } from './relayScan'
 import { sendEmptyWebPush, type VapidConfig } from './webpush'
 import { checkEntitlement } from '../pay/entitlement'
+import { mescola } from '../casuale'
 
 const SEEN_CAP = 50
 // Tetto ai relay dichiarati che si interrogano per un singolo utente. Allineato a
@@ -216,11 +217,10 @@ export async function runPushTick(db: D1Database, env: Env, now: number): Promis
   }
 
   // Jitter: ordine delle pubkey mescolato + sottoinsieme di relay ruotato per tick.
-  const pubkeys = [...byPubkey.keys()]
-  for (let i = pubkeys.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1))
-    ;[pubkeys[i], pubkeys[j]] = [pubkeys[j], pubkeys[i]]
-  }
+  // FL-61: il mescolamento serve all'UNLINKABILITY, quindi la sorgente deve essere
+  // imprevedibile — `Math.random()` non lo e', e la difesa dichiarata nel commento
+  // era assente nella sostanza. Vedi `lib/casuale.ts`.
+  const pubkeys = mescola([...byPubkey.keys()])
   // Il set di default resta solo come FALLBACK per chi non ha dichiarato nulla
   // (vedi relaysForUser): non si usa piu' per tutti.
   const relayDefaultRuotati = rotatedRelays(DEFAULT_FLECTOS_RELAYS, now)
