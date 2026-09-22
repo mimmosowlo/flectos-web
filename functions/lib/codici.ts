@@ -135,6 +135,8 @@ export const CODICI = {
   /** `dettaglio` = il verbo atteso. */
   BLOSSOM_AUTH_VERB_MISMATCH: 'BLOSSOM_AUTH_VERB_MISMATCH',
   BLOSSOM_AUTH_BLOB_MISMATCH: 'BLOSSOM_AUTH_BLOB_MISMATCH',
+  /** Il token è legato (tag `server`) a un altro dominio. */
+  BLOSSOM_AUTH_SERVER_MISMATCH: 'BLOSSOM_AUTH_SERVER_MISMATCH',
 
   // ── Notifiche push ──────────────────────────────────────────────────────
   PUSH_SUBSCRIPTION_INVALID: 'PUSH_SUBSCRIPTION_INVALID',

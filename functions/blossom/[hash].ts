@@ -6,7 +6,7 @@
 // solo gli SHA-256. Spec: design interno Fase 1 (Blossom server) §4.
 
 import { nowSec, type Env } from '../lib/db'
-import { HEX64, corsResponse, preflight, parseRange } from '../lib/blossom/http'
+import { HEX64, corsResponse, preflight, parseRange, serverHostOf } from '../lib/blossom/http'
 import { verifyBlossomAuth } from '../lib/blossom/auth'
 import { deleteBlobOwnership, countOwners } from '../lib/blossom/blobs'
 import { releaseBlobBilling } from '../lib/blossom/limits'
@@ -106,7 +106,7 @@ async function handleDelete(hash: string, request: Request, env: Env): Promise<R
   if (!bucket) return json({ error: 'storage_unavailable' }, 503)
 
   const now = nowSec()
-  const auth = verifyBlossomAuth(request.headers.get('Authorization'), { verb: 'delete', now, blobHash: hash })
+  const auth = verifyBlossomAuth(request.headers.get('Authorization'), { verb: 'delete', now, serverHost: serverHostOf(request), blobHash: hash })
   if (!auth.ok) return json(corpoErrore(auth.code, auth.dettaglio), 401)
 
   const existed = await deleteBlobOwnership(env.DB, hash, auth.pubkey)

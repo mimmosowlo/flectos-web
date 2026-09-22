@@ -2370,6 +2370,7 @@ export const en = {
   'api.BLOSSOM_AUTH_EXPIRATION_TOO_FAR': 'Expiration too far in the future.',
   'api.BLOSSOM_AUTH_VERB_MISMATCH': 'The "t" tag is not "{verb}".',
   'api.BLOSSOM_AUTH_BLOB_MISMATCH': 'No "x" tag matches the blob hash.',
+  'api.BLOSSOM_AUTH_SERVER_MISMATCH': 'This token was issued for another server.',
   'api.PUSH_SUBSCRIPTION_INVALID': 'Invalid Web Push subscription.',
 } satisfies Record<string, TranslationValue>
 

@@ -10,7 +10,7 @@
 // Spec: design interno Fase 1 (Blossom server) §4.1.
 
 import { nowSec, type Env } from '../lib/db'
-import { HEX64, MAX_BLOB_BYTES, preflight, withCors } from '../lib/blossom/http'
+import { HEX64, MAX_BLOB_BYTES, preflight, serverHostOf, withCors } from '../lib/blossom/http'
 import { verifyBlossomAuth } from '../lib/blossom/auth'
 import { resolveBlossomQuota, getBlobUsage, ownsBlob, insertBlobOwnership, countOwners } from '../lib/blossom/blobs'
 import {
@@ -48,7 +48,7 @@ async function preflightUpload(request: Request, env: Env): Promise<Response> {
     return json({ error: 'bad_sha256' }, 400, 'missing_x_sha_256')
   }
   const now = nowSec()
-  const auth = verifyBlossomAuth(request.headers.get('Authorization'), { verb: 'upload', now, blobHash: xHash })
+  const auth = verifyBlossomAuth(request.headers.get('Authorization'), { verb: 'upload', now, serverHost: serverHostOf(request), blobHash: xHash })
   if (!auth.ok) return json(corpoErrore(auth.code, auth.dettaglio), 401, 'auth')
 
   // Header assente ⇒ `Number(null)` sarebbe 0, e un preflight "0 byte" passa
@@ -87,7 +87,7 @@ async function putUpload(request: Request, env: Env): Promise<Response> {
   const now = nowSec()
   // L'hash atteso è il tag `x` dell'evento firmato: verifichiamo l'auth (verb
   // upload) e lo estraiamo. R2 poi garantirà che i byte corrispondano a `x`.
-  const auth = verifyBlossomAuth(request.headers.get('Authorization'), { verb: 'upload', now })
+  const auth = verifyBlossomAuth(request.headers.get('Authorization'), { verb: 'upload', now, serverHost: serverHostOf(request) })
   if (!auth.ok) return json(corpoErrore(auth.code, auth.dettaglio), 401, 'auth')
 
   const xHash = auth.event.tags.find((t) => t[0] === 'x')?.[1]?.toLowerCase()

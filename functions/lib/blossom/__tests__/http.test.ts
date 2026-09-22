@@ -1,7 +1,7 @@
 // parseRange decide byte serviti e 206/416: un errore qui corrompe i download
 // parziali (video/file grandi). Copre le tre forme + i limiti. Funzione pura.
 import { describe, it, expect } from 'vitest'
-import { parseRange } from '../http'
+import { parseRange, serverHostOf } from '../http'
 
 const SIZE = 1000
 
@@ -38,5 +38,21 @@ describe('parseRange', () => {
   })
   it('coda zero -> unsatisfiable', () => {
     expect(parseRange('bytes=-0', SIZE)).toBe('unsatisfiable')
+  })
+})
+
+// serverHostOf alimenta il controllo del tag `server` di BUD-11: se restituisse
+// il valore sbagliato, il server rifiuterebbe i token dei propri client (o,
+// peggio, accetterebbe quelli emessi per un altro host). Il valore deve essere
+// quello che il CLIENT ha nell'URL, porta inclusa.
+describe('serverHostOf', () => {
+  it('dominio nudo, senza schema ne\' percorso', () => {
+    expect(serverHostOf(new Request('https://blossom.example/upload'))).toBe('blossom.example')
+  })
+  it('la porta esplicita resta: in sviluppo il client manda localhost:8788', () => {
+    expect(serverHostOf(new Request('http://localhost:8788/upload'))).toBe('localhost:8788')
+  })
+  it('normalizzato in minuscolo', () => {
+    expect(serverHostOf(new Request('https://Blossom.Example/upload'))).toBe('blossom.example')
   })
 })

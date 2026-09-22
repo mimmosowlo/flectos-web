@@ -41,6 +41,7 @@ export type BlossomAuthErrorCode =
   | typeof CODICI.BLOSSOM_AUTH_EXPIRATION_TOO_FAR
   | typeof CODICI.BLOSSOM_AUTH_VERB_MISMATCH
   | typeof CODICI.BLOSSOM_AUTH_BLOB_MISMATCH
+  | typeof CODICI.BLOSSOM_AUTH_SERVER_MISMATCH
 
 function tagValue(event: Event, name: string): string | undefined {
   return event.tags.find((t) => t[0] === name)?.[1]
@@ -53,19 +54,45 @@ function hasBlobTag(event: Event, blobHash: string): boolean {
 }
 
 /**
+ * True se il token si dichiara valido per questo dominio.
+ *
+ * BUD-11 (`server` tag): "If one or more `server` tags are present, the server
+ * MUST verify that its domain name appears in at least one `server` tag".
+ *
+ * Senza alcun tag `server` il token vale su QUALUNQUE server Blossom, ed è il
+ * caso che BUD-11 chiama esplicitamente pericoloso: un token di `delete`
+ * intercettato si può rigiocare contro ogni altro server che ospita lo stesso
+ * blob. Il rimedio è che i NOSTRI client lo leghino sempre (tag `server`); qui
+ * si RISPETTA il vincolo quando c'è. Rifiutare i token senza tag romperebbe i
+ * client di terzi e i client non ancora aggiornati, e BUD-11 non lo chiede.
+ */
+function claimsServer(event: Event, serverHost: string): boolean {
+  const wanted = serverHost.toLowerCase()
+  const dichiarati = event.tags.filter((t) => t[0] === 'server')
+  if (dichiarati.length === 0) return true
+  return dichiarati.some((t) => typeof t[1] === 'string' && t[1].toLowerCase() === wanted)
+}
+
+/**
  * Verifica un header `Authorization: Nostr <base64>` Blossom contro l'operazione.
  *
  * @param authHeader header Authorization grezzo
  * @param opts.verb  verbo atteso (deve combaciare col tag `t`)
  * @param opts.now   unix seconds correnti
+ * @param opts.serverHost  dominio di QUESTO server (`new URL(request.url).host`).
+ *   Obbligatorio di proposito: se fosse opzionale, una rotta che se ne dimentica
+ *   salterebbe in silenzio il controllo BUD-11, cioè proprio il buco che il
+ *   parametro esiste per chiudere. Così il `tsc` è il guardiano.
  * @param opts.blobHash  se presente (upload/delete), un tag `x` deve combaciare
  *
  * Verifica: schema header, base64/JSON, kind 24242, firma Schnorr (verifyEvent),
- * `expiration` presente e non scaduta, tag `t` === verb, e (se richiesto) tag `x`.
+ * `expiration` presente e non scaduta, tag `t` === verb, binding al server
+ * (tag `server`, se presente) e (se richiesto) tag `x` — nell'ordine di BUD-11 §
+ * Validation.
  */
 export function verifyBlossomAuth(
   authHeader: string | null,
-  opts: { verb: BlossomVerb; now: number; blobHash?: string },
+  opts: { verb: BlossomVerb; now: number; serverHost: string; blobHash?: string },
 ): BlossomAuthResult {
   if (!authHeader) {
     return { ok: false, code: CODICI.BLOSSOM_AUTH_MISSING_HEADER }
@@ -111,6 +138,12 @@ export function verifyBlossomAuth(
   // Il verbo dichiarato (tag `t`) deve combaciare con l'operazione richiesta.
   if (tagValue(event, 't') !== opts.verb) {
     return { ok: false, code: CODICI.BLOSSOM_AUTH_VERB_MISMATCH, dettaglio: opts.verb }
+  }
+
+
+  // Binding al server (BUD-11 § Validation, punto 5).
+  if (!claimsServer(event, opts.serverHost)) {
+    return { ok: false, code: CODICI.BLOSSOM_AUTH_SERVER_MISMATCH }
   }
 
   // Binding al blob: per upload/delete un tag `x` deve essere l'hash del blob.

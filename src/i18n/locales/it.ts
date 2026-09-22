@@ -2131,6 +2131,7 @@ export const it: Record<TranslationKey, TranslationValue> = {
   'api.BLOSSOM_AUTH_EXPIRATION_TOO_FAR': 'Expiration troppo lontana nel futuro.',
   'api.BLOSSOM_AUTH_VERB_MISMATCH': 'Il tag "t" non è "{verb}".',
   'api.BLOSSOM_AUTH_BLOB_MISMATCH': 'Il tag "x" non corrisponde all’hash del blob.',
+  'api.BLOSSOM_AUTH_SERVER_MISMATCH': 'Questo token è stato emesso per un altro server.',
   'api.PUSH_SUBSCRIPTION_INVALID': 'Subscription Web Push non valida.',
 }
 

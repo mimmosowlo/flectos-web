@@ -5,7 +5,7 @@
 // redirect. Spec: design interno Fase 1 (Blossom server) §4.1.
 
 import { nowSec, type Env } from '../lib/db'
-import { HEX64, MAX_BLOB_BYTES, withCors, preflight } from '../lib/blossom/http'
+import { HEX64, MAX_BLOB_BYTES, withCors, preflight, serverHostOf } from '../lib/blossom/http'
 import { verifyBlossomAuth } from '../lib/blossom/auth'
 import { checkUrlSsrf } from '../lib/blossom/ssrf'
 import { resolveBlossomQuota, getBlobUsage, ownsBlob, insertBlobOwnership, countOwners } from '../lib/blossom/blobs'
@@ -58,7 +58,7 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
   if (!bucket) return json({ error: 'storage_unavailable' }, 503)
 
   const now = nowSec()
-  const auth = verifyBlossomAuth(request.headers.get('Authorization'), { verb: 'upload', now })
+  const auth = verifyBlossomAuth(request.headers.get('Authorization'), { verb: 'upload', now, serverHost: serverHostOf(request) })
   if (!auth.ok) return json(corpoErrore(auth.code, auth.dettaglio), 401, 'auth')
 
   const xHash = auth.event.tags.find((t) => t[0] === 'x')?.[1]?.toLowerCase()
