@@ -48,6 +48,12 @@
       "en": "Profile and group pictures have an address chosen by whoever publishes them, and loading them would tell that server your IP. For this reason the app, [[by default]], does not load them from external hosts and asks for explicit consent when you open a share link pointing elsewhere. Network connections are limited to the hosts the app needs to work, not to a closed list of domains: the defence is consent, not an allowlist.",
       "stato": "approvata",
       "approvatoIl": "2026-09-23"
+    },
+    "privacy.limits.atrest": {
+      "it": "Sull’app Android il database è cifrato, ma la chiave che lo apre sta nel portachiavi del dispositivo e [[non è legata a un gesto tuo]]: non chiede un’impronta, un volto o un PIN, ed è per questo che l’app può leggere e scrivere anche in secondo piano. La cifratura difende il [[file]] (telefono spento, copia dei dati, backup), non l’app in esecuzione: chi esegue codice con i permessi dell’app, o chi prende il telefono sbloccato con l’app aperta, vede quello che vede l’app. Il blocco dell’app chiude la schermata e cancella le copie decifrate, ma [[non fa sparire la chiave]] dal dispositivo: per quello serve il logout, che la cancella.",
+      "en": "On the Android app the database is encrypted, but the key that opens it sits in the device keystore and it is [[not tied to a gesture of yours]]: it does not ask for a fingerprint, a face or a PIN, and that is why the app can read and write in the background too. Encryption protects the [[file]] (phone off, data copied, backups), not the app while it runs: whoever runs code with the app’s permissions, or takes your unlocked phone with the app open, sees what the app sees. The app lock closes the screen and wipes the decrypted copies, but it [[does not make the key disappear]] from the device: for that you need to log out, which deletes it.",
+      "stato": "approvata",
+      "approvatoIl": "2026-09-23"
     }
   }
 }

@@ -32,6 +32,7 @@ const CHIAVI = [
   'privacy.limits.push',
   'privacy.limits.inbox',
   'privacy.limits.esterni',
+  'privacy.limits.atrest',
 ] as const
 
 const pagina = readFileSync(

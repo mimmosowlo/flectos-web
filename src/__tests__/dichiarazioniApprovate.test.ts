@@ -60,6 +60,7 @@ const ATTESE = [
   'privacy.limits.push',
   'privacy.limits.inbox',
   'privacy.limits.esterni',
+  'privacy.limits.atrest',
 ]
 
 describe('le parole approvate e le parole in pagina sono le stesse', () => {
