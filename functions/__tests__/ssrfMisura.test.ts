@@ -87,4 +87,37 @@ describe('FL-11 — la misura dell’egress è pronta, e resta una misura', () =
     // non è una misura.
     expect(readme).toContain('security-problemi-reali-consolidato-2026-09-22.md')
   })
+
+  // ── La lezione del primo giro (2026-09-23) ─────────────────────────────────
+  //
+  // La prima esecuzione ha restituito `HTTP 403` su TUTTI e quattro i bersagli,
+  // loopback compreso, e il probe ha concluso `target-reachable` → Medium. Ma un
+  // 403 da `10.0.0.1` e da `127.0.0.1`, dove non c'è nessun servizio in ascolto,
+  // non può venire dalla destinazione: risponde qualcosa sul percorso. La regola
+  // «qualunque status = raggiunto» leggeva una risposta di POLICY come una prova
+  // di raggiungibilità, e avrebbe portato a irrigidire `/mirror` per un rischio
+  // che la misura non aveva ancora dimostrato.
+  //
+  // La correzione non è un'euristica sui marcatori (`cf-ray`, `server`): è un
+  // esperimento dentro l'esperimento — due bersagli DOVE NON C'È NIENTE. Se
+  // rispondono, la risposta non viene dalla destinazione. Questi test tengono in
+  // piedi le tre proprietà che rendono il secondo giro conclusivo.
+  it('distingue una risposta della piattaforma da una della destinazione', () => {
+    expect(sorgente, 'il probe non ha più i bersagli MORTI: un 403 da un host spento tornerebbe a valere come prova').toContain('MORTI')
+    for (const nome of ['10.255.255.1.nip.io', '127.0.0.1.nip.io:9']) {
+      expect(sorgente, `il probe non prova più il bersaglio morto ${nome}`).toContain(nome)
+    }
+    // La classificazione dev'essere un campo del report, non un ragionamento
+    // nella testa di chi legge.
+    expect(sorgente, 'il probe non classifica più la risposta di piattaforma').toContain('platform-responds')
+    expect(sorgente, 'il probe non espone più la discriminante').toContain('discriminante')
+    // E il README deve dire come si legge il campo nuovo, altrimenti non serve.
+    expect(readme, 'il README non spiega la discriminante').toContain('platform-responds')
+    expect(readme, 'il README non nomina i bersagli morti').toContain('bersagli morti')
+    // Il corpo e i marcatori della risposta: senza, «chi ha risposto» resta
+    // un'opinione. Il corpo di un 403 di policy è una pagina di errore, quello
+    // di un servizio vero è un'altra cosa.
+    expect(sorgente, 'il probe non registra più chi ha risposto').toContain('chi:')
+    expect(sorgente, 'il probe non registra più il corpo della risposta').toContain('corpo:')
+  })
 })

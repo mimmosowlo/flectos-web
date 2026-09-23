@@ -33,20 +33,45 @@ Poi **cancellare**:
 npx wrangler delete
 ```
 
-Il `curl` restituisce un JSON con il controllo positivo (`controllo`) e le
-quattro prove sui nomi che risolvono a indirizzi privati (`raggiunti`), più
-`verdetto` e `conseguenza` già scritti in italiano.
+Il `curl` restituisce un JSON con il controllo positivo (`controllo`), le quattro
+prove sui nomi che risolvono a indirizzi privati (`raggiunti`), i due **bersagli
+morti** (`morti`), la `discriminante` e il `verdetto` con la `conseguenza`.
 
 Perché non serve configurare DNS: `nip.io` risolve un indirizzo **scritto nel
 nome** (`10.0.0.1.nip.io` → `10.0.0.1`). Nessuna zona, nessun record da
 cambiare, nessuna attesa di propagazione.
 
+## La discriminante, che va letta PRIMA del verdetto
+
+Il primo giro (2026-09-23) ha restituito `HTTP 403` su tutti e quattro i
+bersagli — compresi `10.0.0.1` e `127.0.0.1`, dove non c'è nessun servizio in
+ascolto — e la prima versione di questo strumento ha concluso
+`target-reachable`. **Era sbagliata**: un 403 non può venire da un host dove non
+c'è niente, quindi rispondeva qualcosa sul percorso. La regola «qualunque status
+= raggiunto» leggeva una risposta di *policy* come prova di raggiungibilità.
+
+Per non ripetere l'errore, il probe ora misura anche **il misuratore**: due
+**bersagli morti** (`10.255.255.1`, non assegnato, e `127.0.0.1:9`, la porta
+`discard`) dove non può esserci nessun HTTP. Se anche loro rispondono, la
+risposta non viene dalla destinazione.
+
+| `discriminante` | Cosa è successo | Come si legge |
+|---|---|---|
+| `control-missing` | il controllo pubblico non ha risposto | senza egress non si conclude niente: **ripetere** |
+| `platform-responds` | un **bersaglio morto** ha risposto con uno status | gli status dei bersagli veri **non provano** la raggiungibilità: risponde la piattaforma → `no-target` |
+| `private-answered` | i morti sono muti e almeno un bersaglio vero ha risposto | la risposta viene **da lì**: raggiungibilità reale → `target-reachable` |
+| `private-silent` | i morti sono muti e nessun bersaglio vero ha risposto | non c'è bersaglio → `no-target` |
+
+I campi `chi` (marcatori: `server`, `cf-ray`, `cf-mitigated`) e `corpo` (i primi
+200 caratteri della risposta) sono lì per **guardare** la risposta di policy:
+sono un indizio, non una prova — la prova sono i bersagli morti.
+
 ## Come si legge
 
 | `verdetto` | Controllo pubblico | Indirizzi privati | Cosa significa per FL-11 |
 |---|---|---|---|
-| `no-target` | HTTP 2xx/3xx | tutti bloccati o in timeout | **Non ha un bersaglio**: il rebinding resta teorico. Severità **Info**, con questa misura come prova. L'IP-pinning non è applicabile su Workers, e non serve. |
-| `target-reachable` | HTTP 2xx/3xx | almeno uno risponde (qualunque status) | **Ha un bersaglio**: SSRF reale su questa piattaforma. **Medium** confermata, e la difesa dev'essere strutturale: allowlist di host su `/mirror`, o rimozione della funzione. |
+| `no-target` | HTTP 2xx/3xx | tutti bloccati, in timeout, **o risposti dalla piattaforma** | **Non ha un bersaglio**: il rebinding resta teorico. Severità **Info**, con questa misura come prova. L'IP-pinning non è applicabile su Workers, e non serve. |
+| `target-reachable` | HTTP 2xx/3xx | almeno uno risponde, e i bersagli morti tacciono | **Ha un bersaglio**: SSRF reale su questa piattaforma. **Medium** confermata, e la difesa dev'essere strutturale: allowlist di host su `/mirror`, o rimozione della funzione. |
 | `inconclusive` | non risponde | qualunque | **Non conclusivo**: senza egress non si conclude niente. Ripetere la misura. |
 
 Il campo `conseguenza` ripete il verdetto in forma breve (`fl-11-info`,
@@ -61,6 +86,10 @@ connessione o di risoluzione significa «la policy l'ha fermata prima». Il prob
 li distingue nel campo `esito`.
 
 ## Se il primo esperimento dice che i privati SONO raggiungibili
+
+«Raggiungibili» significa `discriminante: private-answered`, non «hanno
+risposto»: con `platform-responds` non si va avanti, perché non c'è un bersaglio
+da raggiungere.
 
 Allora vale la pena il secondo esperimento, il rebinding vero: serve una zona DNS
 tua e due canary che registrano chi li ha chiamati.
