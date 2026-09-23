@@ -945,7 +945,7 @@ export const en = {
   'privacy.limits.notifiche':
     'The notification title carries the [[resolved name of the sender]], so it is visible on the lock screen. If this matters to you, turn off Flectos notifications in the system settings: the app keeps working, it just does not alert you.',
   'privacy.limits.grafo':
-    'The local database is encrypted, but [[inside it]] the columns that identify who you talk to are in clear: whoever manages to open the database sees the conversation graph, not just individual messages. We are working on an encrypted index that allows lookups without keeping the keys in clear; until then we say it, because "encrypted database" and "encrypted graph" are not the same thing.',
+    'The local database is encrypted, but [[inside it]] the columns that identify who you talk to are in clear: whoever manages to open the database sees the conversation graph, not just individual messages. We say it because "encrypted database" and "encrypted graph" are not the same thing.',
   'privacy.limits.cache':
     'When you open or preview a file (chat media, Drive previews), Flectos decrypts it: [[to show it, it has to exist in clear somewhere]]. On the site that "somewhere" is the page’s memory: we do not write decrypted copies to disk, and they disappear when you close the tab or log out (a file you download yourself stays where you save it). On Android they are real files, in an app cache: they are wiped at [[app lock]], at logout and by "delete all local data", but while the app is unlocked they exist in clear on the device.',
   'privacy.limits.push':

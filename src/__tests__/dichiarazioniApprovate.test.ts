@@ -23,12 +23,21 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dictionaries } from '../i18n/locales'
 
+interface Voce {
+  it: string
+  en: string
+  /**
+   * L'approvazione è PER VOCE: il titolare legge una voce alla volta. E la data
+   * dice QUANDO, non CHI: chi approva ha scelto di non essere nominato in un file
+   * di repository, quindi il test non pretende un nome — pretende una data,
+   * perché un'approvazione senza data non dice a quali parole si riferisce.
+   */
+  stato: 'in-attesa' | 'approvata'
+  approvatoIl: string | null
+}
 interface Documento {
   _nota: string
-  stato: 'in-attesa' | 'approvata'
-  approvatoDa: string | null
-  approvatoIl: string | null
-  testi: Record<string, { it: string; en: string }>
+  testi: Record<string, Voce>
 }
 
 const radice = fileURLToPath(new URL('../..', import.meta.url))
@@ -36,10 +45,13 @@ const doc = JSON.parse(readFileSync(`${radice}docs/dichiarazioni-approvate.json`
 
 const diz = (locale: 'it' | 'en') => dictionaries[locale] as unknown as Record<string, unknown>
 
-/** Le chiavi della sezione, nell'ordine in cui la pagina le disegna. */
+/**
+ * Le OTTO dichiarazioni, nell'ordine in cui la pagina le disegna.
+ *
+ * Titolo e introduzione della sezione non sono qui: sono testo di interfaccia
+ * (li copre `limitiPrivacy`), non cose che il registro chiede di dichiarare.
+ */
 const ATTESE = [
-  'privacy.limits.title',
-  'privacy.limits.lead',
   'privacy.limits.fs',
   'privacy.limits.stun',
   'privacy.limits.notifiche',
@@ -74,18 +86,33 @@ describe('le parole approvate e le parole in pagina sono le stesse', () => {
     ).toEqual([])
   })
 
-  it('il documento dice in che stato è, e non lo dice a metà', () => {
-    // «in-attesa» è uno stato legittimo: è quello di adesso, e il registro lo
-    // riporta. Ciò che il test non ammette è un'approvazione senza nome e data —
-    // un'approvazione anonima non è un'approvazione — o uno stato sconosciuto.
-    expect(['in-attesa', 'approvata']).toContain(doc.stato)
-    if (doc.stato === 'approvata') {
-      expect(doc.approvatoDa ?? '', 'approvata ma senza nome').not.toBe('')
-      expect(doc.approvatoIl ?? '', 'approvata ma senza data').toMatch(/^\d{4}-\d{2}-\d{2}$/)
-    } else {
-      expect(doc.approvatoDa, 'in attesa ma con un nome: lo stato e il resto non concordano').toBeNull()
-      expect(doc.approvatoIl, 'in attesa ma con una data: lo stato e il resto non concordano').toBeNull()
+  it('ogni voce dice in che stato è, e non lo dice a metà', () => {
+    // «in-attesa» è uno stato legittimo: è quello delle voci che il titolare non
+    // ha ancora letto. Ciò che il test non ammette è un'approvazione senza data,
+    // uno stato sconosciuto, o una voce che dice «in attesa» e porta una data.
+    const incoerenti: string[] = []
+    for (const [chiave, voce] of Object.entries(doc.testi)) {
+      if (!['in-attesa', 'approvata'].includes(voce.stato)) {
+        incoerenti.push(`${chiave}: stato sconosciuto «${voce.stato}»`)
+        continue
+      }
+      if (voce.stato === 'approvata') {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(voce.approvatoIl ?? '')) {
+          incoerenti.push(`${chiave}: approvata ma senza data (la data è ciò che dice a quali parole si riferisce)`)
+        }
+      } else if (voce.approvatoIl !== null) {
+        incoerenti.push(`${chiave}: in attesa ma con una data`)
+      }
     }
+    expect(incoerenti, 'lo stato di una voce non concorda con i suoi campi').toEqual([])
+  })
+
+  it('il documento dice che la data non è un nome, e perché', () => {
+    // La scelta di non essere nominati è del titolare: il documento la registra,
+    // così nessuno «sistema» il file aggiungendo un nome che non è stato chiesto.
+    expect(doc._nota).toMatch(/La data dice QUANDO, non CHI/)
+    expect(Object.keys(doc.testi).some((k) => /approvatoDa/.test(k))).toBe(false)
+    expect(JSON.stringify(doc)).not.toContain('approvatoDa')
   })
 
   it('il documento spiega a cosa serve e cosa non garantisce', () => {
@@ -94,5 +121,6 @@ describe('le parole approvate e le parole in pagina sono le stesse', () => {
     expect(doc._nota.length).toBeGreaterThan(200)
     expect(doc._nota).toContain('dichiarazioniApprovate.test.ts')
     expect(doc._nota).toMatch(/non che il documento sia stato approvato/)
+    expect(doc._nota).toMatch(/PER VOCE/)
   })
 })

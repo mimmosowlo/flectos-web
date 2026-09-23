@@ -892,7 +892,7 @@ export const it: Record<TranslationKey, TranslationValue> = {
   'privacy.limits.notifiche':
     'Il titolo della notifica contiene il [[nome risolto del mittente]], quindi è visibile nella schermata di blocco. Se questo ti riguarda, disattiva le notifiche di Flectos dalle impostazioni di sistema: l’app continua a funzionare, semplicemente non ti avvisa.',
   'privacy.limits.grafo':
-    'Il database locale è cifrato, ma [[al suo interno]] le colonne che identificano con chi parli sono in chiaro: chi riesce ad aprire il database vede il grafo delle conversazioni, non solo i singoli messaggi. Stiamo lavorando a un indice cifrato che permetta le ricerche senza tenere le chiavi in chiaro; nel frattempo lo diciamo, perché «database cifrato» e «grafo cifrato» non sono la stessa cosa.',
+    'Il database locale è cifrato, ma [[al suo interno]] le colonne che identificano con chi parli sono in chiaro: chi riesce ad aprire il database vede il grafo delle conversazioni, non solo i singoli messaggi. Lo diciamo perché «database cifrato» e «grafo cifrato» non sono la stessa cosa.',
   'privacy.limits.cache':
     'Quando apri o vedi in anteprima un file (media delle chat, anteprime del Drive), Flectos lo decifra: [[per mostrarlo deve esistere in chiaro da qualche parte]]. Sul sito quel «qualche parte» è la memoria della pagina: non scriviamo copie decifrate su disco, e spariscono chiudendo la scheda o uscendo (un file che scarichi tu, invece, resta dove lo salvi). Su Android sono file veri, in una cache dell’app: si svuotano al [[blocco dell’app]], al logout e con «cancella tutti i dati locali», ma mentre l’app è sbloccata esistono in chiaro sul dispositivo.',
   'privacy.limits.push':
