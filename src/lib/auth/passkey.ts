@@ -199,6 +199,23 @@ export async function enrollPasskey(
     publicKey: {
       challenge: randomBytes(32),
       rp: { name: 'FLECTOS' }, // rp.id omesso → dominio corrente
+      // FL-56 (audit 2026-09-21, claude web-I05): lo userHandle È la pubkey Nostr, e
+      // resta la pubkey Nostr. La scelta è obbligata, non pigra: non c'è un server
+      // che tenga la mappa handle→identità, quindi l'identità deve viaggiare
+      // NELL'handle. Allo sblocco discoverable (device nuovo: nessuna passkey
+      // locale, nessun blob locale) la pubkey si ricava da qui, ed è l'unico dato
+      // che nomina l'utente — serve a scaricare il blob NIP-78 giusto dai relay. Un
+      // handle opaco e casuale romperebbe quel percorso, e per renderlo opaco
+      // servirebbe un registro nostro handle→pubkey: un posto in più che sa chi sei,
+      // cioè il contrario dello scopo.
+      // Il costo, dichiarato: la pubkey vive nel portachiavi di piattaforma (iCloud
+      // Keychain / Google Password Manager) accanto alla credenziale, e sincronizza
+      // con esso — chi legge quel portachiavi vede il legame credenziale↔identità.
+      // Non aggiunge nulla a ciò che i relay già vedono (la pubkey è nel percorso
+      // dell'URL dell'inbox), e il blob sui relay è inerte senza il PRF.
+      // `src/__tests__/userHandlePasskey.test.ts` tiene insieme le due metà della
+      // decisione: chi volesse cambiare il formato dell'handle deve leggere qui, e
+      // poi cambiare anche il test.
       user: {
         id: new Uint8Array(hexToBytes(pubkey)), // 32 byte, deterministico per identità
         name: `flectos:${pubkey.slice(0, 12)}`,
@@ -354,7 +371,8 @@ async function fetchBackup(pubkey: string): Promise<PasskeyBlob | null> {
 }
 
 // Esegue una get() WebAuthn e ritorna il segreto PRF, quale credenziale ha risposto e lo
-// userHandle (= pubkey, impostato come user.id all'enroll). Con allowIds vuoto la get è
+// userHandle (= pubkey, impostato come user.id all'enroll; la decisione e il suo costo
+// sono scritti in `enrollPasskey`, vedi FL-56). Con allowIds vuoto la get è
 // "discoverable": l'autenticatore mostra le passkey sincronizzate anche su un device vergine.
 async function getPrf(
   allowIds: BufferSource[]
@@ -419,6 +437,10 @@ export async function unlockWithPasskey(): Promise<{
   if (!got) throw new Error(t('auth.error.prfUnsupported'))
 
   // Identità: dallo userHandle (cross-device) o dalla credenziale locale che ha risposto.
+  // FL-56: questa riga è il motivo per cui lo userHandle resta la pubkey grezza. Su un
+  // device senza passkey locali `local` è vuoto, e l'unica identità disponibile è
+  // quella dentro l'handle; il blob si scarica DOPO, per pubkey. Un handle opaco
+  // renderebbe questa riga cieca.
   const pubkey = got.userHandle ?? local.find((p) => p.credentialId === got.credId)?.pubkey
   if (!pubkey) throw new Error(t('auth.error.passkeyIdentityUnknown'))
 
