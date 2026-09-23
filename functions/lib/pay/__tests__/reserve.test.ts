@@ -8,7 +8,7 @@
 //  - il conio avviene solo quando la verifica ha detto che la vecchia invoice
 //    non è pagata.
 import { describe, it, expect } from 'vitest'
-import { planEntitlementReserve } from '../entitlement'
+import { planEntitlementReserve, prenotazioneViva } from '../entitlement'
 import type { EntitlementRow } from '../entitlement'
 
 const NOW = 1_700_000_000
@@ -88,5 +88,75 @@ describe('planEntitlementReserve, conio', () => {
   it('active/grace -> already_active (difensivo, l\'endpoint risponde 409 prima)', () => {
     expect(planEntitlementReserve(row({ status: 'active' }), NOW, NON_PAGATA).kind).toBe('already_active')
     expect(planEntitlementReserve(row({ status: 'grace' }), NOW, NON_PAGATA).kind).toBe('already_active')
+  })
+})
+
+// Il freno dell'endpoint si consuma in base a `prenotazioneViva`, non in base a
+// quello che succederà: la proprietà che deve valere è che una prenotazione viva
+// NON possa mai finire in un conio. Se cadesse, o il freno torna a mordere il
+// riuso (bloccando chi ricarica la pagina) o — peggio — una richiesta conia senza
+// passare dal tetto.
+//
+// Il test enumera gli stati invece di fidarsi di due esempi: le condizioni sono
+// sei (`status`, `invoice_id`, `reserved_until`, `bolt11` e i tre esiti del
+// settle), e l'errore da evitare è proprio una combinazione dimenticata.
+describe('prenotazioneViva copre esattamente il riuso (FL-02)', () => {
+  const checks = [NON_PAGATA, { settled: false, paid: true }, { settled: true, paid: true }]
+  const righe: (EntitlementRow | null)[] = []
+  for (const status of ['pending', 'active', 'grace', 'expired'] as const) {
+    for (const invoice_id of [HASH, null]) {
+      for (const reserved_until of [NOW + 600, NOW - 1, null]) {
+        for (const bolt11 of [BOLT11, null]) {
+          righe.push(row({ status, invoice_id, reserved_until, bolt11 }))
+        }
+      }
+    }
+  }
+  righe.push(null)
+
+  it('una prenotazione viva non conia MAI, con nessun esito del settle', () => {
+    let vive = 0
+    for (const r of righe) {
+      if (!prenotazioneViva(r, NOW)) continue
+      vive++
+      for (const check of checks) {
+        const esito = planEntitlementReserve(r, NOW, check)
+        expect(
+          esito.kind,
+          `una prenotazione viva è finita in '${esito.kind}': il freno sul conio non la copre più`,
+        ).not.toBe('mint')
+      }
+    }
+    // Anti-vacuità: se `prenotazioneViva` rispondesse sempre false, il ciclo non
+    // guarderebbe niente e il test sarebbe verde senza aver verificato nulla.
+    expect(vive).toBeGreaterThan(0)
+  })
+
+  it('quando si conia, la prenotazione NON è viva', () => {
+    let coni = 0
+    for (const r of righe) {
+      for (const check of checks) {
+        if (planEntitlementReserve(r, NOW, check).kind !== 'mint') continue
+        coni++
+        expect(
+          prenotazioneViva(r, NOW),
+          'si conia con una prenotazione viva: il tetto sul conio verrebbe saltato',
+        ).toBe(false)
+      }
+    }
+    expect(coni).toBeGreaterThan(0)
+  })
+
+  it('la condizione di "viva" è quella del riuso: pendente, con invoice, non scaduta, con bolt11', () => {
+    expect(prenotazioneViva(row({}), NOW)).toBe(true)
+    expect(prenotazioneViva(row({ reserved_until: NOW - 1 }), NOW)).toBe(false)
+    expect(prenotazioneViva(row({ reserved_until: null }), NOW)).toBe(false)
+    expect(prenotazioneViva(row({ bolt11: null }), NOW)).toBe(false)
+    expect(prenotazioneViva(row({ invoice_id: null }), NOW)).toBe(false)
+    expect(prenotazioneViva(row({ status: 'expired' }), NOW)).toBe(false)
+    expect(prenotazioneViva(row({ status: 'active' }), NOW)).toBe(false)
+    expect(prenotazioneViva(null, NOW)).toBe(false)
+    // A un secondo dalla scadenza è viva: lo stesso confine del riuso.
+    expect(prenotazioneViva(row({ reserved_until: NOW + 1 }), NOW)).toBe(true)
   })
 })

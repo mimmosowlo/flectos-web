@@ -162,6 +162,37 @@ export function planEntitlementReserve(
 }
 
 /**
+ * La riga ospita una prenotazione VIVA: pendente, con un'invoice da ri-mostrare
+ * e non ancora scaduta. Sono ESATTAMENTE le condizioni di riuso di
+ * [planEntitlementReserve] (riga 157), lette prima di sapere se l'invoice è
+ * pagata.
+ *
+ * Perché esiste come funzione a sé: serve al freno dell'endpoint, non alla
+ * decisione. Una richiesta con una prenotazione viva NON PUÒ coniare — qualunque
+ * cosa risponda il settle, l'esito è `already_active`, `paid_uncredited` o
+ * `reuse` — quindi non deve consumare il tetto sul conio, che è il tetto di
+ * FL-02. Prima di questa funzione il freno stava prima della decisione e
+ * consumava un gettone anche su una pura ricarica della pagina: dieci ricariche
+ * in un'ora e l'utente legittimo non poteva più pagare, mentre il commento
+ * dell'endpoint prometteva il contrario («una ricarica non consuma nulla»).
+ *
+ * L'equivalenza con il ramo di riuso è la cosa da non rompere: se una delle due
+ * condizioni cambia in un posto solo, il freno torna a mordere il riuso (o,
+ * peggio, smette di coprire il conio). La tiene ferma il test di proprietà in
+ * `__tests__/reserve.test.ts`, che enumera gli stati della riga.
+ */
+export function prenotazioneViva(row: EntitlementRow | null, now: number): boolean {
+  return (
+    !!row &&
+    row.status === 'pending' &&
+    !!row.invoice_id &&
+    row.reserved_until !== null &&
+    row.reserved_until > now &&
+    !!row.bolt11
+  )
+}
+
+/**
  * Prenota un tier a pagamento: crea o SOSTITUISCE la riga `pending` con
  * l'invoice nuova. Il conflitto sulla PK avviene solo su righe pending/expired
  * (le active/grace sono già escluse dall'endpoint) → ripuliamo i campi di

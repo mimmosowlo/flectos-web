@@ -5,7 +5,7 @@
 
 import { consumeAuthEvent, nowSec, type Env } from '../../lib/db'
 import { verifyNip98 } from '../../lib/nip98'
-import { checkAndRecordRate, clientIp } from '../../lib/ratelimit'
+import { checkAndRecordRate, clientIp, type RateLimit } from '../../lib/ratelimit'
 import { phoenixdConfigured, phoenixd } from '../../lib/lightning'
 import { isService, getTierDef, tierToPaidUntil, priceForTier } from '../../lib/pay/services'
 import { createEntitlementInvoice } from '../../lib/pay/invoice'
@@ -14,6 +14,7 @@ import {
   reservePaidEntitlement,
   grantFreeEntitlement,
   planEntitlementReserve,
+  prenotazioneViva,
 } from '../../lib/pay/entitlement'
 import { settleGenericOutcome } from '../../lib/pay/settle'
 import { CODICI, type CodiceApi } from '../../lib/codici'
@@ -24,13 +25,29 @@ const RESERVE_TTL_SEC = 15 * 60
 
 // Freni anti-abuso (FL-02). Stessi default e stessa meccanica del gemello
 // NIP-05 (checkAndRecordRate), con bucket dedicati: un limite non consuma il
-// budget dell'altro rail. Generosi per chi prenota davvero una volta (il riuso
-// idempotente fa sì che una ricarica non consumi nulla), stretti per una chiave
-// usa-e-getta che ne conia a raffica. Due soggetti perché uno solo si aggira:
-// la pubkey si rigenera in un millisecondo, l'IP no (e viceversa dietro NAT).
+// budget dell'altro rail. Due soggetti perché uno solo si aggira: la pubkey si
+// rigenera in un millisecondo, l'IP no (e viceversa dietro NAT).
+//
+// Quale freno si consuma dipende da cosa PUÒ fare la richiesta, e la differenza
+// è tutta in `prenotazioneViva`:
+//  - se c'è già una prenotazione viva, la richiesta non può coniare (l'esito è
+//    riuso, già attivo o incasso orfano): si applica solo il tetto di ricarica
+//    `RELOAD`, largo, il cui scopo è impedire che il RIPETERE diventi un modo per
+//    far interrogare phoenixd all'infinito;
+//  - altrimenti si applicano i due tetti stretti, che sono il freno al CONIO.
+//
+// Prima i due tetti stretti stavano prima di tutto e si consumavano anche su una
+// pura ricarica della pagina: dieci ricariche in un'ora e l'utente legittimo non
+// poteva più pagare (429 su una prenotazione valida) — cioè esattamente il
+// contrario di ciò che questo commento prometteva. Il freno serve al conio, e
+// ora morde il conio: un utente che prenota una volta sola, per quanto ricarichi,
+// non lo incontra mai.
 const RESERVE_MAX = 10
 const RESERVE_IP_MAX = 30
 const RESERVE_WINDOW_SEC = 3600
+// Ricariche della pagina di pagamento, per IP. Volutamente irraggiungibile da
+// una persona (cinque al minuto per un'ora) e sufficiente a fermare un ciclo.
+const RESERVE_RELOAD_IP_MAX = 300
 
 function json(body: unknown, status: number): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -80,11 +97,28 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   // phoenixd, e con chiavi usa-e-getta il conio era illimitato. Il limite sta
   // DOPO l'anti-replay e PRIMA di qualunque chiamata al provider: un 429 non
   // deve costare una invoice.
-  if (!(await checkAndRecordRate(env.DB, { bucket: 'entitlement_reserve_pk', subject: pubkey, max: RESERVE_MAX, windowSec: RESERVE_WINDOW_SEC }, now))) {
-    return err(CODICI.ENTITLEMENT_RESERVE_RATE_LIMITED, 429)
-  }
-  if (!(await checkAndRecordRate(env.DB, { bucket: 'entitlement_reserve_ip', subject: clientIp(request), max: RESERVE_IP_MAX, windowSec: RESERVE_WINDOW_SEC }, now))) {
-    return err(CODICI.ENTITLEMENT_RESERVE_RATE_LIMITED, 429)
+  //
+  // Il tetto stretto si consuma SOLO se la richiesta può coniare. Con una
+  // prenotazione viva la richiesta è un riuso (o un settle di un'eventuale
+  // pagamento): non conia, quindi non tocca il tetto del conio. Vedi il commento
+  // dei freni in testa al file per il perché di questa distinzione.
+  const freni: RateLimit[] = prenotazioneViva(row, now)
+    ? [
+        {
+          bucket: 'entitlement_reserve_reload_ip',
+          subject: clientIp(request),
+          max: RESERVE_RELOAD_IP_MAX,
+          windowSec: RESERVE_WINDOW_SEC,
+        },
+      ]
+    : [
+        { bucket: 'entitlement_reserve_pk', subject: pubkey, max: RESERVE_MAX, windowSec: RESERVE_WINDOW_SEC },
+        { bucket: 'entitlement_reserve_ip', subject: clientIp(request), max: RESERVE_IP_MAX, windowSec: RESERVE_WINDOW_SEC },
+      ]
+  for (const freno of freni) {
+    if (!(await checkAndRecordRate(env.DB, freno, now))) {
+      return err(CODICI.ENTITLEMENT_RESERVE_RATE_LIMITED, 429)
+    }
   }
 
   const def = getTierDef(service, tier)!
