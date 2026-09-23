@@ -54,6 +54,12 @@
       "en": "On the Android app the database is encrypted, but the key that opens it sits in the device keystore and it is [[not tied to a gesture of yours]]: it does not ask for a fingerprint, a face or a PIN, and that is why the app can read and write in the background too. Encryption protects the [[file]] (phone off, data copied, backups), not the app while it runs: whoever runs code with the app’s permissions, or takes your unlocked phone with the app open, sees what the app sees. The app lock closes the screen and wipes the decrypted copies, but it [[does not make the key disappear]] from the device: for that you need to log out, which deletes it.",
       "stato": "approvata",
       "approvatoIl": "2026-09-23"
+    },
+    "privacy.limits.scoperta": {
+      "it": "Per cercare i profili di chi non è ancora un contatto, il client tiene alcuni relay di scoperta che non hai scelto tu e che non puoi rimuovere. A quei relay l’app non manda più le sottoscrizioni dei tuoi messaggi privati né le tue liste cifrate, ma manda ancora i [[messaggi di gruppo]] e la [[segnalazione delle chiamate]]: sono le due cose che fra persone su relay diversi si incontrano solo lì. Il sito, per ricevere i messaggi inviati da client di terzi, manda loro anche la sottoscrizione dei messaggi cifrati.",
+      "en": "To look up profiles of people who are not yet contacts, the client keeps a few discovery relays you did not choose and cannot remove. The app no longer sends them your private message subscriptions or your encrypted lists, but it still sends [[group messages]] and [[call signalling]]: those are the two things that, between people on different relays, only meet there. The site, to receive messages sent by third-party clients, also sends them the encrypted-message subscription.",
+      "stato": "approvata",
+      "approvatoIl": "2026-09-23"
     }
   }
 }

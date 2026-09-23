@@ -202,6 +202,9 @@ export function PrivacyPage() {
         <li>
           <Trans k="privacy.limits.atrest" code={Forte} />
         </li>
+        <li>
+          <Trans k="privacy.limits.scoperta" code={Forte} />
+        </li>
       </ul>
 
       <h2>{t('privacy.rights.title')}</h2>
