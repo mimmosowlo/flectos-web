@@ -112,3 +112,52 @@ Il risultato va scritto nel registro: `security-problemi-reali-consolidato-2026-
 §6 (gli unknown che decidono la severità) e nello stato del rimedio, con la data,
 l'esito del controllo e quello delle quattro prove. Una misura che non finisce in
 un documento non è una misura: è un esperimento.
+
+---
+
+## Esito della misura (2026-09-24) — `no-target`, FL-11 → Info
+
+Due giri, e il secondo è quello che conta.
+
+**Primo giro (probe v1).** Controllo positivo `HTTP 200`; `HTTP 403` su tutti e
+quattro i bersagli, loopback compreso, e verdetto `target-reachable` →
+`fl-11-medium`. **Inutilizzabile**, e per un difetto dello strumento: un `403` da
+`10.0.0.1` e da `127.0.0.1`, dove non c'è nessun servizio in ascolto, non può
+venire dalla destinazione. La regola «qualunque status = raggiunto» leggeva una
+risposta di policy come una prova di raggiungibilità.
+
+**Secondo giro (probe v2, con i bersagli morti).**
+
+```
+controllo      HTTP 200   server:cloudflare cf-ray   (corpo: la pagina /cdn-cgi/trace)
+raggiunti (4)  HTTP 403   server:cloudflare cf-ray   corpo: "error code: 1002"
+morti (2)      HTTP 403   server:cloudflare cf-ray   corpo: "error code: 1002"
+discriminante: platform-responds      verdetto: no-target      conseguenza: fl-11-info
+```
+
+**La prova sta nei morti**: `10.255.255.1` (10/8 non assegnato) e `127.0.0.1:9`
+(porta `discard`) hanno risposto *esattamente come* i quattro bersagli veri —
+stesso status, stessi marcatori (`server:cloudflare`, `cf-ray`), stesso corpo.
+Dove non c'è nessun HTTP, la risposta non può venire dalla destinazione: risponde
+Cloudflare. E il codice d'errore lo dice per esteso: **1002 — «Restricted: the
+domain resolves to a local or disallowed IP address»** (documentazione Cloudflare,
+verificata il 2026-09-24).
+
+**Cosa significa per FL-11.** Il rebinding DNS resta teoricamente possibile — la
+guardia valida il nome, e un nome che cambia risoluzione fra il controllo e la
+connessione la aggira — ma **non ha un bersaglio**: il Worker non raggiunge gli
+indirizzi privati, la connessione muore sull'edge. La severità è **Info**, e
+questa misura è la prova. Il «fetch verso IP + Host» suggerito dal registro
+resta impraticabile (su Workers l'SNI sarebbe l'IP e il TLS fallirebbe;
+`resolveOverride` è per origin in una zona controllata, non per host di terzi), e
+l'IP-pinning non è applicabile: non serve, perché non c'è niente da raggiungere.
+
+**Il residuo, dichiarato.** La difesa qui **non è nostra**: è la policy di
+egress della piattaforma. La guardia resta quella di prima — validazione del
+nome — e se un giorno Cloudflare cambiasse quella policy, il buco tornerebbe
+reale senza che nessun test di questo repository se ne accorga. Il probe resta
+nel repository proprio per questo: rifare la misura è un `wrangler deploy` e un
+`curl`. Se si volesse una difesa **nostra**, sarebbe un'allowlist di host su
+`/blossom/mirror` (o la rimozione della funzione): una decisione di prodotto,
+perché `mirror` esiste per rispecchiare blob da host arbitrari.
+
