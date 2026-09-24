@@ -10,6 +10,45 @@ ma nell'attachment della socket: il typecheck non dice nulla su quel giro, e
 un errore lì non si vede finché un utente non perde le sottoscrizioni o il
 rate-limit smette di contare.
 
+## Esito dell'esecuzione (2026-09-24): entrambe verdi
+
+```
+npm run test:e2e    → 9/9 controlli superati
+  AUTH con challenge letta dall'attachment · REQ senza AUTH rifiutata (auth-required)
+  REQ dopo AUTH → EOSE · EVENT accettato · l'evento torna sulla sottoscrizione live
+  dopo CLOSE il live non arriva più · il rate-limit per-connessione scatta
+  (finestra persistita nell'attachment) · il tetto alle sottoscrizioni scatta
+
+npm run test:f31    → 160 inviati da 8 connessioni: 120 accettati,
+                      40 rifiutati dal tetto PER-INBOX, 0 dal limite per-connessione
+```
+
+Erano l'ultima verifica mai eseguita del rimedio: il typecheck non dice niente su ciò che vive
+nell'attachment della socket, ed è esattamente il pezzo che l'hibernation ha spostato.
+
+**Cosa NON prova.** Ha girato contro `wrangler dev --local` (workerd e D1 in locale, sulla stessa
+macchina), non contro Cloudflare: la logica dell'hibernation, i due tetti e il gate dell'entitlement
+sono verificati; il comportamento del deploy in produzione (limiti di risorse, latenza, D1 vero) no.
+
+## Nota per chi lo esegue: `WRANGLER_HOME` deve essere scrivibile
+
+Se `~/.config` è in sola lettura (ambienti sandbox, container, CI con home non montata), `wrangler dev`
+muore **dopo** aver stampato i binding, con:
+
+```
+EROFS: read-only file system, open '~/.config/.wrangler/registry/flectos-web'
+```
+
+Non è un errore del worker: è wrangler che vuole scrivere il proprio registro di configurazione.
+Basta puntarlo dentro il progetto:
+
+```sh
+WRANGLER_HOME="$PWD/.wrangler/home" XDG_CONFIG_HOME="$PWD/.wrangler/home/xdg" \
+XDG_CACHE_HOME="$PWD/.wrangler/home/cache" npx wrangler dev --port 8787 --local
+```
+
+(Lo stato locale di D1 e del Durable Object resta in `.wrangler/state`, che è già ignorato.)
+
 ## Come si esegue
 
 Il gate dell'entitlement legge il D1, quindi il database locale va popolato
