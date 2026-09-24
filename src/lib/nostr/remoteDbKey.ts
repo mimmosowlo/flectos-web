@@ -20,6 +20,7 @@ import { useSettingsStore } from '../../store/settingsStore'
 import { bytesToHex } from '@noble/hashes/utils.js'
 import type { LoginMethod } from '../../store/authStore'
 import { t } from '../../i18n'
+import { registraSbloccoAtRest } from '../metriche/raccolta'
 
 const BLOB_PREFIX = 'flectos-dbkey-'
 const SETUP_TIMEOUT_MS = 8000
@@ -131,9 +132,15 @@ export async function ensureRemoteDbKeyReady(pubkey: string, loginMethod: LoginM
   const timeout = new Promise<never>((_, reject) =>
     setTimeout(() => reject(new Error('signer timeout')), SETUP_TIMEOUT_MS)
   )
+  // §5, metrica 7: dal tentativo alla DB key pronta (o al degrado). Si misura
+  // ANCHE il fallimento, perché il tasso di degrado è la metà che conta: uno
+  // sblocco lento è un fastidio, uno sblocco che rinuncia in silenzio è una
+  // promessa non mantenuta. In memoria, non esce dal dispositivo.
+  const t0 = performance.now()
   try {
     await Promise.race([doSetup(pubkey, loginMethod), timeout])
     useAtRestStore.getState().segnalaAttiva()
+    registraSbloccoAtRest(performance.now() - t0, true)
   } catch (e) {
     // Il degrado in chiaro resta la scelta giusta, bloccare l'app perché un
     // relay non risponde sarebbe peggio, ma finora l'unica traccia era questo
@@ -142,6 +149,7 @@ export async function ensureRemoteDbKeyReady(pubkey: string, loginMethod: LoginM
     console.warn('[remoteDbKey] sblocco at-rest fallito/timeout, resto in chiaro:', e)
     useAtRestStore.getState().segnalaDegrado(e instanceof Error ? e.message : String(e))
     clearDbKey()
+    registraSbloccoAtRest(performance.now() - t0, false)
   }
 }
 

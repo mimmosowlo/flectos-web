@@ -52,6 +52,7 @@ import { useNicknameStore } from './nicknameStore'
 import { useProfileStore } from './profileStore'
 import { resolveDisplayName } from '../lib/displayName'
 import { t } from '../i18n'
+import { registraEsitoChiamata } from '../lib/metriche/raccolta'
 
 /**
  * Nome del peer per suoneria e notifiche. Solo cache in memoria, nessun fetch:
@@ -339,22 +340,25 @@ export const useCallStore = create<CallStore>((set, get) => {
         // Il callId arriva dentro info, non dallo stato: una sessione può
         // concludersi PRIMA di finire nello store (il primo publish fallisce
         // durante startOutgoing), e quella chiamata deve lasciare traccia comunque.
-        void saveCallRecord(
-          buildCallRecord({
-            callId: info.callId,
-            peerPubkey,
-            direction,
-            // Cosa è SUCCESSO, non come era intitolata: basta un istante di
-            // video da una qualsiasi delle due parti e la riga in chat dice
-            // videochiamata. `callType` direbbe solo com'è cominciata, e per
-            // una chiamata passata al video a metà sarebbe una riga falsa.
-            media: info.videoEverActive ? 'video' : 'voice',
-            startedAt: startedAt || Math.floor(Date.now() / 1000),
-            end: info,
-          }),
+        const record = buildCallRecord({
+          callId: info.callId,
+          peerPubkey,
+          direction,
+          // Cosa è SUCCESSO, non come era intitolata: basta un istante di
+          // video da una qualsiasi delle due parti e la riga in chat dice
+          // videochiamata. `callType` direbbe solo com'è cominciata, e per
+          // una chiamata passata al video a metà sarebbe una riga falsa.
+          media: info.videoEverActive ? 'video' : 'voice',
+          startedAt: startedAt || Math.floor(Date.now() / 1000),
+          end: info,
+        })
+        // §5, metrica 5: l'esito si conta qui, dove il record esiste già — non
+        // dentro `saveCallRecord`, che è il livello del database e non deve sapere
+        // niente di metriche. Il conteggio è in memoria e non esce dal dispositivo.
+        registraEsitoChiamata(record.outcome)
         // Lo storico è un di più: se IndexedDB rifiuta la scrittura non deve
         // sporcare la UI di una chiamata appena conclusa correttamente.
-        ).catch(() => undefined)
+        void saveCallRecord(record).catch(() => undefined)
 
         // Chiamata persa: è l'unico esito su cui l'utente potrebbe voler agire,
         // e senza notifica non ne saprebbe mai nulla (nessuna traccia visibile

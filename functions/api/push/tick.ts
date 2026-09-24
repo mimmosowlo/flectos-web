@@ -9,6 +9,7 @@
 
 import { nowSec, type Env } from '../../lib/db'
 import { runPushTick } from '../../lib/push/tick'
+import { logMetrica } from '../../lib/metriche'
 
 function json(body: unknown, status: number): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -24,5 +25,15 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   if (token.length !== secret.length || token !== secret) return json({ error: 'unauthorized' }, 401)
 
   const r = await runPushTick(env.DB, env, nowSec())
+  // §5, metrica 4: il riepilogo del tick finiva solo nel corpo della risposta, e
+  // chi lo chiama lo scarta (il Cron Trigger del worker inbox, e la GitHub Action
+  // che non stampa il corpo). Senza questa riga «quanti push sono partiti» non si
+  // poteva sapere da nessuna parte. Tre contatori, una riga per tick (ogni 5
+  // minuti): nessun identificatore, nessun destinatario.
+  logMetrica('push_tick', {
+    pubkeys: r.push_pubkeys,
+    sent: r.push_sent,
+    pruned: r.push_pruned,
+  })
   return json({ ok: true, ...r }, 200)
 }

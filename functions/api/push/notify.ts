@@ -8,6 +8,7 @@
 import { nowSec, type Env } from '../../lib/db'
 import { getVapidConfig, loadDevicesForPubkey, pushToDevices } from '../../lib/push/tick'
 import { timingSafeEqual } from '../../lib/timing'
+import { logMetrica } from '../../lib/metriche'
 
 const HEX64 = /^[0-9a-f]{64}$/i
 
@@ -57,5 +58,11 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
     nowSec(),
     isCall ? { ttlSec: 45, topic: 'flectos-call' } : {},
   )
+  // §5, metrica 4: il momento in cui il push parte davvero, che è l'unico istante
+  // che il server conosce di questa catena (quello di ricezione sul device non
+  // esiste: il service worker non registra un timestamp). Si logga solo se
+  // qualcosa è partito: una riga per messaggio ricevuto sarebbe rumore proporzionale
+  // al traffico invece che ai push.
+  if (r.sent > 0) logMetrica('push_notify', { sent: r.sent, pruned: r.pruned, call: isCall })
   return json({ ok: true, sent: r.sent, pruned: r.pruned }, 200)
 }

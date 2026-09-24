@@ -19,6 +19,7 @@ import {
 import { settleGenericOutcome } from '../../lib/pay/settle'
 import { CODICI, type CodiceApi } from '../../lib/codici'
 import { corpoErrore } from '../../lib/errore'
+import { logMetrica } from '../../lib/metriche'
 
 // TTL prenotazione = scadenza invoice.
 const RESERVE_TTL_SEC = 15 * 60
@@ -117,6 +118,12 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
       ]
   for (const freno of freni) {
     if (!(await checkAndRecordRate(env.DB, freno, now))) {
+      // §5, metrica 6: un 429 sulla reserve era invisibile — nessun log, e la
+      // tabella del rate limit non distingue chi prenota una volta da chi abusa.
+      // Si logga il BUCKET e la soglia, mai il soggetto: «quanti 429, su quale
+      // freno» è la domanda della metrica; «chi» non è una domanda a cui questi
+      // log devono poter rispondere.
+      logMetrica('reserve_rate_limited', { bucket: freno.bucket, max: freno.max })
       return err(CODICI.ENTITLEMENT_RESERVE_RATE_LIMITED, 429)
     }
   }

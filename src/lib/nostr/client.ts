@@ -8,6 +8,7 @@ import { getCryptoWorker } from '../crypto/workerClient'
 import type { NostrSigner } from './remoteSigner'
 import { EPHEMERAL_WRAP_KIND, WRAP_BACKDATE_TOLERANCE_SEC } from '../calls/ephemeralWrap'
 import { t } from '../../i18n'
+import { registraLatenzaConsegna } from '../metriche/raccolta'
 
 // Sessione 19: set fisso di "big relay" della rete Nostr.
 // Usato SIA per pubblicare kind:10050 SIA per sottoscrivere kind:1059,
@@ -633,10 +634,18 @@ export class NostrClient {
           .catch((e) => {
             trace.recordDiscovery(toRecipient.id, [], t('nostr.delivery.discoveryFailed', { reason: String(e).slice(0, 80) }))
           })
+    // §5, metrica 1: quanto ci mette il DM ad arrivare ai relay. Il publish verso
+    // il destinatario include il suo inbox, e il Durable Object risponde DOPO aver
+    // messo l'evento in tabella: quindi questo tempo approssima «wrap pubblicato →
+    // evento nel DO». È una misura locale, in memoria, e non esce dal dispositivo.
+    // Il `t0` sta qui e non più in alto di proposito: la cache dei DM-relay e il
+    // follow-up non fanno parte del tempo di consegna.
+    const t0 = performance.now()
     await Promise.all([
       this.publish(toRecipient, recipientTargets),
       this.publish(toSelf, this.relays),
     ])
+    registraLatenzaConsegna(performance.now() - t0)
     // Atteso dopo i publish principali: non ritarda la comparsa del messaggio, ma
     // garantisce che la ripubblicazione avvenga prima che il chiamante concluda.
     if (followUp) await followUp
