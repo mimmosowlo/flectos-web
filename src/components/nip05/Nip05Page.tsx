@@ -364,6 +364,12 @@ export function Nip05Page({ variant = 'page', onClose }: { variant?: Nip05Varian
     try {
       const r = await renewName({ name: target, tier: renewTier, loginMethod: loginMethod ?? 'generated' })
       setRenewFor(null)
+      if (r.settled === true) {
+        setFlow(null)
+        await loadNames()
+        setActionNotice({ chiave: 'nip05.notice.renewed', vars: { name: target, domain: DOMAIN } })
+        return
+      }
       setActivated(false)
       setFlow({
         kind: 'renew',

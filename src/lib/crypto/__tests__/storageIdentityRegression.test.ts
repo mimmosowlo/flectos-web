@@ -110,3 +110,38 @@ it('an invalidated key adoption rejects rather than allowing its stale setAuth t
   await expect(stale).rejects.toThrow('KEY_IDENTITY_CHANGED')
   expect(getDbKey()).toBeNull() // auth is A while the adopted key belongs to B
 })
+
+
+it('hydration encrypts scoped historical plaintext without assigning an ambiguous legacy blob', async () => {
+  const s = createEncryptedStorage()
+  memory.set('nicknames::' + A, 'A historical private metadata')
+  memory.set('ambiguous-unscoped', 'unknown-owner metadata')
+  await setDbKeyFromRawHex('01'.repeat(32), A)
+  expect(await s.getItem('nicknames')).toBe('A historical private metadata')
+  expect(memory.get('nicknames::' + A)).toMatch(/^enc:/)
+  expect(await decrypt(memory.get('nicknames::' + A)!, await key(1))).toBe('A historical private metadata')
+  expect(await s.getItem('ambiguous-unscoped')).toBe('unknown-owner metadata')
+  expect(memory.has('ambiguous-unscoped::' + A)).toBe(false)
+  expect(memory.get('ambiguous-unscoped')).toBe('unknown-owner metadata')
+})
+
+it.each(['write', 'delete', 'switch', 'opt-out'] as const)('metadata upgrade does not clobber %s while encryption is pending', async action => {
+  const s = createEncryptedStorage(), name = 'legacy-scoped'
+  memory.set(name + '::' + A, 'A historical metadata')
+  await setDbKeyFromRawHex('01'.repeat(32), A)
+  let entered!: () => void, resume!: () => void
+  const started = new Promise<void>(r => { entered = r }), pause = new Promise<void>(r => { resume = r })
+  const original = crypto.subtle.encrypt.bind(crypto.subtle)
+  vi.spyOn(crypto.subtle, 'encrypt').mockImplementationOnce(async (...args) => { entered(); await pause; return original(...args) })
+  const reading = s.getItem(name); await started
+  if (action === 'write') await s.setItem(name, 'newer metadata')
+  if (action === 'delete') await s.removeItem(name)
+  if (action === 'switch') { useAuthStore.setState({ publicKey: B }); await setDbKeyFromRawHex('02'.repeat(32), B) }
+  if (action === 'opt-out') useAtRestStore.setState({ richiesta: false })
+  resume(); await reading
+  const raw = memory.get(name + '::' + A)
+  if (action === 'write') expect(await decrypt(raw!, await key(1))).toBe('newer metadata')
+  else if (action === 'delete') expect(raw).toBeUndefined()
+  else expect(raw).toBe('A historical metadata')
+  if (action === 'switch') expect(memory.has(name + '::' + B)).toBe(false)
+})

@@ -1,6 +1,6 @@
 import { beforeEach, afterEach, expect, it, vi } from 'vitest'
 import type { DecryptedMessage, Group } from '../../../types/nostr'
-const { state } = vi.hoisted(() => ({ state: { key: null as CryptoKey | null, keyOwner: '', activeOwner: '', openGate: null as Promise<void> | null } }))
+const { state } = vi.hoisted(() => ({ state: { key: null as CryptoKey | null, keyOwner: '', activeOwner: '', openGate: null as Promise<void> | null, instances: new Map<string, any>() } }))
 vi.mock('../../../store/authStore', () => ({ useAuthStore: { getState: () => ({ publicKey: state.activeOwner }) } }))
 vi.mock('../../crypto/keys', () => ({ getDbKey: () => state.keyOwner === state.activeOwner ? state.key : null }))
 // Only IndexedDB transport is replaced. Production database APIs, encryption,
@@ -35,7 +35,7 @@ vi.mock('dexie', () => {
     [key: string]: any
     static async exists() { return false }
     static async delete() {}
-    constructor(public name: string) {}
+    constructor(public name: string) { state.instances.set(name, this) }
     version() { return { stores: (tables: Record<string, string>) => { for (const t of Object.keys(tables)) this[t] ??= new Rows(t) } } }
     on() {}
     isOpen() { return !state.openGate }
@@ -154,4 +154,65 @@ it('opening B keeps A database selected until atomic activation, and cancelled o
   expect(activate).not.toHaveBeenCalled()
   state.openGate = null; await unlock()
   expect((await database.getMessageById('while-opening'))?.content).toBe('secret while-opening')
+})
+
+
+it('key-ready sweeps all legacy sensitive fields, preserves existing ciphertext and leaves indexes unchanged', async () => {
+  await database.restoreTables({ messages: [{ ...message('legacy'), mediaUrl: 'private-url', replyToContent: 'private-reply', mediaKey: '01'.repeat(32), mediaNonce: '02'.repeat(12) }],
+    groups: [group], groupMembers: [], groupKeys: [{ groupId: 'g', keyVersion: 1, keyHex: '03'.repeat(32) }] })
+  const rawDb = state.instances.get('nostr-chat-v1-' + A)
+  await rawDb.pendingGroupInvites.put({ groupId: 'g', senderPubkey: B, keyHex: '04'.repeat(32), keyVersion: 1, receivedAt: 1 })
+  await unlock()
+  await database.saveMessage(message('already-encrypted'))
+  const originalCiphertext = (await rawDb.messages.get('already-encrypted')).content
+  const { flushDbKeyReady } = await import('../../crypto/dbKeyEvents')
+  flushDbKeyReady()
+  await vi.waitFor(async () => expect((await rawDb.pendingGroupInvites.get(['g', B])).keyHex).toMatch(/^enc:/))
+  const raw = (await database.dumpAllTables()).messages.find((row: any) => row.id === 'legacy') as any
+  for (const field of ['content', 'mediaUrl', 'replyToContent', 'mediaKey', 'mediaNonce']) expect(raw[field]).toMatch(/^enc:/)
+  expect(raw.conversationId).toBe('peer'); expect(raw.senderPubkey).toBe(A)
+  expect((await rawDb.groups.get('g')).name).toMatch(/^enc:/)
+  expect((await rawDb.groupKeys.get(['g', 1])).keyHex).toMatch(/^enc:/)
+  expect((await rawDb.messages.get('already-encrypted')).content).toBe(originalCiphertext)
+  expect((await database.getMessageById('legacy'))?.content).toBe('secret legacy')
+  expect((await database.getPendingGroupInvites())[0].keyHex).toBe('04'.repeat(32))
+  expect(await database.sweepLegacyPlaintext()).toBe(0)
+})
+
+it.each(['delete', 'update', 'switch', 'key-loss', 'opt-out'] as const)('legacy sweep cannot clobber %s during WebCrypto', async action => {
+  await database.restoreTables({ messages: [message('legacy-race')], groups: [], groupMembers: [], groupKeys: [] })
+  await unlock()
+  const rawA = state.instances.get('nostr-chat-v1-' + A)
+  let entered!: () => void, resume!: () => void
+  const started = new Promise<void>(r => { entered = r }), pause = new Promise<void>(r => { resume = r })
+  const original = crypto.subtle.encrypt.bind(crypto.subtle)
+  vi.spyOn(crypto.subtle, 'encrypt').mockImplementationOnce(async (...args) => { entered(); await pause; return original(...args) })
+  const sweeping = database.sweepLegacyPlaintext(); await started
+  let paused: Promise<() => void> | undefined
+  if (action === 'delete') await database.deleteMessageById('legacy-race')
+  if (action === 'update') await database.saveMessage({ ...message('legacy-race'), content: 'newer local version' })
+  if (action === 'switch') { await select(B); await unlock(B, 2) }
+  if (action === 'key-loss') state.key = null
+  if (action === 'opt-out') {
+    const { pauseAtRestWrites } = await import('../atRestPolicy')
+    paused = pauseAtRestWrites(A)
+  }
+  resume(); await sweeping
+  if (paused) { const release = await paused; await database.rewriteAllPlaintext(); useAtRestStore.setState({ richiesta: false }); release() }
+  const raw = await rawA.messages.get('legacy-race')
+  if (action === 'delete') expect(raw).toBeUndefined()
+  else if (action === 'update') expect((await database.getMessageById('legacy-race'))?.content).toBe('newer local version')
+  else expect(raw.content).toBe('secret legacy-race')
+  if (action === 'switch') expect(await database.getMessageById('legacy-race')).toBeUndefined()
+})
+
+it('legacy sweep honors encryption opt-out and failed encryption leaves original rows intact', async () => {
+  await database.restoreTables({ messages: [message('legacy-failure')], groups: [], groupMembers: [], groupKeys: [] })
+  await unlock()
+  useAtRestStore.setState({ richiesta: false })
+  expect(await database.sweepLegacyPlaintext()).toBe(0)
+  useAtRestStore.setState({ richiesta: true })
+  vi.spyOn(crypto.subtle, 'encrypt').mockRejectedValueOnce(new Error('encryption unavailable'))
+  await expect(database.sweepLegacyPlaintext()).rejects.toThrow('encryption unavailable')
+  expect((await state.instances.get('nostr-chat-v1-' + A).messages.get('legacy-failure')).content).toBe('secret legacy-failure')
 })

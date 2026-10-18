@@ -48,4 +48,14 @@ describe('R13 real SQL settlement and credit ledger', () => {
     expect(sqlite.prepare('SELECT payment_hash FROM orphan_payments').get()!.payment_hash).toBe(HASH)
     expect(sqlite.prepare('SELECT * FROM nip05_settled_payments').all()).toEqual([])
   })
+
+  it('a paid renewal replaced while the name stays active is an orphan, never silently ignored', async () => {
+    const { db, sqlite } = setup()
+    sqlite.prepare("UPDATE names SET status='active', expires_at=?, invoice_id=?").run(NOW + 1000, 'd'.repeat(64))
+    expect(await settleByPaymentHash(db, provider, HASH, NOW)).toBe('ignored')
+    expect(sqlite.prepare('SELECT payment_hash FROM orphan_payments').get()!.payment_hash).toBe(HASH)
+    expect(sqlite.prepare('SELECT * FROM nip05_settled_payments').all()).toEqual([])
+    expect(sqlite.prepare('SELECT invoice_id FROM names').get()!.invoice_id).toBe('d'.repeat(64))
+  })
+
 })

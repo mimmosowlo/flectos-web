@@ -1137,6 +1137,7 @@ export const it: Record<TranslationKey, TranslationValue> = {
   'nip05.error.revoke': 'Revoca non riuscita.',
   'nip05.error.restore': 'Ripristino non riuscito.',
   'nip05.error.setNip05': 'Impostazione del NIP-05 non riuscita.',
+  'nip05.notice.renewed': 'Il pagamento precedente per [[{name}@{domain}]] è stato accreditato. Nessuna nuova fattura creata.',
   'nip05.notice.restored': '[[{name}@{domain}]] ripristinato.',
   'nip05.notice.set': '[[{name}@{domain}]] è ora il tuo NIP-05.',
 

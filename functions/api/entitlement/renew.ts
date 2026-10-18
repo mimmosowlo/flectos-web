@@ -8,7 +8,9 @@ import { verifyNip98 } from '../../lib/nip98'
 import { phoenixdConfigured, phoenixd } from '../../lib/lightning'
 import { isService, getTierDef, tierToPaidUntil } from '../../lib/pay/services'
 import { createEntitlementInvoice } from '../../lib/pay/invoice'
-import { getEntitlement, setEntitlementRenewalInvoice } from '../../lib/pay/entitlement'
+import { getEntitlement } from '../../lib/pay/entitlement'
+import { settleGenericOutcome } from '../../lib/pay/settle'
+import { checkAndRecordRate, clientIp } from '../../lib/ratelimit'
 import { CODICI, type CodiceApi } from '../../lib/codici'
 import { corpoErrore } from '../../lib/errore'
 
@@ -68,15 +70,40 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   const base = row.paid_until && row.paid_until > now ? row.paid_until : now
   const wouldPaidUntil = tierToPaidUntil(service, tier, base)!
 
+  // The same owner/IP minting budgets as reserve cover renewals too.
+  for (const limit of [
+    { bucket: 'entitlement_reserve_pk', subject: pubkey, max: 10, windowSec: 3600 },
+    { bucket: 'entitlement_reserve_ip', subject: clientIp(request), max: 30, windowSec: 3600 },
+  ]) {
+    if (!(await checkAndRecordRate(env.DB, limit, now))) return err(CODICI.ENTITLEMENT_RESERVE_RATE_LIMITED, 429)
+  }
+
   const cfg = phoenixdConfigured(env)
+  const provider = cfg ? phoenixd(cfg) : null
+  if (provider && row.invoice_id && !row.invoice_id.startsWith('stub_')) {
+    try {
+      const outcome = await settleGenericOutcome(env.DB, provider, row.invoice_id, now)
+      if (outcome.paid) {
+        const after = await getEntitlement(env.DB, pubkey, service)
+        if (!after || after.status !== 'active' || after.payment_ref !== row.invoice_id) {
+          return err(CODICI.PAY_UNAVAILABLE, 503)
+        }
+        // A retry completes the existing purchase; it does not buy a second
+        // term or describe the credited invoice as the newly requested tier.
+        return json({ service, tier: after.tier, status: 'active', paid_until: after.paid_until }, 200)
+      }
+    } catch {
+      return err(CODICI.PAY_UNAVAILABLE, 503)
+    }
+  }
   let invoiceId: string
   let bolt11: string | null
   let payment: Record<string, unknown>
-  if (cfg) {
+  if (provider) {
     try {
       const origin = new URL(request.url).origin
       const inv = await createEntitlementInvoice({
-        provider: phoenixd(cfg),
+        provider,
         service,
         pubkey,
         tier,
@@ -96,7 +123,14 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
     payment = { provider: 'stub', invoice_id: invoiceId, note: 'stub' }
   }
 
-  await setEntitlementRenewalInvoice(env.DB, { pubkey, service, invoiceId, bolt11, now })
+  // Preserve the existing unpaid-replacement policy. If the old invoice is
+  // paid later its settlement records a manual orphan. Concurrent renewals or
+  // settlements must never be overwritten by a stale provider response.
+  const written = await env.DB.prepare(
+    'UPDATE entitlements SET invoice_id=?, bolt11=?, updated_at=? ' +
+      'WHERE pubkey_hex=? AND service=? AND status=? AND invoice_id IS ? AND paid_until IS ?',
+  ).bind(invoiceId, bolt11, now, pubkey, service, row.status, row.invoice_id, row.paid_until).run()
+  if ((written.meta.changes ?? 0) === 0) return err(CODICI.ENTITLEMENT_ALREADY_ACTIVE, 409)
 
   return json({ service, tier, status: row.status, would_paid_until: wouldPaidUntil, payment }, 201)
 }

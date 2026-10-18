@@ -171,12 +171,15 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   }
 
   if (!existing) {
-    await env.DB.prepare(
+    const inserted = await env.DB.prepare(
       `INSERT INTO names (name, pubkey_hex, status, tier, created_at, updated_at, reserved_until, invoice_id)
-       VALUES (?, ?, 'pending', ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, 'pending', ?, ?, ?, ?, ?) ON CONFLICT(name) DO NOTHING`,
     )
       .bind(name, pubkey, tier, now, now, reservedUntil, invoiceId)
       .run()
+    // Two requests can both observe an absent name before creating invoices.
+    // Only the winning insert owns the name; never surface a UNIQUE error as 500.
+    if ((inserted.meta.changes ?? 0) === 0) return err(CODICI.NIP05_NAME_TAKEN, 409)
   } else {
     // Sovrascrive una entry ri-prenotabile (pending scaduto o revoked liberato/
     // reclaim del titolare): nuova pubkey/tier/TTL, ripulisce stato e revoca.

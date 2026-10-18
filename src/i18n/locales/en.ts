@@ -1222,6 +1222,7 @@ export const en = {
   'nip05.error.revoke': 'Revoke failed.',
   'nip05.error.restore': 'Restore failed.',
   'nip05.error.setNip05': 'Setting the NIP-05 failed.',
+  'nip05.notice.renewed': 'The previous payment for [[{name}@{domain}]] has been credited. No new invoice was created.',
   'nip05.notice.restored': '[[{name}@{domain}]] restored.',
   'nip05.notice.set': '[[{name}@{domain}]] is now your NIP-05.',
 

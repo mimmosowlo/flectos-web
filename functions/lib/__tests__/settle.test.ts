@@ -1,10 +1,7 @@
 // Settle NIP-05: la guardia CAS (FL-02) e la rete degli orfani.
 //
-// Il `names` non ha un payment_ref, quindi la ripetizione idempotente di un
-// webhook su un nome già attivo non è distinguibile con certezza da un doppio
-// pagamento: questi test fissano il compromesso scelto (riga già `active` ->
-// nessun orfano) e il caso che conta davvero (invoice sovrascritta da una
-// reserve successiva -> ignored e orfano registrato).
+// The credit ledger distinguishes repeated webhooks from genuine uncredited
+// payments, including while the name is already active.
 import { describe, it, expect } from 'vitest'
 import { settleByPaymentHash } from '../settle'
 import type { NameRow, Tier } from '../db'
@@ -35,7 +32,7 @@ function riga(over: Partial<NameRow> = {}): NameRow {
   }
 }
 
-function fakeDb(row: NameRow | null) {
+function fakeDb(row: NameRow | null, credited = new Set<string>()) {
   const orphans: unknown[][] = []
   let updateChanges = 1
 
@@ -45,7 +42,8 @@ function fakeDb(row: NameRow | null) {
       return {
         bind(...args: unknown[]) {
           return {
-            first: async () => (n.startsWith('SELECT * FROM names') ? row : null),
+            first: async () => n.startsWith('SELECT * FROM names') ? row :
+              n.startsWith('SELECT payment_hash FROM nip05_settled_payments') && credited.has(args[0] as string) ? { payment_hash: args[0] } : null,
             run: async () => {
               if (n.startsWith('UPDATE names')) return { success: true, meta: { changes: updateChanges } }
               if (n.startsWith('INSERT OR IGNORE INTO orphan_payments')) {
@@ -99,7 +97,7 @@ describe('settleByPaymentHash, guardie FL-02', () => {
   })
 
   it('webhook ritentato su un nome gia` attivo -> ignored senza orfano', async () => {
-    const { db, orphans } = fakeDb(riga({ status: 'active', invoice_id: null, expires_at: NOW + 1000 }))
+    const { db, orphans } = fakeDb(riga({ status: 'active', invoice_id: null, expires_at: NOW + 1000 }), new Set([HASH]))
     expect(await settleByPaymentHash(db, provider(), HASH, NOW)).toBe('ignored')
     expect(orphans).toEqual([])
   })

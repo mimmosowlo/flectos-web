@@ -29,11 +29,9 @@ export async function settleByPaymentHash(
   const pay = await provider.getIncomingPayment(paymentHash)
   if (!pay || !pay.isPaid) return 'not_paid'
 
-  // L'orfano si registra solo per gli esiti che scartano un pagamento REALE
-  // (`ignored`/`unknown` con `isPaid` vero). `names` non ha un payment_ref,
-  // quindi un webhook ritentato dopo un settle riuscito non è distinguibile con
-  // certezza: si evita il falso allarme richiedendo che il nome non sia già
-  // `active`. Vedi pay/orphans.ts per la semantica della tabella.
+  // Record only real paid-but-uncredited invoices. The exact credit ledger
+  // distinguishes a repeated webhook from a replaced renewal even while the
+  // name is active; current status alone never proves a payment was credited.
   const registraOrfano = (result: string, extra: { name?: string; tier?: string } = {}) =>
     recordOrphanPayment(db, {
       paymentHash,
@@ -68,11 +66,11 @@ export async function settleByPaymentHash(
   }
   // Il row deve essere in attesa proprio di QUESTA invoice. Un mismatch significa
   // che una prenotazione successiva ha sovrascritto invoice_id (FL-02): il
-  // pagamento è arrivato e nessuno lo accrediterà più. Si registra, tranne
-  // quando il nome è già `active` (webhook ritentato su un settle riuscito).
+  // pagamento è arrivato e nessuno lo accrediterà più. Only the credit ledger
+  // can identify an already credited payment, regardless of the current status.
   if (row.invoice_id !== paymentHash) {
     if (await giaAccreditato()) return 'ignored'
-    if (row.status !== 'active') await registraOrfano('ignored', { name: parsed.name, tier: parsed.tier })
+    await registraOrfano('ignored', { name: parsed.name, tier: parsed.tier })
     return 'ignored'
   }
   // Pagamento insufficiente per il tier richiesto: incassato ma non accreditato.

@@ -311,19 +311,28 @@ export async function listReminderLog(params: {
   return (await res.json()) as ReminderLogPage
 }
 
-export interface RenewResult {
+export type RenewResult = {
   name: string
   status: 'active' | 'grace'
   tier: Tier
   would_expire_at: number | null
+  settled?: false
   payment: ReservePayment
+} | {
+  name: string
+  status: 'active'
+  tier: Tier | null
+  expires_at: number | null
+  would_expire_at: number | null
+  settled: true
 }
 
 /**
  * Rinnova un nome posseduto: firma NIP-98 sul body {name,tier}, POST a
  * /api/nip05/renew. Ritorna la stessa shape `payment` di reserve (bolt11/QR),
  * così la UI riusa il flusso invoice+polling. Il pagamento estende expires_at
- * fino a `would_expire_at` (lato server/settle).
+ * fino a `would_expire_at` (lato server/settle). Se il pagamento precedente
+ * risulta già pagato, lo accredita e ritorna `settled: true` senza nuovo conio.
  */
 export async function renewName(params: {
   name: string

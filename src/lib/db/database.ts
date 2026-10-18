@@ -1,6 +1,7 @@
 import Dexie, { type Table } from 'dexie'
 import type { DecryptedMessage, Group, GroupKey, GroupRole, PendingGroupInvite } from '../../types/nostr'
 import { getDbKey } from '../crypto/keys'
+import { registerRehydrate } from '../crypto/dbKeyEvents'
 import { unreadCountFromLastSent } from '../chat/unread'
 import { planMemberListReplace } from '../nostr/groupMembershipTrust'
 import type { CanonicalMessage, CanonicalGroup, CanonicalGroupMember, CanonicalGroupKey } from '../backup/canonical'
@@ -495,6 +496,58 @@ export async function rewriteAllPlaintext(): Promise<void> {
     if (decGroups.length) await target.groups.bulkPut(decGroups)
   })
 }
+
+/** Upgrade historical plaintext fields after unlock without rewriting newer rows.
+ * WebCrypto runs outside Dexie transactions; the transaction only compares the
+ * snapshot and writes its encrypted replacement. Deletions and concurrent writes
+ * therefore win over a stale sweep, and existing ciphertext is never re-keyed.
+ */
+export async function sweepLegacyPlaintext(): Promise<number> {
+  const target = db
+  const owner = useAuthStore.getState().publicKey
+  const key = getDbKey()
+  const generation = dbOpenGeneration
+  const current = () => target === db && generation === dbOpenGeneration &&
+    owner === useAuthStore.getState().publicKey && ownerOf(target.name) === owner &&
+    key === getDbKey() && useAtRestStore.getState().richiesta && !atRestWritesPaused(owner)
+  if (!owner || !key || !current()) return 0
+  return trackAtRestWrite(owner, async () => {
+    type Row = Record<string, unknown>
+    const plans: Array<{ table: Table<Row, unknown>; fields: string[]; id: (row: Row) => unknown }> = [
+      { table: target.messages as unknown as Table<Row, unknown>, fields: ['content', 'mediaUrl', 'replyToContent', 'mediaKey', 'mediaNonce'], id: row => row.id },
+      { table: target.groups as unknown as Table<Row, unknown>, fields: ['name', 'picture'], id: row => row.groupId },
+      { table: target.groupKeys as unknown as Table<Row, unknown>, fields: ['keyHex'], id: row => [row.groupId, row.keyVersion] },
+      { table: target.pendingGroupInvites as unknown as Table<Row, unknown>, fields: ['keyHex'], id: row => [row.groupId, row.senderPubkey] },
+    ]
+    let updated = 0
+    for (const plan of plans) {
+      if (!current()) return updated
+      const rows = await plan.table.toArray()
+      for (const row of rows) {
+        if (!current()) return updated
+        const fields = plan.fields.filter(field => typeof row[field] === 'string' && !(row[field] as string).startsWith(ENC_PREFIX))
+        if (!fields.length) continue
+        const snapshot = JSON.stringify(row)
+        const encrypted = { ...row }
+        for (const field of fields) encrypted[field] = await _encryptField(row[field] as string, key)
+        if (!current()) return updated
+        await target.transaction('rw', plan.table, async () => {
+          const latest = await plan.table.get(plan.id(row))
+          if (!current() || !latest || JSON.stringify(latest) !== snapshot) return
+          await plan.table.put(encrypted)
+          updated++
+        })
+      }
+    }
+    return updated
+  })
+}
+
+// Both local login activation and remote-key unlock announce readiness here.
+// Failed encryption leaves the original row intact and can be retried on unlock.
+registerRehydrate(() => {
+  void sweepLegacyPlaintext().catch(error => console.warn('[atRest] legacy encryption sweep failed:', error))
+})
 
 // Versione dello schema Dexie corrente (l'ultima this.version() sopra). Salvata
 // nello snapshot di backup per la compat al restore su un altro device.

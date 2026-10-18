@@ -97,7 +97,23 @@ export function createEncryptedStorage(): StateStorage {
       let raw = localStorage.getItem(scoped)
       if (raw == null && scoped !== name) raw = localStorage.getItem(name)
       if (raw == null) return null
-      if (!raw.startsWith(ENC_PREFIX)) return raw // legacy in chiaro: leggibile senza chiave
+      if (!raw.startsWith(ENC_PREFIX)) {
+        // Only a namespaced blob has an unambiguous owner. Upgrade on hydration,
+        // not merely on a later user edit; never assign a shared legacy blob.
+        const owner = useAuthStore.getState().publicKey
+        const key = getDbKey()
+        const version = revisions.get(scoped) ?? 0
+        if (owner && key && useAtRestStore.getState().richiesta && !atRestWritesPaused(owner) && localStorage.getItem(scoped) === raw) {
+          await trackAtRestWrite(owner, async () => {
+            const encrypted = await encryptValue(raw, key)
+            if (useAuthStore.getState().publicKey !== owner || getDbKey() !== key ||
+                !useAtRestStore.getState().richiesta || atRestWritesPaused(owner) ||
+                (revisions.get(scoped) ?? 0) !== version || localStorage.getItem(scoped) !== raw) return
+            localStorage.setItem(scoped, encrypted)
+          })
+        }
+        return raw
+      }
       const key = getDbKey()
       if (!key) return null // cifrato ma chiave non pronta → store vuoto finché rehydrate
       try {
