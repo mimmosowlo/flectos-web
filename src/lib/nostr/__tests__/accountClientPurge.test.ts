@@ -8,6 +8,7 @@
 //  2. se l'inbox non risponde, la cancellazione avviene lo stesso (best-effort):
 //     un relay muto non deve impedire all'utente di cancellare il proprio account.
 import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { finalizeEvent, generateSecretKey } from 'nostr-tools'
 
 let ultima: FakeWS | null = null
 
@@ -73,12 +74,24 @@ describe('eliminaAccount e il purge della inbox (FL-51)', () => {
     await attesa()
     ultima!.onmessage!({ data: JSON.stringify(['OK', 'f'.repeat(64), true, '']) })
     await attesa()
-    expect(ultima!.inviati.filter(m => m.includes('"PURGE"'))).toHaveLength(1)
-    // Prima della risposta al PURGE la chiamata di cancellazione NON è partita: si
-    // aspetta l'esito, perché "prima" è tutto il punto di questo fix.
+    // La nuova cancellazione account enumera tutti gli ID autenticati, senza
+    // usare il vecchio PURGE indiscriminato. D1 resta intatto durante la scan.
+    expect(ultima!.inviati.map(m => JSON.parse(m))).toContainEqual(['CLEANUP_SCAN', ''])
+    expect(ultima!.inviati.filter(m => m.includes('"PURGE"'))).toHaveLength(0)
     expect(await apiCalls()).toBe(0)
-
-    ultima!.onmessage!({ data: JSON.stringify(['OK', 'purge', true, 'purged: 3']) })
+    const wraps = Array.from({ length: 3 }, () => finalizeEvent({
+      kind: 1059, created_at: 1700000000, content: 'ciphertext', tags: [['p', PUBKEY]],
+    }, generateSecretKey()))
+    await ultima!.onmessage!({ data: JSON.stringify(['CLEANUP_SCAN', {
+      events: wraps, cursor: 'd'.repeat(64), done: true,
+    }]) })
+    await attesa()
+    const purge = ultima!.inviati.map(m => JSON.parse(m)).filter(m => m[0] === 'PURGE')
+    expect(purge).toEqual([['PURGE', wraps.map(wrap => wrap.id)]])
+    // Anche dopo la selezione, prima dell'ACK della cancellazione esplicita
+    // degli ID il DELETE dei dati dell'account NON deve partire.
+    expect(await apiCalls()).toBe(0)
+    await ultima!.onmessage!({ data: JSON.stringify(['OK', 'purge', true, 'purged: 3']) })
     const res = await esito
     expect(await apiCalls()).toBe(1)
     expect(res.ok).toBe(true)

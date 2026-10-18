@@ -1,3 +1,4 @@
+import { pendingTierFromError } from '../../lib/api/errori'
 import { useEffect, useState } from 'react'
 import { copyText } from '../../lib/clipboard'
 import { qrDataUrl } from '../../lib/qr'
@@ -14,7 +15,7 @@ import {
   type ReserveEntitlementResult,
 } from '../../lib/nostr/entitlementClient'
 import { useTranslation, type TranslationKey } from '../../i18n'
-import { useMessaggio } from '../../i18n/messaggio'
+import { useMessaggio, daErrore } from '../../i18n/messaggio'
 import { Trans } from '../../i18n/Trans'
 
 // Acquisto dell'inbox relay (retention SLA). Tier FISSI dal registry generico
@@ -69,6 +70,7 @@ export function InboxUpgradeModal({ onClose, onActivated }: { onClose: () => voi
   /** Una CHIAVE, non la frase: la frase si compone al render, nella lingua viva. */
   const [error, setError] = useMessaggio()
   const [busy, setBusy] = useState(false)
+  const [pendingTier, setPendingTier] = useState<string | null>(null)
   const [flow, setFlow] = useState<{ res: ReserveEntitlementResult; tier: string } | null>(null)
   const [qr, setQr] = useState<string | null>(null)
   const [activated, setActivated] = useState(false)
@@ -110,6 +112,7 @@ export function InboxUpgradeModal({ onClose, onActivated }: { onClose: () => voi
 
     if (!rinuncia) return
     setBusy(true)
+    setPendingTier(null)
     setError(null)
     try {
       let res: ReserveEntitlementResult
@@ -126,8 +129,9 @@ export function InboxUpgradeModal({ onClose, onActivated }: { onClose: () => voi
       else if (res.payment) setError({ chiave: 'upgrade.errStub' })
       else if (res.status === 'active') { setActivated(true); onActivated?.() }
       else setError({ chiave: 'upgrade.errPayment' })
-    } catch {
-      setError({ chiave: 'upgrade.errGeneric' })
+    } catch (error) {
+      setPendingTier(pendingTierFromError(error))
+      setError(daErrore(error, 'upgrade.errGeneric'))
     } finally {
       setBusy(false)
     }
@@ -212,6 +216,10 @@ export function InboxUpgradeModal({ onClose, onActivated }: { onClose: () => voi
                 )
               })}
             </div>
+            {pendingTier && <button type="button" disabled={busy || !rinuncia}
+              onClick={() => void buy(pendingTier)} className="w-full rounded-xl border border-primary px-3 py-2 text-sm text-primary dark:text-purple-300 disabled:opacity-60">
+              {t('upgrade.resumePending')}
+            </button>}
             {error && <p className="text-xs text-red-500 dark:text-red-400">{error}</p>}
           </>
         )}

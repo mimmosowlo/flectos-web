@@ -1,6 +1,6 @@
 import { create } from 'zustand'
-import { persist, createJSONStorage } from 'zustand/middleware'
-import { createEncryptedStorage } from '../lib/crypto/encryptedStorage'
+import { persist } from 'zustand/middleware'
+import { identityScopedPersist } from './identityScopedPersist'
 import { registerRehydrate } from '../lib/crypto/dbKeyEvents'
 
 // Rubrica contatti, SOLO locale a questo device (come blockStore, mai pubblicata
@@ -51,7 +51,7 @@ export const useContactsStore = create<ContactsStore>()(
     }),
     {
       name: 'flectos-contacts',
-      storage: createJSONStorage(createEncryptedStorage),
+      ...identityScopedPersist<ContactsStore>('flectos-contacts', () => ({ contacts: {} })),
     }
   )
 )

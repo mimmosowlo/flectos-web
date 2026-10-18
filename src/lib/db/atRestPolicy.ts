@@ -73,77 +73,117 @@ export function atRestWriteMode(args: {
 // si ritenta lo sblocco e la verità va ricalcolata da capo (stessa scelta dello
 // store di postura, che infatti non è persistito).
 
-type DeferredWrite = () => Promise<void>
-const coda: DeferredWrite[] = []
-let inCorso = false
+type DeferredWrite = (isCurrent: () => boolean) => Promise<void>
+interface QueuedWrite {
+  op: DeferredWrite
+  owner: string
+  tags: readonly string[]
+  cancelled: boolean
+}
+const coda: QueuedWrite[] = []
+const active = new Set<QueuedWrite>()
+let owner = ''
+let generation = 0
+let running: Promise<number> | null = null
 
-/** Quante scritture aspettano la chiave: lo mostra la UI, un limite non deve essere muto. */
+// Opt-out first blocks new encrypted writes, then waits for already-running ones.
+// This prevents an async encryption from landing AFTER the plaintext rewrite.
+const pausedOwners = new Set<string>()
+const pendingWrites = new Map<string, Set<Promise<unknown>>>()
+export function atRestWritesPaused(forOwner: string): boolean { return pausedOwners.has(forOwner) }
+export async function trackAtRestWrite<T>(forOwner: string, op: () => Promise<T>): Promise<T> {
+  const writes = pendingWrites.get(forOwner) ?? new Set<Promise<unknown>>()
+  pendingWrites.set(forOwner, writes)
+  const work = op()
+  writes.add(work)
+  try { return await work } finally { writes.delete(work); if (!writes.size) pendingWrites.delete(forOwner) }
+}
+export async function pauseAtRestWrites(forOwner: string): Promise<() => void> {
+  if (pausedOwners.has(forOwner)) throw new Error('AT_REST_TRANSITION_PENDING')
+  pausedOwners.add(forOwner)
+  await Promise.allSettled([...(pendingWrites.get(forOwner) ?? [])])
+  return () => { pausedOwners.delete(forOwner) }
+}
+
+function updateCount(): void {
+  useAtRestStore.getState().setInCoda(deferredWriteCount())
+}
+
+/** A switch suspends A's queue; only A's next successful unlock may flush it. */
+export function setDeferredWriteOwner(pubkey: string): void {
+  if (owner !== pubkey) { owner = pubkey; generation++ }
+  updateCount()
+}
+
 export function deferredWriteCount(): number {
-  return coda.length
+  return coda.filter((entry) => !entry.cancelled && entry.owner === owner).length
 }
 
-/**
- * Accoda una scrittura che non si può ancora cifrare, invece di scriverla in chiaro.
- *
- * Chi accoda passa una chiusura che ri-esegue la scrittura ORIGINALE: quando la
- * chiave arriva (o quando l'utente acconsente al chiaro) la funzione rivaluta il
- * modo e si comporta di conseguenza, senza duplicare la logica.
- */
-export function deferWrite(op: DeferredWrite): void {
-  coda.push(op)
-  useAtRestStore.getState().setInCoda(coda.length)
+export function deferWrite(
+  op: DeferredWrite,
+  options: { owner?: string; tags?: readonly string[] } = {},
+): void {
+  coda.push({ op, owner: options.owner ?? owner, tags: options.tags ?? [], cancelled: false })
+  updateCount()
 }
 
-/**
- * Esegue le scritture in coda, in ordine di arrivo (l'ordine conta: un aggiornamento
- * dopo la creazione). Non lancia: una scrittura fallita non deve bloccare le
- * successive né far fallire uno sblocco che è già riuscito.
- * Ritorna quante ne ha eseguite.
- */
-export async function flushDeferredWrites(): Promise<number> {
-  if (inCorso || coda.length === 0) return 0
-  inCorso = true
-  let fatte = 0
-  // Si processa SOLO quello che c'era all'inizio. Un'operazione che si ri-accoda
-  // (tipico: la chiave non c'e' piu' perche' nel frattempo e' stato fatto logout)
-  // deve RESTARE in coda per il prossimo flush, non far girare questo ciclo
-  // all'infinito.
-  let daFare = coda.length
-  try {
-    while (daFare-- > 0 && coda.length > 0) {
-      const op = coda.shift()!
-      try {
-        await op()
-        fatte++
-      } catch (e) {
-        console.warn('[atRest] scrittura in coda fallita (la coda prosegue):', e)
-      }
-      useAtRestStore.getState().setInCoda(coda.length)
-    }
-  } finally {
-    inCorso = false
-    useAtRestStore.getState().setInCoda(coda.length)
+/** Also invalidates an in-flight encryption before it can write back. */
+export function cancelDeferredWrites(tag: string, forOwner = owner): void {
+  for (const entry of [...coda, ...active]) {
+    if (entry.owner === forOwner && entry.tags.includes(tag)) entry.cancelled = true
   }
-  return fatte
+  for (let i = coda.length - 1; i >= 0; i--) if (coda[i].cancelled) coda.splice(i, 1)
+  updateCount()
 }
 
-/**
- * Butta via la coda senza eseguirla.
- *
- * Serve al CAMBIO DI IDENTITÀ (logout): le scritture in coda appartengono
- * all'identità che se ne sta andando, e flusharle dopo il login di un'altra
- * significherebbe scrivere i dati di A nel database di B, cifrati con la chiave
- * di B. La coda vive in memoria, quindi un reload la azzera comunque: qui si
- * chiude la finestra fra logout e login nella stessa pagina.
- */
-export function dropDeferredWrites(): void {
-  coda.length = 0
-  useAtRestStore.getState().setInCoda(0)
+export async function flushDeferredWrites(): Promise<number> {
+  if (running) {
+    await running
+    return deferredWriteCount() ? flushDeferredWrites() : 0
+  }
+  const expectedOwner = owner
+  const expectedGeneration = generation
+  const batch = coda.filter((entry) => !entry.cancelled && entry.owner === expectedOwner)
+  if (!batch.length) return 0
+  running = (async () => {
+    let done = 0
+    for (const entry of batch) {
+      if (generation !== expectedGeneration || owner !== expectedOwner) break
+      const index = coda.indexOf(entry)
+      if (index < 0 || entry.cancelled) continue
+      coda.splice(index, 1)
+      active.add(entry)
+      const isCurrent = () => !entry.cancelled && owner === entry.owner && generation === expectedGeneration
+      try {
+        await entry.op(isCurrent)
+        if (isCurrent()) done++
+        else if (!entry.cancelled) coda.push(entry)
+      } catch (error) {
+        // Keep failed writes available for a later retry instead of losing data.
+        if (!entry.cancelled) coda.push(entry)
+        console.warn('[atRest] scrittura rinviata non completata:', error)
+      } finally {
+        active.delete(entry)
+        updateCount()
+      }
+    }
+    return done
+  })()
+  try { return await running } finally { running = null; updateCount() }
 }
 
-/** Solo per i test: come dropDeferredWrites, con anche `inCorso` azzerato. */
+export function dropDeferredWrites(forOwner?: string): void {
+  for (const entry of [...coda, ...active]) if (forOwner === undefined || entry.owner === forOwner) entry.cancelled = true
+  for (let i = coda.length - 1; i >= 0; i--) if (coda[i].cancelled) coda.splice(i, 1)
+  if (forOwner === undefined || forOwner === owner) generation++
+  updateCount()
+}
+
 export function drainDeferredWritesForTest(): void {
+  for (const entry of active) entry.cancelled = true
   coda.length = 0
-  inCorso = false
-  useAtRestStore.getState().setInCoda(0)
+  owner = ''
+  pausedOwners.clear()
+  generation++
+  updateCount()
 }

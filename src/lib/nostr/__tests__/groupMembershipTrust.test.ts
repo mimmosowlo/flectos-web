@@ -357,6 +357,20 @@ describe('canApplyRosterUpdate (FL-03 autorità + FL-12 anti-replay)', () => {
     })).toEqual({ apply: true })
   })
 
+
+  it('anche un invito legacy è rifiutato se non supera la baseline', () => {
+    for (const incomingCreatedAt of [99, 100]) {
+      expect(canApplyRosterUpdate({
+        ...base, groupConfirmed: true, payloadDeclaresVersion: false,
+        incomingCreatedAt, lastAppliedCreatedAt: 100,
+      })).toEqual({ apply: false, reason: 'stale-roster' })
+    }
+    expect(canApplyRosterUpdate({
+      ...base, groupConfirmed: true, payloadDeclaresVersion: false,
+      incomingCreatedAt: 101, lastAppliedCreatedAt: 100,
+    })).toEqual({ apply: true })
+  })
+
   it('post-migrazione: payload senza versione rifiutato', () => {
     expect(canApplyRosterUpdate({
       ...base, groupConfirmed: true, payloadDeclaresVersion: false, requireVersion: true,

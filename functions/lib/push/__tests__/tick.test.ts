@@ -73,20 +73,19 @@ describe('relaysForUser', () => {
 
   it('tetto a 8 relay dichiarati (oltre non e piu una dichiarazione)', () => {
     const molti = JSON.stringify(Array.from({ length: 12 }, (_, i) => `wss://r${i}.example`))
-    expect(relaysForUser(molti, 1000)).toHaveLength(8)
+    expect(relaysForUser(molti, 1000)).toEqual([])
   })
 
-  it('senza lista dichiarata ricade sui default (unico caso di leak residuo)', () => {
-    // Non esiste un posto migliore dove cercare i wrap di chi non ha dichiarato
-    // nulla: il limite e' dichiarato nel commento della funzione.
+  it('senza snapshot non interroga relay di default', () => {
+    // Il gateway non sceglie relay al posto di chi non ha inviato uno snapshot.
     const vuoto = relaysForUser(null, 1000)
-    expect(vuoto.length).toBeGreaterThan(0)
+    expect(vuoto).toEqual([])
     expect(vuoto.every(r => r.startsWith('wss://'))).toBe(true)
   })
 
-  it('lista corrotta o non-ws: non lancia e ricade sui default', () => {
-    expect(relaysForUser('{non json', 1000).length).toBeGreaterThan(0)
-    expect(relaysForUser(JSON.stringify(['http://non-ws']), 1000).length).toBeGreaterThan(0)
-    expect(relaysForUser(JSON.stringify([]), 1000).length).toBeGreaterThan(0)
+  it('lista corrotta o non-ws: nessun traffico in uscita', () => {
+    expect(relaysForUser('{non json', 1000)).toEqual([])
+    expect(relaysForUser(JSON.stringify(['http://non-ws']), 1000)).toEqual([])
+    expect(relaysForUser(JSON.stringify([]), 1000)).toEqual([])
   })
 })

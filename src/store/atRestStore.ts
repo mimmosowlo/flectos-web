@@ -4,12 +4,10 @@ import { create } from 'zustand'
  * La cifratura at-rest è ATTIVA nelle impostazioni ma non è riuscita a
  * sbloccarsi in questa sessione?
  *
- * `ensureRemoteDbKeyReady` non lancia mai per scelta: se il signer va in timeout
- * (8 s) o i relay non rispondono, azzera la DB key e l'app continua a funzionare
- *, scrivendo però corpi dei messaggi, URL dei media E le chiavi dei media in
- * chiaro in IndexedDB. L'unico segno era un `console.warn`, che nessun utente
- * vede: uno che ha acceso l'opzione resta convinto di essere protetto mentre non
- * lo è, e non c'è modo di accorgersene.
+ * `ensureRemoteDbKeyReady` segnala timeout o fallimenti senza scrivere in
+ * chiaro implicitamente. Le nuove scritture restano in memoria finché la
+ * chiave arriva o l’utente sceglie esplicitamente la modalità in chiaro.
+ * Lo stato e il contatore rendono visibile il mancato salvataggio sul device.
  *
  * Stato di RUNTIME, quindi non persistito: al riavvio si ritenta e la verità va
  * ricalcolata da capo, non ereditata da ieri.

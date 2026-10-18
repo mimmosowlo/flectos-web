@@ -46,6 +46,13 @@ export async function settleByPaymentHash(
       now,
     })
 
+  // La registrazione è atomica all'UPDATE tramite il trigger di migration
+  // 0018. Copre anche webhook in ritardo dopo rinnovi successivi: guardare
+  // soltanto lo stato attuale del nome non identifica il pagamento accreditato.
+  const giaAccreditato = async () => !!(await db.prepare(
+    'SELECT payment_hash FROM nip05_settled_payments WHERE payment_hash = ?',
+  ).bind(paymentHash).first())
+
   // parseExternalId ora è generico: accetta legacy 3-parti (invoice in volo) E
   // il nuovo flectos:nip05:<name>:<tier>. Qui gestiamo solo i pagamenti NIP-05.
   const parsed = parseExternalId(pay.externalId)
@@ -64,6 +71,7 @@ export async function settleByPaymentHash(
   // pagamento è arrivato e nessuno lo accrediterà più. Si registra, tranne
   // quando il nome è già `active` (webhook ritentato su un settle riuscito).
   if (row.invoice_id !== paymentHash) {
+    if (await giaAccreditato()) return 'ignored'
     if (row.status !== 'active') await registraOrfano('ignored', { name: parsed.name, tier: parsed.tier })
     return 'ignored'
   }
@@ -83,6 +91,7 @@ export async function settleByPaymentHash(
       .bind(parsed.tier, expiresAt, now, parsed.name, paymentHash, row.status)
       .run()
     if ((res.meta.changes ?? 0) === 0) {
+      if (await giaAccreditato()) return 'ignored'
       await registraOrfano('ignored', { name: parsed.name, tier: parsed.tier })
       return 'ignored'
     }
@@ -101,6 +110,7 @@ export async function settleByPaymentHash(
       .bind(parsed.tier, expiresAt, now, parsed.name, paymentHash, row.status)
       .run()
     if ((res.meta.changes ?? 0) === 0) {
+      if (await giaAccreditato()) return 'ignored'
       await registraOrfano('ignored', { name: parsed.name, tier: parsed.tier })
       return 'ignored'
     }

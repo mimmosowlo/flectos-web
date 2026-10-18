@@ -15,6 +15,8 @@ import {
   flushDeferredWrites,
   dropDeferredWrites,
   drainDeferredWritesForTest,
+  setDeferredWriteOwner,
+  cancelDeferredWrites,
 } from '../atRestPolicy'
 import { useAtRestStore } from '../../../store/atRestStore'
 
@@ -93,7 +95,7 @@ describe('coda delle scritture rinviate', () => {
     warn.mockRestore()
     expect(fatte).toEqual(['dopo'])
     expect(n).toBe(1) // la fallita non conta come eseguita
-    expect(deferredWriteCount()).toBe(0)
+    expect(deferredWriteCount()).toBe(1) // failed data remains retryable
   })
 
   it("un'operazione che si RI-accoda (chiave sparita) resta in coda e non fa girare il ciclo", async () => {
@@ -147,5 +149,29 @@ describe('dropDeferredWrites (cambio identità)', () => {
     // Nemmeno un flush successivo la esegue: non è più in coda.
     await flushDeferredWrites()
     expect(eseguita).toBe(false)
+  })
+})
+
+describe('retry and account generation', () => {
+  beforeEach(() => drainDeferredWritesForTest())
+  it('a transient error is retryable without repeating completed writes', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    let attempts = 0, successes = 0
+    deferWrite(async () => { if (++attempts === 1) throw new Error('temporary'); successes++ })
+    expect(await flushDeferredWrites()).toBe(0)
+    expect(deferredWriteCount()).toBe(1)
+    expect(await flushDeferredWrites()).toBe(1)
+    expect(successes).toBe(1); expect(deferredWriteCount()).toBe(0); warn.mockRestore()
+  })
+  it('a cancelled in-flight entry is not requeued after account switch', async () => {
+    setDeferredWriteOwner('A')
+    let enter!: () => void, resume!: () => void
+    const started = new Promise<void>(r => { enter = r }), pause = new Promise<void>(r => { resume = r })
+    let wrote = false
+    deferWrite(async isCurrent => { enter(); await pause; if (isCurrent()) wrote = true }, { tags: ['message:m'] })
+    const flushing = flushDeferredWrites(); await started
+    cancelDeferredWrites('message:m', 'A'); setDeferredWriteOwner('B'); resume(); await flushing
+    setDeferredWriteOwner('A'); await flushDeferredWrites()
+    expect(wrote).toBe(false); expect(deferredWriteCount()).toBe(0)
   })
 })

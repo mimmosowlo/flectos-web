@@ -1,3 +1,4 @@
+import { pendingTierFromError } from '../../lib/api/errori'
 import { useEffect, useState } from 'react'
 import { copyText } from '../../lib/clipboard'
 import { qrDataUrl } from '../../lib/qr'
@@ -14,7 +15,7 @@ import {
   type ReserveEntitlementResult,
 } from '../../lib/nostr/entitlementClient'
 import { useTranslation } from '../../i18n'
-import { useMessaggio } from '../../i18n/messaggio'
+import { useMessaggio, daErrore } from '../../i18n/messaggio'
 
 // Modale di acquisto storage Blossom (upsell). Storage PARAMETRICO: l'utente
 // sceglie durata (mensile/annuale) e GB (preset o personalizzato), prezzo lineare
@@ -49,6 +50,7 @@ export function BlossomUpgradeModal({ onClose, onActivated }: Props) {
   const [gb, setGb] = useState(2)
 
   const [busy, setBusy] = useState(false)
+  const [pendingTier, setPendingTier] = useState<string | null>(null)
   const [flow, setFlow] = useState<{ res: ReserveEntitlementResult; tier: string } | null>(null)
   const [qr, setQr] = useState<string | null>(null)
   const [activated, setActivated] = useState(false)
@@ -103,6 +105,7 @@ export function BlossomUpgradeModal({ onClose, onActivated }: Props) {
 
     if (!rinuncia) return
     setBusy(true)
+    setPendingTier(null)
     setError(null)
     setBoughtLabel(label)
     try {
@@ -131,8 +134,9 @@ export function BlossomUpgradeModal({ onClose, onActivated }: Props) {
       } else {
         setError({ chiave: 'upgrade.errPayment' })
       }
-    } catch {
-      setError({ chiave: 'upgrade.errGeneric' })
+    } catch (error) {
+      setPendingTier(pendingTierFromError(error))
+      setError(daErrore(error, 'upgrade.errGeneric'))
     } finally {
       setBusy(false)
     }
@@ -272,6 +276,10 @@ export function BlossomUpgradeModal({ onClose, onActivated }: Props) {
             {!gbValid && <p className="text-xs text-amber-600 dark:text-amber-400">
                 {t('upgrade.space.invalidGb', { max: pricing.maxGb })}
               </p>}
+            {pendingTier && <button type="button" disabled={busy || !rinuncia}
+              onClick={() => void buy(pendingTier, pendingTier === 'trial_1m' ? (trial ? `${trial.mb} MB` : t('upgrade.space.trialName')) : `${pendingTier.split('gb_')[0]} GB`)} className="w-full rounded-xl border border-primary px-3 py-2 text-sm text-primary dark:text-purple-300 disabled:opacity-60">
+              {t('upgrade.resumePending')}
+            </button>}
             {error && <p className="text-xs text-red-500 dark:text-red-400">{error}</p>}
 
             <button

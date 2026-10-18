@@ -152,7 +152,7 @@ export const it: Record<TranslationKey, TranslationValue> = {
   // ritentare. Il chiaro resta possibile, ma come scelta esplicita.
   'settings.privacy.atRestDegraded.title': 'Cifratura accesa ma bloccata',
   'settings.privacy.atRestDegraded.body':
-    'Questo dispositivo non riesce a sbloccare la chiave at-rest adesso. Messaggi e chiavi di gruppo restano in attesa: NON vengono scritti qui in chiaro.',
+    'Questo dispositivo non riesce a sbloccare la chiave at-rest adesso. Messaggi e chiavi di gruppo restano in attesa: NON vengono scritti qui in chiaro. La coda è solo in memoria e si perde ricaricando, chiudendo o uscendo dall’app.',
   'settings.privacy.atRestDegraded.queued': {
     zero: 'Niente in attesa',
     one: '{count} scrittura in attesa',
@@ -334,17 +334,13 @@ export const it: Record<TranslationKey, TranslationValue> = {
   // FL-01: budget dei messaggi da SCONOSCIUTI. Quando lo spazio finisce il relay
   // elimina i piu' vecchi invece di rifiutare i nuovi: il limite e' visibile e c'e'
   // un'azione di recupero. Testi brevi: stanno in una riga di stato.
-  'settings.inbox.storage.title': 'Messaggi da sconosciuti',
+  'settings.inbox.storage.title': "Spazio messaggi cifrati",
   'settings.inbox.storage.usage': '{used} MB di {budget} MB',
   'settings.inbox.storage.checking': 'Controllo…',
-  'settings.inbox.storage.evicted': {
-    one: 'Fatto spazio {count} volta',
-    other: 'Fatto spazio {count} volte',
-  },
-  'settings.inbox.storage.note':
-    'Quando lo spazio finisce, il relay elimina i messaggi più vecchi di chi non è nei tuoi contatti invece di rifiutare quelli nuovi. I tuoi messaggi e le chiamate non vengono mai toccati.',
+  'settings.inbox.storage.evicted': {"one": "Rimosso automaticamente in passato: {count} messaggio", "other": "Rimossi automaticamente in passato: {count} messaggi"},
+  'settings.inbox.storage.note': "Quando lo spazio è pieno, i nuovi messaggi vengono rifiutati e lo storico è conservato. La pulizia elimina soltanto messaggi che questo dispositivo decifra come provenienti da persone fuori rubrica. Le proprie copie, i gruppi e i contenuti non classificabili restano.",
   'settings.inbox.storage.action': 'Svuota i messaggi da sconosciuti',
-  'settings.inbox.storage.confirm': 'Confermi? I messaggi di chi non è nei tuoi contatti verranno eliminati da questo relay.',
+  'settings.inbox.storage.confirm': "Eliminare da questo relay i messaggi decifrati da persone non presenti nella rubrica di questo dispositivo?",
   'settings.inbox.storage.purging': 'Svuotamento…',
   'settings.inbox.storage.done': 'Eliminati {count} messaggi',
   'settings.inbox.storage.failed': 'Non è stato possibile svuotare la casella. Riprova.',
@@ -1704,8 +1700,7 @@ export const it: Record<TranslationKey, TranslationValue> = {
   // FL-03: stesso blocco dell'inglese. I messaggi arrivano lo stesso: il testo
   // non deve far credere che la chat sia rotta, sta chiedendo se dare autorità.
   'chat.group.unconfirmed.title': 'Gruppo non verificato',
-  'chat.group.unconfirmed.body':
-    'Sei stato aggiunto da qualcuno che non è nei tuoi contatti. I messaggi arrivano, ma nessuno può modificare l’elenco dei membri finché non confermi.',
+  'chat.group.unconfirmed.body': "Ti ha aggiunto una persona che non è nei tuoi contatti. Prima di inviare messaggi o autorizzare modifiche ai membri, conferma il gruppo.",
   'chat.group.unconfirmed.confirm': 'Conferma gruppo',
   'chat.group.unconfirmed.reject': 'Esci dal gruppo',
   'chat.forward.failed': 'Inoltro fallito',
@@ -1855,6 +1850,7 @@ export const it: Record<TranslationKey, TranslationValue> = {
   'upgrade.space.loadErr': 'Acquisto spazio non disponibile al momento.',
   'upgrade.space.pitch':
     'Spazio cifrato per i tuoi blob (allegati e backup). Paghi in Lightning, senza account.',
+  'upgrade.space.trialName': 'Prova',
   'upgrade.space.trial': 'Prova · {mb} MB',
   'upgrade.space.trialPrice': '{price} / mese',
   'upgrade.space.trialBody': 'Per provare gli allegati, 1 mese. Oppure scegli i GB sotto.',
@@ -2171,6 +2167,11 @@ export const it: Record<TranslationKey, TranslationValue> = {
   'api.BLOSSOM_AUTH_BLOB_MISMATCH': 'Il tag "x" non corrisponde all’hash del blob.',
   'api.BLOSSOM_AUTH_SERVER_MISMATCH': 'Questo token è stato emesso per un altro server.',
   'api.PUSH_SUBSCRIPTION_INVALID': 'Subscription Web Push non valida.',
+  'auth.identity.passkey.secretLabel': "Reinserisci la tua nsec per aggiungere una passkey",
+  'auth.identity.passkey.secretHint': "Durante il normale utilizzo la chiave resta nel worker di firma. Per aggiungere una passkey serve la nsec che hai salvato creando questa identità.",
+  'upgrade.resumePending': "Riprendi il piano precedente",
+  'api.ENTITLEMENT_PENDING_TIER_CONFLICT': "Esiste già una fattura non pagata per un altro piano. Riprendi quel piano oppure attendi la scadenza della fattura prima di sceglierne uno diverso.",
+  'settings.inbox.storage.full': "Inbox piena: i nuovi messaggi vengono rifiutati. Libera spazio nelle impostazioni; lo storico è conservato.",
 }
 
 /**

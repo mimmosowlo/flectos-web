@@ -1,6 +1,7 @@
+import { useLocaleStore } from '../../../store/localeStore'
 // Roundtrip della cifratura media E2EE (kind:15): cifra → "upload" → decifra.
 // Gira in Node ≥ 20 (WebCrypto globale). fetch è mockato con il ciphertext.
-import { describe, it, expect, vi, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { encryptFileForUpload, decryptMediaToObjectUrl, getCachedDecryptedMediaUrl } from '../mediaCrypto'
 
 // Intercetta i blob passati a createObjectURL (Node ha già l'API: la wrappiamo
@@ -95,3 +96,6 @@ describe('cache media, chiave completa (FL-21)', () => {
     expect(getCachedDecryptedMediaUrl(urlThumb, meta.decryptionKey, meta.decryptionNonce, meta.hash, 'application/pdf')).toBeNull()
   })
 })
+
+// Error-message assertions below intentionally exercise the Italian catalogue.
+beforeEach(() => useLocaleStore.setState({ locale: 'it' }))

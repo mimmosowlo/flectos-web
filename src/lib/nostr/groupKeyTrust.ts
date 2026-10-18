@@ -20,6 +20,8 @@ export interface IncomingGroupKeyPayload {
 // così la funzione resta pura e testabile.
 export interface GroupKeyLocalState {
   groupExists: boolean        // il gruppo è già nel DB locale
+  groupType: 'small' | 'large' | undefined
+  groupConfirmed: boolean
   senderIsAdmin: boolean      // senderPubkey è admin nella member list locale
   knownKeyVersions: number[]  // versioni di chiave già persistite per il gruppo
   myPubkey?: string           // nostra pubkey (per riconoscere le self-copy)
@@ -27,6 +29,8 @@ export interface GroupKeyLocalState {
 
 export type GroupKeyRejectReason =
   | 'malformed-key'      // keyHex non 64 hex lowercase, o keyVersion non intero >= 1
+  | 'group-unconfirmed'
+  | 'wrong-group-type'
   | 'not-admin'          // mittente non admin nella member list locale
   | 'duplicate-version'  // versione già presente: MAI sovrascrivere (neppure da admin)
   | 'downgrade'          // versione <= massima nota: replay, non una rotazione
@@ -61,6 +65,10 @@ export function evaluateIncomingGroupKey(
   if (!localState.groupExists) {
     return senderPubkey === localState.myPubkey ? { outcome: 'accept' } : { outcome: 'pending-invite' }
   }
+
+  // Il bootstrap Tipo A non autorizza il percorso delle chiavi Tipo B.
+  if (!localState.groupConfirmed) return { outcome: 'reject', reason: 'group-unconfirmed' }
+  if (localState.groupType !== 'large') return { outcome: 'reject', reason: 'wrong-group-type' }
 
   // Gruppo noto: solo un admin della member list LOCALE può distribuire chiavi
   // (stesso principio anti-spoofing già usato per kind:39101 e group_invite).

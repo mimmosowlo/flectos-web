@@ -103,6 +103,12 @@ export interface CanonicalGroup {
   // autorità a un admin mai accettato. Opzionale: i backup vecchi restano
   // leggibili (campo assente = confermato, come prima del fix).
   unconfirmed?: boolean
+  pendingRoster?: {
+    senderPubkey: string
+    createdAt: number
+    members: { pubkey: string; role: 'admin' | 'member' }[]
+    removed?: boolean
+  }
   keyVersion?: number // web lo persiste sul gruppo; Android lo deriva da group_keys
 }
 

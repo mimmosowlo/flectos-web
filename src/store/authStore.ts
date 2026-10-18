@@ -10,7 +10,7 @@ import { syncPushForActiveIdentity, deregisterPushFromGateway } from '../lib/pus
 import { cancelBackgroundProfileRetries } from '../lib/nostr/profile'
 import { useSettingsStore } from './settingsStore'
 import { useAtRestStore } from './atRestStore'
-import { atRestRequestedFor, dropDeferredWrites } from '../lib/db/atRestPolicy'
+import { atRestRequestedFor, dropDeferredWrites, setDeferredWriteOwner, flushDeferredWrites } from '../lib/db/atRestPolicy'
 import { clearIceCache } from '../lib/calls/iceServers'
 import { t } from '../i18n'
 
@@ -57,15 +57,16 @@ async function step<T>(what: string, run: () => Promise<T>): Promise<T> {
 // finisce, che dall'esterno è indistinguibile dal non aver premuto il pulsante.
 const DB_OPEN_TIMEOUT_MS = 15_000
 
-function openDbGuarded(pubkey: string): Promise<void> {
+function openDbGuarded(pubkey: string, activate?: () => void): Promise<void> {
   return new Promise((resolve, reject) => {
+    let cancelled = false
     // `timer` e non `t`: nel modulo `t` è la funzione di traduzione, e una
     // variabile locale con lo stesso nome la oscurerebbe dentro questa funzione.
     const timer = setTimeout(
-      () => reject(new Error(t('auth.error.dbOpenTimeout', { seconds: DB_OPEN_TIMEOUT_MS / 1000 }))),
+      () => { cancelled = true; reject(new Error(t('auth.error.dbOpenTimeout', { seconds: DB_OPEN_TIMEOUT_MS / 1000 }))) },
       DB_OPEN_TIMEOUT_MS,
     )
-    openDbForIdentity(pubkey).then(
+    openDbForIdentity(pubkey, activate, () => !cancelled).then(
       () => { clearTimeout(timer); resolve() },
       (e) => { clearTimeout(timer); reject(e) },
     )
@@ -88,39 +89,35 @@ export const useAuthStore = create<AuthStore>()(
         // "da chiamare al cambio identità" e nessuno lo faceva.
         clearIceCache()
         const pk = state.privateKey
-        if (pk) await step(t('auth.error.keyNotSet'), () => storeKeyBytes(pk))
+        if (pk) await step(t('auth.error.keyNotSet'), () => storeKeyBytes(pk, state.publicKey, false))
         // FL-07: sblocco con passkey. La chiave è già nel worker (l'ha decifrata
         // e custodita lui): qui non c'è un hex da consegnare, ma il resto del
         // percorso — DB-key at-rest, flush delle scritture rinviate — è lo stesso.
-        else if (state.keyInWorker) await step(t('auth.error.keyNotSet'), () => adoptStoredKey())
+        else if (state.keyInWorker) await step(t('auth.error.keyNotSet'), () => adoptStoredKey(state.publicKey, false))
         // Attiva il DB partizionato dell'identità PRIMA di segnalare l'auth, così le
         // query di ChatLayout colpiscono già il DB giusto (e non quello precedente).
-        await step('Archivio locale non aperto', () => openDbGuarded(state.publicKey))
-        useAccountsStore.getState().upsertAccount({ pubkey: state.publicKey, loginMethod: state.loginMethod })
-        set({
-          publicKey: state.publicKey,
-          loginMethod: state.loginMethod,
-          isAuthenticated: true,
-          needsPrivateKey: false,
-          hasKey: !!state.privateKey || !!state.keyInWorker,
-        })
-        // Ricarica gli store cifrati ORA che `publicKey` è quella nuova.
-        // `storeKeyBytes` sopra ha già fatto un flush, ma lo ha fatto quando
-        // publicKey era ancora la precedente: encryptedStorage namespacizza le
-        // chiavi di storage per identità (#14), quindi quel primo giro rilegge
-        // lo scope SBAGLIATO. Senza questo secondo flush, al cambio identità
-        // blockStore resta con la lista di chi c'era prima, cioè `isBlocked`
-        // risponde di no per tutti i bloccati della nuova (F-41). Per NIP-07 e
-        // NIP-46 (nessuna privkey locale, quindi nessun storeKeyBytes) questo
-        // è per giunta l'unico flush del login.
+        await step('Archivio locale non aperto', () => openDbGuarded(state.publicKey, () => {
+          useAccountsStore.getState().upsertAccount({ pubkey: state.publicKey, loginMethod: state.loginMethod })
+          set({
+            publicKey: state.publicKey,
+            loginMethod: state.loginMethod,
+            isAuthenticated: true,
+            needsPrivateKey: false,
+            hasKey: !!state.privateKey || !!state.keyInWorker,
+          })
+          // Activate identity and policy before rehydrating or draining its queue.
+          setDeferredWriteOwner(state.publicKey)
+          useAtRestStore.getState().setPlaintextOptIn(false)
+          // FL-06: la cifratura at-rest è RICHIESTA su questo dispositivo? Distingue
+          // "chiave non ancora pronta" (si rinvia) da "opzione spenta" (il chiaro è
+          // voluto). Senza, un login remoto senza cifratura rinvierebbe ogni
+          // scrittura per sempre, perché la chiave non arriverà mai.
+          useAtRestStore.getState().setRichiesta(
+            atRestRequestedFor(state.loginMethod, useSettingsStore.getState().encryptAtRestRemote),
+          )
+        }))
         flushDbKeyReady()
-        // FL-06: la cifratura at-rest è RICHIESTA su questo dispositivo? Distingue
-        // "chiave non ancora pronta" (si rinvia) da "opzione spenta" (il chiaro è
-        // voluto). Senza, un login remoto senza cifratura rinvierebbe ogni
-        // scrittura per sempre, perché la chiave non arriverà mai.
-        useAtRestStore.getState().setRichiesta(
-          atRestRequestedFor(state.loginMethod, useSettingsStore.getState().encryptAtRestRemote),
-        )
+        void flushDeferredWrites()
         // Riallinea il push all'identità appena attivata. Senza, la sottoscrizione
         // restava legata alla PRIMA identità: le altre non ricevevano nulla, e
         // arrivavano invece notifiche generiche della prima mentre se ne usava
@@ -132,19 +129,31 @@ export const useAuthStore = create<AuthStore>()(
       },
 
       restorePrivateKey: async (privateKey) => {
-        await step(t('auth.error.keyNotSet'), () => storeKeyBytes(privateKey))
         const pk = get().publicKey
+        await step(t('auth.error.keyNotSet'), () => storeKeyBytes(privateKey, pk, false))
+        if (get().publicKey !== pk) return
         if (pk) await step('Archivio locale non aperto', () => openDbGuarded(pk))
+        if (get().publicKey !== pk) return
         set({ needsPrivateKey: false, hasKey: true })
+        setDeferredWriteOwner(pk)
+        useAtRestStore.getState().setRichiesta(true)
+        flushDbKeyReady()
+        void flushDeferredWrites()
       },
 
       // FL-07: la chiave è nel worker (sblocco passkey), non serve l'hex. Il resto
       // è identico a `restorePrivateKey`: DB-key at-rest, DB dell'identità, stato.
       restoreKeyFromWorker: async () => {
-        await step(t('auth.error.keyNotSet'), () => adoptStoredKey())
         const pk = get().publicKey
+        await step(t('auth.error.keyNotSet'), () => adoptStoredKey(pk, false))
+        if (get().publicKey !== pk) return
         if (pk) await step('Archivio locale non aperto', () => openDbGuarded(pk))
+        if (get().publicKey !== pk) return
         set({ needsPrivateKey: false, hasKey: true })
+        setDeferredWriteOwner(pk)
+        useAtRestStore.getState().setRichiesta(true)
+        flushDbKeyReady()
+        void flushDeferredWrites()
       },
 
       logout: async () => {
@@ -170,6 +179,7 @@ export const useAuthStore = create<AuthStore>()(
         // dinamico e quindi non può precedere queste righe, ma dipendere da quel
         // dettaglio di scheduling sarebbe una scommessa: qui l'ordine è esplicito.
         dropDeferredWrites()
+        useAtRestStore.getState().setPlaintextOptIn(false)
         useAtRestStore.getState().setRichiesta(false)
 
         // FL-30 (audit 2026-09-21): la zeroizzazione va ATTESA. Prima era
@@ -210,6 +220,9 @@ export const useAuthStore = create<AuthStore>()(
           needsPrivateKey: false,
           hasKey: false,
         })
+        setDeferredWriteOwner('')
+        // Clear per-identity metadata snapshots after the active owner is gone.
+        flushDbKeyReady()
         useAuthStore.persist.clearStorage()
         // Con il partizionamento NON si wipe: chiude soltanto il DB dell'identità,
         // i cui dati restano per il prossimo accesso (switch/rientro). Niente
@@ -229,6 +242,8 @@ export const useAuthStore = create<AuthStore>()(
       onRehydrateStorage: () => (state) => {
         if (!state || !state.publicKey) return
         state.isAuthenticated = true
+        setDeferredWriteOwner(state.publicKey)
+        useAtRestStore.getState().setRichiesta(atRestRequestedFor(state.loginMethod, useSettingsStore.getState().encryptAtRestRemote))
         // Assicura che l'identità attiva compaia nello switcher anche per gli utenti
         // esistenti (che non sono ancora passati da setAuth su questo device).
         useAccountsStore.getState().upsertAccount({ pubkey: state.publicKey, loginMethod: state.loginMethod })

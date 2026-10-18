@@ -1,7 +1,7 @@
 import { type StateStorage } from 'zustand/middleware'
 import { getDbKey } from './keys'
 import { useAuthStore } from '../../store/authStore'
-import { atRestWriteMode, deferWrite } from '../db/atRestPolicy'
+import { atRestWriteMode, deferWrite, cancelDeferredWrites, atRestWritesPaused, trackAtRestWrite } from '../db/atRestPolicy'
 import { useAtRestStore } from '../../store/atRestStore'
 
 // StateStorage per zustand/persist che cifra i valori AES-GCM a riposo con la DB key
@@ -22,6 +22,8 @@ import { useAtRestStore } from '../../store/atRestStore'
 // scrivendo uno stato vuoto pre-rehydrate).
 
 const ENC_PREFIX = 'enc:'
+const revisions = new Map<string, number>()
+function nextRevision(name: string): number { const version = (revisions.get(name) ?? 0) + 1; revisions.set(name, version); return version }
 
 function u8ToB64(buf: Uint8Array): string {
   let s = ''
@@ -106,9 +108,16 @@ export function createEncryptedStorage(): StateStorage {
     },
     setItem: async (name, value) => {
       const scoped = scopedName(name)
+      const owner = useAuthStore.getState().publicKey
+      cancelDeferredWrites('storage:' + scoped, owner)
+      const revision = nextRevision(scoped)
+      const unchanged = () => revisions.get(scoped) === revision
       const key = getDbKey()
-      if (key) {
-        localStorage.setItem(scoped, await encryptValue(value, key))
+      if (key && !atRestWritesPaused(owner)) {
+        await trackAtRestWrite(owner, async () => {
+          const encrypted = await encryptValue(value, key)
+          if (unchanged()) localStorage.setItem(scoped, encrypted)
+        })
         return
       }
       // Nessuna chiave: NON sovrascrivere un blob cifrato esistente (anti-clobber),
@@ -119,24 +128,31 @@ export function createEncryptedStorage(): StateStorage {
       // la scrittura si RINVIA. Prima finiva in chiaro in localStorage mentre
       // l'impostazione diceva "cifratura attiva": qui ci passano block list,
       // contatti, soprannomi, profilo, override TURN e lo stato anti-rollback.
-      if (!(existing && existing.startsWith(ENC_PREFIX)) &&
+      if (atRestWritesPaused(owner) || (!(existing && existing.startsWith(ENC_PREFIX)) &&
           atRestWriteMode({
             hasKey: false,
             atRestRequested: useAtRestStore.getState().richiesta,
             plaintextOptIn: useAtRestStore.getState().plaintextOptIn,
-          }) === 'defer') {
-        deferWrite(async () => {
+          }) === 'defer')) {
+        deferWrite(async (isCurrent) => trackAtRestWrite(owner, async () => {
+          if (!isCurrent() || !unchanged()) return
+          if (atRestWritesPaused(owner)) throw new Error('AT_REST_TRANSITION_PENDING')
           const k = getDbKey()
           if (k) {
-            localStorage.setItem(scoped, await encryptValue(value, k))
+            const encrypted = await encryptValue(value, k)
+            if (isCurrent() && unchanged()) localStorage.setItem(scoped, encrypted)
             return
+          }
+          if (atRestWriteMode({ hasKey: false, atRestRequested: useAtRestStore.getState().richiesta, plaintextOptIn: useAtRestStore.getState().plaintextOptIn }) === 'defer') {
+            // No key/consent: keep the original operation suspended.
+            throw new Error('AT_REST_KEY_PENDING')
           }
           // L'utente ha acconsentito al chiaro mentre eravamo in coda: la scrittura
           // si fa come prima del fix, con lo stesso anti-clobber.
           const now = localStorage.getItem(scoped)
           if (now && now.startsWith(ENC_PREFIX)) return
-          localStorage.setItem(scoped, value)
-        })
+          if (isCurrent() && unchanged()) localStorage.setItem(scoped, value)
+        }), { owner, tags: ['storage:' + scoped] })
         return
       }
 
@@ -144,7 +160,32 @@ export function createEncryptedStorage(): StateStorage {
       localStorage.setItem(scoped, value) // NIP-07/46 o pre-login: plaintext, come i messaggi
     },
     removeItem: (name) => {
+      nextRevision(scopedName(name))
+      cancelDeferredWrites('storage:' + scopedName(name), useAuthStore.getState().publicKey)
       localStorage.removeItem(scopedName(name))
     },
+  }
+}
+
+/** Explicit encryption opt-out must preserve persisted metadata as well as DB rows. */
+export async function rewriteEncryptedStoragePlaintext(owner: string): Promise<void> {
+  const key = getDbKey()
+  if (!key) return
+  if (useAuthStore.getState().publicKey !== owner) throw new Error('AT_REST_IDENTITY_CHANGED')
+  for (const name of Object.keys(localStorage)) {
+    if (name.includes('::') && !name.endsWith('::' + owner)) continue
+    const raw = localStorage.getItem(name)
+    if (!raw?.startsWith(ENC_PREFIX)) continue
+    try {
+      const plain = await decryptValue(raw, key)
+      if (useAuthStore.getState().publicKey !== owner || getDbKey() !== key) throw new Error('AT_REST_IDENTITY_CHANGED')
+      if (localStorage.getItem(name) === raw) {
+        const target = name.includes('::') ? name : name + '::' + owner
+        localStorage.setItem(target, plain)
+      }
+    } catch (error) {
+      if (useAuthStore.getState().publicKey !== owner || getDbKey() !== key) throw error
+      /* A legacy record belonging to another identity is untouched. */
+    }
   }
 }

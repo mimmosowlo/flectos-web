@@ -21,6 +21,7 @@ export interface AccountExport {
   entitlements: unknown[]
   blob: unknown[]
   push: unknown[]
+  push_relays: unknown[]
   reminder: unknown[]
   /** Già tradotte in prosa da `conNoteTradotte`: l'API le manda come codici. */
   note: string[]
@@ -84,9 +85,9 @@ export async function eliminaAccount(loginMethod: LoginMethod): Promise<EsitoEli
   const pubkey = useAuthStore.getState().publicKey
   if (pubkey) {
     // Timeout corto: la cancellazione non deve restare appesa 8 secondi per un
-    // relay che non risponde. Se il purge non riesce entro 3 s si prosegue e il
+    // relay che non risponde. Se il purge non riesce entro 8 s si prosegue e il
     // fallimento resta nel log (sopra).
-    const esitoPurge = await purgeInbox(pubkey, loginMethod, 3000).catch(
+    const esitoPurge = await purgeInbox(pubkey, loginMethod, 8000, 'all').catch(
       () => ({ ok: false, message: 'unreachable' }),
     )
     if (!esitoPurge.ok) {

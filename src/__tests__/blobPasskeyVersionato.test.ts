@@ -30,7 +30,9 @@ describe('blob della passkey versionato (FL-10)', () => {
     // Pre-fix fallisce: la decifratura usava la derivazione corrente e basta.
     expect(src).toContain('saltDi(blob)')
     expect(src).toContain('daRiAvvolgere(')
-    expect(src).toContain('riavvolgi(')
+    // Migration is bound to the secret freshly unwrapped inside the worker.
+    expect(src).toContain('result.rewrapped')
+    expect(src).not.toContain('.wrapPrivkeyWithPrf(')
   })
 
   it('nessuna scrittura usa piu\' la derivazione storica: il salt e\' sempre esplicito', () => {

@@ -87,13 +87,12 @@ export function InboxSection() {
     void fetchInboxBudget(publicKey, loginMethod).then(setBudget).catch(() => setBudget(null))
   }
 
-  // FL-01: il purge e' distruttivo (perde lo storico degli sconosciuti), quindi
-  // chiede conferma e dice quanti messaggi ha eliminato. Non tocca le self-copy
-  // del titolare ne' il signaling delle chiamate: quello lo fa il relay.
+  // La selezione degli sconosciuti avviene localmente dopo decifratura.
+  // Il relay cancella soltanto gli ID espliciti decisi dal client.
   async function doPurge() {
     if (!publicKey) return
     setPurging(true)
-    const esito = await purgeInbox(publicKey, loginMethod)
+    const esito = await purgeInbox(publicKey, loginMethod).catch(() => ({ ok: false, message: 'unreachable' }))
     setPurging(false)
     setConfirmPurge(false)
     if (!esito.ok) {
@@ -218,13 +217,8 @@ export function InboxSection() {
               </button>
             </div>
 
-            {/* FL-01 (audit 2026-09-21). I gift wrap degli SCONOSCIUTI hanno un budget
-                separato e, quando si riempie, il relay elimina i più vecchi invece di
-                rifiutare i nuovi: quel limite deve essere VISIBILE (principio P1 del
-                piano di rimedio), altrimenti l'utente scopre la perdita di storico
-                quando è già avvenuta. Qui c'è il consumo, quante volte è stato fatto
-                spazio, e l'unica azione di recupero che esisteva prima solo come
-                `full:` definitivo. */}
+            {/* Budget dei wrap cifrati: nessuna eviction automatica. La pulizia
+                selettiva conserva contatti, self-copy e contenuti non classificabili. */}
             <div className="pt-3 mt-1 space-y-2">
               <div className="flex items-baseline justify-between gap-2">
                 <p className="text-xs font-medium text-gray-700 dark:text-gray-300">

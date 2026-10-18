@@ -20,6 +20,7 @@ import { readFileSync } from 'node:fs'
 import {
   codiceNotoDaCorpo,
   erroreHttpApi,
+  pendingTierFromError,
   isCodiceApi,
   messaggioErroreApi,
   traduciCodice,
@@ -393,5 +394,21 @@ describe('l’export dell’account traduce le sue note', () => {
     // `eliminaAccount`. Coprirne uno solo lascerebbe l'altro con i codici.
     const occorrenze = sorgente.match(/traduciNote\(/g) ?? []
     expect(occorrenze.length).toBeGreaterThanOrEqual(2)
+  })
+})
+
+describe('pending plan conflict metadata', () => {
+  it('preserves the actual pending tier without opening an invoice for the new request', async () => {
+    const error = await erroreHttpApi(new Response(JSON.stringify({
+      error: CODICI.ENTITLEMENT_PENDING_TIER_CONFLICT, pending_tier: 'base_1m', reserved_until: 1234,
+    }), { status: 422, headers: { 'Content-Type': 'application/json' } }))
+    expect(pendingTierFromError(error)).toBe('base_1m')
+    expect(error.reservedUntil).toBe(1234)
+    expect(error.message).not.toBe('Error 422')
+  })
+  it('ordinary errors and invalid tiers cannot trigger the resume-payment flow', () => {
+    expect(pendingTierFromError({ status: 409, code: CODICI.ENTITLEMENT_PENDING_TIER_CONFLICT, pendingTier: 'base_1m' })).toBeNull()
+    expect(pendingTierFromError({ status: 422, code: CODICI.ENTITLEMENT_PENDING_TIER_CONFLICT, pendingTier: '<invalid>' })).toBeNull()
+    expect(pendingTierFromError(new Error('network'))).toBeNull()
   })
 })

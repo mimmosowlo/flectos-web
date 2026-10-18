@@ -158,10 +158,26 @@ export function traduciNote(note: readonly string[] | undefined): string[] {
  * versione precedente lo faceva in un file solo (`entitlementClient`); averlo
  * qui rende la cosa una regola invece di un caso.
  */
-export async function erroreHttpApi(res: Response): Promise<Error & { status: number }> {
+export interface ErroreApi extends Error {
+  status: number
+  code?: string
+  pendingTier?: string
+  reservedUntil?: number
+}
+
+export function pendingTierFromError(error: unknown): string | null {
+  const e = error as Partial<ErroreApi> | null
+  return e?.status === 422 && e.code === CODICI.ENTITLEMENT_PENDING_TIER_CONFLICT &&
+    typeof e.pendingTier === 'string' && /^[a-z0-9_]+$/.test(e.pendingTier) ? e.pendingTier : null
+}
+
+export async function erroreHttpApi(res: Response): Promise<ErroreApi> {
   const corpo = await res.json().catch(() => null)
-  const errore = new Error(messaggioErroreApi(corpo, res.status)) as Error & { status: number }
+  const errore = new Error(messaggioErroreApi(corpo, res.status)) as ErroreApi
   errore.status = res.status
+  if (isCodiceApi(corpo?.error)) errore.code = corpo.error
+  if (typeof corpo?.pending_tier === 'string') errore.pendingTier = corpo.pending_tier
+  if (typeof corpo?.reserved_until === 'number') errore.reservedUntil = corpo.reserved_until
   return errore
 }
 

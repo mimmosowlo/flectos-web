@@ -183,16 +183,15 @@ function readPrf(cred: PublicKeyCredential): ArrayBuffer | undefined {
 // lingua continuerebbero a mostrare quella precedente.
 
 // Registra una passkey che protegge la privkey dell'identità `pubkey`.
-// Percorso IMPOSTAZIONI (privkeyHex omesso): il cryptoWorker cifra la propria
-// chiave in-worker → la master key non tocca il main thread (fix #9).
-// Percorso CREAZIONE (privkeyHex fornito): la chiave è appena stata generata e
-// mostrata per il backup, quindi è già nel main thread (nessuna nuova esposizione)
-// e il worker potrebbe non averla ancora (pre-login) → cifriamo/firmiamo qui.
+// La registrazione richiede la nsec esplicitamente fornita dall’utente; durante
+// la creazione iniziale è già disponibile per il backup. Il worker non esporta
+// una chiave presente nella sessione per aggiungere una passkey.
 export async function enrollPasskey(
   pubkey: string,
   loginMethod: LoginMethod,
-  privkeyHex?: string
+  privkeyHex: string
 ): Promise<void> {
+  if (!privkeyHex || getPublicKey(hexToBytes(privkeyHex)) !== pubkey) throw new Error(t('auth.error.keyInconsistent'))
   if (!isPasskeySupported()) throw new Error(t('auth.error.prfUnsupported'))
 
   const cred = (await navigator.credentials.create({
@@ -251,21 +250,11 @@ export async function enrollPasskey(
   // indovinare con quali parametri sono stati scritti quelli già in giro.
   const kdfSalt = nuovoSalt()
   const aesKey = await deriveAesKey(prfOutput, undefined, kdfSalt)
-  // Ciphertext della privkey: in-worker (Impostazioni) o in-thread (creazione).
-  let ivB64: string
-  let ctB64: string
-  if (privkeyHex) {
-    const iv = randomBytes(12)
-    const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, aesKey, new Uint8Array(hexToBytes(privkeyHex)))
-    ivB64 = abToB64(iv)
-    ctB64 = abToB64(ct)
-  } else {
-    // FL-07: al worker si passa il PRF, non la chiave derivata: la derivazione
-    // avviene dentro, dove sta la privkey che si sta cifrando.
-    const { iv, ct } = await getCryptoWorker().wrapPrivkeyWithPrf(prfOutput, kdfSalt)
-    ivB64 = abToB64(iv)
-    ctB64 = abToB64(ct)
-  }
+  // Enrollment requires a secret explicitly supplied by the user. No worker export.
+  const iv = randomBytes(12)
+  const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, aesKey, new Uint8Array(hexToBytes(privkeyHex)))
+  const ivB64 = abToB64(iv)
+  const ctB64 = abToB64(ct)
 
   const blob: PasskeyBlob = {
     ...blobCorrente(abToB64(cred.rawId), ivB64, ctB64, aBase64(kdfSalt)),
@@ -415,7 +404,7 @@ export async function unlockWithPasskeyFor(pubkey: string): Promise<{
   const got = await getPrf([b64ToBytes(blob.credentialId)])
   if (!got) throw new Error(t('auth.error.prfUnsupported'))
   // Il blob viene dal disco: se lo sblocco lo ri-avvolge, la scrittura l'ha già
-  // fatta `riavvolgi` e non c'è niente da ricopiare.
+  // il worker ha già migrato il blob e non c’è niente da ricopiare.
   await sbloccaNelWorker(pubkey, blob, got.prf)
   return { pubkey, loginMethod: blob.loginMethod }
 }
@@ -471,51 +460,20 @@ export async function unlockWithPasskey(): Promise<{
  * già consegnato la chiave a JS.
  */
 async function sbloccaNelWorker(pubkey: string, blob: PasskeyBlob, prfOutput: ArrayBuffer): Promise<boolean> {
-  await getCryptoWorker().unwrapPrivkeyWithPrf(
-    prfOutput,
-    b64ToBytes(blob.iv),
-    b64ToBytes(blob.ct),
-    pubkey,
-    saltDi(blob),
+  const result = await getCryptoWorker().unwrapPrivkeyWithPrf(
+    prfOutput, b64ToBytes(blob.iv), b64ToBytes(blob.ct), pubkey, saltDi(blob), daRiAvvolgere(blob),
   )
-  if (!daRiAvvolgere(blob)) return false
-  return riavvolgi(pubkey, blob, prfOutput)
+  if (!result.rewrapped) return false
+  const wrapped = result.rewrapped
+  const migrated: PasskeyBlob = {
+    ...blobCorrente(blob.credentialId, abToB64(wrapped.iv), abToB64(wrapped.ct), aBase64(wrapped.kdfSalt)),
+    loginMethod: blob.loginMethod,
+  }
+  writeBlob(pubkey, migrated)
+  await publishBackup(migrated)
+  return true
 }
 
-/**
- * Ri-avvolge la privkey (che ora è nel worker) con la derivazione corrente e
- * sostituisce il blob locale e quello sui relay (FL-10).
- *
- * È la "rotazione" che si può fare senza toccare l'esperienza: succede durante
- * uno sblocco riuscito, quando il PRF è già in mano, e l'utente non vede nulla.
- * La chiave della passkey è la stessa, la nsec è la stessa: cambia la chiave che
- * le avvolge, e da qui in avanti i parametri sono dichiarati nel blob.
- *
- * NON lancia e non blocca lo sblocco: se il worker non risponde, l'utente entra
- * lo stesso e il blob vecchio resta valido — la migrazione riproverà al prossimo
- * sblocco. Un fallimento qui non deve mai impedire l'accesso.
- */
-async function riavvolgi(pubkey: string, vecchio: PasskeyBlob, prfOutput: ArrayBuffer): Promise<boolean> {
-  try {
-    const kdfSalt = nuovoSalt()
-    const { iv, ct } = await getCryptoWorker().wrapPrivkeyWithPrf(prfOutput, kdfSalt)
-    const blob: PasskeyBlob = {
-      ...blobCorrente(vecchio.credentialId, abToB64(iv), abToB64(ct), aBase64(kdfSalt)),
-      loginMethod: vecchio.loginMethod,
-    }
-    writeBlob(pubkey, blob)
-    // Best-effort come l'enroll: il kind:30078 è replaceable, quindi la nuova
-    // versione sostituisce la precedente dove i relay rispettano NIP-33. Dove non
-    // lo fanno, il ciphertext vecchio resta raggiungibile: la rotazione non
-    // cancella la storia, e il runbook lo dice.
-    await publishBackup(blob)
-    console.info('[passkey] blob ri-avvolto alla versione corrente (FL-10)')
-    return true
-  } catch {
-    console.warn('[passkey] ri-avvolgimento del blob non riuscito: si riproverà al prossimo sblocco')
-    return false
-  }
-}
 
 /**
  * Rivela la privkey in chiaro di un'identità protetta da passkey.

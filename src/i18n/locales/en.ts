@@ -191,7 +191,7 @@ export const en = {
   // ritentare. Il chiaro resta possibile, ma come scelta esplicita.
   'settings.privacy.atRestDegraded.title': 'Encryption is on but locked',
   'settings.privacy.atRestDegraded.body':
-    'This device cannot unlock the at-rest key right now. Messages and group keys stay pending: they are NOT being written here in the clear.',
+    'This device cannot unlock the at-rest key right now. Messages and group keys stay pending: they are NOT being written here in the clear. The queue is held only in memory and is lost when you reload, close, or sign out of the app.',
   'settings.privacy.atRestDegraded.queued': {
     zero: 'Nothing waiting',
     one: '{count} write waiting',
@@ -375,17 +375,13 @@ export const en = {
   // FL-01: budget dei messaggi da SCONOSCIUTI. Il relay, quando lo spazio finisce,
   // elimina i piu' vecchi invece di rifiutare i nuovi: un limite visibile, con
   // l'azione di recupero. Stringhe corte, perche' stanno in una riga di stato.
-  'settings.inbox.storage.title': 'Messages from strangers',
+  'settings.inbox.storage.title': "Encrypted message storage",
   'settings.inbox.storage.usage': '{used} MB of {budget} MB',
   'settings.inbox.storage.checking': 'Checking…',
-  'settings.inbox.storage.evicted': {
-    one: 'Made room {count} time',
-    other: 'Made room {count} times',
-  },
-  'settings.inbox.storage.note':
-    'When this space runs out, the relay deletes the oldest messages from people who are not in your contacts instead of refusing new ones. Your own messages and calls are never touched.',
+  'settings.inbox.storage.evicted': {"one": "Previously removed automatically: {count} message", "other": "Previously removed automatically: {count} messages"},
+  'settings.inbox.storage.note': "When storage is full, new messages are refused and existing history is preserved. Cleanup removes only messages this device can decrypt as coming from people outside its contacts. Your copies, groups and unclassifiable content are kept.",
   'settings.inbox.storage.action': 'Clear messages from strangers',
-  'settings.inbox.storage.confirm': 'Confirm? Messages from people not in your contacts will be deleted from this relay.',
+  'settings.inbox.storage.confirm': "Delete from this relay the decrypted messages from people outside this device's contacts?",
   'settings.inbox.storage.purging': 'Clearing…',
   'settings.inbox.storage.done': 'Deleted {count} messages',
   'settings.inbox.storage.failed': 'Could not clear the inbox. Try again.',
@@ -1888,8 +1884,7 @@ export const en = {
   // Testo breve e non allarmistico: la chat FUNZIONA, si sta solo chiedendo se
   // quella persona può avere autorità sull'elenco dei membri.
   'chat.group.unconfirmed.title': 'Unverified group',
-  'chat.group.unconfirmed.body':
-    'You were added by someone who is not in your contacts. Messages arrive, but nobody can change the member list until you confirm.',
+  'chat.group.unconfirmed.body': "You were added by someone who is not in your contacts. Confirm the group before sending messages or allowing changes to its members.",
   'chat.group.unconfirmed.confirm': 'Confirm group',
   'chat.group.unconfirmed.reject': 'Leave group',
   'chat.forward.failed': 'Forward failed',
@@ -2055,6 +2050,7 @@ export const en = {
   'upgrade.space.loadErr': 'Buying space is unavailable right now.',
   'upgrade.space.pitch':
     'Encrypted space for your blobs (attachments and backups). You pay in Lightning, with no account.',
+  'upgrade.space.trialName': 'Trial',
   'upgrade.space.trial': 'Trial · {mb} MB',
   'upgrade.space.trialPrice': '{price} / month',
   'upgrade.space.trialBody': 'To try attachments out, 1 month. Or pick the GB below.',
@@ -2401,6 +2397,11 @@ export const en = {
   'api.BLOSSOM_AUTH_BLOB_MISMATCH': 'No "x" tag matches the blob hash.',
   'api.BLOSSOM_AUTH_SERVER_MISMATCH': 'This token was issued for another server.',
   'api.PUSH_SUBSCRIPTION_INVALID': 'Invalid Web Push subscription.',
+  'auth.identity.passkey.secretLabel': "Re-enter your nsec to add a passkey",
+  'auth.identity.passkey.secretHint': "Your key stays in the signing worker during normal use. Adding a passkey requires the nsec you saved when creating this identity.",
+  'upgrade.resumePending': "Resume previous plan",
+  'api.ENTITLEMENT_PENDING_TIER_CONFLICT': "An unpaid invoice already exists for another plan. Resume that plan or wait for the invoice to expire before choosing a different one.",
+  'settings.inbox.storage.full': "Inbox full: new messages are being refused. Free up space in settings; existing history is preserved.",
 } satisfies Record<string, TranslationValue>
 
 /**

@@ -1,6 +1,7 @@
 import { create } from 'zustand'
-import { persist, createJSONStorage } from 'zustand/middleware'
-import { createEncryptedStorage, hasUnreadableBlob } from '../lib/crypto/encryptedStorage'
+import { persist } from 'zustand/middleware'
+import { hasUnreadableBlob } from '../lib/crypto/encryptedStorage'
+import { identityScopedPersist } from './identityScopedPersist'
 import { registerRehydrate } from '../lib/crypto/dbKeyEvents'
 
 // Anti-rollback per eventi replaceable/addressable (fix F4).
@@ -54,6 +55,8 @@ export function groupReplaceableKey(groupId: string, kind: number): string {
 }
 
 interface ReplaceableSyncStore {
+  isReady: () => boolean
+  issued: Record<string, number> // ultime versioni emesse, persistite prima dell'eco
   applied: Record<string, number> // chiave → created_at dell'ultima versione applicata
   shouldApply: (key: string, createdAt: number) => boolean
   markApplied: (key: string, createdAt: number) => void
@@ -84,13 +87,15 @@ const NOME_STORAGE = 'flectos-replaceable-sync'
  * baseline vera e le versioni nuove si applicano.
  */
 function baselineIgnota(): boolean {
-  return hasUnreadableBlob(NOME_STORAGE)
+  return hasUnreadableBlob(NOME_STORAGE) || !useReplaceableSyncStore.persist.hasHydrated()
 }
 
 export const useReplaceableSyncStore = create<ReplaceableSyncStore>()(
   persist(
     (set, get) => ({
       applied: {},
+      issued: {},
+      isReady: () => !baselineIgnota(),
       shouldApply: (key, createdAt) => {
         if (baselineIgnota()) return false
         return shouldApplyReplaceable(get().applied[key], createdAt)
@@ -110,7 +115,7 @@ export const useReplaceableSyncStore = create<ReplaceableSyncStore>()(
     }),
     {
       name: NOME_STORAGE,
-      storage: createJSONStorage(createEncryptedStorage),
+      ...identityScopedPersist<ReplaceableSyncStore>(NOME_STORAGE, () => ({ applied: {}, issued: {} })),
     }
   )
 )

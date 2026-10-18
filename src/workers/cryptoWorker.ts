@@ -7,6 +7,7 @@ import { derivePasskeyKey, wrapWithPasskey, unwrapWithPasskey } from '../lib/cry
 import { deriveDbKeyAes, dbKeyEscrowCiphertext } from '../lib/crypto/dbKey'
 
 let _privkeyBytes: Uint8Array | null = null
+let keyGeneration = 0
 
 // I messaggi d'errore destinati all'utente NON si scrivono qui.
 //
@@ -31,6 +32,7 @@ self.onmessage = async (e: MessageEvent) => {
   try {
     switch (type) {
       case 'STORE_KEY': {
+        keyGeneration++
         if (_privkeyBytes) { _privkeyBytes.fill(0) }
         _privkeyBytes = hexToBytes(payload.keyHex as string)
         self.postMessage({ id, type: 'OK' })
@@ -43,33 +45,6 @@ self.onmessage = async (e: MessageEvent) => {
         break
       }
 
-      // Cifra la NOSTRA privkey con una AES key fornita (derivata dal PRF della
-      // passkey nel main thread) e restituisce SOLO il ciphertext. La privkey non
-      // lascia mai il worker: rimpiazza EXPORT_NSEC (fix #9, niente estrazione
-      // della master key da JS same-origin via il worker condiviso).
-      case 'WRAP_PRIVKEY_PRF': {
-        // FL-07: la chiave si deriva QUI dal PRF, non arriva dal chiamante. Prima
-        // `payload.aesKey` permetteva a qualunque script della stessa origin di
-        // fornire una chiave propria e ricevere l'nsec avvolto sotto di essa.
-        // Ora serve il segreto della passkey, cioe' un'asserzione WebAuthn.
-        //
-        // FL-10: `kdfSalt` e' il salt del blob da scrivere (assente = versione
-        // storica). Serve al ri-avvolgimento: un blob vecchio si riapre con il
-        // suo salt e si riscrive con uno nuovo.
-        if (!_privkeyBytes) throw new Error(CODICE_CHIAVE_ASSENTE)
-        const key = await derivePasskeyKey(
-          payload.prfOutput as ArrayBuffer,
-          undefined,
-          payload.kdfSalt as Uint8Array<ArrayBuffer> | undefined,
-        )
-        const { iv, ct } = await wrapWithPasskey(key, new Uint8Array(_privkeyBytes))
-        ;(self as unknown as DedicatedWorkerGlobalScope).postMessage(
-          { id, type: 'WRAP_PRIVKEY_PRF', result: { iv: iv.buffer, ct } },
-          [iv.buffer as ArrayBuffer, ct]
-        )
-        break
-      }
-
       // FL-07: sblocca il blob della passkey DENTRO il worker.
       //
       // Prima il main thread decifrava il blob e teneva la nsec in hex — per
@@ -79,6 +54,7 @@ self.onmessage = async (e: MessageEvent) => {
       // ciò che l'invariante I4 vieta. Qui entra il PRF ed esce solo la conferma:
       // la chiave viene verificata contro la pubkey attesa e resta in memoria.
       case 'UNWRAP_PRIVKEY_PRF': {
+        const generation = keyGeneration
         let plain: Uint8Array
         try {
           // FL-10: il salt e' quello DICHIARATO DAL BLOB (assente = versione
@@ -97,15 +73,26 @@ self.onmessage = async (e: MessageEvent) => {
         } catch {
           throw new Error(CODICE_SBLOCCO_FALLITO)
         }
-        // La coerenza si verifica QUI: è l'ultimo punto in cui la chiave è
-        // visibile senza essere già stata consegnata a JS.
-        if (getPublicKey(plain) !== (payload.expectedPubkey as string)) {
+        let pubkey: string
+        try { pubkey = getPublicKey(plain) } catch { plain.fill(0); throw new Error(CODICE_CHIAVE_INCOERENTE) }
+        if (pubkey !== payload.expectedPubkey || generation !== keyGeneration) {
           plain.fill(0)
           throw new Error(CODICE_CHIAVE_INCOERENTE)
         }
-        if (_privkeyBytes) { _privkeyBytes.fill(0) }
+        // Migration can wrap ONLY the key just decrypted from this caller's blob.
+        // There is no operation wrapping the key already held in the worker.
+        let rewrapped: { iv: ArrayBuffer; ct: ArrayBuffer; kdfSalt: Uint8Array } | undefined
+        if (payload.migrate === true) {
+          const kdfSalt = crypto.getRandomValues(new Uint8Array(32))
+          const key = await derivePasskeyKey(payload.prfOutput as ArrayBuffer, undefined, kdfSalt)
+          const wrapped = await wrapWithPasskey(key, plain)
+          rewrapped = { iv: wrapped.iv.buffer as ArrayBuffer, ct: wrapped.ct, kdfSalt }
+        }
+        if (generation !== keyGeneration) { plain.fill(0); throw new Error(CODICE_CHIAVE_ASSENTE) }
+        if (_privkeyBytes) _privkeyBytes.fill(0)
         _privkeyBytes = plain
-        self.postMessage({ id, type: 'UNWRAP_PRIVKEY_PRF', result: { pubkey: payload.expectedPubkey } })
+        keyGeneration++
+        self.postMessage({ id, type: 'UNWRAP_PRIVKEY_PRF', result: { pubkey, rewrapped } })
         break
       }
 
@@ -133,31 +120,28 @@ self.onmessage = async (e: MessageEvent) => {
       }
 
       case 'DERIVE_DB_KEY': {
+        if (payload?.expectedPubkey && (!_privkeyBytes || getPublicKey(_privkeyBytes) !== payload.expectedPubkey)) throw new Error('KEY_IDENTITY_MISMATCH')
         if (!_privkeyBytes) throw new Error(CODICE_CHIAVE_ASSENTE)
-        // Estraibile di proposito: il main thread la importa per cifrare manifest
-        // e chunk, che vivono lì. La copia NON estraibile, quella che non esce
-        // mai da qui, è quella dell'escrow (caso sotto). Vedi `dbKey.ts`.
-        const derived = await deriveDbKeyAes(_privkeyBytes, true)
-        const raw = await crypto.subtle.exportKey('raw', derived)
-        ;(self as unknown as DedicatedWorkerGlobalScope).postMessage(
-          { id, type: 'DERIVE_DB_KEY', result: raw }, [raw]
-        )
+        const generation = keyGeneration
+        const key = await deriveDbKeyAes(_privkeyBytes, false)
+        if (generation !== keyGeneration) throw new Error(CODICE_CHIAVE_ASSENTE)
+        self.postMessage({ id, type: 'DERIVE_DB_KEY', result: key })
         break
       }
 
-      // FL-07: il ciphertext di escrow della DB-key, costruito QUI. Prima lo
-      // faceva il main thread, e per farlo il client del worker gli consegnava i
-      // 32 byte grezzi della chiave: una copia della chiave del Drive in JS che
-      // serviva solo a pubblicare un blob PUBBLICO. Ora esce solo il ciphertext,
-      // e il valore grezzo non lascia il worker.
       case 'DB_KEY_ESCROW_CT': {
         if (!_privkeyBytes) throw new Error(CODICE_CHIAVE_ASSENTE)
-        const ct = await dbKeyEscrowCiphertext(_privkeyBytes, payload.selfPubkey as string)
+        const selfPubkey = getPublicKey(_privkeyBytes)
+        if (payload.selfPubkey !== selfPubkey) throw new Error(CODICE_CHIAVE_INCOERENTE)
+        const generation = keyGeneration
+        const ct = await dbKeyEscrowCiphertext(_privkeyBytes, selfPubkey)
+        if (generation !== keyGeneration) throw new Error(CODICE_CHIAVE_ASSENTE)
         self.postMessage({ id, type: 'DB_KEY_ESCROW_CT', result: ct })
         break
       }
 
       case 'ZEROIZE': {
+        keyGeneration++
         if (_privkeyBytes) { _privkeyBytes.fill(0); _privkeyBytes = null }
         self.postMessage({ id, type: 'OK' })
         break

@@ -13,6 +13,11 @@
 // fra "non c'è niente da leggere" e "c'è un blob cifrato e non ho la chiave".
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 
+const identity = vi.hoisted(() => ({ publicKey: 'test-owner' }))
+vi.mock('../authStore', () => ({ useAuthStore: {
+  getState: () => identity, setState: (next: { publicKey: string }) => Object.assign(identity, next),
+} }))
+
 const mem = new Map<string, string>()
 ;(globalThis as unknown as { localStorage: Storage }).localStorage = {
   getItem: (k: string) => mem.get(k) ?? null,
@@ -46,6 +51,7 @@ async function storeFresco() {
 }
 
 beforeEach(() => {
+  identity.publicKey = 'test-owner'
   mem.clear()
   chiavePronta = false
 })
@@ -58,6 +64,25 @@ describe('FL-22, baseline ignota: si rifiuta invece di applicare', () => {
     // la versione veniva applicata, cioè il rollback era possibile.
     expect(store.getState().shouldApply('g1:39101', 100)).toBe(false)
     expect(store.getState().shouldApply('g1:39101', 999_999_999)).toBe(false)
+  })
+
+  it('la chiave pronta non apre il gate finché la baseline non è stata reidratata', async () => {
+    chiavePronta = true
+    mem.set(NOME, 'enc:' + btoa(String.fromCharCode(...new Uint8Array(13))))
+    let resolveDecrypt!: (value: ArrayBuffer) => void
+    const pending = new Promise<ArrayBuffer>(resolve => { resolveDecrypt = resolve })
+    const decrypt = vi.spyOn(crypto.subtle, 'decrypt').mockImplementation(() => pending)
+    vi.resetModules()
+    const { useReplaceableSyncStore } = await import('../replaceableSyncStore')
+    const hydration = useReplaceableSyncStore.persist.rehydrate()
+    expect(useReplaceableSyncStore.getState().isReady()).toBe(false)
+    expect(useReplaceableSyncStore.getState().shouldApply('g1:39101', 99)).toBe(false)
+    resolveDecrypt(new TextEncoder().encode(JSON.stringify({ state: { applied: { 'g1:39101': 100 } }, version: 0 })).buffer)
+    await hydration
+    expect(useReplaceableSyncStore.getState().isReady()).toBe(true)
+    expect(useReplaceableSyncStore.getState().shouldApply('g1:39101', 99)).toBe(false)
+    expect(useReplaceableSyncStore.getState().shouldApply('g1:39101', 101)).toBe(true)
+    decrypt.mockRestore()
   })
 
   it('con la baseline ignota markApplied non scrive', async () => {
@@ -81,4 +106,23 @@ describe('FL-22, baseline ignota: si rifiuta invece di applicare', () => {
     expect(store.getState().shouldApply('g1:39101', 99)).toBe(false)  // più vecchia: no
     expect(store.getState().shouldApply('g1:39101', 101)).toBe(true)  // più nuova: sì
   })
+})
+
+
+it('un account nuovo non eredita applied/issued e la reidratazione non crea il suo blob', async () => {
+  const store = await storeFresco()
+  const { useAuthStore } = await import('../authStore')
+  useAuthStore.setState({ publicKey: 'owner-A' })
+  mem.set(NOME + '::owner-A', JSON.stringify({ state: { applied: { 'private-A:39101': 100 }, issued: { 'owner-A:private-A:39101': 101 } }, version: 0 }))
+  await store.persist.rehydrate()
+  expect(store.getState().applied).toEqual({ 'private-A:39101': 100 })
+  useAuthStore.setState({ publicKey: 'owner-B' })
+  await store.persist.rehydrate()
+  expect(store.getState().applied).toEqual({})
+  expect(store.getState().issued).toEqual({})
+  expect(mem.has(NOME + '::owner-B')).toBe(false)
+  useAuthStore.setState({ publicKey: 'owner-A' })
+  await store.persist.rehydrate()
+  expect(store.getState().applied).toEqual({ 'private-A:39101': 100 })
+  expect(store.getState().issued).toEqual({ 'owner-A:private-A:39101': 101 })
 })

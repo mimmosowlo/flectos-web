@@ -28,6 +28,7 @@ export interface AccountExport {
   blob: unknown[]
   /** Dispositivi registrati per le notifiche push. */
   push: unknown[]
+  push_relays: unknown[]
   /** Promemoria di scadenza inviati. */
   reminder: unknown[]
   /** Cosa NON è qui dentro, e perché. */
@@ -74,6 +75,7 @@ export async function esportaAccount(db: D1Database, pubkey: string, now: number
       'SELECT endpoint, created_at, last_push_at FROM push_subs WHERE pubkey_hex = ? ORDER BY created_at',
       pubkey,
     ),
+    push_relays: await tutte(db, 'SELECT relays_json, updated_at FROM push_relay_snapshots WHERE pubkey_hex = ?', pubkey),
     reminder: await tutte(
       db,
       `SELECT name, stage, days_left, expires_at, relays_ok, relays_tried, sent_at
@@ -151,6 +153,7 @@ export async function cancellaAccount(
 
   const entitlements = await db.prepare('DELETE FROM entitlements WHERE pubkey_hex = ?').bind(pubkey).run()
   const push = await db.prepare('DELETE FROM push_subs WHERE pubkey_hex = ?').bind(pubkey).run()
+  await db.prepare('DELETE FROM push_relay_snapshots WHERE pubkey_hex = ?').bind(pubkey).run()
   const reminder = await db.prepare('DELETE FROM reminder_log WHERE pubkey_hex = ?').bind(pubkey).run()
   // Le due tabelle di housekeeping non sono dati dell'utente: sono contatori
   // anti-abuso. Vanno ripulite, ma un problema qui NON deve far fallire la

@@ -8,7 +8,7 @@ import { useAuthStore } from '../../store/authStore'
 import { useThemeStore } from '../../store/themeStore'
 import { useProfileStore } from '../../store/profileStore'
 import { nip19 } from 'nostr-tools'
-import { exportToNsec } from '../../lib/crypto/keys'
+import { exportToNsec, importFromNsec } from '../../lib/crypto/keys'
 import { enrollPasskey, clearPasskey, deletePasskeyBackup, hasPasskey, isPasskeySupported, revealPrivkeyWithPasskey } from '../../lib/auth/passkey'
 import { AccountSwitcher } from './AccountSwitcher'
 import { ProfileEditor } from './ProfileEditor'
@@ -64,6 +64,7 @@ export function IdentityPanel({ onClose, onOpenNip05 }: Props) {
   const [showEditor, setShowEditor] = useState(false)
   const [passkeyOn, setPasskeyOn] = useState(() => hasPasskey(publicKey))
   const [pkBusy, setPkBusy] = useState(false)
+  const [enrollmentNsec, setEnrollmentNsec] = useState('')
   const [pkMsg, setPkMsg] = useMessaggio()
   const canvasRef = useRef<HTMLCanvasElement>(null)
 
@@ -74,12 +75,13 @@ export function IdentityPanel({ onClose, onOpenNip05 }: Props) {
     setPkBusy(true)
     setPkMsg(null)
     try {
-      // La privkey non lascia il cryptoWorker: enrollPasskey la fa cifrare in-worker (#9).
-      await enrollPasskey(publicKey, loginMethod)
+      const suppliedKey = importFromNsec(enrollmentNsec.trim())
+      await enrollPasskey(publicKey, loginMethod, suppliedKey)
       setPasskeyOn(true)
     } catch (e: unknown) {
       setPkMsg(daErrore(e, 'auth.identity.passkey.enableFailed'))
     } finally {
+      setEnrollmentNsec('')
       setPkBusy(false)
     }
   }
@@ -340,13 +342,20 @@ export function IdentityPanel({ onClose, onOpenNip05 }: Props) {
                 </button>
               </div>
             ) : (
+              <>
+              <label htmlFor="passkey-enrollment-nsec" className="block text-xs text-gray-600 dark:text-gray-400">{t('auth.identity.passkey.secretLabel')}</label>
+              <input id="passkey-enrollment-nsec" type="password" autoComplete="off" autoCapitalize="none" spellCheck={false}
+                value={enrollmentNsec} onChange={(event) => setEnrollmentNsec(event.target.value)} disabled={pkBusy}
+                placeholder="nsec1…" className="w-full rounded-lg border border-gray-200 dark:border-amoled-border bg-transparent px-3 py-2 text-sm" />
+              <p className="text-xs text-gray-500 dark:text-gray-400">{t('auth.identity.passkey.secretHint')}</p>
               <button
                 onClick={enablePasskey}
-                disabled={pkBusy}
+                disabled={pkBusy || !enrollmentNsec.trim()}
                 className="w-full inline-flex items-center justify-center gap-1.5 py-2.5 bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg rounded-xl text-sm font-medium hover:brightness-110 transition disabled:opacity-60"
               >
                 {pkBusy ? t('auth.identity.passkey.activating') : <><Icon name="fingerprint" className="w-4 h-4" /> {t('auth.identity.passkey.enable')}</>}
               </button>
+              </>
             )}
             <p className="text-xs text-gray-500 dark:text-gray-400">
               {t('auth.identity.passkey.body')}

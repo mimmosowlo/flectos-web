@@ -4,68 +4,66 @@ import { getCryptoWorker } from './workerClient'
 import { flushDbKeyReady } from './dbKeyEvents'
 import { flushDeferredWrites } from '../db/atRestPolicy'
 import { t } from '../../i18n'
+import { useAuthStore } from '../../store/authStore'
 
 // Chiave AES-GCM-256 derivata dalla privkey tramite HKDF nel Worker.
 // Non estraibile (extractable: false), il browser la tiene in KeyStore nativo.
 let _dbKey: CryptoKey | null = null
+let _dbKeyOwner: string | null = null
+let keyGeneration = 0
 
-export async function storeKeyBytes(privkeyHex: string): Promise<void> {
-  await getCryptoWorker().storeKey(privkeyHex)
-  await adoptStoredKey()
+function activeIdentity(): string {
+  // Persisted stores may hydrate while the auth module is being initialized.
+  try { return useAuthStore.getState().publicKey } catch { return '' }
 }
 
-/**
- * Adotta la chiave che è GIÀ nel worker: deriva la DB-key e sblocca ciò che la
- * aspettava.
- *
- * FL-07: lo sblocco con passkey decifra la privkey dentro il crypto worker, che
- * la custodisce — quindi il main thread non ha un hex da consegnare con
- * `storeKey`. Il resto del lavoro è identico: derivare la DB-key at-rest,
- * ricaricare gli store cifrati e svuotare la coda delle scritture rinviate
- * (FL-06). Se questa funzione e `storeKeyBytes` divergessero, un login con
- * passkey resterebbe senza DB-key o senza flush, e i sintomi sarebbero i
- * peggiori: dati cifrati che non si leggono e scritture che non arrivano.
- */
-export async function adoptStoredKey(): Promise<void> {
-  _dbKey = await getCryptoWorker().deriveDbKey()
-  // La DB key è ora disponibile: ricarica gli store cifrati at-rest (che all'import
-  // non potevano decifrarsi), vedi encryptedStorage.
-  flushDbKeyReady()
-  // FL-06: e finalmente esegui le scritture che erano state RINVIATE invece di
-  // finire in chiaro in IndexedDB (vedi atRestPolicy).
-  void flushDeferredWrites()
+export async function storeKeyBytes(privkeyHex: string, owner = getPublicKey(hexToBytes(privkeyHex)), notify = true): Promise<void> {
+  if (getPublicKey(hexToBytes(privkeyHex)) !== owner) throw new Error('KEY_IDENTITY_MISMATCH')
+  await getCryptoWorker().storeKey(privkeyHex)
+  await adoptStoredKey(owner, notify)
+}
+
+/** Derive first; activation/flush during an account switch happens AFTER DB+auth. */
+export async function adoptStoredKey(owner?: string, notify = true): Promise<void> {
+  const generation = ++keyGeneration
+  const expectedOwner = owner ?? await getCryptoWorker().getPubkey()
+  const key = await getCryptoWorker().deriveDbKey(expectedOwner)
+  if (generation !== keyGeneration) throw new Error('KEY_IDENTITY_CHANGED')
+  _dbKey = key
+  _dbKeyOwner = expectedOwner
+  if (notify && expectedOwner === activeIdentity()) {
+    flushDbKeyReady()
+    void flushDeferredWrites()
+  }
 }
 
 export async function zeroizeKeyBytes(): Promise<void> {
+  // Invalidate pending imports immediately, even while ZEROIZE waits on the worker.
+  clearDbKey()
   await getCryptoWorker().zeroize()
-  _dbKey = null
-  // DB key azzerata (logout/blocco): svuota gli store cifrati dalla memoria.
-  flushDbKeyReady()
 }
 
-// Restituisce la chiave di cifratura DB se disponibile.
-// Null se non impostata (login NIP-07/46 con at-rest disattivato o non ancora sbloccato).
 export function getDbKey(): CryptoKey | null {
-  return _dbKey
+  return _dbKeyOwner === activeIdentity() ? _dbKey : null
 }
 
-// Imposta la DB key da 32 byte hex grezzi. Usato dal percorso at-rest per signer
-// remoti (#12): la key è casuale e custodita cifrata verso sé dal signer, non
-// derivata da una privkey locale. Non estraibile.
-export async function setDbKeyFromRawHex(hex: string): Promise<void> {
+/** A late remote signer response must never replace another account's key. */
+export async function setDbKeyFromRawHex(hex: string, owner = activeIdentity()): Promise<boolean> {
   if (!/^[0-9a-f]{64}$/.test(hex)) throw new Error(t('auth.error.dbKeyInvalid'))
-  _dbKey = await crypto.subtle.importKey('raw', new Uint8Array(hexToBytes(hex)), { name: 'AES-GCM' }, false, ['encrypt', 'decrypt'])
+  const generation = keyGeneration
+  const key = await crypto.subtle.importKey('raw', new Uint8Array(hexToBytes(hex)), { name: 'AES-GCM' }, false, ['encrypt', 'decrypt'])
+  if (generation !== keyGeneration || owner !== activeIdentity()) return false
+  _dbKey = key
+  _dbKeyOwner = owner
   flushDbKeyReady()
-  // FL-06: percorso at-rest dei login remoti. La chiave e' appena arrivata (dopo il
-  // signer, anche a distanza di secondi): le scritture rinviate partono adesso, in
-  // cifrato. Senza questa riga resterebbero in coda fino al prossimo sblocco.
   void flushDeferredWrites()
+  return true
 }
 
-// Azzera la DB key senza toccare il worker (percorso signer remoto: non c'è privkey
-// locale da zeroizzare). Usato dall'opt-out del downgrade at-rest.
 export function clearDbKey(): void {
+  keyGeneration++
   _dbKey = null
+  _dbKeyOwner = null
   flushDbKeyReady()
 }
 

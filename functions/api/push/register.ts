@@ -4,6 +4,7 @@
 
 import { consumeAuthEvent, nowSec, type Env } from '../../lib/db'
 import { verifyNip98 } from '../../lib/nip98'
+import { parsePushRelays } from '../../lib/push/relays'
 import { parsePushSubscription } from '../../lib/push/subscription'
 import { CODICI, type CodiceApi } from '../../lib/codici'
 import { corpoErrore } from '../../lib/errore'
@@ -25,6 +26,12 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   }
   const sub = parsePushSubscription(parsed)
   if (!sub) return err(CODICI.PUSH_SUBSCRIPTION_INVALID, 422)
+
+  const declared = (parsed as { relays?: unknown }).relays
+  // I client precedenti possono ancora registrare Web Push, ma non autorizzano
+  // alcun polling esterno. Solo uno snapshot esplicito abilita quel percorso.
+  const relays = declared === undefined ? null : parsePushRelays(declared)
+  if (declared !== undefined && !relays) return err(CODICI.PUSH_SUBSCRIPTION_INVALID, 422)
 
   const now = nowSec()
   const auth = await verifyNip98(request.headers.get('Authorization'), request.url, 'POST', rawBody, now)
@@ -57,18 +64,10 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   // come intenzione dichiarata dal client: il server non tocca più registrazioni
   // che non siano della pubkey che ha firmato.
   //
-  // La DELETE precede l'INSERT: ristretta alla coppia (pubkey, endpoint)
-  // cancellerebbe la riga appena scritta se stesse dopo. Così invece azzera
-  // l'eventuale registrazione precedente della stessa identità su questo endpoint
-  // e l'INSERT che segue la ricrea. Effetto noto e accettato: si perde il
-  // `seen_ids` del device, quindi il cron può rimandare al più una notifica già
-  // inviata, mai perderne una.
+  // L'upsert conserva seen_ids: aggiornare le chiavi o lo snapshot dei relay
+  // non deve rendere nuovi messaggi già notificati. Non occorre cancellare e
+  // ricreare la stessa coppia (pubkey, endpoint).
   const exclusive = (parsed as { exclusive?: unknown }).exclusive !== false
-  if (exclusive) {
-    await env.DB.prepare('DELETE FROM push_subs WHERE endpoint = ? AND pubkey_hex = ?')
-      .bind(sub.endpoint, auth.pubkey)
-      .run()
-  }
 
   await env.DB.prepare(
     'INSERT INTO push_subs (pubkey_hex, endpoint, p256dh, auth, created_at) VALUES (?, ?, ?, ?, ?) ' +
@@ -77,6 +76,12 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
     .bind(auth.pubkey, sub.endpoint, sub.p256dh, sub.auth, now)
     .run()
 
+  if (relays) {
+    await env.DB.prepare(
+      'INSERT INTO push_relay_snapshots (pubkey_hex, relays_json, updated_at) VALUES (?, ?, ?) ' +
+      'ON CONFLICT(pubkey_hex) DO UPDATE SET relays_json=excluded.relays_json, updated_at=excluded.updated_at',
+    ).bind(auth.pubkey, JSON.stringify(relays), now).run()
+  }
   return json({ ok: true, exclusive }, 201)
 }
 

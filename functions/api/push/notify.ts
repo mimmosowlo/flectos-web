@@ -64,5 +64,5 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   // qualcosa è partito: una riga per messaggio ricevuto sarebbe rumore proporzionale
   // al traffico invece che ai push.
   if (r.sent > 0) logMetrica('push_notify', { sent: r.sent, pruned: r.pruned, call: isCall })
-  return json({ ok: true, sent: r.sent, pruned: r.pruned }, 200)
+  return json({ ok: r.failed === 0, sent: r.sent, pruned: r.pruned }, r.failed > 0 ? 503 : 200)
 }

@@ -89,20 +89,6 @@ class CryptoWorkerClient {
     return this.send<string>('GET_PUBKEY')
   }
 
-  // Cifra la privkey (in-worker) con una AES key derivata dal PRF passkey.
-  // Ritorna solo il ciphertext: la master key non lascia il worker (fix #9).
-  /**
-   * Cifra la privkey (che vive nel worker) con la chiave derivata dal PRF della
-   * passkey. FL-07: il PRF, non una chiave già pronta — così il worker non può
-   * essere usato come oracolo di esfiltrazione da uno script senza la passkey.
-   */
-  wrapPrivkeyWithPrf(
-    prfOutput: ArrayBuffer,
-    kdfSalt?: Uint8Array,
-  ): Promise<{ iv: ArrayBuffer; ct: ArrayBuffer }> {
-    return this.send('WRAP_PRIVKEY_PRF', { prfOutput, kdfSalt })
-  }
-
   /**
    * Sblocca la privkey dal blob della passkey DENTRO il worker (FL-07).
    *
@@ -122,8 +108,9 @@ class CryptoWorkerClient {
     ct: Uint8Array,
     expectedPubkey: string,
     kdfSalt?: Uint8Array,
-  ): Promise<{ pubkey: string }> {
-    return this.send('UNWRAP_PRIVKEY_PRF', { prfOutput, iv, ct, expectedPubkey, kdfSalt })
+    migrate = false,
+  ): Promise<{ pubkey: string; rewrapped?: { iv: ArrayBuffer; ct: ArrayBuffer; kdfSalt: Uint8Array } }> {
+    return this.send('UNWRAP_PRIVKEY_PRF', { prfOutput, iv, ct, expectedPubkey, kdfSalt, migrate })
   }
 
   signEvent(event: EventTemplate): Promise<Event> {
@@ -138,11 +125,8 @@ class CryptoWorkerClient {
     return this.send<string>('NIP44_DECRYPT', { ciphertext, senderPubkey })
   }
 
-  async deriveDbKey(): Promise<CryptoKey> {
-    const raw = await this.send<ArrayBuffer>('DERIVE_DB_KEY')
-    return crypto.subtle.importKey(
-      'raw', raw, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']
-    )
+  deriveDbKey(expectedPubkey?: string): Promise<CryptoKey> {
+    return this.send<CryptoKey>('DERIVE_DB_KEY', { expectedPubkey })
   }
 
   // Gli stessi 32 byte HKDF di deriveDbKey, come hex, NON esistono più come API

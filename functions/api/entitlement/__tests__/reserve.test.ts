@@ -285,3 +285,17 @@ describe('reserve: invoice pendente pagata (FL-02)', () => {
     expect(f.orphans).toEqual([])
   })
 })
+
+describe('R08: pending tier conflict', () => {
+  it('never describes an old invoice as a different requested plan', async () => {
+    const f = fakeDb(pendente({ tier: '1gb_1m' }))
+    const calls = phoenixdFinto({ isPaid: false })
+    const res = await chiama(f.db)
+    expect(res.status).toBe(422)
+    expect(await res.json()).toEqual({ error: CODICI.ENTITLEMENT_PENDING_TIER_CONFLICT,
+      pending_tier: '1gb_1m', reserved_until: NOW + 600 })
+    expect(calls.createinvoice).toBe(0)
+    expect(f.row?.tier).toBe('1gb_1m')
+    expect(f.row?.invoice_id).toBe(VECCHIO_HASH)
+  })
+})

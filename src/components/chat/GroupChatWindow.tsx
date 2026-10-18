@@ -23,7 +23,8 @@ import { useDeletedMessagesStore } from '../../store/deletedMessagesStore'
 import { useHiddenMessagesStore } from '../../store/hiddenMessagesStore'
 import { useEphemeralTimerStore } from '../../store/ephemeralTimerStore'
 import { fetchAndStoreProfile } from '../../lib/nostr/profile'
-import { getMessagesByConversation, saveMessage, getCurrentGroupKey, deleteMessageById, getMembersForGroup, upsertGroup, deleteGroup } from '../../lib/db/database'
+import { getMessagesByConversation, saveMessage, getCurrentGroupKey, deleteMessageById, getMembersForGroup, deleteGroup } from '../../lib/db/database'
+import { confirmUnconfirmedGroup, withGroupMutation } from '../../lib/nostr/groupConsent'
 import { useLeftGroupsStore } from '../../store/leftGroupsStore'
 import type { NostrClient } from '../../lib/nostr/client'
 import type { DecryptedMessage } from '../../types/nostr'
@@ -84,7 +85,7 @@ function DateSep({ timestamp }: { timestamp: number }) {
 export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: Props) {
   const { t } = useTranslation()
   const { publicKey } = useAuthStore()
-  const { groups, groupMessages, setGroupMessages, addGroupMessage, upsertGroupConversation, removeGroupMessage, groupKeys, updateGroup, deleteGroup: deleteGroupStore } = useGroupStore()
+  const { groups, groupMessages, setGroupMessages, addGroupMessage, upsertGroupConversation, removeGroupMessage, groupKeys, deleteGroup: deleteGroupStore } = useGroupStore()
   const { conversations, addMessage, upsertConversation } = useChatStore()
   const { getProfile, isStale } = useProfileStore()
   const { getNickname } = useNicknameStore()
@@ -138,11 +139,14 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
   // Carica messaggi da DB
   useEffect(() => {
     setLoading(true)
+    let cancelled = false
     getMessagesByConversation(groupId).then(rows => {
+      if (cancelled || useAuthStore.getState().publicKey !== publicKey) return
       setGroupMessages(groupId, rows)
       setLoading(false)
     })
-  }, [groupId]) // eslint-disable-line
+    return () => { cancelled = true }
+  }, [groupId, publicKey]) // eslint-disable-line
 
   // NIP-40: purge dei messaggi di gruppo effimeri scaduti (DB + store). Al mount, ad
   // ogni cambio di msgs e ogni 30s (per le scadenze che maturano a gruppo aperto).
@@ -197,7 +201,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
   // controllo dentro un kind:1060 cifrato con la group key (ricezione via dispatch
   // 1060 di ChatLayout). Vedi docs/wire-format.md.
   const handleReact = async (message: DecryptedMessage, emoji: string) => {
-    if (!nostrClient || !publicKey || !group) return
+    if (!nostrClient || !publicKey || !group || group.unconfirmed || group.removed) return
     const target = reactionTargetId(message)
     if (!target) return
     try {
@@ -271,7 +275,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
   const handleForwardToGroup = async (targetGroupId: string) => {
     if (!forwardContent || !nostrClient || !publicKey) return
     const target = groups.find(g => g.groupId === targetGroupId)
-    if (!target) return
+    if (!target || target.unconfirmed || target.removed) return
     try {
       if (target.groupType === 'small') {
         const memberPubkeys = await currentMemberPubkeys(targetGroupId)
@@ -339,7 +343,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
   }
 
   const handleDeleteForEveryone = async (message: DecryptedMessage) => {
-    if (!nostrClient || !publicKey || !group || !message.isOwn) return
+    if (!nostrClient || !publicKey || !group || group.unconfirmed || group.removed || !message.isOwn) return
     try {
       if (group.groupType === 'small') {
         if (!message.rumorId) return
@@ -368,7 +372,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
   }
 
   const handleSend = async (content: string) => {
-    if (!publicKey || !group) return
+    if (!publicKey || !group || group.unconfirmed || group.removed) return
     setSendError(null)
     setOptimisticText(content)
 
@@ -464,7 +468,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
     mediaType: 'image' | 'audio' | 'video' | 'file',
     meta?: FileMeta
   ) => {
-    if (!publicKey || !group) return
+    if (!publicKey || !group || group.unconfirmed || group.removed) return
     setSendError(null)
     const now = Math.floor(Date.now() / 1000)
     const expiration = computeExpiration()
@@ -526,21 +530,30 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
   // aggiornare il roster e distribuire chiavi). E' l'unico tap che il fix aggiunge,
   // e solo per i gruppi che arrivano da chi non e' in rubrica.
   const handleConfirmGroup = async () => {
-    if (!group) return
-    // `members` vive in group_members, non nel record del gruppo: si toglie.
-    const { members: _m, ...rec } = group
-    await upsertGroup({ ...rec, unconfirmed: false })
-    updateGroup({ groupId, unconfirmed: false })
+    if (!group || !publicKey) return
+    setSendError(null)
+    try {
+      if (!await confirmUnconfirmedGroup(groupId, publicKey, () => useAuthStore.getState().publicKey === publicKey)) {
+        setSendError({ chiave: 'settings.privacy.atRestDegraded.body' })
+      }
+    } catch (e) {
+      setSendError(daErrore(e, 'chat.group.unconfirmed.body'))
+    }
   }
 
   // Rifiuto: stesso percorso di "esci dal gruppo" (tombstone leftGroups PRIMA della
   // cancellazione locale), altrimenti il replay dell'invito dai relay lo
   // ricreerebbe al reload e il badge tornerebbe.
   const handleRejectGroup = async () => {
-    if (publicKey) useLeftGroupsStore.getState().markLeft(publicKey, groupId)
-    await deleteGroup(groupId)
-    deleteGroupStore(groupId)
-    onBack?.()
+    if (!publicKey) return
+    useLeftGroupsStore.getState().markLeft(publicKey, groupId)
+    await withGroupMutation(groupId, async () => {
+      if (useAuthStore.getState().publicKey !== publicKey) return
+      await deleteGroup(groupId)
+      if (useAuthStore.getState().publicKey !== publicKey) return
+      deleteGroupStore(groupId)
+      onBack?.()
+    })
   }
 
   return (
@@ -691,10 +704,9 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
 
       {group?.unconfirmed && (
         // FL-03: il gruppo esiste, i messaggi arrivano, ma nessuno ha autorità su di
-        // esso perché è nato da un invito di uno sconosciuto. Il banner NON prende il
-        // posto dell'input (la chat resta usabile): chiede solo una decisione, come
-        // faceva la lista degli inviti in attesa per il Tipo B. Chi non conferma non
-        // perde nulla; chi conferma abilita gli admin veri.
+        // esso perché è nato da un invito di uno sconosciuto. Prima del consenso
+        // non si invia verso il roster dichiarato; gli aggiornamenti restano
+        // candidati e vengono rivalutati quando si conferma.
         <div className="px-4 py-3 bg-amber-50 dark:bg-amber-950/30 border-t border-amber-100 dark:border-amber-900/30 shrink-0">
           <div className="flex items-start gap-2.5">
             <Icon name="alert" className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
@@ -735,7 +747,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
             {t('chat.group.removed')}
           </p>
         </div>
-      ) : (
+      ) : group?.unconfirmed ? null : (
         <MessageInput
           onSend={handleSend}
           onSendMedia={handleSendMedia}
@@ -764,10 +776,10 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
               <p className="text-sm text-gray-400 text-center py-8">{t('chat.forward.empty')}</p>
             )}
 
-            {groups.filter(g => g.groupId !== groupId && !g.removed).length > 0 && (
+            {groups.filter(g => g.groupId !== groupId && !g.removed && !g.unconfirmed).length > 0 && (
               <p className="px-4 pt-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-gray-400 dark:text-gray-600">{t('chat.section.groups')}</p>
             )}
-            {groups.filter(g => g.groupId !== groupId && !g.removed).map(g => (
+            {groups.filter(g => g.groupId !== groupId && !g.removed && !g.unconfirmed).map(g => (
               <button
                 key={g.groupId}
                 onClick={() => handleForwardToGroup(g.groupId)}

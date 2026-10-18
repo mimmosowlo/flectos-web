@@ -41,6 +41,7 @@
 // messaggio per l'utente, il codice si aggiunge QUI e la voce al dizionario: due
 // righe, e il test di completezza (`codici.test.ts`) obbliga a farle entrambe.
 export const CODICI = {
+  ENTITLEMENT_PENDING_TIER_CONFLICT: 'ENTITLEMENT_PENDING_TIER_CONFLICT',
   // ── Forma della richiesta (condivisi fra più endpoint) ───────────────────
   REQUEST_BODY_INVALID: 'REQUEST_BODY_INVALID',
   REQUEST_NAME_REQUIRED: 'REQUEST_NAME_REQUIRED',

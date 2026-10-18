@@ -1,6 +1,6 @@
 import { create } from 'zustand'
-import { persist, createJSONStorage } from 'zustand/middleware'
-import { createEncryptedStorage } from '../lib/crypto/encryptedStorage'
+import { persist } from 'zustand/middleware'
+import { identityScopedPersist, activePersistenceOwner } from './identityScopedPersist'
 import { registerRehydrate } from '../lib/crypto/dbKeyEvents'
 import { useSettingsStore } from './settingsStore'
 
@@ -33,32 +33,36 @@ export const useTurnOverrideStore = create<TurnOverrideStore>()(
         set(/^turns?:/i.test(url.trim()) ? { url: url.trim(), username, credential } : {}),
       clear: () => set({ url: '', username: '', credential: '' }),
     }),
-    { name: 'flectos-turn-override', storage: createJSONStorage(createEncryptedStorage) }
+    { name: 'flectos-turn-override', ...identityScopedPersist<TurnOverrideStore>(
+      'flectos-turn-override', () => ({ url: '', username: '', credential: '' })) }
   )
 )
 
 registerRehydrate(() => {
-  useTurnOverrideStore.persist.rehydrate()
-  // Migrazione F-51: chi aveva un TURN proprio configurato quando viveva in
-  // nostr-settings se lo ritrova qui, CIFRATO, e il plaintext muore. Va fatta
-  // DOPO la disponibilità della DB key, non nell'onRehydrateStorage di
-  // settingsStore: quello scatta al boot, prima della chiave, e setItem senza
-  // chiave scrive in chiaro, cioè esattamente il problema che F-51 chiude.
-  // (Scoperto nella auto-verifica del 2026-09-12: la prima versione migrava
-  // pre-key e reintroduceva il plaintext. Non rifarlo.)
-  type SettingsState = ReturnType<typeof useSettingsStore.getState>
-  const legacy = useSettingsStore.getState() as SettingsState & {
-    turnUrl?: string; turnUsername?: string; turnCredential?: string
-  }
-  if (legacy.turnUrl) {
-    useTurnOverrideStore.getState().setOverride(
-      legacy.turnUrl, legacy.turnUsername ?? '', legacy.turnCredential ?? '')
-  }
-  if (legacy.turnUrl !== undefined || legacy.turnUsername !== undefined || legacy.turnCredential !== undefined) {
-    // Toglie i campi fantasma dallo stato: al prossimo persist di
-    // nostr-settings non vengono più riscritti su disco.
-    useSettingsStore.setState({
-      turnUrl: undefined, turnUsername: undefined, turnCredential: undefined,
-    } as never)
-  }
+  const owner = activePersistenceOwner()
+  void Promise.resolve(useTurnOverrideStore.persist.rehydrate()).then(() => {
+    if (owner !== activePersistenceOwner()) return
+    // Migrazione F-51: chi aveva un TURN proprio configurato quando viveva in
+    // nostr-settings se lo ritrova qui, CIFRATO, e il plaintext muore. Va fatta
+    // DOPO la disponibilità della DB key, non nell'onRehydrateStorage di
+    // settingsStore: quello scatta al boot, prima della chiave, e setItem senza
+    // chiave scrive in chiaro, cioè esattamente il problema che F-51 chiude.
+    // (Scoperto nella auto-verifica del 2026-09-12: la prima versione migrava
+    // pre-key e reintroduceva il plaintext. Non rifarlo.)
+    type SettingsState = ReturnType<typeof useSettingsStore.getState>
+    const legacy = useSettingsStore.getState() as SettingsState & {
+      turnUrl?: string; turnUsername?: string; turnCredential?: string
+    }
+    if (legacy.turnUrl && !useTurnOverrideStore.getState().url) {
+      useTurnOverrideStore.getState().setOverride(
+        legacy.turnUrl, legacy.turnUsername ?? '', legacy.turnCredential ?? '')
+    }
+    if (legacy.turnUrl !== undefined || legacy.turnUsername !== undefined || legacy.turnCredential !== undefined) {
+      // Toglie i campi fantasma dallo stato: al prossimo persist di
+      // nostr-settings non vengono più riscritti su disco.
+      useSettingsStore.setState({
+        turnUrl: undefined, turnUsername: undefined, turnCredential: undefined,
+      } as never)
+    }
+  })
 })

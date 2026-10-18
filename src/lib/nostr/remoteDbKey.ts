@@ -7,8 +7,8 @@
 //
 // SICUREZZA/AFFIDABILITÀ: lo sblocco richiede un'op col signer (possibile popup su
 // NIP-07, round-trip col bunker su NIP-46, che può essere lento/fragile). Perciò è
-// avvolto in un TIMEOUT: se non completa, si DEGRADA in chiaro (come oggi) senza mai
-// bloccare il caricamento dei messaggi. Default ON, opt-out da Impostazioni.
+// avvolto in un TIMEOUT: se non completa, le nuove scritture restano in memoria finché la chiave
+// arriva o l’utente sceglie esplicitamente il salvataggio in chiaro. Default ON, opt-out da Impostazioni.
 
 import { getSigner, getFreshNip46Signer } from './remoteSigner'
 import { fetchDbKeyEscrowStatus, ensureDbKeyEscrow } from './dbKeyEscrow'
@@ -20,10 +20,14 @@ import { useSettingsStore } from '../../store/settingsStore'
 import { bytesToHex } from '@noble/hashes/utils.js'
 import type { LoginMethod } from '../../store/authStore'
 import { t } from '../../i18n'
+import { useAuthStore } from '../../store/authStore'
+import { flushDeferredWrites, pauseAtRestWrites, atRestWritesPaused } from '../db/atRestPolicy'
+import { rewriteEncryptedStoragePlaintext } from '../crypto/encryptedStorage'
 import { registraSbloccoAtRest } from '../metriche/raccolta'
 
 const BLOB_PREFIX = 'flectos-dbkey-'
 const SETUP_TIMEOUT_MS = 8000
+const setupRequests = new Map<string, number>()
 
 const blobKey = (pubkey: string) => BLOB_PREFIX + pubkey
 export const hasRemoteDbKeyBlob = (pubkey: string) => localStorage.getItem(blobKey(pubkey)) != null
@@ -53,7 +57,7 @@ export function planDbKeySource(
   return 'abort'
 }
 
-async function doSetup(pubkey: string, loginMethod: 'nip07' | 'nip46'): Promise<void> {
+async function doSetup(pubkey: string, loginMethod: 'nip07' | 'nip46', isCurrent: () => boolean): Promise<boolean> {
   const signer = await signerFor(loginMethod)
   const localCt = localStorage.getItem(blobKey(pubkey))
   let keyHex: string | null = null
@@ -80,6 +84,7 @@ async function doSetup(pubkey: string, loginMethod: 'nip07' | 'nip46'): Promise<
       // Un decrypt fallito qui è un problema di SIGNER, non assenza: lascia
       // propagare l'errore (niente generazione, niente sovrascrittura).
       keyHex = await signer.nip44.decrypt(pubkey, escrow.ct)
+      if (!isCurrent()) return false
       localStorage.setItem(blobKey(pubkey), escrow.ct) // ripristina copia locale
       ctForEscrow = null // già sui relay
     } else if (plan === 'generate') {
@@ -99,6 +104,7 @@ async function doSetup(pubkey: string, loginMethod: 'nip07' | 'nip46'): Promise<
       }
       keyHex = bytesToHex(crypto.getRandomValues(new Uint8Array(32)))
       const ct = await signer.nip44.encrypt(pubkey, keyHex)
+      if (!isCurrent()) return false
       localStorage.setItem(blobKey(pubkey), ct)
       ctForEscrow = ct
     } else {
@@ -111,46 +117,54 @@ async function doSetup(pubkey: string, loginMethod: 'nip07' | 'nip46'): Promise<
     }
   }
 
-  await setDbKeyFromRawHex(keyHex) // valida il formato ed espone la key + rehydrate
+  if (!isCurrent()) return false
+  if (!await setDbKeyFromRawHex(keyHex, pubkey)) return false // validates format and active owner
+  if (!isCurrent()) return false
 
   // Assicura l'escrow sui relay (migrazione idempotente, best-effort, non bloccante).
   if (ctForEscrow) void ensureDbKeyEscrow(pubkey, signer, ctForEscrow)
+  return true
 }
 
 /**
  * Sblocca/crea la DB key at-rest per un login remoto, con timeout. No-op per login con
  * chiave locale o se l'utente ha disattivato (opt-out). Non lancia mai: al fallimento
- * la DB key resta null → dati in chiaro, nessun blocco (comportamento pre-#12).
+ * la DB key resta null e le nuove scritture attendono uno sblocco o consenso esplicito.
  */
 export async function ensureRemoteDbKeyReady(pubkey: string, loginMethod: LoginMethod): Promise<void> {
-  if (!isRemote(loginMethod)) return
+  if (!isRemote(loginMethod) || useAuthStore.getState().publicKey !== pubkey || atRestWritesPaused(pubkey)) return
   // FL-06: il flag va impostato PRIMA dell'uscita per opt-out, altrimenti per un
   // login remoto senza cifratura resterebbe il valore precedente (o il default) e
   // le scritture verrebbero rinviate in attesa di una chiave che non arriverà mai.
   useAtRestStore.getState().setRichiesta(useSettingsStore.getState().encryptAtRestRemote)
   if (!useSettingsStore.getState().encryptAtRestRemote) return
-  const timeout = new Promise<never>((_, reject) =>
-    setTimeout(() => reject(new Error('signer timeout')), SETUP_TIMEOUT_MS)
-  )
+  const request = (setupRequests.get(pubkey) ?? 0) + 1
+  setupRequests.set(pubkey, request)
+  const isCurrent = () => setupRequests.get(pubkey) === request &&
+    useAuthStore.getState().publicKey === pubkey && useSettingsStore.getState().encryptAtRestRemote
+  let timer: ReturnType<typeof setTimeout>
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error('signer timeout')), SETUP_TIMEOUT_MS)
+  })
   // §5, metrica 7: dal tentativo alla DB key pronta (o al degrado). Si misura
   // ANCHE il fallimento, perché il tasso di degrado è la metà che conta: uno
   // sblocco lento è un fastidio, uno sblocco che rinuncia in silenzio è una
   // promessa non mantenuta. In memoria, non esce dal dispositivo.
   const t0 = performance.now()
   try {
-    await Promise.race([doSetup(pubkey, loginMethod), timeout])
+    const installed = await Promise.race([doSetup(pubkey, loginMethod, isCurrent), timeout])
+    if (!installed || !isCurrent()) return
     useAtRestStore.getState().segnalaAttiva()
     registraSbloccoAtRest(performance.now() - t0, true)
   } catch (e) {
-    // Il degrado in chiaro resta la scelta giusta, bloccare l'app perché un
-    // relay non risponde sarebbe peggio, ma finora l'unica traccia era questo
-    // console.warn. L'utente ha l'opzione ACCESA e i suoi messaggi finiscono in
-    // chiaro: deve poterlo sapere, quindi lo stato va nella postura privacy.
-    console.warn('[remoteDbKey] sblocco at-rest fallito/timeout, resto in chiaro:', e)
+    if (!isCurrent()) return
+    setupRequests.set(pubkey, request + 1) // late signer replies cannot unlock after timeout
+    // Report the failed unlock while retaining pending writes in memory.
+    console.warn('[remoteDbKey] sblocco at-rest fallito/timeout, scritture in attesa:', e)
     useAtRestStore.getState().segnalaDegrado(e instanceof Error ? e.message : String(e))
     clearDbKey()
     registraSbloccoAtRest(performance.now() - t0, false)
-  }
+  } finally { clearTimeout(timer!) }
 }
 
 /**
@@ -162,11 +176,22 @@ export async function downgradeRemoteAtRest(pubkey: string): Promise<void> {
   // Serve la DB key CORRENTE per decifrare prima di riscrivere in chiaro. Se manca
   // (sblocco all'avvio fallito), NON rimuovere il blob: orfaneremmo i dati cifrati
   // rendendoli illeggibili. Si lancia → il chiamante lascia l'opzione attiva.
-  if (!getDbKey()) throw new Error(t('nostr.error.atRestLocked'))
-  await rewriteAllPlaintext()
-  clearDbKey()
-  localStorage.removeItem(blobKey(pubkey))
-  // Opt-out deliberato: non è il guasto che segnala `degradato`. L'esposizione
-  // continua a comparire nella postura, ma come `at-rest-spento`.
-  useAtRestStore.getState().segnalaAttiva()
+  if (useAuthStore.getState().publicKey !== pubkey || !getDbKey()) throw new Error(t('nostr.error.atRestLocked'))
+  setupRequests.set(pubkey, (setupRequests.get(pubkey) ?? 0) + 1)
+  const key = getDbKey()
+  const resumeWrites = await pauseAtRestWrites(pubkey)
+  try {
+    if (useAuthStore.getState().publicKey !== pubkey || getDbKey() !== key) throw new Error('AT_REST_IDENTITY_CHANGED')
+    await rewriteAllPlaintext()
+    await rewriteEncryptedStoragePlaintext(pubkey)
+    if (useAuthStore.getState().publicKey !== pubkey || getDbKey() !== key) throw new Error('AT_REST_IDENTITY_CHANGED')
+    clearDbKey()
+    localStorage.removeItem(blobKey(pubkey))
+    // Opt-out deliberato: non è il guasto che segnala `degradato`. L'esposizione
+    // continua a comparire nella postura, ma come `at-rest-spento`.
+    useAtRestStore.getState().setRichiesta(false)
+    useAtRestStore.getState().setPlaintextOptIn(false)
+    useAtRestStore.getState().segnalaAttiva()
+  } finally { resumeWrites() }
+  await flushDeferredWrites()
 }

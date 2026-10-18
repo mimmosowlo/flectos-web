@@ -82,6 +82,13 @@ export interface Group {
   // l'attaccante e a lasciargli riscrivere il roster a piacere. Si azzera alla
   // conferma esplicita (o subito, se l'invitante è già un contatto salvato).
   unconfirmed?: boolean
+  /** Latest candidate from an initial admin; never authoritative before consent. */
+  pendingRoster?: {
+    senderPubkey: string
+    createdAt: number
+    members: GroupMember[]
+    removed?: boolean
+  }
 }
 
 export interface GroupKey {

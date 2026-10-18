@@ -198,12 +198,12 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
     setLoading(!hasInStore)
     let cancelled = false
     getMessagesByConversation(contactPubkey).then(msgs => {
-      if (cancelled) return
+      if (cancelled || useAuthStore.getState().publicKey !== publicKey) return
       msgs.forEach(m => addMessage(m))
       setLoading(false)
     })
     return () => { cancelled = true }
-  }, [contactPubkey]) // eslint-disable-line
+  }, [contactPubkey, publicKey]) // eslint-disable-line
 
   // Reset highlight al cambio di conversazione
   useEffect(() => {
@@ -620,7 +620,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
   const handleSendForwardToGroup = async (targetGroupId: string) => {
     if (!forwardContent || !nostrClient || !publicKey) return
     const target = groups.find(g => g.groupId === targetGroupId)
-    if (!target) return
+    if (!target || target.unconfirmed || target.removed) return
     try {
       if (target.groupType === 'small') {
         const members = await getMembersForGroup(targetGroupId)
@@ -1175,18 +1175,18 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
         <Modal onClose={() => setForwardContent(null)} title={t('chat.forward.title')}>
           <div>
             {conversations.filter(c => c.contactPubkey !== contactPubkey).length === 0 &&
-              groups.filter(g => !g.removed).length === 0 && (
+              groups.filter(g => !g.removed && !g.unconfirmed).length === 0 && (
               <p className="text-sm text-gray-400 text-center py-8">
                 {t('chat.forward.empty')}
               </p>
             )}
 
-            {groups.filter(g => !g.removed).length > 0 && (
+            {groups.filter(g => !g.removed && !g.unconfirmed).length > 0 && (
               <p className="px-4 pt-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-gray-400 dark:text-gray-600">
                 {t('chat.section.groups')}
               </p>
             )}
-            {groups.filter(g => !g.removed).map(g => (
+            {groups.filter(g => !g.removed && !g.unconfirmed).map(g => (
               <button
                 key={g.groupId}
                 onClick={() => handleSendForwardToGroup(g.groupId)}

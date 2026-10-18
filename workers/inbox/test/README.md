@@ -88,3 +88,34 @@ connessioni sarebbero passate tutte.
 npx wrangler dev --port 8787 --local   # in un terminale
 npm run test:f31
 ```
+
+## Regressioni dell'audit del 17 ottobre 2026
+
+Dal repository web, `npx vitest run functions/__tests__/inboxRegression.test.ts`
+esegue la logica del Durable Object con SQLite reale: rifiuto per quota senza
+eliminare lo storico, PURGE selettivo, scansione stabile dopo VACUUM, statistiche
+e NOTICE solo autenticati, coda push finale persistita e retry dopo errore.
+Il trasporto e gli alarm sono simulati: questo non misura il servizio Cloudflare.
+
+Il protocollo di pulizia ora richiede una selezione esplicita:
+
+- NIP-42 AUTH sulla stessa socket per tutti i verbi di lettura/pulizia.
+- `["CLEANUP_SCAN", ""]` legge la prima pagina (massimo 16 wrap). Le successive
+  usano il campo `cursor` della risposta; `done` indica la fine della scansione.
+- `["PURGE", ["<event-id>", ...]]` elimina solo gli ID enumerati (massimo 256).
+  Il vecchio `["PURGE"]` viene rifiutato.
+- Il client decifra e preserva proprie copie, rubrica locale, gruppi e contenuti
+  non classificabili; il server non tenta di riconoscerli dall'autore effimero.
+- Quando i 64 MiB logici dei wrap sono esauriti, nuovi wrap vengono rifiutati
+  con `full:`. Non esiste più eviction automatica. Il titolare autenticato
+  riceve un NOTICE e vede l'avviso nell'app.
+
+Le tabelle `pending_message_push` sono create nel DO all'avvio; non richiedono
+una nuova migrazione della classe Durable Object. Le migrazioni D1 0018 e 0019
+riguardano invece le Pages Functions (contabilità pagamenti e snapshot relay push)
+e devono precedere la pubblicazione del relativo backend.
+
+Il test locale `node test/inbox-cleanup.mjs 8787` verifica il nuovo protocollo
+contro workerd reale: BUDGET/scansione solo autenticati, vecchio PURGE rifiutato,
+scansione e cancellazione per ID che preservano tutti gli altri eventi. Usa lo
+stesso entitlement sintetico preparato per `inbox-e2e.mjs`, nessun URL remoto.

@@ -1,8 +1,9 @@
+import { useLocaleStore } from '../../../store/localeStore'
 // decryptMediaToBlob: scarica il ciphertext, verifica l'hash e decifra in un Blob.
 // È il percorso usato dal download/anteprima degli allegati chat nel Drive: prima
 // passava da un object URL + fetch(blob:) → bloccato da connect-src, l'anteprima
 // falliva. Qui verifichiamo decifratura corretta e controllo d'integrità.
-import { describe, it, expect, vi, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { sha256 } from '@noble/hashes/sha2.js'
 import { bytesToHex } from '@noble/hashes/utils.js'
 import { decryptMediaToBlob, safeBlobMime } from '../mediaCrypto'
@@ -201,3 +202,6 @@ describe('FL-20: senza il tag `x` l\'integrità la garantisce l\'AEAD', () => {
     ).rejects.toThrow(/integrità/i)
   })
 })
+
+// Error-message assertions below intentionally exercise the Italian catalogue.
+beforeEach(() => useLocaleStore.setState({ locale: 'it' }))

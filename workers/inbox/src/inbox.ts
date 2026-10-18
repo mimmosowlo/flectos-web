@@ -36,22 +36,11 @@ const MAX_EVENT_BYTES = 128 * 1024
 const RATE_WINDOW_SEC = 10
 const RATE_MAX = 20
 const INBOX_QUOTA_BYTES = 200 * 1024 * 1024
-// FL-01 (audit 2026-09-21): budget SEPARATO per i gift wrap di TERZI. Prima non
-// esisteva: i wrap di sconosciuti potevano occupare l'intera quota da 200 MB e la
-// casella rifiutava ogni DM reale con `full:` senza che il titolare potesse fare
-// nulla (l'unica cancellazione era la scadenza di retention, 90 giorni).
-//
-// Ora i wrap di terzi stanno in questo budget, e quando si esaurisce si elimina
-// il PIU' VECCHIO invece di rifiutare il nuovo: un DM in arrivo entra SEMPRE. Il
-// prezzo dichiarato e' che con il budget pieno si perde lo storico dei mittenti
-// sconosciuti piu' vecchi (il DO non sa distinguere uno sconosciuto da un
-// contatto: i wrap NIP-59 hanno autori usa-e-getta), ed e' comunque meglio di
-// "non ricevi piu' niente". Il titolare puo' svuotare del tutto con il verbo
-// PURGE e vede il consumo con il verbo BUDGET.
-const THIRD_PARTY_BUDGET_BYTES = 64 * 1024 * 1024
-// Il NOTICE di "ho fatto spazio" e' strozzato: sotto attacco l'eviction avviene a
-// ogni messaggio accettato, e un avviso per messaggio sarebbe esso stesso spam.
-const EVICT_NOTICE_THROTTLE_SEC = 60
+// Budget dei gift wrap: il relay non vede mittente reale né rubrica. A spazio
+// esaurito rifiuta nuovi wrap, senza cancellare automaticamente lo storico.
+const GIFT_WRAP_BUDGET_BYTES = 64 * 1024 * 1024
+const CLEANUP_PAGE_SIZE = 16
+const MAX_PURGE_IDS = 256
 // Tetto di scrittura PER-INBOX, condiviso da tutte le connessioni (F-31).
 // Il rate-limit per-connessione da solo non basta: apri K connessioni e il
 // limite diventa K volte piu' alto. Questo invece vive nel Durable Object, che
@@ -60,15 +49,9 @@ const EVICT_NOTICE_THROTTLE_SEC = 60
 // 120/minuto e' larghissimo per una casella vera (chi riceve piu' di due DM al
 // secondo, di continuo, non esiste).
 //
-// ATTENZIONE, non e' una difesa contro chi vuole riempire la quota: al tetto
-// per-evento di 128 KB, 120 scritture/minuto fanno 15,36 MB/min, cioe' 200 MB
-// in ~13 MINUTI. Il commento precedente diceva "giorni" e sbagliava di tre
-// ordini di grandezza: e' esattamente il calcolo sbagliato che ha fatto
-// sottostimare il riempimento (finding FL-01/FL-84 dell'audit 2026-09). La
-// difesa vera e' il budget per mittente sconosciuto con sfratto del piu'
-// vecchio (UNKNOWN_BUDGET_BYTES) piu' la rotta di purge del titolare: il
-// rate-limit qui sopra serve solo a evitare che una singola connessione
-// saturi la casella in pochi secondi.
+// Questo tetto rallenta lo spam ma non promette disponibilità sotto flood.
+// Quota + rifiuto esplicito preservano lo storico; il recupero è selettivo,
+// deciso dal titolare dopo decifratura sul proprio dispositivo.
 const INBOX_WRITE_WINDOW_SEC = 60
 const INBOX_WRITE_MAX = 120
 // Dedup #12: cache in-memory degli id già accettati → un replay dello STESSO id
@@ -98,19 +81,8 @@ const CALL_RATE_MAX = 90
 // e' leggibile e non si puo' deduplicare per chiamata. Si strozza sul tempo - 
 // una finestra piu' lunga della raffica di candidate di un singolo handshake.
 const CALL_PUSH_THROTTLE_SEC = 25
-// FL-49 (audit 2026-09-21): OGNI gift wrap accettato genera una push. Chiunque
-// puo' depositare wrap nell'inbox (FL-01, chiuso per la quota ma non per il
-// push), quindi senza freno un estraneo tempesta di notifiche il dispositivo
-// della vittima. Il call-id qui sta dentro il ciphertext esattamente come per le
-// chiamate, quindi vale lo stesso rimedio: si strozza sul TEMPO, non per evento.
-//
-// La push e' un CAMPANELLO, non il messaggio: il messaggio e' gia' nella casella
-// e il client lo scarica appena si connette. Perdere una push significa
-// "notifica in ritardo", non "messaggio perso", ed e' per questo che una
-// finestra di 20 secondi e' accettabile. Piu' lunga (un minuto o piu') fa
-// sembrare la chat muta a chi aspetta l'avviso; piu' corta (5-10 s) non
-// protegge: poche decine di wrap al minuto bastano a tenere sveglio il device
-// della vittima di continuo.
+// Al massimo un invio ogni 20 secondi; una coda persistente conserva
+// l'esigenza di un invio finale e ritenta gli errori tramite alarm.
 const MESSAGE_PUSH_THROTTLE_SEC = 20
 
 /**
@@ -149,29 +121,18 @@ export class Inbox {
   private owner = ''
   /** Ultimo push di chiamata inviato (epoch s), per lo throttle. */
   private lastCallPushAt = 0
-  /**
-   * Ultimo push di MESSAGGIO inviato (epoch s), per lo throttle di FL-49.
-   *
-   * A differenza di `lastCallPushAt` questo NON puo' restare un campo di
-   * istanza: i messaggi sono radi, quindi fra uno e l'altro il Durable Object
-   * va in hibernation e viene ricostruito da zero (vedi Conn e il commento
-   * sull'hibernation). Un campo di istanza ripartirebbe da 0 a ogni risveglio e
-   * il freno non esisterebbe proprio. Il valore e' quindi persistito, come
-   * `evictedThirdParty`. Per le chiamate il campo di istanza basta: la raffica
-   * di signaling tiene il DO sveglio per tutta la durata dell'handshake.
-   */
+  /** Ultimo tentativo push messaggio, persistito attraverso hibernation. */
   private lastMessagePushAt = 0
   private selfUrl = '' // URL pubblico di questo relay inbox (per la verifica NIP-42)
   private seenIds = new Set<string>() // id già accettati (dedup #12, bounded)
   private entitlementCache?: { active: boolean; retentionSec: number; until: number }
-  /**
-   * Quanti wrap di terzi sono stati eliminati per fare posto (FL-01). Persistito:
-   * serve alla UI per dire "abbiamo fatto spazio N volte", e con l'hibernation un
-   * contatore in memoria si azzererebbe a ogni sospensione.
-   */
+  /** Contatore storico delle eviction precedenti al fix, non più incrementato. */
   private evictedThirdParty = 0
-  /** Ultimo NOTICE di "ho fatto spazio" inviato (epoch s), per non spammare. */
-  private lastEvictNoticeAt = 0
+  /** Impedisce fetch concorrenti; la coda e la scadenza restano in SQLite. */
+  private messagePushInFlight = false
+  private nextSweepAt = 0
+  private lastFullNoticeAt = 0
+  private quotaRejected = false
 
   constructor(state: DurableObjectState, env: Env) {
     this.env = env
@@ -191,6 +152,8 @@ export class Inbox {
       this.selfUrl = (await this.storage.get<string>('selfUrl')) ?? ''
       this.evictedThirdParty = (await this.storage.get<number>('evictedThirdParty')) ?? 0
       this.lastMessagePushAt = (await this.storage.get<number>('lastMessagePushAt')) ?? 0
+      this.nextSweepAt = (await this.storage.get<number>('nextSweepAt')) ?? 0
+      this.quotaRejected = (await this.storage.get<boolean>('quotaRejected')) ?? false
     })
     this.sql.exec(
       `CREATE TABLE IF NOT EXISTS events (
@@ -207,6 +170,11 @@ export class Inbox {
     // fra un messaggio e l'altro, e un contatore che si azzera non e' un tetto.
     this.sql.exec(`CREATE TABLE IF NOT EXISTS write_log (ts INTEGER NOT NULL)`)
     this.sql.exec(`CREATE INDEX IF NOT EXISTS idx_write_log_ts ON write_log(ts)`)
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS pending_message_push (
+      singleton INTEGER PRIMARY KEY CHECK(singleton=1), event_id TEXT NOT NULL,
+      due_sec INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0
+    )`)
+
   }
 
   async fetch(request: Request): Promise<Response> {
@@ -329,78 +297,37 @@ export class Inbox {
       case 'AUTH':
         this.onAuth(ws, msg[1])
         break
-      // FL-01 (audit 2026-09-21): il titolare svuota la casella dai wrap di terzi.
+      // Il titolare cancella una selezione esplicita di ID.
       case 'PURGE':
-        this.onPurge(ws)
+        this.onPurge(ws, msg[1])
         break
-      // FL-01: consumo del budget dei terzi, per il contatore nella UI.
+      // Scansione e statistiche richiedono la stessa autenticazione delle letture.
+      case 'CLEANUP_SCAN':
+        this.onCleanupScan(ws, msg[1])
+        break
       case 'BUDGET':
         this.onBudget(ws)
         break
     }
   }
 
-  /**
-   * Fa posto per `neededBytes` nel budget dei wrap di TERZI eliminando i piu'
-   * VECCHI (kind:1059 di autori diversi dal titolare), finche' il budget torna a
-   * stare. Ritorna quanti ne ha eliminati. Non lancia e non cicla all'infinito: se
-   * non c'e' piu' nulla da eliminare esce e lascia decidere alla rete di sicurezza
-   * sulla quota totale (vedi onEvent).
-   *
-   * Ordine di eliminazione: `rowid`, cioe' l'ordine di INSERIMENTO. Non
-   * `created_at`: nei NIP-59 il created_at del wrap e' randomizzato su una
-   * finestra di due settimane (anti-correlazione), quindi un wrap appena arrivato
-   * puo' avere un created_at piu' vecchio di uno arrivato un'ora fa: eliminare per
-   * created_at butterebbe via messaggi recenti e terrebbe i vecchi.
-   */
-  private evictThirdPartyFor(neededBytes: number, now: number): number {
-    const usati = () => this.sql
-      .exec<{ n: number }>(
-        `SELECT COALESCE(SUM(LENGTH(CAST(raw AS BLOB))), 0) AS n FROM events
-          WHERE kind = 1059 AND pubkey != ?`,
-        this.owner,
-      )
-      .one().n
-    let occupati = usati()
-    if (occupati + neededBytes <= THIRD_PARTY_BUDGET_BYTES) return 0
-    let eliminati = 0
-    while (occupati + neededBytes > THIRD_PARTY_BUDGET_BYTES) {
-      const riga = this.sql
-        .exec<{ id: string; n: number }>(
-          `SELECT id, LENGTH(CAST(raw AS BLOB)) AS n FROM events
-            WHERE kind = 1059 AND pubkey != ?
-            ORDER BY rowid ASC LIMIT 1`,
-          this.owner,
-        )
-        .toArray()[0]
-      if (!riga) break
-      this.sql.exec(`DELETE FROM events WHERE id = ?`, riga.id)
-      occupati -= riga.n
-      eliminati++
-    }
-    if (eliminati > 0) {
-      this.evictedThirdParty += eliminati
-      void this.storage.put('evictedThirdParty', this.evictedThirdParty)
-      // Il limite NON deve essere silenzioso (principio P1 del piano di rimedio):
-      // chi e' collegato lo vede subito. Strozzato a un NOTICE al minuto, perche'
-      // sotto attacco l'eviction avviene a ogni messaggio accettato.
-      if (now - this.lastEvictNoticeAt >= EVICT_NOTICE_THROTTLE_SEC) {
-        this.lastEvictNoticeAt = now
-        this.notifyOwner(`inbox: fatto spazio rimuovendo ${eliminati} messaggi da sconosciuti (budget pieno)`)
-      }
-    }
-    return eliminati
+  /** Spazio logico dei wrap; non deduce l'identità dal firmatario effimero. */
+  private giftWrapBytes(): number {
+    return this.sql.exec<{ n: number }>(
+      'SELECT COALESCE(SUM(LENGTH(CAST(raw AS BLOB))), 0) AS n FROM events WHERE kind = 1059',
+    ).one().n
   }
 
   /** Manda un NOTICE a tutte le socket del titolare collegate adesso. */
   private notifyOwner(message: string): void {
     for (const ws of this.state.getWebSockets()) {
+      if (!this.connOf(ws)?.authed) continue
       try { this.send(ws, ['NOTICE', message]) } catch { /* socket morta */ }
     }
   }
 
   /**
-   * Verbo PURGE: il titolare svuota la casella dai wrap di TERZI.
+   * Verbo PURGE: il titolare elimina esclusivamente gli ID indicati.
    *
    * Autenticazione: NIP-42 sulla STESSA socket (l'AUTH che serve a leggere la
    * casella). Il `owner` del Durable Object arriva dal path, e il path lo sceglie
@@ -410,43 +337,71 @@ export class Inbox {
    * Non esiste una rotta HTTP per questo: `fetch()` accetta solo l'upgrade
    * WebSocket (426 altrimenti), quindi non c'e' superficie nuova da proteggere.
    */
-  private onPurge(ws: WebSocket): void {
+  private onPurge(ws: WebSocket, ids: unknown): void {
     const conn = this.connOf(ws)
     if (!conn) return
     if (!conn.authed) {
       this.send(ws, ['OK', 'purge', false, 'auth-required: autenticati con NIP-42 per svuotare la casella'])
       return
     }
-    const eliminati = this.sql
-      .exec<{ n: number }>(
-        `SELECT COUNT(*) AS n FROM events WHERE kind = 1059 AND pubkey != ?`,
-        this.owner,
-      )
-      .one().n
-    this.sql.exec(`DELETE FROM events WHERE kind = 1059 AND pubkey != ?`, this.owner)
-    // Il tetto di scrittura e' una finestra scorrevole sui wrap accettati: dopo un
-    // purge non ha senso continuare a contarli, altrimenti chi ha appena svuotato
-    // la casella non riceverebbe i DM dei minuti successivi. La dedup in memoria si
-    // azzera con loro (gli id non sono piu' nel DB, quindi non c'e' nulla da
-    // deduplicare).
-    this.sql.exec(`DELETE FROM write_log`)
-    this.seenIds.clear()
+    // Il client ha decifrato e classificato gli eventi. Un vecchio PURGE senza
+    // selezione non deve diventare una cancellazione totale.
+    if (!Array.isArray(ids) || ids.length > MAX_PURGE_IDS ||
+        !ids.every(id => typeof id === 'string' && HEX64.test(id))) {
+      this.send(ws, ['OK', 'purge', false, 'invalid: explicit event ids required'])
+      return
+    }
+    let eliminati = 0
+    for (const id of new Set(ids as string[])) {
+      const row = this.sql.exec<{ n: number }>(
+        'SELECT COUNT(*) AS n FROM events WHERE id = ? AND kind = 1059', id,
+      ).one()
+      if (!row.n) continue
+      this.sql.exec('DELETE FROM events WHERE id = ? AND kind = 1059', id)
+      this.seenIds.delete(id)
+      eliminati++
+    }
+    if (eliminati > 0) {
+      this.quotaRejected = false
+      this.lastFullNoticeAt = 0
+      void this.storage.put('quotaRejected', false).catch(() => {})
+      this.notifyOwner('inbox-space-available: selected messages removed')
+      this.sql.exec('DELETE FROM write_log')
+      try { this.sql.exec('VACUUM') } catch { /* storage riutilizza le pagine */ }
+    }
     this.send(ws, ['OK', 'purge', true, `purged: ${eliminati}`])
   }
 
-  /** Verbo BUDGET: quanto occupano i wrap di terzi, e quanti ne sono stati eliminati. */
+  /** ID stabile: né timestamp NIP-59 randomizzati né rowid rinumerati da VACUUM. */
+  private onCleanupScan(ws: WebSocket, cursor: unknown): void {
+    if (!this.connOf(ws)?.authed) {
+      this.send(ws, ['CLOSED', 'cleanup', 'auth-required: authenticate as inbox owner'])
+      return
+    }
+    if (typeof cursor !== 'string' || (cursor !== '' && !HEX64.test(cursor))) {
+      this.send(ws, ['CLOSED', 'cleanup', 'invalid: bad cursor'])
+      return
+    }
+    const rows = this.sql.exec<{ cursor: string; raw: string }>(
+      'SELECT id AS cursor, raw FROM events WHERE kind = 1059 AND id > ? ORDER BY id LIMIT ?',
+      cursor as string, CLEANUP_PAGE_SIZE,
+    ).toArray()
+    this.send(ws, ['CLEANUP_SCAN', {
+      events: rows.map(row => JSON.parse(row.raw)),
+      cursor: rows.length ? rows[rows.length - 1].cursor : cursor,
+      done: rows.length < CLEANUP_PAGE_SIZE,
+    }])
+  }
+
+  /** Statistiche solo al titolare autenticato. */
   private onBudget(ws: WebSocket): void {
-    const usati = this.sql
-      .exec<{ n: number }>(
-        `SELECT COALESCE(SUM(LENGTH(CAST(raw AS BLOB))), 0) AS n FROM events
-          WHERE kind = 1059 AND pubkey != ?`,
-        this.owner,
-      )
-      .one().n
+    if (!this.connOf(ws)?.authed) {
+      this.send(ws, ['CLOSED', 'budget', 'auth-required: authenticate as inbox owner'])
+      return
+    }
     this.send(ws, ['BUDGET', {
-      used: usati,
-      budget: THIRD_PARTY_BUDGET_BYTES,
-      evicted: this.evictedThirdParty,
+      used: this.giftWrapBytes(), budget: GIFT_WRAP_BUDGET_BYTES,
+      evicted: this.evictedThirdParty, full: this.quotaRejected,
     }])
   }
 
@@ -517,25 +472,19 @@ export class Inbox {
       this.send(ws, ['OK', event.id, false, 'restricted: inbox non attivo per questo utente'])
       return
     }
-    // Anti-abuso (FL-01, audit 2026-09-21). Il comportamento precedente RIFIUTAVA i
-    // gift wrap di terzi oltre la quota: chiunque riempiva i 200 MB in ~13 minuti e
-    // da quel momento OGNI DM reale veniva respinto con `full:`, in modo
-    // persistente, senza alcuna via di recupero per il titolare.
-    //
-    // Ora, per i wrap di TERZI: si fa posto eliminando il piu' VECCHIO (vedi
-    // evictThirdPartyFor) e il messaggio nuovo entra sempre. Le self-copy del
-    // titolare e il signaling delle chiamate restano intoccabili: sono l'unica cosa
-    // che il titolare non puo' recuperare altrove, e il signaling scade da solo in
-    // poco piu' di un minuto (rifiutarlo renderebbe impossibile chiamare chi ha la
-    // casella piena).
-    if (!isCall && event.pubkey !== this.owner) {
-      this.evictThirdPartyFor(raw.length, now)
-      // Rete di sicurezza: con i wrap di terzi gia' al minimo l'unica crescita
-      // rimasta e' quella del titolare (le sue self-copy non sono contingentate).
-      // Rifiutare e' meglio che far esplodere il Durable Object, ma con il budget
-      // separato questo ramo non si raggiunge in pratica.
-      if (this.sql.databaseSize + raw.length > INBOX_QUOTA_BYTES) {
-        this.send(ws, ['OK', event.id, false, 'full: inbox piena (quota superata)'])
+    // Preservazione dello storico: il relay non può identificare gli
+    // sconosciuti dal ciphertext. Rifiuto esplicito, mai eviction indiscriminata.
+    if (event.kind === 1059) {
+      const bytes = new TextEncoder().encode(raw).byteLength
+      if (this.giftWrapBytes() + bytes > GIFT_WRAP_BUDGET_BYTES ||
+          this.sql.databaseSize + bytes > INBOX_QUOTA_BYTES) {
+        this.quotaRejected = true
+        void this.storage.put('quotaRejected', true).catch(() => {})
+        this.send(ws, ['OK', event.id, false, 'full: inbox full; owner must selectively clear messages'])
+        if (now - this.lastFullNoticeAt >= 60) {
+          this.lastFullNoticeAt = now
+          this.notifyOwner('inbox-full: new messages rejected; selectively clear inbox in settings')
+        }
         return
       }
     }
@@ -557,6 +506,10 @@ export class Inbox {
       }
       this.sql.exec(`INSERT INTO write_log (ts) VALUES (?)`, now)
     }
+    if (event.kind === 1059 && this.quotaRejected) {
+      this.quotaRejected = false
+      void this.storage.put('quotaRejected', false).catch(() => {})
+    }
     const expires = this.store(event, isCall ? CALL_SIGNAL_RETENTION_SEC : ent.retentionSec, now)
     if (expires != null) void this.ensureAlarm()
     this.rememberId(event.id)
@@ -572,7 +525,7 @@ export class Inbox {
 
   // Notifica best-effort al gateway push (Pages /api/push/notify) che è arrivato
   // un gift wrap nuovo per il titolare. Fire-and-forget: se fallisce, il messaggio
-  // è comunque memorizzato (e il cron di riconciliazione fa da rete). Zero polling
+  // è comunque memorizzato; la coda alarm ritenta. Zero polling
   // di relay esterni → nessun leak di metadati per gli utenti inbox.
   //
   // FL-49: strozzato sul tempo con MESSAGE_PUSH_THROTTLE_SEC. Si confronta
@@ -580,23 +533,46 @@ export class Inbox {
   // un periodo di silenzio parte subito, ed e' la piu' importante (una finestra
   // contata dall'inizio del traffico la rimanderebbe di decine di secondi).
   private async triggerPush(eventId: string, now: number): Promise<void> {
-    const url = this.env.PUSH_NOTIFY_URL
-    const secret = this.env.PUSH_NOTIFY_SECRET
-    if (!url || !secret) return
-    if (now - this.lastMessagePushAt < MESSAGE_PUSH_THROTTLE_SEC) return
+    if (!this.env.PUSH_NOTIFY_URL || !this.env.PUSH_NOTIFY_SECRET) return
+    this.sql.exec(
+      `INSERT INTO pending_message_push(singleton, event_id, due_sec, attempts) VALUES(1, ?, ?, 0)
+       ON CONFLICT(singleton) DO UPDATE SET event_id=excluded.event_id`,
+      eventId, Math.max(now, this.lastMessagePushAt + MESSAGE_PUSH_THROTTLE_SEC),
+    )
+    await this.flushMessagePush(now)
+  }
+
+  /** Coda persistente e invio finale dopo il throttle, anche dopo hibernation. */
+  private async flushMessagePush(now: number): Promise<void> {
+    const pending = this.sql.exec<{ event_id: string; due_sec: number; attempts: number }>(
+      'SELECT event_id, due_sec, attempts FROM pending_message_push WHERE singleton=1',
+    ).toArray()[0]
+    if (!pending) return
+    if (pending.due_sec > now || this.messagePushInFlight) {
+      await this.scheduleAlarmAt(Math.max(pending.due_sec, now + 1) * 1000)
+      return
+    }
+    this.messagePushInFlight = true
     this.lastMessagePushAt = now
-    // Persistito PRIMA della fetch: se la richiesta fallisce il freno e' gia'
-    // avanzato, quindi un attacco non puo' usare gli errori di rete per farsi
-    // mandare una push per ogni wrap. Se invece e' lo storage a fallire si manda
-    // comunque la push (il freno resta valido per questa istanza, si perde solo
-    // la persistenza attraverso l'hibernation): meglio una notifica in piu' che
-    // un messaggio senza avviso per un errore di housekeeping.
-    try { await this.storage.put('lastMessagePushAt', now) } catch { /* best-effort */ }
-    void fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${secret}` },
-      body: JSON.stringify({ pubkey: this.owner, ids: [eventId] }),
-    }).catch(() => { /* best-effort */ })
+    const next = now + MESSAGE_PUSH_THROTTLE_SEC * 2 ** Math.min(pending.attempts, 4)
+    // Prima di qualunque await: gli eventi concorrenti rispettano lo stesso
+    // intervallo, e una ricostruzione del DO conserva il retry già programmato.
+    this.sql.exec('UPDATE pending_message_push SET due_sec=?, attempts=attempts+1 WHERE singleton=1', next)
+    try {
+      await this.scheduleAlarmAt(next * 1000)
+      await this.storage.put('lastMessagePushAt', now)
+      const response = await fetch(this.env.PUSH_NOTIFY_URL!, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${this.env.PUSH_NOTIFY_SECRET}` },
+        body: JSON.stringify({ pubkey: this.owner, ids: [pending.event_id] }),
+        signal: AbortSignal.timeout(10_000),
+      })
+      if (response.ok) {
+        // Un nuovo evento può essere arrivato durante il fetch: non cancellarlo.
+        this.sql.exec('DELETE FROM pending_message_push WHERE singleton=1 AND event_id=?', pending.event_id)
+      }
+    } catch { /* il retry persistente resta programmato */ }
+    finally { this.messagePushInFlight = false }
   }
 
   /**
@@ -738,24 +714,32 @@ export class Inbox {
   }
 
   // --- retention (alarm del DO) ---------------------------------------------
-  private async ensureAlarm() {
-    if ((await this.storage.getAlarm()) == null) await this.storage.setAlarm(Date.now() + SWEEP_MS)
+  private async scheduleAlarmAt(at: number) {
+    const old = await this.storage.getAlarm()
+    if (old == null || old > at) await this.storage.setAlarm(at)
   }
 
-  /** Sweep periodico: elimina gli eventi scaduti; riprogramma se restano scadenze. */
+  private async ensureAlarm() {
+    if (!this.nextSweepAt) {
+      this.nextSweepAt = Date.now() + SWEEP_MS
+      await this.storage.put('nextSweepAt', this.nextSweepAt)
+    }
+    await this.scheduleAlarmAt(this.nextSweepAt)
+  }
+
   async alarm() {
     const now = Math.floor(Date.now() / 1000)
-    this.sql.exec(`DELETE FROM events WHERE expires_at IS NOT NULL AND expires_at < ?`, now)
-    // #20: recupera lo spazio liberato dallo sweep. Senza, databaseSize (e quindi
-    // la quota per-inbox) NON scende dopo la cancellazione degli scaduti → un
-    // riempimento passato terrebbe l'inbox "piena" a vita. best-effort: se il DO
-    // SQLite non supporta VACUUM lo spazio si recupera comunque ai write futuri.
-    // NB: una quota PER-MITTENTE non è applicabile qui, i gift wrap NIP-59 sono
-    // firmati con una pubkey usa-e-getta random per wrap, quindi event.pubkey non
-    // identifica il mittente. Difese: quota globale + rate-limit per-connessione.
-    try { this.sql.exec('VACUUM') } catch { /* VACUUM non disponibile su questo runtime */ }
-    const remaining = this.sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM events WHERE expires_at IS NOT NULL`).one().n
-    if (remaining > 0) await this.storage.setAlarm(Date.now() + SWEEP_MS)
+    await this.flushMessagePush(now)
+    if (Date.now() >= this.nextSweepAt) {
+      this.sql.exec('DELETE FROM events WHERE expires_at IS NOT NULL AND expires_at < ?', now)
+      try { this.sql.exec('VACUUM') } catch { /* pagine riutilizzate ai prossimi invii */ }
+      const remaining = this.sql.exec<{ n: number }>(
+        'SELECT COUNT(*) AS n FROM events WHERE expires_at IS NOT NULL',
+      ).one().n
+      this.nextSweepAt = remaining > 0 ? Date.now() + SWEEP_MS : 0
+      await this.storage.put('nextSweepAt', this.nextSweepAt)
+    }
+    if (this.nextSweepAt) await this.scheduleAlarmAt(this.nextSweepAt)
   }
 
   private send(ws: WebSocket, msg: unknown) {

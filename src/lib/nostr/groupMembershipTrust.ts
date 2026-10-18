@@ -159,14 +159,9 @@ export function planInviteBootstrap(args: {
 // created_at del rumor, firmato dall'autore: stesso modello di fiducia del 39101,
 // dove è già in produzione.
 //
-// `ROSTER_VERSION_REQUIRED = false` durante la finestra di migrazione: un client
-// non ancora aggiornato non dichiara alcuna versione nel payload, e rifiutargli
-// gli update significherebbe che un rename o un'aggiunta di membro non si
-// propagano più (una regressione di usabilità per chiudere un buco di
-// riservatezza). Con false i payload SENZA versione si applicano come prima; i
-// payload che la dichiarano sono già strettamente monotoni, quindi il replay è
-// chiuso per tutti i client aggiornati. Da portare a true quando la telemetria
-// dice che nessun client vecchio pubblica più roster.
+// Anche gli inviti dei client precedenti devono rispettare la baseline locale.
+// Il marcatore rosterVersion resta compatibile, ma la sua assenza non può
+// riaprire il replay di liste firmate prima dell'aggiornamento.
 export const ROSTER_VERSION_REQUIRED = false
 
 export type RosterUpdateVerdict =
@@ -198,10 +193,8 @@ export function canApplyRosterUpdate(args: {
     m => m.pubkey === args.senderPubkey && m.role === 'admin'
   )
   if (!isFromAdmin) return { apply: false, reason: 'not-admin' }
-  if (!args.payloadDeclaresVersion) {
-    return (args.requireVersion ?? ROSTER_VERSION_REQUIRED)
-      ? { apply: false, reason: 'unversioned-roster' }
-      : { apply: true }
+  if (!args.payloadDeclaresVersion && (args.requireVersion ?? ROSTER_VERSION_REQUIRED)) {
+    return { apply: false, reason: 'unversioned-roster' }
   }
   if (!shouldApplyReplaceable(args.lastAppliedCreatedAt, args.incomingCreatedAt)) {
     return { apply: false, reason: 'stale-roster' }

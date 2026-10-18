@@ -2,7 +2,7 @@ import { useState, useRef, useEffect } from 'react'
 import { useAuthStore } from '../../store/authStore'
 import { nip19, getPublicKey } from 'nostr-tools'
 import { hexToBytes, bytesToHex } from '@noble/hashes/utils.js'
-import { hasPasskey, isPasskeySupported, unlockWithPasskey } from '../../lib/auth/passkey'
+import { hasPasskey, isPasskeySupported, unlockWithPasskeyFor } from '../../lib/auth/passkey'
 import { Icon } from '../ui/Icon'
 import { useTranslation } from '../../i18n'
 import { useMessaggio, daErrore } from '../../i18n/messaggio'
@@ -59,7 +59,7 @@ export function RestoreKeyBanner() {
     setUnlocking(true)
     try {
       // FL-07: la chiave resta nel worker; qui serve solo sapere CHE identità è.
-      const { pubkey } = await unlockWithPasskey()
+      const { pubkey } = await unlockWithPasskeyFor(publicKey)
       if (pubkey !== publicKey) throw new Error(t('auth.restore.error.otherIdentity'))
       await restoreKeyFromWorker()
     } catch (e: unknown) {

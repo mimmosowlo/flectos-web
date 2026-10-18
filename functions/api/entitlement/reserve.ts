@@ -132,6 +132,10 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
 
   // Tier gratuito: concessione diretta, niente Lightning.
   if (def.priceSat <= 0) {
+    if (row?.status === 'pending' && row.invoice_id && row.tier !== tier) {
+      return json({ error: CODICI.ENTITLEMENT_PENDING_TIER_CONFLICT,
+        pending_tier: row.tier, reserved_until: row.reserved_until }, 422)
+    }
     const paidUntil = tierToPaidUntil(service, tier, now)!
     await grantFreeEntitlement(env.DB, { pubkey, service, tier, paidUntil, now })
     return json({ service, tier, status: 'active', paid_until: paidUntil }, 201)
@@ -164,11 +168,20 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
     }
   }
 
+  // Un riuso è idempotente solo per lo stesso acquisto. Il QR e il prezzo
+  // non possono descrivere tier diversi. Anche una fattura già pagata ma non
+  // accreditata resta legata al suo tier originale.
+  if (row?.status === 'pending' && row.tier !== tier &&
+      (prenotazioneViva(row, now) || check.paid)) {
+    return json({ error: CODICI.ENTITLEMENT_PENDING_TIER_CONFLICT,
+      pending_tier: row.tier, reserved_until: row.reserved_until }, 422)
+  }
+
   const plan = planEntitlementReserve(row, now, check)
 
   if (plan.kind === 'already_active') {
     const after = await getEntitlement(env.DB, pubkey, service)
-    return json({ service, tier, status: 'active', paid_until: after?.paid_until ?? null }, 200)
+    return json({ service, tier: after?.tier ?? row?.tier ?? tier, status: 'active', paid_until: after?.paid_until ?? null }, 200)
   }
 
   if (plan.kind === 'paid_uncredited') {

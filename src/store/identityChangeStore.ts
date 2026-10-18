@@ -1,6 +1,6 @@
 import { create } from 'zustand'
-import { persist, createJSONStorage } from 'zustand/middleware'
-import { createEncryptedStorage } from '../lib/crypto/encryptedStorage'
+import { persist } from 'zustand/middleware'
+import { identityScopedPersist } from './identityScopedPersist'
 import { registerRehydrate } from '../lib/crypto/dbKeyEvents'
 import type { CambioIdentita } from '../lib/nostr/profileChange'
 
@@ -63,7 +63,7 @@ export const useIdentityChangeStore = create<IdentityChangeStore>()(
     }),
     {
       name: 'flectos-identity-changes',
-      storage: createJSONStorage(createEncryptedStorage),
+      ...identityScopedPersist<IdentityChangeStore>('flectos-identity-changes', () => ({ pending: {} })),
     },
   ),
 )
