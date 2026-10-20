@@ -26,6 +26,7 @@ import { subscribeInbox, reconcileInboxMembership, inboxRelayUrl } from '../../l
 import { getSigner, isRemoteLogin } from '../../lib/nostr/remoteSigner'
 import { decryptGroupMessage, parseGroupContent, parseGroupControl } from '../../lib/nostr/nip17Group'
 import { addMember, removeMember } from '../../lib/nostr/groupService'
+import { isGroupSignerTimestampError } from '../../lib/nostr/groupSigning'
 import { evaluateIncomingGroupKey } from '../../lib/nostr/groupKeyTrust'
 import {
   evaluateGroupSender,
@@ -376,6 +377,8 @@ export function ChatLayout() {
 
   const [showNewChat, setShowNewChat] = useState(false)
   const [showAccountMenu, setShowAccountMenu] = useState(false)
+  const [groupSignerErrorOwner, setGroupSignerErrorOwner] = useState<string | null>(null)
+  useEffect(() => { setGroupSignerErrorOwner(null) }, [publicKey])
   const accountRef = useRef<HTMLDivElement>(null)
   const { theme, toggleTheme } = useThemeStore()
   // Profilo/nome propri per il trigger "account" nell'header sidebar.
@@ -1183,6 +1186,7 @@ export function ChatLayout() {
               members: group.members.filter(m => m.pubkey !== senderPubkey)
             })
           } catch (e) {
+            if (isGroupSignerTimestampError(e)) setGroupSignerErrorOwner(publicKey)
             console.warn('[group_leave] rimozione/rotazione fallita:', e)
           }
           return
@@ -1214,6 +1218,7 @@ export function ChatLayout() {
                   members: [...group.members, { pubkey: senderPubkey, role: 'member' as const }]
                 })
               } catch (e) {
+                if (isGroupSignerTimestampError(e)) setGroupSignerErrorOwner(publicKey)
                 // Se l'auto-approvazione fallisce (es. key non disponibile), ricadi
                 // sulla coda manuale invece di perdere la richiesta.
                 console.warn('[join_request] auto-approvazione gruppo aperto fallita:', e)
@@ -1769,6 +1774,14 @@ export function ChatLayout() {
     >
 
       {needsPrivateKey && <RestoreKeyBanner />}
+      {groupSignerErrorOwner && groupSignerErrorOwner === publicKey && (
+        <div role="alert" className="fixed top-4 left-1/2 -translate-x-1/2 z-50 flex items-start gap-3 w-[calc(100%-2rem)] max-w-xl rounded-xl bg-white dark:bg-amoled-elevated border border-red-400 p-4 shadow-lg text-sm text-red-600 dark:text-red-400">
+          <p className="flex-1">{t('chat.group.error.signerTimestamp')}</p>
+          <button onClick={() => setGroupSignerErrorOwner(null)} aria-label={t('chat.action.close')}>
+            <Icon name="close" className="w-4 h-4" />
+          </button>
+        </div>
+      )}
 
       {/* SIDEBAR */}
       <aside

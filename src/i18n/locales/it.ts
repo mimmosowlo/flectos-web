@@ -1707,6 +1707,7 @@ export const it: Record<TranslationKey, TranslationValue> = {
   'chat.forward.failed': 'Inoltro fallito',
   'chat.error.relayFailed': 'Invio ai relay non riuscito, riprova',
   'chat.error.sendFailed': 'Invio fallito',
+  'chat.group.error.signerTimestamp': 'Aggiornamento del gruppo non pubblicato: il signer ha modificato il timestamp richiesto. Per modificare questo gruppo usa un signer che lo rispetti.',
   'chat.error.mediaNotEncrypted': 'Media non cifrato',
   'chat.error.mediaSendFailed': 'Invio media fallito',
   'chat.groupInfo.approve': 'Approva',

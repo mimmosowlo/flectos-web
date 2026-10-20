@@ -5,6 +5,7 @@ import { createSingleGiftWrapWorker, createSingleGiftWrapNip07, fileMetaToTags }
 import type { FileMeta } from './nip17'
 import { getCryptoWorker } from '../crypto/workerClient'
 import { getSigner, isRemoteLogin } from './remoteSigner'
+import { requireGroupSignerTimestamp } from './groupSigning'
 
 export type LoginMethod = 'generated' | 'nsec' | 'nip07' | 'nip46'
 
@@ -229,8 +230,12 @@ export async function signEventTemplate(
   template: EventTemplate,
   loginMethod: LoginMethod
 ): Promise<Event> {
-  if (isRemoteLogin(loginMethod)) {
-    return getSigner(loginMethod).signEvent(template)
-  }
-  return getCryptoWorker().signEvent(template)
+  // Snapshot before awaiting the signer: an extension may mutate its input.
+  const kind = template.kind
+  const createdAt = template.created_at
+  const event = isRemoteLogin(loginMethod)
+    ? await getSigner(loginMethod).signEvent(template)
+    : await getCryptoWorker().signEvent(template)
+  requireGroupSignerTimestamp(kind, createdAt, event.created_at)
+  return event
 }

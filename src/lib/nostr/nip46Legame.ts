@@ -27,8 +27,9 @@
 //  - i TAG richiesti sono tutti presenti (sottoinsieme: vedi sotto).
 //
 // NON si controlla:
-//  - `created_at`: il signer può legittimamente impostarlo al momento della
-//    firma, ed è anzi il caso normale;
+//  - `created_at`: la policy generica ammette una data diversa. Per i controlli
+//    di gruppo 39100/39101, signEventTemplate richiede invece il timestamp esatto
+//    prima di permettere la pubblicazione (ordinamento anti-replay, FL-12);
 //  - i tag IN PIÙ: alcuni signer aggiungono un tag proprio (`client`, `nonce`) e
 //    rifiutarli romperebbe la firma su un comportamento previsto dal protocollo.
 //    La richiesta deve essere rispettata, non replicata alla lettera;

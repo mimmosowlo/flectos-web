@@ -1893,6 +1893,7 @@ export const en = {
   // messaggi di una schermata.
   'chat.error.relayFailed': 'Could not reach the relays, try again',
   'chat.error.sendFailed': 'Send failed',
+  'chat.group.error.signerTimestamp': 'Group update was not published: the signer changed the requested timestamp. To modify this group, use a signer that preserves it.',
   'chat.error.mediaNotEncrypted': 'Media not encrypted',
   'chat.error.mediaSendFailed': 'Media send failed',
   'chat.groupInfo.approve': 'Approve',

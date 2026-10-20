@@ -26,6 +26,7 @@ import { useMessaggio } from '../../i18n/messaggio'
 import { daErrore } from '../../i18n/messaggio'
 import type { GroupMember } from '../../types/nostr'
 import { GroupAvatar } from '../ui/GroupAvatar'
+import { isGroupSignerTimestampError } from '../../lib/nostr/groupSigning'
 
 interface Props {
   groupId: string
@@ -43,6 +44,7 @@ export function GroupInfoPanel({ groupId, onClose, nostrClient }: Props) {
   const [confirmLeave, setConfirmLeave] = useState(false)
   const [addInput, setAddInput] = useState('')
   const [addError, setAddError] = useMessaggio()
+  const [actionError, setActionError] = useMessaggio()
   const [adding, setAdding] = useState(false)
   const [removingPubkey, setRemovingPubkey] = useState<string | null>(null)
   const [rotating, setRotating] = useState(false)
@@ -88,6 +90,7 @@ export function GroupInfoPanel({ groupId, onClose, nostrClient }: Props) {
   const handleSaveMeta = async () => {
     if (!publicKey || !editName.trim()) return
     setSavingMeta(true)
+    setActionError(null)
     try {
       const updated = await updateGroupMetadata({
         group,
@@ -99,6 +102,10 @@ export function GroupInfoPanel({ groupId, onClose, nostrClient }: Props) {
       })
       updateGroup({ groupId, name: updated.name, picture: updated.picture })
       setEditingMeta(false)
+    } catch (e) {
+      setActionError(isGroupSignerTimestampError(e)
+        ? { chiave: 'chat.group.error.signerTimestamp' }
+        : daErrore(e, 'chat.error.sendFailed'))
     } finally {
       setSavingMeta(false)
     }
@@ -113,6 +120,7 @@ export function GroupInfoPanel({ groupId, onClose, nostrClient }: Props) {
 
   const handleAddMember = async (pubkeyOverride?: string) => {
     if (!publicKey) return
+    setActionError(null)
     let newPubkey: string
     if (pubkeyOverride) {
       newPubkey = pubkeyOverride
@@ -152,7 +160,9 @@ export function GroupInfoPanel({ groupId, onClose, nostrClient }: Props) {
         setAddInput('')
       }
     } catch (e) {
-      if (!pubkeyOverride) setAddError(daErrore(e, 'chat.groupForm.addFailed'))
+      setActionError(isGroupSignerTimestampError(e)
+        ? { chiave: 'chat.group.error.signerTimestamp' }
+        : daErrore(e, 'chat.groupForm.addFailed'))
     } finally {
       setAdding(false)
     }
@@ -161,6 +171,7 @@ export function GroupInfoPanel({ groupId, onClose, nostrClient }: Props) {
   const handleRemoveMember = async (pubkeyToRemove: string) => {
     if (!publicKey) return
     setRemovingPubkey(pubkeyToRemove)
+    setActionError(null)
     try {
       const newKey = await removeMemberService({
         group, pubkeyToRemove, publicKey,
@@ -172,6 +183,10 @@ export function GroupInfoPanel({ groupId, onClose, nostrClient }: Props) {
         setGroupKey(newKey)
         updateGroup({ groupId, keyVersion: newKey.keyVersion })
       }
+    } catch (e) {
+      setActionError(isGroupSignerTimestampError(e)
+        ? { chiave: 'chat.group.error.signerTimestamp' }
+        : daErrore(e, 'chat.error.sendFailed'))
     } finally {
       setRemovingPubkey(null)
     }
@@ -180,6 +195,7 @@ export function GroupInfoPanel({ groupId, onClose, nostrClient }: Props) {
   const handleRotateKey = async () => {
     if (!publicKey) return
     setRotating(true)
+    setActionError(null)
     try {
       const newKey = await rotateGroupKeyService({
         group, publicKey,
@@ -190,6 +206,10 @@ export function GroupInfoPanel({ groupId, onClose, nostrClient }: Props) {
         setGroupKey(newKey)
         updateGroup({ groupId, keyVersion: newKey.keyVersion })
       }
+    } catch (e) {
+      setActionError(isGroupSignerTimestampError(e)
+        ? { chiave: 'chat.group.error.signerTimestamp' }
+        : daErrore(e, 'chat.error.sendFailed'))
     } finally {
       setRotating(false)
     }
@@ -229,6 +249,7 @@ export function GroupInfoPanel({ groupId, onClose, nostrClient }: Props) {
       }
     >
       <div>
+          {actionError && <p role="alert" className="px-4 py-3 text-xs text-red-500">{actionError}</p>}
           {/* Avatar + nome */}
           <div className="flex flex-col items-center gap-2 py-5 px-4">
             {editingMeta ? (
