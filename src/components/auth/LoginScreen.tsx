@@ -129,7 +129,7 @@ function BackupScreen({ publicKey, privateKey, onConfirm, onBack }: BackupScreen
       <div className="flex items-center gap-3">
         <button
           onClick={onBack}
-          className="p-1.5 -ml-1.5 rounded-lg text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors"
+          className="p-1.5 -ml-1.5 touch:p-3 touch:-ml-3 rounded-lg text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors"
           aria-label={t('auth.backup.back')}
         >
           <Icon name="back" className="w-5 h-5" />
@@ -220,7 +220,7 @@ function BackupScreen({ publicKey, privateKey, onConfirm, onBack }: BackupScreen
           <button
             onClick={onConfirm}
             disabled={!confirmed || enrolling}
-            className="w-full py-2 text-sm text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+            className="w-full py-2 touch:min-h-11 text-sm text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
           >
             {t('auth.backup.skip')}
           </button>
@@ -492,7 +492,7 @@ export function LoginScreen() {
               <button
                 key={id}
                 onClick={() => { setTab(id); setError(null); setIsLoading(false) }}
-                className={`flex-1 py-1.5 px-1 rounded-lg transition-all ${
+                className={`flex-1 py-1.5 px-1 touch:min-h-11 rounded-lg transition-all ${
                   tab === id
                     ? 'bg-white dark:bg-amoled-surface shadow text-primary dark:text-purple-400'
                     : 'text-gray-600 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-300'

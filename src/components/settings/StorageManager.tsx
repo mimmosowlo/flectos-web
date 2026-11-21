@@ -152,7 +152,7 @@ export function StorageManager({ onClose, onChanged }: { onClose: () => void; on
             <button
               onClick={del}
               disabled={sel.size === 0 || busy}
-              className="w-full py-2.5 rounded-xl bg-red-500 text-white text-sm font-medium hover:bg-red-600 disabled:opacity-50 inline-flex items-center justify-center gap-2"
+              className="w-full py-2.5 touch:min-h-11 rounded-xl bg-red-500 text-white text-sm font-medium hover:bg-red-600 disabled:opacity-50 inline-flex items-center justify-center gap-2"
             >
               <Icon name="trash" className="w-4 h-4" />
               {busy ? t('settings.storage.manager.deleting') : sel.size ? t('settings.storage.manager.deleteSelected', { count: sel.size, size: fmtBytes(selectedSize) }) : t('settings.storage.manager.selectPrompt')}
@@ -160,7 +160,7 @@ export function StorageManager({ onClose, onChanged }: { onClose: () => void; on
             <button
               onClick={delAll}
               disabled={busy}
-              className="w-full py-2 rounded-xl border border-red-300 dark:border-red-500/40 text-red-600 dark:text-red-400 text-sm font-medium hover:bg-red-500/10 disabled:opacity-50 inline-flex items-center justify-center gap-2"
+              className="w-full py-2 touch:min-h-11 rounded-xl border border-red-300 dark:border-red-500/40 text-red-600 dark:text-red-400 text-sm font-medium hover:bg-red-500/10 disabled:opacity-50 inline-flex items-center justify-center gap-2"
             >
               <Icon name="trash" className="w-4 h-4" /> {t('settings.storage.manager.deleteAll')}
             </button>

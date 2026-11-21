@@ -78,7 +78,7 @@ export function Modal({ onClose, title, children, footer, maxWidth = 'max-w-sm',
               <button
                 onClick={onBack}
                 aria-label={t('ui.modal.back')}
-                className="shrink-0 -ml-1 w-9 h-9 flex items-center justify-center rounded-lg text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors"
+                className="shrink-0 -ml-1 w-9 h-9 touch:w-11 touch:h-11 flex items-center justify-center rounded-lg text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors"
               >
                 <Icon name="back" className="w-5 h-5" />
               </button>
@@ -90,7 +90,7 @@ export function Modal({ onClose, title, children, footer, maxWidth = 'max-w-sm',
             <button
               onClick={onClose}
               aria-label={t('ui.modal.close')}
-              className="shrink-0 -mr-1 w-9 h-9 flex items-center justify-center rounded-lg text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors"
+              className="shrink-0 -mr-1 w-9 h-9 touch:w-11 touch:h-11 flex items-center justify-center rounded-lg text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors"
             >
               <Icon name="close" className="w-5 h-5" />
             </button>

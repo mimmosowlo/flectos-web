@@ -531,7 +531,7 @@ function IdentityNip05Page({ variant = 'page', onClose }: Nip05PageProps) {
         </div>
         <button
           onClick={() => (isAuthenticated ? backToManage() : navigate('/login', { replace: true }))}
-          className="w-full py-2.5 bg-purple-600 text-white rounded-xl text-sm font-medium hover:bg-purple-700 transition-colors"
+          className="w-full py-2.5 touch:min-h-11 bg-purple-600 text-white rounded-xl text-sm font-medium hover:bg-purple-700 transition-colors"
         >
           {isAuthenticated ? t('nip05.done.myNames') : t('nip05.activated.signIn')}
         </button>
@@ -598,7 +598,7 @@ function IdentityNip05Page({ variant = 'page', onClose }: Nip05PageProps) {
                 }
               }}
               aria-live="polite"
-              className={`w-full py-2 rounded-xl text-xs font-mono break-all transition-colors ${
+              className={`w-full py-2 touch:min-h-11 rounded-xl text-xs font-mono break-all transition-colors ${
                 invoiceCopied
                   ? 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300'
                   : 'bg-gray-100 dark:bg-amoled-elevated text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-amoled-muted'
@@ -634,7 +634,7 @@ function IdentityNip05Page({ variant = 'page', onClose }: Nip05PageProps) {
 
         <button
           onClick={() => (isAuthenticated ? backToManage() : navigate('/login', { replace: true }))}
-          className="w-full py-2 text-xs text-gray-500 dark:text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
+          className="w-full py-2 touch:min-h-11 text-xs text-gray-500 dark:text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
         >
           {isAuthenticated ? t('nip05.pay.cancelToNames') : t('nip05.pay.cancelToApp')}
         </button>
@@ -657,7 +657,7 @@ function IdentityNip05Page({ variant = 'page', onClose }: Nip05PageProps) {
         </div>
         <button
           onClick={() => navigate('/login')}
-          className="w-full py-2.5 bg-purple-600 text-white rounded-xl text-sm font-medium hover:bg-purple-700 transition-colors"
+          className="w-full py-2.5 touch:min-h-11 bg-purple-600 text-white rounded-xl text-sm font-medium hover:bg-purple-700 transition-colors"
         >
           {t('nip05.activated.signIn')}
         </button>
@@ -1023,7 +1023,7 @@ function IdentityNip05Page({ variant = 'page', onClose }: Nip05PageProps) {
         onClick={handleReserve}
         disabled={!canSubmit || !rinuncia}
         aria-busy={submitting}
-        className="w-full py-2.5 bg-purple-600 text-white rounded-xl text-sm font-medium hover:bg-purple-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+        className="w-full py-2.5 touch:min-h-11 bg-purple-600 text-white rounded-xl text-sm font-medium hover:bg-purple-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
       >
         {submitting && (
           <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" aria-hidden="true" />
@@ -1034,7 +1034,7 @@ function IdentityNip05Page({ variant = 'page', onClose }: Nip05PageProps) {
       {variant === 'page' && (
         <button
           onClick={closeOrHome}
-          className="w-full py-2 text-xs text-gray-500 dark:text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
+          className="w-full py-2 touch:min-h-11 text-xs text-gray-500 dark:text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
         >
           {t('nip05.backToApp')}
         </button>

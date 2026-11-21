@@ -265,7 +265,7 @@ export function AdminRemindersPage() {
         </div>
         <button
           onClick={() => navigate('/login')}
-          className="w-full py-2.5 bg-purple-600 text-white rounded-xl text-sm font-medium hover:bg-purple-700 transition-colors"
+          className="w-full py-2.5 touch:min-h-11 bg-purple-600 text-white rounded-xl text-sm font-medium hover:bg-purple-700 transition-colors"
         >
           {t('admin.signIn')}
         </button>
@@ -456,7 +456,7 @@ export function AdminRemindersPage() {
 
       <button
         onClick={() => navigate('/', { replace: true })}
-        className="w-full py-2 text-xs text-gray-500 dark:text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
+        className="w-full py-2 touch:min-h-11 text-xs text-gray-500 dark:text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
       >
         {t('admin.backToApp')}
       </button>

@@ -45,7 +45,7 @@ export function EntitlementInvoice({ bolt11, description, expired }: {
             </a>
           )}
           <button onClick={() => void copy()}
-            className={`w-full py-2 rounded-xl text-xs font-mono break-all transition-colors ${copied ? 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300' : 'bg-gray-100 dark:bg-amoled-elevated text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-amoled-muted'}`}>
+            className={`w-full py-2 touch:min-h-11 rounded-xl text-xs font-mono break-all transition-colors ${copied ? 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300' : 'bg-gray-100 dark:bg-amoled-elevated text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-amoled-muted'}`}>
             {copied ? <span className="font-sans font-medium inline-flex items-center gap-1.5"><Icon name="check" className="w-4 h-4" /> {t('upgrade.invoiceCopied')}</span> : <>{t('upgrade.invoiceShort', { short: bolt11.slice(0, 28) })}</>}
           </button>
           <div className="flex items-center justify-center gap-2 text-sm text-gray-500 dark:text-gray-400">

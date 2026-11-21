@@ -380,7 +380,7 @@ export function LandingPage() {
           <Link
             to="/"
             aria-label="Flectos"
-            className="flex items-center gap-2 h-11 font-bold text-lg tracking-wide"
+            className="flex items-center gap-2 h-11 touch:min-w-11 font-bold text-lg tracking-wide"
           >
             <img src={logoSvg} alt="" aria-hidden="true" className="w-8 h-8 rounded-lg" />
             <span className="hidden min-[360px]:inline">FLECTOS</span>

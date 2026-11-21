@@ -114,7 +114,7 @@ export function RestoreKeyBanner() {
               ref={biometricBtnRef}
               onClick={handleBiometric}
               disabled={unlocking}
-              className="w-full py-2.5 bg-gradient-to-br from-primary-light to-purple-500 hover:brightness-110 disabled:opacity-50 text-white dark:text-amoled-bg rounded-xl text-sm font-medium transition flex items-center justify-center gap-2"
+              className="w-full py-2.5 touch:min-h-11 bg-gradient-to-br from-primary-light to-purple-500 hover:brightness-110 disabled:opacity-50 text-white dark:text-amoled-bg rounded-xl text-sm font-medium transition flex items-center justify-center gap-2"
             >
               {unlocking ? (
                 <>
@@ -153,14 +153,14 @@ export function RestoreKeyBanner() {
         <button
           onClick={handleRestore}
           disabled={!input.trim()}
-          className="w-full py-2.5 bg-purple-600 hover:bg-purple-700 disabled:opacity-40 disabled:cursor-not-allowed text-white rounded-xl text-sm font-medium transition-colors"
+          className="w-full py-2.5 touch:min-h-11 bg-purple-600 hover:bg-purple-700 disabled:opacity-40 disabled:cursor-not-allowed text-white rounded-xl text-sm font-medium transition-colors"
         >
           {t('auth.restore.submit')}
         </button>
 
         <button
           onClick={logout}
-          className="w-full py-2 text-gray-500 dark:text-gray-400 text-sm hover:text-red-500 transition-colors"
+          className="w-full py-2 touch:min-h-11 text-gray-500 dark:text-gray-400 text-sm hover:text-red-500 transition-colors"
         >
           {t('auth.restore.logout')}
         </button>

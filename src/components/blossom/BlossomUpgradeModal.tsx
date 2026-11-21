@@ -165,7 +165,7 @@ export function BlossomUpgradeModal({ onClose, onActivated }: Props) {
             <p className="text-sm text-gray-500 dark:text-gray-400">
               {t('upgrade.space.activatedBody', { label: boughtLabel })}
             </p>
-            <button onClick={onClose} className="w-full py-2.5 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium">{t('upgrade.done')}</button>
+            <button onClick={onClose} className="w-full py-2.5 touch:min-h-11 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium">{t('upgrade.done')}</button>
           </div>
         ) : flow && bolt11 ? (
           <div className="space-y-3">
@@ -186,7 +186,7 @@ export function BlossomUpgradeModal({ onClose, onActivated }: Props) {
               onClick={async () => {
                 if (await copyText(bolt11)) { setCopied(true); setTimeout(() => setCopied(false), 2000) }
               }}
-              className={`w-full py-2 rounded-xl text-xs font-mono break-all transition-colors ${copied ? 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300' : 'bg-gray-100 dark:bg-amoled-elevated text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-amoled-muted'}`}
+              className={`w-full py-2 touch:min-h-11 rounded-xl text-xs font-mono break-all transition-colors ${copied ? 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300' : 'bg-gray-100 dark:bg-amoled-elevated text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-amoled-muted'}`}
             >
               {copied ? <span className="font-sans font-medium inline-flex items-center gap-1.5"><Icon name="check" className="w-4 h-4" /> {t('upgrade.invoiceCopied')}</span> : <>{t('upgrade.invoiceShort', { short: bolt11.slice(0, 28) })}</>}
             </button>
@@ -285,7 +285,7 @@ export function BlossomUpgradeModal({ onClose, onActivated }: Props) {
             <button
               onClick={() => void buy(`${gb}gb_${period}`, `${gb} GB`)}
               disabled={!gbValid || busy || !rinuncia}
-              className="w-full py-2.5 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium hover:brightness-110 transition disabled:opacity-60"
+              className="w-full py-2.5 touch:min-h-11 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium hover:brightness-110 transition disabled:opacity-60"
             >
               {busy ? t('upgrade.waitingShort') : t('upgrade.space.buy', { gb })}
             </button>

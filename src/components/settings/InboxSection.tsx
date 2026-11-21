@@ -261,7 +261,7 @@ export function InboxSection() {
                 <button
                   onClick={() => setConfirmPurge(true)}
                   disabled={!budget || budget.used === 0}
-                  className="w-full py-2 text-xs rounded-xl border border-gray-200 dark:border-amoled-border text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-amoled-elevated transition-colors disabled:opacity-40"
+                  className="w-full py-2 touch:min-h-11 text-xs rounded-xl border border-gray-200 dark:border-amoled-border text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-amoled-elevated transition-colors disabled:opacity-40"
                 >
                   {t('settings.inbox.storage.action')}
                 </button>
@@ -275,7 +275,7 @@ export function InboxSection() {
 
         <button
           onClick={() => (unknown ? load() : setModal(true))}
-          className="w-full py-2 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium hover:brightness-110 transition"
+          className="w-full py-2 touch:min-h-11 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium hover:brightness-110 transition"
         >
           {unknown ? t('settings.retry') : active ? t('settings.inbox.changePlan') : t('settings.inbox.activate')}
         </button>

@@ -93,14 +93,14 @@ export function NewChatModal({ onClose, onStart, onGroupCreated, nostrClient }: 
         <div className="flex gap-3">
           <button
             onClick={onClose}
-            className="flex-1 py-2.5 rounded-xl border border-gray-200 dark:border-amoled-border text-sm text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-amoled-elevated transition-colors"
+            className="flex-1 py-2.5 touch:min-h-11 rounded-xl border border-gray-200 dark:border-amoled-border text-sm text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-amoled-elevated transition-colors"
           >
             {t('chat.action.cancel')}
           </button>
           <button
             onClick={handleSubmit}
             disabled={isLooking || !input.trim()}
-            className="flex-1 py-2.5 rounded-xl bg-primary text-white text-sm font-medium hover:bg-primary-light transition-colors disabled:opacity-50"
+            className="flex-1 py-2.5 touch:min-h-11 rounded-xl bg-primary text-white text-sm font-medium hover:bg-primary-light transition-colors disabled:opacity-50"
           >
             {isLooking ? '…' : t('chat.newChatModal.start')}
           </button>
@@ -112,14 +112,14 @@ export function NewChatModal({ onClose, onStart, onGroupCreated, nostrClient }: 
         <div className="flex rounded-xl overflow-hidden border border-gray-200 dark:border-amoled-border text-xs font-medium">
           <button
             onClick={() => setTab('dm')}
-            className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg"
+            className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 touch:min-h-11 bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg"
           >
             <Icon name="chat" className="w-4 h-4" />
             {t('chat.newChatModal.tabPrivate')}
           </button>
           <button
             onClick={() => setTab('group')}
-            className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 transition-colors text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-amoled-elevated"
+            className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 touch:min-h-11 transition-colors text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-amoled-elevated"
           >
             <Icon name="contacts" className="w-4 h-4" />
             {t('chat.newChatModal.tabGroup')}

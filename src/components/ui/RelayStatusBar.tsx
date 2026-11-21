@@ -56,7 +56,7 @@ export function RelayStatusBar() {
     <div className="relative" ref={ref}>
       <button
         onClick={() => setOpen(v => !v)}
-        className="flex items-center gap-1.5 px-2 py-1 rounded-md hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors"
+        className="flex items-center gap-1.5 px-2 py-1 touch:min-h-11 touch:px-3 rounded-md hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors"
         aria-expanded={open}
         aria-label={t('ui.relay.aria')}
       >

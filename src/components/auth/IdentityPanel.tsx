@@ -272,7 +272,7 @@ export function IdentityPanel({ onClose, onOpenNip05 }: Props) {
               </div>
               <button
                 onClick={goToNip05}
-                className="w-full py-2 text-xs text-purple-600 dark:text-purple-400 border border-purple-200 dark:border-purple-800 rounded-xl hover:bg-purple-50 dark:hover:bg-purple-950/30 transition-colors"
+                className="w-full py-2 touch:min-h-11 text-xs text-purple-600 dark:text-purple-400 border border-purple-200 dark:border-purple-800 rounded-xl hover:bg-purple-50 dark:hover:bg-purple-950/30 transition-colors"
               >
                 {t('auth.identity.nip05.manage')}
               </button>
@@ -419,7 +419,7 @@ export function IdentityPanel({ onClose, onOpenNip05 }: Props) {
         ) : (
           <button
             onClick={() => setConfirmLogout(true)}
-            className="w-full py-2.5 border border-gray-200 dark:border-amoled-border rounded-xl text-sm text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-amoled-elevated transition-colors"
+            className="w-full py-2.5 touch:min-h-11 border border-gray-200 dark:border-amoled-border rounded-xl text-sm text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-amoled-elevated transition-colors"
           >
             {t('auth.identity.logout.open')}
           </button>

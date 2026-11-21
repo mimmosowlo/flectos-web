@@ -1836,7 +1836,7 @@ export function ChatLayout() {
               onClick={() => setShowAccountMenu((v) => !v)}
               aria-label={t('chat.accountMenu')}
               aria-expanded={showAccountMenu}
-              className="flex items-center gap-2 min-w-0 rounded-xl pl-1 pr-2 py-1 hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors"
+              className="flex items-center gap-2 min-w-0 rounded-xl pl-1 pr-2 py-1 touch:min-h-11 hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors"
             >
               <Avatar pubkey={publicKey || ''} name={ownName} picture={ownProfile?.picture} size="sm" />
               <span className="font-semibold text-gray-900 dark:text-gray-100 text-sm truncate max-w-[9rem]">{ownName}</span>
@@ -1847,7 +1847,7 @@ export function ChatLayout() {
                 onClick={() => setShowSearch(true)}
                 title={t('chat.search.inMessages')}
                 aria-label={t('chat.search.inMessages')}
-                className="w-10 h-10 rounded-xl text-gray-500 dark:text-gray-400 flex items-center justify-center hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors"
+                className="w-10 h-10 touch:w-11 touch:h-11 rounded-xl text-gray-500 dark:text-gray-400 flex items-center justify-center hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors"
               >
                 <Icon name="search" className="w-5 h-5" />
               </button>
@@ -1855,7 +1855,7 @@ export function ChatLayout() {
                 onClick={() => setShowNewChat(true)}
                 title={t('chat.newConversation')}
                 aria-label={t('chat.newConversation.long')}
-                className="w-10 h-10 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg flex items-center justify-center hover:brightness-110 transition shadow-sm shadow-purple-600/30"
+                className="w-10 h-10 touch:w-11 touch:h-11 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg flex items-center justify-center hover:brightness-110 transition shadow-sm shadow-purple-600/30"
               >
                 <Icon name="plus" className="w-5 h-5" />
               </button>
@@ -1870,24 +1870,24 @@ export function ChatLayout() {
           {/* Menu account: raccoglie le azioni meno frequenti */}
           {showAccountMenu && (
             <div className="absolute left-3 top-full mt-1 z-40 w-60 bg-white dark:bg-amoled-elevated border border-gray-200 dark:border-amoled-border rounded-2xl shadow-xl py-1.5">
-              <button onClick={() => { setShowAccountMenu(false); setShowIdentity(true) }} className="w-full flex items-center gap-3 px-3.5 py-2.5 text-sm text-left text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-amoled-muted transition-colors">
+              <button onClick={() => { setShowAccountMenu(false); setShowIdentity(true) }} className="w-full flex items-center gap-3 px-3.5 py-2.5 touch:min-h-11 text-sm text-left text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-amoled-muted transition-colors">
                 <Icon name="id" className="w-[18px] h-[18px] text-gray-400" />{' '}
                 {t('auth.identity.title')}
               </button>
-              <button onClick={() => { setShowAccountMenu(false); navigate('/drive') }} className="w-full flex items-center gap-3 px-3.5 py-2.5 text-sm text-left text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-amoled-muted transition-colors">
+              <button onClick={() => { setShowAccountMenu(false); navigate('/drive') }} className="w-full flex items-center gap-3 px-3.5 py-2.5 touch:min-h-11 text-sm text-left text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-amoled-muted transition-colors">
                 <Icon name="clip" className="w-[18px] h-[18px] text-gray-400" />{' '}
                 {t('chat.menu.drive')}
               </button>
-              <button onClick={() => { setShowAccountMenu(false); setShowContacts(true) }} className="w-full flex items-center gap-3 px-3.5 py-2.5 text-sm text-left text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-amoled-muted transition-colors">
+              <button onClick={() => { setShowAccountMenu(false); setShowContacts(true) }} className="w-full flex items-center gap-3 px-3.5 py-2.5 touch:min-h-11 text-sm text-left text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-amoled-muted transition-colors">
                 <Icon name="contacts" className="w-[18px] h-[18px] text-gray-400" />{' '}
                 {t('chat.menu.contacts')}
               </button>
-              <button onClick={() => { setShowAccountMenu(false); setShowSettings(true) }} className="w-full flex items-center gap-3 px-3.5 py-2.5 text-sm text-left text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-amoled-muted transition-colors">
+              <button onClick={() => { setShowAccountMenu(false); setShowSettings(true) }} className="w-full flex items-center gap-3 px-3.5 py-2.5 touch:min-h-11 text-sm text-left text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-amoled-muted transition-colors">
                 <Icon name="gear" className="w-[18px] h-[18px] text-gray-400" />{' '}
                 {t('settings.title')}
               </button>
               <div className="h-px bg-gray-100 dark:bg-amoled-border mx-2 my-1" />
-              <button onClick={() => toggleTheme()} className="w-full flex items-center gap-3 px-3.5 py-2.5 text-sm text-left text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-amoled-muted transition-colors">
+              <button onClick={() => toggleTheme()} className="w-full flex items-center gap-3 px-3.5 py-2.5 touch:min-h-11 text-sm text-left text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-amoled-muted transition-colors">
                 <svg viewBox="0 0 24 24" className="w-[18px] h-[18px] text-gray-400" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8z" /></svg>
                 {t(theme === 'dark' ? 'chat.menu.themeLight' : 'chat.menu.themeDark')}
               </button>
@@ -1957,7 +1957,7 @@ export function ChatLayout() {
               </p>
               <button
                 onClick={() => setShowNewChat(true)}
-                className="mt-2 inline-flex items-center gap-1.5 px-5 py-2 bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg rounded-xl text-sm hover:brightness-110 transition font-medium"
+                className="mt-2 inline-flex items-center gap-1.5 px-5 py-2 touch:min-h-11 bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg rounded-xl text-sm hover:brightness-110 transition font-medium"
               >
                 <Icon name="plus" className="w-4 h-4" />
                 {t('chat.newChat')}

@@ -39,7 +39,7 @@ export function LegalLayout({ title, lastUpdated, children }: {
 
       <header className="sticky top-0 z-30 backdrop-blur bg-surface/80 dark:bg-amoled-bg/80 border-b border-gray-200 dark:border-amoled-border">
         <nav className="max-w-3xl mx-auto px-5 h-16 flex items-center justify-between" aria-label={t('legal.nav.main')}>
-          <Link to="/" className="flex items-center gap-2 font-semibold text-lg">
+          <Link to="/" className="flex items-center gap-2 touch:min-h-11 font-semibold text-lg">
             <img src={logoSvg} alt="" aria-hidden="true" className="w-8 h-8 rounded-lg" />
             FLECTOS
           </Link>
@@ -85,7 +85,7 @@ export function LegalLayout({ title, lastUpdated, children }: {
         </div>
 
         <div className="mt-12 pt-6 border-t border-gray-200 dark:border-amoled-border">
-          <Link to="/" className="text-sm text-primary dark:text-purple-400 hover:underline">{t('legal.backHome')}</Link>
+          <Link to="/" className="inline-flex items-center touch:min-h-11 text-sm text-primary dark:text-purple-400 hover:underline">{t('legal.backHome')}</Link>
         </div>
       </main>
     </div>

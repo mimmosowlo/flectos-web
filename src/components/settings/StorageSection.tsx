@@ -108,13 +108,13 @@ export function StorageSection() {
 
           <button
             onClick={() => useUpgradeStore.getState().show(load)}
-            className="w-full py-2 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium hover:brightness-110 transition"
+            className="w-full py-2 touch:min-h-11 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium hover:brightness-110 transition"
           >
             {t('settings.storage.upgrade')}
           </button>
           <button
             onClick={() => setManage(true)}
-            className="w-full py-2 rounded-xl border border-gray-200 dark:border-amoled-border text-gray-600 dark:text-gray-400 text-sm font-medium hover:bg-gray-50 dark:hover:bg-amoled-elevated transition"
+            className="w-full py-2 touch:min-h-11 rounded-xl border border-gray-200 dark:border-amoled-border text-gray-600 dark:text-gray-400 text-sm font-medium hover:bg-gray-50 dark:hover:bg-amoled-elevated transition"
           >
             {t('settings.storage.free.title')}
           </button>

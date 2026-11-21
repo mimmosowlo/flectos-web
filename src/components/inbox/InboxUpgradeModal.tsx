@@ -69,7 +69,7 @@ export function InboxUpgradeModal({ onClose, onActivated }: { onClose: () => voi
             </div>
             <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-100">{t('upgrade.inbox.activated')}</h2>
             <p className="text-sm text-gray-500 dark:text-gray-400">{t('upgrade.inbox.activatedBody')}</p>
-            <button onClick={onClose} className="w-full py-2.5 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium">{t('upgrade.done')}</button>
+            <button onClick={onClose} className="w-full py-2.5 touch:min-h-11 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium">{t('upgrade.done')}</button>
           </div>
         ) : flow && bolt11 ? (
           <EntitlementInvoice bolt11={bolt11} expired={expired} description={t('upgrade.inbox.payInvoice', {

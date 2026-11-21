@@ -241,7 +241,7 @@ export function GroupInfoPanel({ groupId, onClose, nostrClient }: Props) {
         ) : (
           <button
             onClick={() => setConfirmLeave(true)}
-            className="w-full py-2 text-xs text-red-500 border border-red-200 dark:border-red-900/50 rounded-xl hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors"
+            className="w-full py-2 touch:min-h-11 text-xs text-red-500 border border-red-200 dark:border-red-900/50 rounded-xl hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors"
           >
             {t('chat.groupInfo.leave')}
           </button>
@@ -465,7 +465,7 @@ export function GroupInfoPanel({ groupId, onClose, nostrClient }: Props) {
               <button
                 onClick={handleRotateKey}
                 disabled={rotating}
-                className="w-full py-2 text-xs text-amber-600 dark:text-amber-400 border border-amber-200 dark:border-amber-800/50 rounded-xl hover:bg-amber-50 dark:hover:bg-amber-950/20 transition-colors disabled:opacity-50"
+                className="w-full py-2 touch:min-h-11 text-xs text-amber-600 dark:text-amber-400 border border-amber-200 dark:border-amber-800/50 rounded-xl hover:bg-amber-50 dark:hover:bg-amber-950/20 transition-colors disabled:opacity-50"
               >
                 {rotating ? (
                   <span className="flex items-center justify-center gap-2">

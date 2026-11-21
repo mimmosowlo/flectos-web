@@ -1,4 +1,5 @@
 import type { Config } from 'tailwindcss'
+import plugin from 'tailwindcss/plugin'
 
 const config: Config = {
   darkMode: 'class',
@@ -44,7 +45,22 @@ const config: Config = {
       }
     }
   },
-  plugins: []
+  plugins: [
+    // `touch:` vale sui dispositivi in cui il puntatore principale e' il dito
+    // (telefoni e tablet Android/iOS), qualunque sia la larghezza: un tablet a
+    // 820px supera `sm:` ma si usa comunque col dito. Con mouse o trackpad non
+    // si attiva, quindi il desktop resta com'e'. Serve a portare le aree di
+    // tocco ad almeno 44px (Apple HIG; Android ne consiglia 48).
+    // Variante e NON voce di `screens`: un breakpoint `raw` in `screens`
+    // disattiva le varianti arbitrarie `min-[360px]:` (Tailwind 3 le supporta
+    // solo con breakpoint semplici in px), e il wordmark della landing spariva.
+    // `:root &` alza la specificita' sopra `sm:`/`md:`: le varianti dei plugin
+    // finiscono nel CSS PRIMA dei breakpoint, e a parita' di specificita' su un
+    // tablet `sm:w-8` vincerebbe su `touch:w-11`.
+    plugin(({ addVariant }) => {
+      addVariant('touch', '@media (pointer: coarse) { :root & }')
+    }),
+  ]
 } satisfies Config
 
 export default config

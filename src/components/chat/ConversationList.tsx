@@ -242,7 +242,7 @@ function IdentityConversationList({ onSelect, onSelectGroup, nostrClient, onNewC
         {onNewChat && (
           <button
             onClick={onNewChat}
-            className="inline-flex items-center gap-1.5 px-5 py-2 bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium rounded-xl hover:brightness-110 transition"
+            className="inline-flex items-center gap-1.5 px-5 py-2 touch:min-h-11 bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium rounded-xl hover:brightness-110 transition"
           >
             <Icon name="plus" className="w-4 h-4" />
             {t('chat.empty.start')}
