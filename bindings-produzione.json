@@ -143,6 +143,12 @@
         "nota": "Taratura: ampiezza della finestra delle donazioni."
       },
       {
+        "nome": "LNURL_SETTLED_MAX",
+        "tipo": "var",
+        "richiesto": false,
+        "nota": "Taratura: chiamate a /api/lnurlp/settled per IP all'ora (default 120). Il nodo (PHOENIXD_WEBHOOK_IP) e' esente."
+      },
+      {
         "nome": "ACCOUNT_EXPORT_MAX",
         "tipo": "var",
         "richiesto": false,

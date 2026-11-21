@@ -9,12 +9,14 @@
 import { nowSec, type Env } from '../../lib/db'
 import { phoenixdConfigured, phoenixd } from '../../lib/lightning'
 import { parseServiceKey } from '../../lib/serviceKey'
-import { buildZapReceipt } from '../../lib/donations'
+import { buildZapReceipt, requestedRelays } from '../../lib/donations'
 import { publishToRelays } from '../../lib/relayPublish'
 import { DEFAULT_FLECTOS_RELAYS } from '../../lib/relays'
+import { checkAndRecordRate, clientIp, posInt } from '../../lib/ratelimit'
 import type { Event } from 'nostr-tools'
 
 const HEX64 = /^[0-9a-f]{64}$/i
+
 
 function json(body: unknown, status: number): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -39,6 +41,21 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
     return json({ error: 'bad_body' }, 400)
   }
   if (!paymentHash || !HEX64.test(paymentHash)) return json({ error: 'bad_payment_hash' }, 400)
+
+  // Endpoint pubblico che interroga phoenixd a ogni chiamata: freno per IP.
+  // Il nodo e' esente come nel webhook dei pagamenti (lib/pay/webhook.ts).
+  // Il default e' largo apposta: le receipt NON hanno un retry, e senza
+  // PHOENIXD_WEBHOOK_IP i webhook legittimi condividono questo tetto.
+  const ip = clientIp(request)
+  const fromNode = !!env.PHOENIXD_WEBHOOK_IP && ip === env.PHOENIXD_WEBHOOK_IP
+  if (!fromNode) {
+    const consentito = await checkAndRecordRate(
+      env.DB,
+      { bucket: 'lnurl_settled_ip', subject: ip, max: posInt(env.LNURL_SETTLED_MAX, 120), windowSec: 3600 },
+      nowSec(),
+    )
+    if (!consentito) return json({ error: 'rate_limited' }, 429)
+  }
   paymentHash = paymentHash.toLowerCase()
 
   // Ci interessano solo i pagamenti che sono zap in attesa di receipt.
@@ -87,9 +104,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   )
 
   // Pubblica sui relay del zap request + i default Flectos (unione, dedup).
-  const relaysTag = (zapEvent.tags || []).find((t) => t[0] === 'relays')
-  const requested = relaysTag ? relaysTag.slice(1).filter((r) => typeof r === 'string' && r.startsWith('wss://')) : []
-  const relays = [...new Set([...requested, ...DEFAULT_FLECTOS_RELAYS])]
+  const relays = [...new Set([...requestedRelays(zapEvent), ...DEFAULT_FLECTOS_RELAYS])]
   const pub = await publishToRelays(relays, receipt)
 
   // Marca inviata solo se almeno un relay ha accettato: altrimenti si potrà
