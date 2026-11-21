@@ -208,6 +208,8 @@ window.addEventListener('unhandledrejection', (e) => {
     /serviceUrl|before AUTH can work|no challenge was received|can't perform auth|auth timed out|auth-required|firma AUTH/i.test(message) ||
     /_onmessage|abstract-relay|vendor-nostr/i.test(stack)
   if (isRelayAuthNoise) {
+    // preventDefault: gestita qui, il browser non la segnala come non gestita.
+    e.preventDefault()
     console.warn('[unhandledrejection] ignorato errore AUTH relay (non fatale):', message)
     return
   }

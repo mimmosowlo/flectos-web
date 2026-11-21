@@ -49,6 +49,36 @@ export function pickDmRelays(all: string[], pubkey: string, cap = 6): string[] {
   return [...inbox, ...others].slice(0, Math.max(cap, inbox.length))
 }
 
+const AUTH_PROATTIVO_CONTENUTO = Symbol('flectosAuthProattivoContenuto')
+
+/**
+ * nostr-tools 2.23.5, ramo `case "AUTH"` di abstract-relay: alla challenge del
+ * relay chiama da sola `this.auth(this.onauth)` e, se l'AUTH fallisce, nel
+ * `.catch` RILANCIA l'errore. Il rilancio crea una promise nuova che nessuno
+ * aspetta: ogni relay che risponde OK false all'evento AUTH (relay.damus.io:
+ * "relay needs serviceUrl to be configured before AUTH can work") produceva una
+ * "Unhandled Promise Rejection". Corretto a monte in 2.25.3 (console.warn).
+ *
+ * Qui, finche' restiamo su 2.23.x: SOLO la chiamata proattiva (signer ===
+ * relay.onauth) trasforma il rifiuto in un avviso. Le altre (riprova su
+ * `auth-required` con l'onauth di subscribeMany, publish) ricevono l'errore
+ * vero, come prima. Da togliere quando si aggiorna nostr-tools.
+ */
+export function contieniRifiutoAuthProattivo(relay: AbstractRelay): void {
+  const r = relay as AbstractRelay & { [AUTH_PROATTIVO_CONTENUTO]?: true }
+  if (r[AUTH_PROATTIVO_CONTENUTO]) return
+  r[AUTH_PROATTIVO_CONTENUTO] = true
+  const authOriginale = relay.auth.bind(relay)
+  relay.auth = (signer) => {
+    const p = authOriginale(signer)
+    if (signer !== relay.onauth) return p
+    return p.catch((err: unknown) => {
+      console.warn('[NostrClient] AUTH proattivo rifiutato da', relay.url, err instanceof Error ? err.message : err)
+      return ''
+    })
+  }
+}
+
 export class NostrClient {
   private pool: SimplePool
   private relays: string[]
@@ -238,6 +268,7 @@ export class NostrClient {
     if (!this._canAuth()) return
     const filter: Filter = { kinds: [1059], since, '#p': [pubkey] }
 
+    contieniRifiutoAuthProattivo(relay)
     // nostr-tools 2.23.5: relay.onauth è il signer NIP-42 (EventTemplate → VerifiedEvent).
     // Sostituisce relay._onauth + relay.auth() di 2.10.x.
     relay.onauth = async (evt: EventTemplate): Promise<VerifiedEvent> => {
