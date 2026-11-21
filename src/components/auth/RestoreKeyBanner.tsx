@@ -125,7 +125,7 @@ export function RestoreKeyBanner() {
                 <><Icon name="fingerprint" className="w-4 h-4" /> {t('auth.restore.biometric')}</>
               )}
             </button>
-            <div className="text-center text-xs text-gray-400 dark:text-gray-600">{t('auth.restore.orKey')}</div>
+            <div className="text-center text-xs text-gray-500 dark:text-gray-400">{t('auth.restore.orKey')}</div>
           </div>
         )}
 
@@ -160,7 +160,7 @@ export function RestoreKeyBanner() {
 
         <button
           onClick={logout}
-          className="w-full py-2 text-gray-400 dark:text-gray-500 text-sm hover:text-red-500 transition-colors"
+          className="w-full py-2 text-gray-500 dark:text-gray-400 text-sm hover:text-red-500 transition-colors"
         >
           {t('auth.restore.logout')}
         </button>

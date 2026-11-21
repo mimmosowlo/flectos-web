@@ -69,7 +69,7 @@ function InlineImage({ src, alt }: { src?: string; alt?: string }) {
 
   if (!src || !isSafeUrl(src)) {
     return (
-      <span className="inline-flex items-center gap-1 text-xs italic text-gray-400 dark:text-gray-600">
+      <span className="inline-flex items-center gap-1 text-xs italic text-gray-500 dark:text-gray-400">
         <Icon name="image" className="w-3.5 h-3.5" /> {t('chat.bubble.imageRemoved')}
       </span>
     )
@@ -358,7 +358,7 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
               <Icon name="lock" className="w-4 h-4 text-gray-400 dark:text-gray-500" />
             </div>
           ) : mediaPending ? (
-            <span className="flex items-center gap-1.5 text-xs italic text-gray-400 dark:text-gray-500 mb-2 animate-pulse">
+            <span className="flex items-center gap-1.5 text-xs italic text-gray-500 dark:text-gray-400 mb-2 animate-pulse">
               <Icon name="lock" className="w-3.5 h-3.5 shrink-0" /> {t('chat.bubble.decrypting')}
             </span>
           ) : null}
@@ -466,7 +466,7 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
               in quel caso lo stato è già mostrato da consenso/spinner/errore sopra,
               e questo messaggio sarebbe fuorviante. */}
           {mediaUrl && !safeMediaUrl && !isEncryptedMedia && (
-            <span className="block text-xs italic text-gray-400 dark:text-gray-600 mb-2">
+            <span className="block text-xs italic text-gray-500 dark:text-gray-400 mb-2">
               {t('chat.bubble.mediaRemoved')}
             </span>
           )}

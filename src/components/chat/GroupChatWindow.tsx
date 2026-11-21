@@ -498,7 +498,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
 
   if (!group) {
     return (
-      <div className="flex-1 flex items-center justify-center text-gray-400 dark:text-gray-600">
+      <div className="flex-1 flex items-center justify-center text-gray-500 dark:text-gray-400">
         {t('chat.group.notFound')}
       </div>
     )
@@ -549,7 +549,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
         <GroupAvatar name={group.name} picture={group.picture} size="md" />
         <div className="flex-1 min-w-0">
           <p className="font-semibold text-gray-900 dark:text-gray-100 text-sm truncate">{group.name}</p>
-          <p className="text-xs text-gray-400 dark:text-gray-500">
+          <p className="text-xs text-gray-500 dark:text-gray-400">
             {t('chat.group.meta', {
               members: t('chat.group.members', { count: group.members.length }),
               access: group.groupType === 'small' ? t('chat.group.typeNip17') : t('chat.group.key'),
@@ -613,7 +613,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
               <Icon name="chat" className="w-7 h-7" />
             </div>
             <p className="text-sm text-center text-gray-600 dark:text-gray-300">{t('chat.group.noMessages')}<br />{t('chat.group.writeFirst')}</p>
-            <p className="text-xs text-center inline-flex items-center gap-1.5 text-gray-500 dark:text-gray-500">
+            <p className="text-xs text-center inline-flex items-center gap-1.5 text-gray-500 dark:text-gray-400">
               <Icon name="lock" className="w-3.5 h-3.5" /> {t('chat.group.encrypted')}
             </p>
           </div>
@@ -757,11 +757,11 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
         <Modal onClose={() => setForwardContent(null)} title={t('chat.forward.title')}>
           <div>
             {conversations.length === 0 && groups.filter(g => g.groupId !== groupId).length === 0 && (
-              <p className="text-sm text-gray-400 text-center py-8">{t('chat.forward.empty')}</p>
+              <p className="text-sm text-gray-500 dark:text-gray-400 text-center py-8">{t('chat.forward.empty')}</p>
             )}
 
             {groups.filter(g => g.groupId !== groupId && !g.removed && !g.unconfirmed).length > 0 && (
-              <p className="px-4 pt-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-gray-400 dark:text-gray-600">{t('chat.section.groups')}</p>
+              <p className="px-4 pt-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">{t('chat.section.groups')}</p>
             )}
             {groups.filter(g => g.groupId !== groupId && !g.removed && !g.unconfirmed).map(g => (
               <button
@@ -777,7 +777,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
             ))}
 
             {conversations.length > 0 && (
-              <p className="px-4 pt-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-gray-400 dark:text-gray-600">Contatti</p>
+              <p className="px-4 pt-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">Contatti</p>
             )}
             {conversations.map(conv => {
               const p = getProfile(conv.contactPubkey)

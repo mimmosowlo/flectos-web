@@ -113,7 +113,7 @@ export function CallsUpgradeModal({ onClose, onActivated }: { onClose: () => voi
                     <div>
                       <p className="text-sm font-medium text-gray-900 dark:text-gray-100">{periodLabel(tier.id, t)}</p>
                       {daily !== null && (
-                        <p className="text-[11px] text-gray-400 dark:text-gray-600">
+                        <p className="text-[11px] text-gray-500 dark:text-gray-400">
                           {t('upgrade.calls.perDay', { price: fmtSats(daily, locale) })}
                         </p>
                       )}
@@ -123,7 +123,7 @@ export function CallsUpgradeModal({ onClose, onActivated }: { onClose: () => voi
                 )
               })}
             </div>
-            <p className="text-[11px] text-gray-400 dark:text-gray-600">
+            <p className="text-[11px] text-gray-500 dark:text-gray-400">
               {t('upgrade.calls.noPlan')}
             </p>
             {pendingTier && <button type="button" disabled={busy || !rinuncia}

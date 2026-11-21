@@ -125,7 +125,7 @@ export function InboxSection() {
         <span className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 bg-[#f3eeff] dark:bg-purple-500/10 text-primary dark:text-purple-300">
           <Icon name="bell" className="w-4 h-4" />
         </span>
-        <span className="text-xs font-semibold text-gray-400 dark:text-gray-600 uppercase tracking-wider">{t('settings.inbox.heading')}</span>
+        <span className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">{t('settings.inbox.heading')}</span>
       </h3>
 
       <div className="space-y-3">
@@ -143,7 +143,7 @@ export function InboxSection() {
                 ? 'text-amber-600 dark:text-amber-400'
                 : active
                   ? 'text-green-600 dark:text-green-400'
-                  : 'text-gray-400 dark:text-gray-600'
+                  : 'text-gray-500 dark:text-gray-400'
             }`}
           >
             {unknown ? t('settings.inbox.unverifiable') : active ? t('settings.inbox.active') : t('settings.inbox.inactive')}
@@ -165,7 +165,7 @@ export function InboxSection() {
           <div className="bg-gray-50 dark:bg-amoled-elevated rounded-xl p-3 flex items-start justify-between gap-3">
             <div className="min-w-0">
               <p className="text-sm text-gray-700 dark:text-gray-300">{t('settings.inbox.receive.title')}</p>
-              <p className="text-[11px] text-gray-400 dark:text-gray-600 mt-0.5">
+              <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5">
                 {t('settings.inbox.receive.note')}
               </p>
             </div>
@@ -201,7 +201,7 @@ export function InboxSection() {
 
         {active && publicKey && !optOut && (
           <div className="space-y-1">
-            <p className="text-[11px] text-gray-400 dark:text-gray-600">{t('settings.inbox.url.note')}</p>
+            <p className="text-[11px] text-gray-500 dark:text-gray-400">{t('settings.inbox.url.note')}</p>
             <div className="flex items-center gap-2 bg-gray-50 dark:bg-amoled-elevated rounded-xl p-2">
               <input
                 readOnly
@@ -224,7 +224,7 @@ export function InboxSection() {
                 <p className="text-xs font-medium text-gray-700 dark:text-gray-300">
                   {t('settings.inbox.storage.title')}
                 </p>
-                <p className="text-[11px] text-gray-400 dark:text-gray-600">
+                <p className="text-[11px] text-gray-500 dark:text-gray-400">
                   {budget
                     ? t('settings.inbox.storage.usage', {
                         used: mb(budget.used),
@@ -238,7 +238,7 @@ export function InboxSection() {
                   {t('settings.inbox.storage.evicted', { count: budget.evicted })}
                 </p>
               )}
-              <p className="text-[11px] text-gray-400 dark:text-gray-600">
+              <p className="text-[11px] text-gray-500 dark:text-gray-400">
                 {t('settings.inbox.storage.note')}
               </p>
               {confirmPurge ? (

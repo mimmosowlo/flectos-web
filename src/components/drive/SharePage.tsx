@@ -182,13 +182,13 @@ export function SharePage() {
               </span>
               <div className="min-w-0">
                 <p className="text-sm font-medium text-gray-900 dark:text-gray-100 break-words">{desc.name}</p>
-                <p className="text-xs text-gray-400 dark:text-gray-600">{fmtBytes(desc.size)}</p>
+                <p className="text-xs text-gray-500 dark:text-gray-400">{fmtBytes(desc.size)}</p>
               </div>
             </div>
 
-            <p className="text-[11px] text-gray-400 dark:text-gray-600 flex items-center gap-1.5">
+            <p className="text-[11px] text-gray-500 dark:text-gray-400 flex items-center gap-1.5">
               <Icon name="network" className="w-3.5 h-3.5" />
-              {t('share.hostedOn')} <span className="font-mono text-gray-500 dark:text-gray-500">{(() => { try { return new URL(srv).host } catch { return srv } })()}</span>
+              {t('share.hostedOn')} <span className="font-mono text-gray-500 dark:text-gray-400">{(() => { try { return new URL(srv).host } catch { return srv } })()}</span>
             </p>
 
             {preview && (isImage ? (
@@ -211,7 +211,7 @@ export function SharePage() {
                 <Icon name="download" className="w-4 h-4" /> {busy ? t('share.wait') : t('share.download')}
               </button>
             </div>
-            <p className="text-[11px] text-gray-400 dark:text-gray-600 text-center">{t('share.keyNotice')}</p>
+            <p className="text-[11px] text-gray-500 dark:text-gray-400 text-center">{t('share.keyNotice')}</p>
           </>
         ) : null}
       </div>

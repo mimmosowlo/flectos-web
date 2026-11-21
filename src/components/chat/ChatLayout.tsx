@@ -1940,7 +1940,7 @@ export function ChatLayout() {
             onScrollHandled={() => setScrollToMessageId(null)}
           />
         ) : (
-          <div className="flex-1 flex items-center justify-center bg-gray-50 dark:bg-amoled-bg text-gray-400 dark:text-gray-600">
+          <div className="flex-1 flex items-center justify-center bg-gray-50 dark:bg-amoled-bg text-gray-500 dark:text-gray-400">
             <div className="flex flex-col items-center text-center space-y-3 px-6">
               <div className="w-16 h-16 rounded-2xl bg-[#f3eeff] dark:bg-purple-500/10 text-primary dark:text-purple-300 flex items-center justify-center">
                 <Icon name="chat" className="w-8 h-8" />
@@ -1948,7 +1948,7 @@ export function ChatLayout() {
               <p className="font-medium text-gray-600 dark:text-gray-400">
                 {t('chat.noOpenConversation')}
               </p>
-              <p className="text-sm text-gray-400 dark:text-gray-600">
+              <p className="text-sm text-gray-500 dark:text-gray-400">
                 {t('chat.selectConversation')}
               </p>
               <button

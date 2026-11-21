@@ -74,7 +74,7 @@ function SectionHead({
       <span className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${chip}`}>
         <Icon name={icon} className="w-4 h-4" />
       </span>
-      <span className="text-xs font-semibold text-gray-400 dark:text-gray-600 uppercase tracking-wider">{label}</span>
+      <span className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">{label}</span>
     </h3>
   )
 }
@@ -111,7 +111,7 @@ function Nip46LogPanel() {
       </div>
       <div className="max-h-52 overflow-y-auto bg-gray-50 dark:bg-amoled-elevated rounded-xl p-2 space-y-0.5">
         {nip46Logs.length === 0 ? (
-          <p className="text-xs text-gray-400 dark:text-gray-600 text-center py-3">
+          <p className="text-xs text-gray-500 dark:text-gray-400 text-center py-3">
             {t('settings.nip46.empty')}
           </p>
         ) : (
@@ -124,7 +124,7 @@ function Nip46LogPanel() {
                   : 'text-gray-600 dark:text-gray-400'
               }`}
             >
-              <span className="text-gray-400 dark:text-gray-600 mr-1">
+              <span className="text-gray-500 dark:text-gray-400 mr-1">
                 {new Date(l.ts * 1000).toLocaleTimeString()}
               </span>
               {l.text}
@@ -161,7 +161,7 @@ function BlockedUsersSection() {
   return (
     <div className="border-t border-gray-100 dark:border-amoled-border pt-5">
       <SectionHead icon="ban" label={t('settings.blocked.title')} tone="danger" />
-      <p className="text-xs text-gray-400 dark:text-gray-600 mb-3">
+      <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">
         {t('settings.blocked.note')}
       </p>
       <ul className="space-y-2">
@@ -173,7 +173,7 @@ function BlockedUsersSection() {
               <Avatar pubkey={pubkey} picture={profile?.picture} name={profile?.display_name ?? profile?.name} size="sm" />
               <div className="flex-1 min-w-0">
                 <p className="text-sm text-gray-800 dark:text-gray-200 truncate">{name}</p>
-                <p className="text-xs text-gray-400 dark:text-gray-600 truncate font-mono">{nip19.npubEncode(pubkey).slice(0, 20)}…</p>
+                <p className="text-xs text-gray-500 dark:text-gray-400 truncate font-mono">{nip19.npubEncode(pubkey).slice(0, 20)}…</p>
               </div>
               <button
                 onClick={() => handleUnblock(pubkey)}
@@ -251,7 +251,7 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
               className={`flex-1 shrink-0 whitespace-nowrap min-h-[36px] py-2 px-3 rounded-lg transition-all ${
                 settingsTab === tab.id
                   ? 'bg-white dark:bg-amoled-surface shadow text-primary dark:text-purple-300'
-                  : 'text-gray-500 dark:text-gray-500 hover:text-gray-700 dark:hover:text-gray-300'
+                  : 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300'
               }`}
             >
               {t(tab.labelKey)}
@@ -281,7 +281,7 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
             <SectionHead icon="bell" label={t('settings.notifications.title')} />
 
             {permissionStatus === 'unsupported' && (
-              <p className="text-xs text-gray-400 dark:text-gray-600">
+              <p className="text-xs text-gray-500 dark:text-gray-400">
                 {t('settings.notifications.unsupported')}
               </p>
             )}
@@ -530,7 +530,7 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
                     {t('settings.privacy.atRestDegraded.queued', { count: atRest.inCoda })}
                   </p>
                   {atRest.motivo && (
-                    <p className="mt-1 text-[11px] text-gray-500 dark:text-gray-500">
+                    <p className="mt-1 text-[11px] text-gray-500 dark:text-gray-400">
                       {t('settings.privacy.atRestDegraded.reason', { reason: atRest.motivo })}
                     </p>
                   )}
@@ -717,7 +717,7 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
                   </span>
                 )}
               </label>
-              <p className="text-xs text-gray-500 dark:text-gray-500 -mt-1">
+              <p className="text-xs text-gray-500 dark:text-gray-400 -mt-1">
                 <Trans k="settings.media.upload.note" code={Bold} />
               </p>
               <input
@@ -758,7 +758,7 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
               <label className="text-sm text-gray-700 dark:text-gray-300 block pt-3">
                 {t('settings.media.blossom.label')}
               </label>
-              <p className="text-xs text-gray-400 dark:text-gray-600 -mt-1">
+              <p className="text-xs text-gray-500 dark:text-gray-400 -mt-1">
                 {t('settings.media.blossom.note')}
               </p>
               <input
@@ -800,7 +800,7 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
               <label className="text-sm text-gray-700 dark:text-gray-300 block pt-4">
                 {t('settings.media.retention.label')}
               </label>
-              <p className="text-xs text-gray-400 dark:text-gray-600 -mt-1">
+              <p className="text-xs text-gray-500 dark:text-gray-400 -mt-1">
                 <Trans k="settings.media.retention.note" code={Bold} />
               </p>
               <div className="flex items-center gap-2 pt-1">
@@ -833,7 +833,7 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
                   </button>
                 ))}
               </div>
-              <p className="text-xs text-gray-400 dark:text-gray-600 pt-1">
+              <p className="text-xs text-gray-500 dark:text-gray-400 pt-1">
                 <Trans k="settings.media.retention.note2" code={Bold} />
               </p>
             </div>
@@ -915,7 +915,7 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
           {settingsTab === 'info' && loginMethod === 'nip46' && (
             <div className="border-t border-gray-100 dark:border-amoled-border pt-5">
               <SectionHead icon="search" label={t('settings.nip46.title')} />
-              <p className="text-xs text-gray-400 dark:text-gray-600 mb-3">
+              <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">
                 {t('settings.nip46.note')}
               </p>
               <Nip46LogPanel />
@@ -926,7 +926,7 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
           {settingsTab === 'info' && (
           <div className="border-t border-gray-100 dark:border-amoled-border pt-5">
             <SectionHead icon="bolt" label={t('settings.support.title')} tone="warn" />
-            <p className="text-xs text-gray-400 dark:text-gray-600 mb-3">
+            <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">
               {t('settings.support.body')}
             </p>
             <DonateButton className="w-full inline-flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium hover:brightness-110 transition">

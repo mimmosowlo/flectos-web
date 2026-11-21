@@ -170,7 +170,7 @@ function IdentitySearchPanel({ onSelectResult, onSelectGroup, onClose }: Props) 
               <Icon name="search" className="w-7 h-7" />
             </div>
             <p className="text-sm font-medium text-gray-600 dark:text-gray-400">{t('chat.search.inMessages')}</p>
-            <p className="text-xs text-gray-400 dark:text-gray-600 mt-1">
+            <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
               {t('search.hint')}
             </p>
           </div>
@@ -190,7 +190,7 @@ function IdentitySearchPanel({ onSelectResult, onSelectGroup, onClose }: Props) 
               <Icon name="search" className="w-7 h-7" />
             </div>
             <p className="text-sm font-medium text-gray-600 dark:text-gray-400">{t('search.noResults')}</p>
-            <p className="text-xs text-gray-400 dark:text-gray-600 mt-1">
+            <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
               {t('search.noMatch', { query })}
             </p>
           </div>
@@ -199,7 +199,7 @@ function IdentitySearchPanel({ onSelectResult, onSelectGroup, onClose }: Props) 
         {!isSearching && results.length > 0 && (
           <>
             <div className="px-4 py-2">
-              <span className="text-xs text-gray-400 dark:text-gray-600 font-medium">
+              <span className="text-xs text-gray-500 dark:text-gray-400 font-medium">
                 {t('search.count', {
                   results: t('search.results', { count: results.length }),
                   conversations: t('search.conversations', { count: grouped.length }),
@@ -234,7 +234,7 @@ function IdentitySearchPanel({ onSelectResult, onSelectGroup, onClose }: Props) 
                         <span className="ml-1.5 text-xs text-purple-400 font-normal">{t('search.groupBadge')}</span>
                       )}
                     </span>
-                    <span className="ml-auto text-xs text-gray-400 dark:text-gray-400 bg-gray-100 dark:bg-amoled-muted rounded-full px-2 py-0.5 shrink-0">
+                    <span className="ml-auto text-xs text-gray-500 dark:text-gray-400 bg-gray-100 dark:bg-amoled-muted rounded-full px-2 py-0.5 shrink-0">
                       {messages.length}
                     </span>
                   </button>
@@ -248,7 +248,7 @@ function IdentitySearchPanel({ onSelectResult, onSelectGroup, onClose }: Props) 
                       <p className="text-xs text-gray-700 dark:text-gray-300 leading-relaxed line-clamp-2">
                         {highlight(msg.content, query)}
                       </p>
-                      <p className="text-xs text-gray-400 dark:text-gray-600 mt-1">
+                      <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
                         {msg.isOwn ? `${t('search.ownPrefix')} ` : ''}
                         {Number.isFinite(msg.createdAt) ? formatDistanceToNow(new Date(msg.createdAt * 1000), {
                           addSuffix: true,

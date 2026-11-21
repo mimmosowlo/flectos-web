@@ -302,7 +302,7 @@ export function GroupInfoPanel({ groupId, onClose, nostrClient }: Props) {
                 </div>
               </>
             )}
-            <div className="flex gap-2 text-xs text-gray-400 flex-wrap justify-center">
+            <div className="flex gap-2 text-xs text-gray-500 dark:text-gray-400 flex-wrap justify-center">
               <span className="px-2 py-0.5 bg-gray-100 dark:bg-amoled-elevated rounded-full">
                 {group.groupType === 'small' ? t('chat.groupInfo.typeMultiRecipient') : t('chat.group.key')}
               </span>
@@ -350,7 +350,7 @@ export function GroupInfoPanel({ groupId, onClose, nostrClient }: Props) {
                     <div className="flex-1 min-w-0">
                       <p className="text-sm text-gray-900 dark:text-gray-100 truncate">
                         {displayName}
-                        {isSelf && <span className="ml-1 text-xs text-gray-400">(tu)</span>}
+                        {isSelf && <span className="ml-1 text-xs text-gray-500 dark:text-gray-400">(tu)</span>}
                       </p>
                     </div>
                     {member.role === 'admin' && (
@@ -362,7 +362,7 @@ export function GroupInfoPanel({ groupId, onClose, nostrClient }: Props) {
                       <button
                         onClick={() => handleRemoveMember(member.pubkey)}
                         disabled={isRemoving}
-                        className="w-6 h-6 flex items-center justify-center rounded-full text-gray-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors disabled:opacity-40"
+                        className="w-6 h-6 flex items-center justify-center rounded-full text-gray-500 dark:text-gray-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors disabled:opacity-40"
                         title={t('chat.groupForm.removeMember')}
                       >
                         {isRemoving ? (
@@ -450,7 +450,7 @@ export function GroupInfoPanel({ groupId, onClose, nostrClient }: Props) {
                   sapere cosa sta concedendo, sono due comportamenti opposti a
                   seconda del tipo di gruppo, e prima non lo diceva nulla. */}
               {group.groupType === 'large' && (
-                <p className="text-[11px] leading-snug text-gray-400 dark:text-gray-600 mt-2">
+                <p className="text-[11px] leading-snug text-gray-500 dark:text-gray-400 mt-2">
                   {group.access === 'open'
                     ? t('chat.groupInfo.disclosureOpen')
                     : t('chat.groupInfo.disclosureClosed')}
@@ -474,7 +474,7 @@ export function GroupInfoPanel({ groupId, onClose, nostrClient }: Props) {
                   </span>
                 ) : <span className="flex items-center justify-center gap-1.5"><Icon name="refresh" className="w-3.5 h-3.5" /> {t('chat.groupInfo.rotate')}</span>}
               </button>
-              <p className="text-xs text-gray-400 dark:text-gray-600 mt-1 text-center">
+              <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 text-center">
                 {t('chat.groupInfo.rotateHint')}
               </p>
             </div>

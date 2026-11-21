@@ -109,7 +109,7 @@ function OwnerCell({ pubkey }: { pubkey: string }) {
             /* clipboard non disponibile */
           }
         }}
-        className="font-mono text-[10px] text-gray-400 dark:text-gray-500 hover:text-purple-500 transition-colors inline-flex items-center gap-1"
+        className="font-mono text-[10px] text-gray-500 dark:text-gray-400 hover:text-purple-500 transition-colors inline-flex items-center gap-1"
       >
         {copied ? <><Icon name="check" className="w-3 h-3" /> {t('admin.copied')}</> : shortNpub(pubkey)}
       </button>
@@ -310,7 +310,7 @@ export function AdminRemindersPage() {
               <h2 className="text-sm font-medium text-amber-700 dark:text-amber-400 flex items-center gap-1.5">
                 <Icon name="alert" className="w-4 h-4 shrink-0" /> {t('admin.pending.title', { count: pending.length })}
               </h2>
-              <p className="text-[11px] text-gray-400 dark:text-gray-500">
+              <p className="text-[11px] text-gray-500 dark:text-gray-400">
                 {t('admin.pending.hint')}
               </p>
               <div className="space-y-1.5">
@@ -381,7 +381,7 @@ export function AdminRemindersPage() {
           )}
 
           {!loading && rows.length === 0 && !error && (
-            <p className="text-sm text-gray-400 dark:text-gray-500 text-center py-6">
+            <p className="text-sm text-gray-500 dark:text-gray-400 text-center py-6">
               {appliedFilter
                 ? t('admin.empty.filtered', { name: appliedFilter, domain: DOMAIN })
                 : t('admin.empty.none')}
@@ -393,7 +393,7 @@ export function AdminRemindersPage() {
             <div className="overflow-x-auto -mx-1">
               <table className="w-full text-left text-sm border-collapse">
                 <thead>
-                  <tr className="text-xs text-gray-400 dark:text-gray-500 border-b border-gray-100 dark:border-amoled-muted">
+                  <tr className="text-xs text-gray-500 dark:text-gray-400 border-b border-gray-100 dark:border-amoled-muted">
                     <th className="py-2 pr-3 font-medium">{t('admin.table.owner')}</th>
                     <th className="py-2 pr-3 font-medium">{t('admin.table.outcome')}</th>
                     <th className="py-2 pr-3 font-medium">{t('admin.table.threshold')}</th>
@@ -448,7 +448,7 @@ export function AdminRemindersPage() {
                 {t('admin.loadMore')}
               </button>
             ) : rows.length > 0 ? (
-              <span className="text-xs text-gray-400 dark:text-gray-500">{t('admin.endOfList')}</span>
+              <span className="text-xs text-gray-500 dark:text-gray-400">{t('admin.endOfList')}</span>
             ) : null}
           </div>
         </>
@@ -456,7 +456,7 @@ export function AdminRemindersPage() {
 
       <button
         onClick={() => navigate('/', { replace: true })}
-        className="w-full py-2 text-xs text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
+        className="w-full py-2 text-xs text-gray-500 dark:text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
       >
         {t('admin.backToApp')}
       </button>

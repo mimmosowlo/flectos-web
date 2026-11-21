@@ -235,7 +235,7 @@ function IdentityConversationList({ onSelect, onSelectGroup, nostrClient, onNewC
         </div>
         <div>
           <p className="text-sm font-medium text-gray-700 dark:text-gray-300">{t('chat.empty.title')}</p>
-          <p className="text-xs text-gray-400 dark:text-gray-500 mt-1">
+          <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
             {t('chat.empty.body')}
           </p>
         </div>
@@ -266,7 +266,7 @@ function IdentityConversationList({ onSelect, onSelectGroup, nostrClient, onNewC
         <button
           onClick={() => toggleCollapsed(id)}
           aria-expanded={!isCollapsed}
-          className="flex items-center gap-1.5 text-xs font-semibold text-gray-400 dark:text-gray-600 uppercase tracking-wider hover:text-gray-600 dark:hover:text-gray-400 transition-colors"
+          className="flex items-center gap-1.5 text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider hover:text-gray-600 dark:hover:text-gray-400 transition-colors"
         >
           <span className={`inline-block transition-transform ${isCollapsed ? '' : 'rotate-90'}`} aria-hidden="true">›</span>
           {label}
@@ -281,7 +281,7 @@ function IdentityConversationList({ onSelect, onSelectGroup, nostrClient, onNewC
                 : t('chat.sections.moveUp', { label })
             }
             title={isFirst ? t('chat.sections.moveDownShort') : t('chat.sections.moveUpShort')}
-            className="w-6 h-6 flex items-center justify-center rounded text-sm text-gray-400 dark:text-gray-600 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-amoled-muted transition-colors"
+            className="w-6 h-6 flex items-center justify-center rounded text-sm text-gray-500 dark:text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-amoled-muted transition-colors"
           >
             {isFirst ? '↓' : '↑'}
           </button>
@@ -453,7 +453,7 @@ function IdentityConversationList({ onSelect, onSelectGroup, nostrClient, onNewC
             <Fragment key="private">
               {sectionHeader('private', t('chat.section.private'), visibleConversations.length)}
               {!collapsed.private && filtered.length === 0 && !(q && hitGroups.length > 0) && (
-                <li className="px-4 py-8 text-center text-xs text-gray-400 dark:text-gray-600">
+                <li className="px-4 py-8 text-center text-xs text-gray-500 dark:text-gray-400">
                   {t('chat.search.noResults', { query: search })}
                 </li>
               )}
@@ -544,7 +544,7 @@ function IdentityConversationList({ onSelect, onSelectGroup, nostrClient, onNewC
               {/* Bottone opzioni, accessibile da tastiera e hover */}
               <button
                 onClick={(e) => handleOptionsButton(e, conv.contactPubkey)}
-                className="absolute right-2 top-1/2 -translate-y-1/2 w-6 h-6 rounded-md flex items-center justify-center text-gray-400 dark:text-gray-600 opacity-0 group-hover:opacity-100 focus:opacity-100 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-all"
+                className="absolute right-2 top-1/2 -translate-y-1/2 w-6 h-6 rounded-md flex items-center justify-center text-gray-500 dark:text-gray-400 opacity-0 group-hover:opacity-100 focus:opacity-100 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-all"
                 aria-label={t('chat.conv.options', { name: displayName })}
                 aria-haspopup="true"
                 aria-expanded={ctxMenu?.pubkey === conv.contactPubkey}
@@ -565,7 +565,7 @@ function IdentityConversationList({ onSelect, onSelectGroup, nostrClient, onNewC
             <li className="flex items-center px-4 py-1.5 bg-gray-50 dark:bg-amoled-muted/40 border-b border-gray-100 dark:border-amoled-border">
               <span className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">
                 {t('chat.section.inMessages')}
-                <span className="ml-1 font-normal text-gray-400 dark:text-gray-600">{hitCount}</span>
+                <span className="ml-1 font-normal text-gray-500 dark:text-gray-400">{hitCount}</span>
               </span>
             </li>
             {hitGroups.map(({ key, isGroup, msgs }) => {
@@ -592,7 +592,7 @@ function IdentityConversationList({ onSelect, onSelectGroup, nostrClient, onNewC
                           {name}
                           {isGroup && <span className="ml-1 text-xs text-purple-500 dark:text-purple-400 font-normal">{t('chat.group.badge')}</span>}
                         </span>
-                        <span className="text-xs text-gray-400 dark:text-gray-600 shrink-0 ml-2 bg-gray-100 dark:bg-amoled-muted rounded-full px-2 py-0.5">
+                        <span className="text-xs text-gray-500 dark:text-gray-400 shrink-0 ml-2 bg-gray-100 dark:bg-amoled-muted rounded-full px-2 py-0.5">
                           {msgs.length}
                         </span>
                       </div>

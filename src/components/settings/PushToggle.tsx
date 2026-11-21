@@ -50,7 +50,7 @@ export function PushToggle() {
       <label className="flex items-center justify-between cursor-pointer select-none gap-4">
         <div className="min-w-0">
           <span className="text-sm text-gray-700 dark:text-gray-300">{t('settings.push.title')}</span>
-          <p className="text-xs text-gray-400 dark:text-gray-600 mt-0.5">
+          <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
             {t('settings.push.subtitle')}
           </p>
         </div>

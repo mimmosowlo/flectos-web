@@ -11,5 +11,5 @@ export function MessageDateSeparator({timestamp}:{timestamp:number}) {
     : isSameDay(date,today) ? t('chat.history.today')
     : isSameDay(date,yesterday) ? t('chat.history.yesterday')
     : format(date,'EEEE d MMMM yyyy',{locale:locale==='it'?it:enUS})
-  return <div className="flex items-center gap-3 my-3"><div className="flex-1 h-px bg-gray-200 dark:bg-amoled-border"/><span className="text-xs font-medium text-gray-400 dark:text-gray-600 capitalize">{label}</span><div className="flex-1 h-px bg-gray-200 dark:bg-amoled-border"/></div>
+  return <div className="flex items-center gap-3 my-3"><div className="flex-1 h-px bg-gray-200 dark:bg-amoled-border"/><span className="text-xs font-medium text-gray-500 dark:text-gray-400 capitalize">{label}</span><div className="flex-1 h-px bg-gray-200 dark:bg-amoled-border"/></div>
 }

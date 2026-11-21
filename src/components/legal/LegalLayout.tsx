@@ -55,7 +55,7 @@ export function LegalLayout({ title, lastUpdated, children }: {
 
       <main id="contenuto" className="max-w-3xl mx-auto px-5 py-12">
         <h1 className="text-3xl font-bold mb-2">{title}</h1>
-        <p className="text-sm text-gray-500 dark:text-gray-500 mb-8">{t('legal.lastUpdated', { date: data })}</p>
+        <p className="text-sm text-gray-500 dark:text-gray-400 mb-8">{t('legal.lastUpdated', { date: data })}</p>
         {/* L'avviso di bozza sta in TESTA e non in fondo: una pagina legale si
             legge fino a dove serve, non fino in fondo, e chi si ferma a meta'
             deve aver gia' visto che il testo non e' stato rivisto da un legale.

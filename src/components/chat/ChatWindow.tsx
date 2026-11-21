@@ -895,7 +895,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
                   profile.nip05Verified === true
                     ? 'text-emerald-600 dark:text-emerald-400'
                     : profile.nip05Verified === false
-                    ? 'text-gray-400 dark:text-gray-600 line-through'
+                    ? 'text-gray-500 dark:text-gray-400 line-through'
                     : 'text-gray-500 dark:text-gray-400'
                 }
                 title={
@@ -914,14 +914,14 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
                 </span>
               )}
               {profile.nip05Verified === false && (
-                <span className="text-gray-400 dark:text-gray-600" aria-label={t('chat.nip05.notVerifiedShort')}>·</span>
+                <span className="text-gray-500 dark:text-gray-400" aria-label={t('chat.nip05.notVerifiedShort')}>·</span>
               )}
               {profile.nip05Verified !== true && profile.nip05Verified !== false && (
-                <span className="text-gray-400 dark:text-gray-600 animate-pulse" aria-label={t('chat.nip05.checkingShort')}>…</span>
+                <span className="text-gray-500 dark:text-gray-400 animate-pulse" aria-label={t('chat.nip05.checkingShort')}>…</span>
               )}
             </p>
           ) : (
-            <p className="text-xs text-gray-400 dark:text-gray-600 truncate font-mono">{npub.slice(0, 20)}…</p>
+            <p className="text-xs text-gray-500 dark:text-gray-400 truncate font-mono">{npub.slice(0, 20)}…</p>
           )}
         </div>
         {/* Nell'header restano le azioni FREQUENTI: chiamare e videochiamare.
@@ -985,7 +985,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
                 {t('chat.nickname.set')}
               </button>
 
-              <p className="px-3 pt-2 pb-1 text-xs text-gray-400 dark:text-gray-600 border-t border-gray-100 dark:border-amoled-border mt-1">
+              <p className="px-3 pt-2 pb-1 text-xs text-gray-500 dark:text-gray-400 border-t border-gray-100 dark:border-amoled-border mt-1">
                 {t('chat.timer.title')}
               </p>
               {EPHEMERAL_OPTIONS.map(opt => (
@@ -1031,7 +1031,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
           style={{ contain: 'layout', overflowAnchor:'none' }}
         >
           {loading ? (
-            <div className="flex flex-col items-center justify-center h-full gap-3 text-gray-400 dark:text-gray-600">
+            <div className="flex flex-col items-center justify-center h-full gap-3 text-gray-500 dark:text-gray-400">
               <div className="w-8 h-8 border-2 border-purple-300 dark:border-purple-800 border-t-purple-600 dark:border-t-purple-400 rounded-full animate-spin" />
               <p className="text-sm">{t('chat.loadingMessages')}</p>
             </div>
@@ -1045,7 +1045,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
                 <br />
                 {t('chat.empty.startConversation')}
               </p>
-              <p className="text-xs text-center inline-flex items-center gap-1.5 text-gray-500 dark:text-gray-500">
+              <p className="text-xs text-center inline-flex items-center gap-1.5 text-gray-500 dark:text-gray-400">
                 <Icon name="lock" className="w-3.5 h-3.5" /> {t('chat.empty.e2e')}
               </p>
             </div>
@@ -1159,13 +1159,13 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
           <div>
             {conversations.filter(c => c.contactPubkey !== contactPubkey).length === 0 &&
               groups.filter(g => !g.removed && !g.unconfirmed).length === 0 && (
-              <p className="text-sm text-gray-400 text-center py-8">
+              <p className="text-sm text-gray-500 dark:text-gray-400 text-center py-8">
                 {t('chat.forward.empty')}
               </p>
             )}
 
             {groups.filter(g => !g.removed && !g.unconfirmed).length > 0 && (
-              <p className="px-4 pt-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-gray-400 dark:text-gray-600">
+              <p className="px-4 pt-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">
                 {t('chat.section.groups')}
               </p>
             )}
@@ -1183,7 +1183,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
             ))}
 
             {conversations.filter(c => c.contactPubkey !== contactPubkey).length > 0 && (
-              <p className="px-4 pt-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-gray-400 dark:text-gray-600">
+              <p className="px-4 pt-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">
                 {t('chat.contacts.title')}
               </p>
             )}

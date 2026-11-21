@@ -106,7 +106,7 @@ export function StorageManager({ onClose, onChanged }: { onClose: () => void; on
 
         {blobs && blobs.length > 0 && (
           <div className="flex items-center gap-1 text-xs">
-            <span className="text-gray-400 dark:text-gray-600 mr-1">{t('settings.storage.manager.sort')}</span>
+            <span className="text-gray-500 dark:text-gray-400 mr-1">{t('settings.storage.manager.sort')}</span>
             <button onClick={() => setSort('size')} className={`px-2 py-1 rounded-lg ${sort === 'size' ? 'bg-primary/10 dark:bg-purple-500/10 text-primary dark:text-purple-300 font-medium' : 'text-gray-500 dark:text-gray-400'}`}>{t('settings.storage.manager.sortSize')}</button>
             <button onClick={() => setSort('date')} className={`px-2 py-1 rounded-lg ${sort === 'date' ? 'bg-primary/10 dark:bg-purple-500/10 text-primary dark:text-purple-300 font-medium' : 'text-gray-500 dark:text-gray-400'}`}>{t('settings.storage.manager.sortDate')}</button>
           </div>
@@ -136,7 +136,7 @@ export function StorageManager({ onClose, onChanged }: { onClose: () => void; on
                     <p className="text-sm text-gray-800 dark:text-gray-200">
                       {typeLabel(b.type, t)} {isProt && <span className="text-[10px] text-green-600 dark:text-green-400">{t('settings.storage.manager.inUse')}</span>}
                     </p>
-                    <p className="text-[11px] text-gray-400 dark:text-gray-600 font-mono truncate">
+                    <p className="text-[11px] text-gray-500 dark:text-gray-400 font-mono truncate">
                       {b.sha256.slice(0, 10)}… · {b.uploaded ? new Date(b.uploaded * 1000).toLocaleString(locale) : '-'}
                     </p>
                   </div>

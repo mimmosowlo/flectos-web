@@ -234,7 +234,7 @@ export function BlossomUpgradeModal({ onClose, onActivated }: Props) {
 
             {/* preset GB */}
             <div>
-              <p className="text-xs text-gray-400 dark:text-gray-600 mb-1.5">{t('upgrade.space.howMuch')}</p>
+              <p className="text-xs text-gray-500 dark:text-gray-400 mb-1.5">{t('upgrade.space.howMuch')}</p>
               <div className="flex gap-2 flex-wrap">
                 {pricing.presets.map((p) => (
                   <button key={p} onClick={() => setGb(p)} className={chip(gb === p)}>{p} GB</button>
@@ -262,12 +262,12 @@ export function BlossomUpgradeModal({ onClose, onActivated }: Props) {
             <div className="bg-gray-50 dark:bg-amoled-elevated rounded-xl p-3 text-center">
               <p className="text-lg font-semibold text-gray-900 dark:text-gray-100">
                 {fmtSats(price, locale)}{' '}
-                <span className="text-sm font-normal text-gray-400 dark:text-gray-600">
+                <span className="text-sm font-normal text-gray-500 dark:text-gray-400">
                   {period === '1y' ? t('upgrade.space.perYear') : t('upgrade.space.perMonth')}
                 </span>
               </p>
               {period === '1y' && gbValid && (
-                <p className="text-[11px] text-gray-400 dark:text-gray-600">
+                <p className="text-[11px] text-gray-500 dark:text-gray-400">
                   {t('upgrade.space.approxPerMonth', { price: fmtSats(Math.round(price / 12), locale) })}
                 </p>
               )}

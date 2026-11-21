@@ -150,7 +150,7 @@ function InfoTerms() {
         </p>
         <p className="font-mono break-all text-purple-600 dark:text-purple-400">{SERVICE_NPUB}</p>
         <p>{t('nip05.info.distrust')}</p>
-        <p className="text-gray-400 dark:text-gray-500">
+        <p className="text-gray-500 dark:text-gray-400">
           <Trans k="nip05.info.questions" vars={{ email: SUPPORT_EMAIL }} code={Mono} />
         </p>
       </div>
@@ -580,7 +580,7 @@ function IdentityNip05Page({ variant = 'page', onClose }: Nip05PageProps) {
                 <img src={qr} alt={t('nip05.pay.qrAlt')} className="w-56 h-56 rounded-lg bg-white p-2" />
               </a>
             )}
-            <p className="text-[11px] text-center text-gray-400 dark:text-gray-500">
+            <p className="text-[11px] text-center text-gray-500 dark:text-gray-400">
               {t('nip05.pay.tapQr')}
             </p>
             <button
@@ -631,7 +631,7 @@ function IdentityNip05Page({ variant = 'page', onClose }: Nip05PageProps) {
 
         <button
           onClick={() => (isAuthenticated ? backToManage() : navigate('/login', { replace: true }))}
-          className="w-full py-2 text-xs text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
+          className="w-full py-2 text-xs text-gray-500 dark:text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
         >
           {isAuthenticated ? t('nip05.pay.cancelToNames') : t('nip05.pay.cancelToApp')}
         </button>
@@ -691,7 +691,7 @@ function IdentityNip05Page({ variant = 'page', onClose }: Nip05PageProps) {
             <button
               onClick={() => void loadNames()}
               disabled={namesLoading}
-              className="text-xs text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 disabled:opacity-50"
+              className="text-xs text-gray-500 dark:text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 disabled:opacity-50"
             >
               {namesLoading ? t('nip05.names.refreshing') : t('nip05.names.refresh')}
             </button>
@@ -755,7 +755,7 @@ function IdentityNip05Page({ variant = 'page', onClose }: Nip05PageProps) {
                     <p className="text-[11px] text-purple-600 dark:text-purple-400">{t('nip05.current')}</p>
                   )}
                   {n.status === 'pending' && (
-                    <p className="text-[10px] text-gray-400 dark:text-gray-500">
+                    <p className="text-[10px] text-gray-500 dark:text-gray-400">
                       {t('nip05.pending.hint')}
                     </p>
                   )}
@@ -950,7 +950,7 @@ function IdentityNip05Page({ variant = 'page', onClose }: Nip05PageProps) {
             spellCheck={false}
             className="min-w-0 flex-1 bg-transparent px-3 py-2.5 text-sm text-gray-900 dark:text-gray-100 outline-none"
           />
-          <span className="shrink-0 px-3 py-2.5 text-sm text-gray-400 dark:text-gray-500 font-mono select-none whitespace-nowrap">
+          <span className="shrink-0 px-3 py-2.5 text-sm text-gray-500 dark:text-gray-400 font-mono select-none whitespace-nowrap">
             @{DOMAIN}
           </span>
         </div>
@@ -960,7 +960,7 @@ function IdentityNip05Page({ variant = 'page', onClose }: Nip05PageProps) {
           {formatError ? (
             <span className="text-red-600 dark:text-red-400">{formatError}</span>
           ) : availability === 'checking' ? (
-            <span className="text-gray-400">{t('nip05.status.checking')}</span>
+            <span className="text-gray-500 dark:text-gray-400">{t('nip05.status.checking')}</span>
           ) : availability === 'reserved' ? (
             <span className="text-red-600 dark:text-red-400">{t('nip05.status.reserved')}</span>
           ) : availability === 'taken' ? (
@@ -995,11 +995,11 @@ function IdentityNip05Page({ variant = 'page', onClose }: Nip05PageProps) {
               <span className="block text-[11px] font-medium text-purple-600 dark:text-purple-400 mt-0.5">
                 {t('nip05.sats', { amount: info.priceSat.toLocaleString() })}
               </span>
-              <span className="block text-[10px] text-gray-400 dark:text-gray-500">{t(TIER_HINT[info.id])}</span>
+              <span className="block text-[10px] text-gray-500 dark:text-gray-400">{t(TIER_HINT[info.id])}</span>
             </button>
           ))}
         </div>
-        <p className="text-[11px] text-gray-400 dark:text-gray-500">
+        <p className="text-[11px] text-gray-500 dark:text-gray-400">
           {t('nip05.pay.method')}
         </p>
       </div>
@@ -1011,7 +1011,7 @@ function IdentityNip05Page({ variant = 'page', onClose }: Nip05PageProps) {
       )}
 
       {!canSign && (
-        <p className="text-xs text-gray-400 dark:text-gray-500 text-center">{t('nip05.waitingKey')}</p>
+        <p className="text-xs text-gray-500 dark:text-gray-400 text-center">{t('nip05.waitingKey')}</p>
       )}
 
       <RinunciaRecesso id="rinuncia-nip05" accettata={rinuncia} onChange={setRinuncia} />
@@ -1031,7 +1031,7 @@ function IdentityNip05Page({ variant = 'page', onClose }: Nip05PageProps) {
       {variant === 'page' && (
         <button
           onClick={closeOrHome}
-          className="w-full py-2 text-xs text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
+          className="w-full py-2 text-xs text-gray-500 dark:text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
         >
           {t('nip05.backToApp')}
         </button>

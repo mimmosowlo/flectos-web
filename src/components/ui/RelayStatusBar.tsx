@@ -67,7 +67,7 @@ export function RelayStatusBar() {
 
       {open && (
         <div className="absolute left-0 top-full mt-1 z-50 bg-white dark:bg-amoled-elevated border border-gray-200 dark:border-amoled-border rounded-xl shadow-xl py-2 min-w-[260px]">
-          <p className="px-3 pb-1.5 text-xs font-semibold uppercase tracking-wider text-gray-400 dark:text-gray-600">
+          <p className="px-3 pb-1.5 text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">
             {t('ui.relay.configured')}
           </p>
           {relays.map((url) => {
@@ -87,7 +87,7 @@ export function RelayStatusBar() {
               Inbox relay in Impostazioni. Mostrati anche qui per allineare le liste. */}
           {managed.length > 0 && (
             <>
-              <p className="px-3 pt-2 pb-1.5 text-xs font-semibold uppercase tracking-wider text-gray-400 dark:text-gray-600">
+              <p className="px-3 pt-2 pb-1.5 text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">
                 {t('ui.relay.services')}
               </p>
               {managed.map((url) => {

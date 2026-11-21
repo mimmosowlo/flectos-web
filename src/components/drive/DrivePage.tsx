@@ -439,7 +439,7 @@ export function DrivePage() {
       <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 px-4 py-2 shrink-0">
         <div className="flex items-center gap-1 text-sm text-gray-500 dark:text-gray-400 min-w-0 basis-full sm:basis-auto flex-1">
           {searching ? (
-            <span className="text-gray-400 dark:text-gray-600 truncate">{t('drive.searchResults', { query: query.trim() })}</span>
+            <span className="text-gray-500 dark:text-gray-400 truncate">{t('drive.searchResults', { query: query.trim() })}</span>
           ) : (
             <>
               <button
@@ -455,7 +455,7 @@ export function DrivePage() {
                 const path = '/' + crumbs.slice(0, i + 1).join('/')
                 return (
                   <span key={i} className="flex items-center gap-1 min-w-0">
-                    <span className="text-gray-300 dark:text-gray-600">/</span>
+                    <span aria-hidden="true" className="text-gray-300 dark:text-gray-600">/</span>
                     <button
                       onClick={() => setFolder(path)}
                       onDragOver={(e) => onFolderDragOver(e, path)}
@@ -562,7 +562,7 @@ export function DrivePage() {
         {!available ? (
           <div className="max-w-md mx-auto mt-16 text-center space-y-2">
             <p className="text-sm text-gray-600 dark:text-gray-400">{t('drive.unavailable')}</p>
-            <p className="text-xs text-gray-400 dark:text-gray-600">{t('drive.unavailableHint')}</p>
+            <p className="text-xs text-gray-500 dark:text-gray-400">{t('drive.unavailableHint')}</p>
           </div>
         ) : loading && !loaded ? (
           <div className="flex justify-center mt-16"><div className="w-6 h-6 border-2 border-purple-500 border-t-transparent rounded-full animate-spin" /></div>
@@ -592,14 +592,14 @@ export function DrivePage() {
                 <Icon name="trash" className="w-4 h-4" /> {t('drive.resetDrive')}
               </button>
             </div>
-            <p className="text-[11px] text-gray-400 dark:text-gray-600 pt-1">
+            <p className="text-[11px] text-gray-500 dark:text-gray-400 pt-1">
               <Trans k="drive.loginMethodHint" code={Forte} />
             </p>
           </div>
         ) : view.files.length === 0 && view.subfolders.length === 0 ? (
           <div className="max-w-md mx-auto mt-16 text-center space-y-1">
             <p className="text-sm text-gray-500 dark:text-gray-400">{t('drive.folderEmpty')}</p>
-            <p className="text-xs text-gray-400 dark:text-gray-600">{t('drive.dropHint')}</p>
+            <p className="text-xs text-gray-500 dark:text-gray-400">{t('drive.dropHint')}</p>
           </div>
         ) : grid ? (
           <div className="max-w-4xl mx-auto grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
@@ -644,11 +644,11 @@ export function DrivePage() {
                   {(() => {
                     const d = attachmentDaysLeft(f, attachmentRetentionDays)
                     if (d != null) return (
-                      <p className={`text-[10px] ${d <= 30 ? 'text-amber-600 dark:text-amber-400' : 'text-gray-400 dark:text-gray-600'}`}>
+                      <p className={`text-[10px] ${d <= 30 ? 'text-amber-600 dark:text-amber-400' : 'text-gray-500 dark:text-gray-400'}`}>
                         {d <= 0 ? t('drive.expiring') : t('drive.expiresIn', { count: d })}
                       </p>
                     )
-                    return <p className="text-[10px] text-gray-400 dark:text-gray-600">{fmtBytes(f.size)}</p>
+                    return <p className="text-[10px] text-gray-500 dark:text-gray-400">{fmtBytes(f.size)}</p>
                   })()}
                 </div>
                 <button
@@ -684,7 +684,7 @@ export function DrivePage() {
                     <span className="flex-1 min-w-0">
                       <span className="block text-sm text-gray-800 dark:text-gray-200 truncate">{nomeCartella(sf, path)}</span>
                       {isAtt && (
-                        <span className="block text-[11px] text-gray-400 dark:text-gray-600 truncate">
+                        <span className="block text-[11px] text-gray-500 dark:text-gray-400 truncate">
                           {attachmentRetentionDays > 0 ? t('drive.retentionDays', { count: attachmentRetentionDays }) : t('drive.noExpiry')}
                         </span>
                       )}
@@ -729,7 +729,7 @@ export function DrivePage() {
                   title={isPreviewable(f) ? t('drive.preview') : t('drive.download')}
                 >
                   <p className="text-sm text-gray-800 dark:text-gray-200 truncate">{f.name}</p>
-                  <p className="text-[11px] text-gray-400 dark:text-gray-600 truncate flex items-center gap-1.5">
+                  <p className="text-[11px] text-gray-500 dark:text-gray-400 truncate flex items-center gap-1.5">
                     {f.size > 0 && <span>{fmtBytes(f.size)}</span>}
                     {searching && f.folder !== '/' && <span>· {f.folder}</span>}
                     {f.origin === 'chat' && f.chat && !f.chat.key && (
@@ -841,7 +841,7 @@ export function DrivePage() {
               <>
                 {/* Invia a un contatto (gift-wrap NIP-17) */}
                 <div className="space-y-2">
-                  <p className="text-xs font-semibold text-gray-400 dark:text-gray-600 uppercase tracking-wider">{t('drive.sendToContact')}</p>
+                  <p className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">{t('drive.sendToContact')}</p>
                   {contacts.length > 0 ? (
                     <div className="max-h-40 overflow-y-auto space-y-0.5">
                       {contacts.map((pk) => {
@@ -855,7 +855,7 @@ export function DrivePage() {
                       })}
                     </div>
                   ) : (
-                    <p className="text-xs text-gray-400 dark:text-gray-600">{t('drive.noContacts')}</p>
+                    <p className="text-xs text-gray-500 dark:text-gray-400">{t('drive.noContacts')}</p>
                   )}
                   <div className="flex gap-2">
                     <input
@@ -874,7 +874,7 @@ export function DrivePage() {
 
                 {/* Oppure link pubblico */}
                 <div className="border-t border-gray-100 dark:border-amoled-border pt-3 space-y-2">
-                  <p className="text-xs font-semibold text-gray-400 dark:text-gray-600 uppercase tracking-wider">{t('drive.orPublicLink')}</p>
+                  <p className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">{t('drive.orPublicLink')}</p>
                   {shareUrl ? (
                     <div className="flex items-center gap-2 bg-gray-50 dark:bg-amoled-elevated rounded-xl p-2">
                       <input readOnly value={shareUrl} onFocus={(e) => e.target.select()} className="flex-1 bg-transparent text-xs font-mono text-gray-700 dark:text-gray-300 outline-none truncate" />
@@ -890,7 +890,7 @@ export function DrivePage() {
                       {shareBusy ? t('drive.wait') : t('drive.createPublicLink')}
                     </button>
                   )}
-                  <p className="text-[11px] text-gray-400 dark:text-gray-600">
+                  <p className="text-[11px] text-gray-500 dark:text-gray-400">
                     {t('drive.publicLinkHint')}
                   </p>
                 </div>
@@ -911,13 +911,13 @@ export function DrivePage() {
                   <Icon name="link" className="w-4 h-4 text-gray-400 shrink-0" />
                   <div className="flex-1 min-w-0">
                     <p className="text-sm text-gray-800 dark:text-gray-200 truncate">{s.name}</p>
-                    <p className="text-[11px] text-gray-400 dark:text-gray-600">{t('drive.createdOn', { date: new Date(s.createdAt * 1000).toLocaleDateString(locale) })}</p>
+                    <p className="text-[11px] text-gray-500 dark:text-gray-400">{t('drive.createdOn', { date: new Date(s.createdAt * 1000).toLocaleDateString(locale) })}</p>
                   </div>
                   <button onClick={() => void revokeShare(s.sha)} className="px-3 py-1.5 rounded-lg text-sm text-red-600 dark:text-red-400 hover:bg-red-500/10 shrink-0">{t('drive.revoke')}</button>
                 </div>
               ))
             )}
-            <p className="text-[11px] text-gray-400 dark:text-gray-600 pt-2">
+            <p className="text-[11px] text-gray-500 dark:text-gray-400 pt-2">
               {t('drive.revokeHint')}
             </p>
           </div>

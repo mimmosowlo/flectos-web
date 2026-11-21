@@ -73,7 +73,7 @@ function OrbitBackdrop() {
 function HelpDisclosure({ summary, children }: { summary: string; children: React.ReactNode }) {
   return (
     <details className="group rounded-xl bg-[#f3eeff] dark:bg-purple-500/[0.06] px-3 py-2">
-      <summary className="flex items-center gap-1.5 cursor-pointer list-none text-xs font-medium text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200">
+      <summary className="flex items-center gap-1.5 cursor-pointer list-none text-xs font-medium text-gray-600 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200">
         <span className="transition-transform group-open:rotate-90" aria-hidden="true">›</span>
         {summary}
       </summary>
@@ -443,7 +443,7 @@ export function LoginScreen() {
           <div className="text-center mb-8">
             <img src={logoSvg} alt="" aria-hidden="true" className="w-16 h-16 mx-auto mb-3 rounded-2xl" />
             <h1 className="text-2xl font-bold tracking-wide text-gray-900 dark:text-gray-100">FLECTOS</h1>
-            <p className="text-gray-500 dark:text-gray-500 text-sm mt-1">{t('auth.subtitle')}</p>
+            <p className="text-gray-500 dark:text-gray-400 text-sm mt-1">{t('auth.subtitle')}</p>
           </div>
 
           {/* Onboarding: spiega il modello d'identità a chi non conosce Nostr */}
@@ -478,7 +478,7 @@ export function LoginScreen() {
                   </>
                 )}
               </button>
-              <div className="flex items-center gap-3 text-xs text-gray-400 dark:text-gray-600">
+              <div className="flex items-center gap-3 text-xs text-gray-500 dark:text-gray-400">
                 <span className="flex-1 h-px bg-[#ece4fb] dark:bg-amoled-border" />
                 {t('auth.biometric.orOther')}
                 <span className="flex-1 h-px bg-[#ece4fb] dark:bg-amoled-border" />
@@ -495,7 +495,7 @@ export function LoginScreen() {
                 className={`flex-1 py-1.5 px-1 rounded-lg transition-all ${
                   tab === id
                     ? 'bg-white dark:bg-amoled-surface shadow text-primary dark:text-purple-400'
-                    : 'text-gray-500 dark:text-gray-500 hover:text-gray-700 dark:hover:text-gray-300'
+                    : 'text-gray-600 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-300'
                 }`}
               >
                 {id === 'new' ? t('auth.tab.new') : id === 'import' ? t('auth.tab.import') : id === 'extension' ? t('auth.tab.extension') : t('auth.tab.remote')}
@@ -633,7 +633,7 @@ export function LoginScreen() {
                 </button>
               </div>
 
-              <div className="flex items-center gap-3 text-xs text-gray-400 dark:text-gray-600">
+              <div className="flex items-center gap-3 text-xs text-gray-500 dark:text-gray-400">
                 <span className="flex-1 h-px bg-[#ece4fb] dark:bg-amoled-border" />
                 {t('auth.remote.or')}
                 <span className="flex-1 h-px bg-[#ece4fb] dark:bg-amoled-border" />

@@ -485,7 +485,7 @@ export function LandingPage() {
                       {n + 1}
                     </span>
                     <h3 className="mt-3.5 text-lg font-semibold">{t(p.titolo)}</h3>
-                    <p className="mt-2 text-base leading-relaxed text-gray-400">{t(p.corpo)}</p>
+                    <p className="mt-2 text-base leading-relaxed text-gray-500 dark:text-gray-400">{t(p.corpo)}</p>
                   </li>
                 ))}
               </ol>

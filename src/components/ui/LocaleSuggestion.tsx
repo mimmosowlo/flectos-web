@@ -64,7 +64,7 @@ export function LocaleSuggestion() {
         onClick={dismissSuggestion}
         aria-label={t('langBanner.dismiss')}
         className="shrink-0 w-8 h-8 rounded-full flex items-center justify-center
-          text-landing-muted dark:text-gray-500 hover:bg-landing-alt dark:hover:bg-amoled-surface transition-colors"
+          text-landing-muted dark:text-gray-400 hover:bg-landing-alt dark:hover:bg-amoled-surface transition-colors"
       >
         <span aria-hidden="true">×</span>
       </button>

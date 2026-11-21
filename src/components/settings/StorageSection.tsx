@@ -76,11 +76,11 @@ export function StorageSection() {
         <span className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 bg-[#f3eeff] dark:bg-purple-500/10 text-primary dark:text-purple-300">
           <Icon name="image" className="w-4 h-4" />
         </span>
-        <span className="text-xs font-semibold text-gray-400 dark:text-gray-600 uppercase tracking-wider">{t('settings.storage.heading')}</span>
+        <span className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">{t('settings.storage.heading')}</span>
       </h3>
 
       {err ? (
-        <p className="text-xs text-gray-400 dark:text-gray-600">{t('settings.storage.error')}</p>
+        <p className="text-xs text-gray-500 dark:text-gray-400">{t('settings.storage.error')}</p>
       ) : !usage || !bd ? (
         <div className="flex justify-center py-4"><div className="w-5 h-5 border-2 border-purple-500 border-t-transparent rounded-full animate-spin" /></div>
       ) : (
@@ -88,7 +88,7 @@ export function StorageSection() {
           <div className="bg-gray-50 dark:bg-amoled-elevated rounded-xl p-3">
             <div className="flex items-center justify-between text-sm mb-1.5">
               <span className="text-gray-700 dark:text-gray-300">{planLabel(usage.tier, t)}</span>
-              <span className={`font-mono text-xs ${near ? 'text-amber-500' : 'text-gray-500 dark:text-gray-500'}`}>
+              <span className={`font-mono text-xs ${near ? 'text-amber-500' : 'text-gray-500 dark:text-gray-400'}`}>
                 {fmtBytes(usage.usedBytes)} / {fmtBytes(usage.quotaBytes)}
               </span>
             </div>
@@ -99,7 +99,7 @@ export function StorageSection() {
               <div style={{ width: w(bd.other) }} className="bg-gray-400 dark:bg-gray-500" />
             </div>
             {/* legenda */}
-            <div className="flex flex-wrap gap-x-4 gap-y-1 mt-2 text-[11px] text-gray-500 dark:text-gray-500">
+            <div className="flex flex-wrap gap-x-4 gap-y-1 mt-2 text-[11px] text-gray-500 dark:text-gray-400">
               <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-gradient-to-br from-primary-light to-purple-500" /> Drive {fmtBytes(bd.drive)}</span>
               <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-sky-500" /> Backup {fmtBytes(bd.backup)}</span>
               <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-gray-400 dark:bg-gray-500" /> {t('settings.storage.legend.other')} {fmtBytes(bd.other)}</span>

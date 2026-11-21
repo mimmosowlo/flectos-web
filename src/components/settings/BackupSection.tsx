@@ -139,13 +139,13 @@ export function BackupSection() {
         <span className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 bg-[#f3eeff] dark:bg-purple-500/10 text-primary dark:text-purple-300">
           <Icon name="shield" className="w-4 h-4" />
         </span>
-        <span className="text-xs font-semibold text-gray-400 dark:text-gray-600 uppercase tracking-wider">{t('settings.backup.heading')}</span>
+        <span className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">{t('settings.backup.heading')}</span>
       </h3>
 
       {!available ? (
         <div className="bg-gray-50 dark:bg-amoled-elevated rounded-xl p-3">
           <p className="text-sm text-gray-600 dark:text-gray-400">{t('settings.backup.unavailable.title')}</p>
-          <p className="text-xs text-gray-400 dark:text-gray-600 mt-1 leading-relaxed">
+          <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 leading-relaxed">
             {t('settings.backup.unavailable.body')}
           </p>
         </div>
@@ -190,7 +190,7 @@ export function BackupSection() {
           <label className="flex items-center justify-between cursor-pointer select-none gap-4 pt-1">
             <div className="min-w-0">
               <span className="text-sm text-gray-700 dark:text-gray-300">{t('settings.backup.auto.title')}</span>
-              <p className="text-xs text-gray-400 dark:text-gray-600 mt-0.5">{t('settings.backup.auto.subtitle')}</p>
+              <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">{t('settings.backup.auto.subtitle')}</p>
             </div>
             <div
               onClick={() => setAutoEnabled(!autoEnabled)}
@@ -202,7 +202,7 @@ export function BackupSection() {
             </div>
           </label>
 
-          <p className="text-[11px] text-gray-400 dark:text-gray-600 leading-relaxed">
+          <p className="text-[11px] text-gray-500 dark:text-gray-400 leading-relaxed">
             <Trans k="settings.backup.note" code={Bold} />
           </p>
         </div>

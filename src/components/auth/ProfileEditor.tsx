@@ -163,7 +163,7 @@ export function ProfileEditor({ onClose }: Props) {
             title={t('auth.profile.banner')}
           >
             {uploading === 'banner' && (
-              <div className="h-full flex items-center justify-center text-xs text-gray-400">{t('auth.profile.loading')}</div>
+              <div className="h-full flex items-center justify-center text-xs text-gray-500 dark:text-gray-400">{t('auth.profile.loading')}</div>
             )}
           </div>
           <button
@@ -174,7 +174,7 @@ export function ProfileEditor({ onClose }: Props) {
             title={t('auth.profile.avatar')}
           >
             {uploading === 'picture'
-              ? <span className="text-[10px] text-gray-400">…</span>
+              ? <span className="text-[10px] text-gray-500 dark:text-gray-400">…</span>
               : (!fields.picture && <span className="text-gray-400 dark:text-gray-500"><Icon name="camera" className="w-6 h-6" /></span>)}
           </button>
         </div>

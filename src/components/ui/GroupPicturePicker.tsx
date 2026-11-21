@@ -63,7 +63,7 @@ export function GroupPicturePicker({ picture, name, loginMethod, onChange }: Pro
         <button
           type="button"
           onClick={() => onChange(undefined)}
-          className="text-[10px] text-gray-400 hover:text-red-500 transition-colors"
+          className="text-[10px] text-gray-500 dark:text-gray-400 hover:text-red-500 transition-colors"
         >
           {t('ui.groupPicture.remove')}
         </button>

@@ -233,7 +233,7 @@ export function IdentityPanel({ onClose, onOpenNip05 }: Props) {
             </div>
             <button
               onClick={downloadQr}
-              className="inline-flex items-center gap-1.5 text-xs text-gray-400 dark:text-gray-500 hover:text-purple-600 dark:hover:text-purple-400 transition-colors"
+              className="inline-flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400 hover:text-purple-600 dark:hover:text-purple-400 transition-colors"
             >
               <Icon name="download" className="w-3.5 h-3.5" />
               {t('auth.identity.qrDownload')}

@@ -101,13 +101,13 @@ export function InboxUpgradeModal({ onClose, onActivated }: { onClose: () => voi
                         {/* Il «· periodo» compare solo se il tier ha un periodo:
                             prima restava un «· » orfano sui tier senza suffisso. */}
                         {periodo && (
-                          <span className="text-gray-400 dark:text-gray-600 font-normal">
+                          <span className="text-gray-500 dark:text-gray-400 font-normal">
                             {' · '}{t(periodo)}
                           </span>
                         )}
                       </p>
                       {tier.quota?.retentionSec ? (
-                        <p className="text-[11px] text-gray-400 dark:text-gray-600">
+                        <p className="text-[11px] text-gray-500 dark:text-gray-400">
                           {retentionLabel(tier.quota.retentionSec, t)}
                         </p>
                       ) : null}

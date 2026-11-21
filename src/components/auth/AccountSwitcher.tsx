@@ -84,7 +84,7 @@ export function AccountSwitcher({ onClose }: Props) {
 
   return (
     <div className="space-y-2">
-      <p className="text-xs font-semibold uppercase tracking-wider text-gray-400 dark:text-gray-600">
+      <p className="text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">
         {t('auth.accounts.title')}
       </p>
 
@@ -123,7 +123,7 @@ export function AccountSwitcher({ onClose }: Props) {
             />
             <div className="flex-1 min-w-0">
               <p className="text-sm text-gray-800 dark:text-gray-200 truncate">{displayName(acc.pubkey)}</p>
-              <p className="text-xs text-gray-400 dark:text-gray-600 flex items-center gap-1">
+              <p className="text-xs text-gray-500 dark:text-gray-400 flex items-center gap-1">
                 <Icon name={locked ? 'key' : 'fingerprint'} className="w-3 h-3 shrink-0" />
                 {locked ? t('auth.accounts.locked') : t('auth.accounts.biometric')}
               </p>
