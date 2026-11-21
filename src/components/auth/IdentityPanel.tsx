@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { copyText } from '../../lib/clipboard'
 import { qrToCanvas } from '../../lib/qr'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate } from 'react-router'
 import { Modal } from '../ui/Modal'
 import { Icon } from '../ui/Icon'
 import { useAuthStore } from '../../store/authStore'

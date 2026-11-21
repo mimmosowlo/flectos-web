@@ -25,7 +25,7 @@ import ReactDOM from 'react-dom/client'
 // HashRouter (non BrowserRouter): le rotte vivono dopo il '#', che NON viene mai inviato
 // al server → nessun host può dare 404 su deep-link/refresh (/login, /group/join). Scelto
 // dopo che il fallback SPA `_redirects` di Cloudflare è risultato non applicato.
-import { HashRouter } from 'react-router-dom'
+import { HashRouter } from 'react-router'
 import App from './App'
 import './index.css'
 

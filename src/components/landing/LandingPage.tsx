@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import { ThemeToggle } from '../ui/ThemeToggle'
 import { DonateButton } from '../donate/DonateButton'
 import { Icon } from '../ui/Icon'

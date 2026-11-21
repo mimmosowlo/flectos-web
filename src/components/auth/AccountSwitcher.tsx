@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate } from 'react-router'
 import { nip19 } from 'nostr-tools'
 import { useAuthStore } from '../../store/authStore'
 import { useAccountsStore } from '../../store/accountsStore'

@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react'
-import { Routes, Route, Navigate } from 'react-router-dom'
+import { Routes, Route, Navigate } from 'react-router'
 import { useAuthStore } from './store/authStore'
 import { LandingPage } from './components/landing/LandingPage'
 import { UpdateBanner } from './components/ui/UpdateBanner'
@@ -45,24 +45,18 @@ const RouteSpinner = (
   </div>
 )
 
-// ── Prima di scrivere una navigazione DINAMICA, leggi questo ────────────────
+// ── Navigazioni DINAMICHE ───────────────────────────────────────────────────
 //
-// React Router 6.x ha due open redirect noti (GHSA-wrjc-x8rr-h8h6 e il
+// React Router 6.x aveva due open redirect noti (GHSA-wrjc-x8rr-h8h6 e il
 // CVE-2025-68470 che quello aggira): una destinazione controllata da un
-// attaccante, passata a `<Link to>` o a `navigate()`, può portare fuori
-// dall'origine. La correzione esiste solo nella 7.18+, cioè un salto di major.
+// attaccante, passata a `<Link to>` o a `navigate()`, poteva portare fuori
+// dall'origine. Dal 2026-11-21 il progetto e' su React Router 7.18.5, che li
+// corregge (migrazione verificata: rotte, redirect, back/forward, reload, menu
+// e deep link dalle notifiche identici alla 6.30.4 nel browser).
 //
-// Non abbiamo aggiornato, e la ragione è verificabile: al 2026-09-05 TUTTE le
-// destinazioni del progetto sono stringhe letterali scritte a mano, nessuna
-// arriva da un URL, da un evento Nostr o da un input. Senza sorgente
-// controllabile dall'esterno, il difetto non è raggiungibile.
-//
-// Quel presupposto si può rompere in silenzio. Se stai per scrivere
-// `navigate(qualcosa)` o `<Link to={qualcosa}>` dove `qualcosa` non è una
-// costante, allora la vulnerabilità torna reale e va affrontata: o si valida la
-// destinazione contro un elenco chiuso di percorsi, o si aggiorna a React
-// Router 7.18+ (major: cambia la gestione degli errori e le API dei data
-// router, va riverificato anche il deep link dalle notifiche).
+// La regola resta comunque buona igiene: oggi TUTTE le destinazioni sono
+// stringhe letterali. Una destinazione che arriva da un URL, da un evento Nostr
+// o da un input va validata contro un elenco chiuso di percorsi.
 export default function App() {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated)
 

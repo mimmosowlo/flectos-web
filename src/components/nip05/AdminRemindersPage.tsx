@@ -8,7 +8,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { copyText } from '../../lib/clipboard'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate } from 'react-router'
 import { nip19 } from 'nostr-tools'
 import { useAuthStore } from '../../store/authStore'
 import { useProfileStore } from '../../store/profileStore'

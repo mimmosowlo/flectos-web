@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type DragEvent } from 'react'
 import { copyText } from '../../lib/clipboard'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate } from 'react-router'
 import { Icon } from '../ui/Icon'
 import { Modal } from '../ui/Modal'
 import { DriveThumb } from './DriveThumb'

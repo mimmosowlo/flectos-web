@@ -66,7 +66,7 @@ import {
 } from '../../lib/db/database'
 import { showMessageNotification, shortPubkey } from '../../lib/notifications/notificationManager'
 import { useAutoBackup } from '../../hooks/useAutoBackup'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate } from 'react-router'
 import { ConversationList } from './ConversationList'
 import { ChatWindow } from './ChatWindow'
 import { GroupChatWindow } from './GroupChatWindow'

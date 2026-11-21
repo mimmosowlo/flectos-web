@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import { ThemeToggle } from '../ui/ThemeToggle'
 import { LocaleSwitcher } from '../ui/LocaleSwitcher'
 import { useTranslation } from '../../i18n'
