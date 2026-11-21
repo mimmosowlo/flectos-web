@@ -782,7 +782,6 @@ const ECCEZIONI: Record<string, string[]> = {
   // italiano di proposito: si cercano verbatim in un bug report, e se
   // cambiassero con la lingua la stessa riga avrebbe due testi diversi a
   // seconda di chi l'ha prodotta. Stesso motivo delle colonne CSV qui sotto.
-  'src/store/debugStore.ts': ['chiave importata', 'worker (chiave locale)', 'NESSUNO'],
 
   // ── Componenti (step precedenti) ─────────────────────────────────────────
   // Messaggio di un `throw` che il chiamante cattura e SOLO logga: non esiste

@@ -18,7 +18,7 @@ async function request(relays: unknown) {
 }
 function setup() {
   const h = sqliteD1()
-  for (const file of ['0001_create_names.sql', '0007_create_entitlements.sql', '0009_create_push_subs.sql', '0019_push_relay_snapshots.sql']) {
+  for (const file of ['0001_create_names.sql', '0007_create_entitlements.sql', '0009_create_push_subs.sql', '0019_push_relay_snapshots.sql', '0021_push_poll_schedule.sql']) {
     h.sqlite.exec(readFileSync(new URL(`../../migrations/${file}`, import.meta.url), 'utf8'))
   }
   return h
@@ -76,9 +76,11 @@ describe('snapshot lifecycle', () => {
     await onRequestPost({ request: await request(['wss://chosen.example']), env: { DB: db } } as never)
     const exported = await esportaAccount(db, PUBKEY, 1700000000)
     expect(exported.push_relays).toHaveLength(1)
+    expect(exported.push_poll).toHaveLength(1)
     await cancellaAccount(db, undefined, PUBKEY, 1700000000)
     expect(sqlite.prepare('SELECT * FROM push_relay_snapshots WHERE pubkey_hex=?').all(PUBKEY)).toEqual([])
     expect(sqlite.prepare('SELECT * FROM push_subs WHERE pubkey_hex=?').all(PUBKEY)).toEqual([])
+    expect(sqlite.prepare('SELECT * FROM push_poll_schedule WHERE pubkey_hex=?').all(PUBKEY)).toEqual([])
   })
 })
 

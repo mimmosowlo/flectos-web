@@ -1,7 +1,7 @@
 // planPush decide se svegliare un device e come aggiorna il set "già visto":
 // un errore = push mancati (utente non avvisato) o duplicati (buzz ripetuti).
 import { describe, it, expect } from 'vitest'
-import { planPush, rotatedRelays, relaysForUser } from '../tick'
+import { planPush, relaysForUser } from '../tick'
 
 describe('planPush', () => {
   it('nessun id recente -> no push', () => {
@@ -25,32 +25,6 @@ describe('planPush', () => {
   })
   it('primo push (seen vuoto)', () => {
     expect(planPush(['a'], [])).toEqual({ shouldPush: true, newSeen: ['a'] })
-  })
-})
-
-// Rotazione relay (#22): sottoinsieme deterministico sul seed, solo relay validi.
-describe('rotatedRelays', () => {
-  const relays = ['wss://a', 'wss://b', 'wss://c', 'wss://d']
-
-  it('ritorna un sottoinsieme di dimensione ceil(N/2)', () => {
-    expect(rotatedRelays(relays, 123).length).toBe(2)
-    expect(rotatedRelays(['wss://a', 'wss://b', 'wss://c'], 1).length).toBe(2)
-    expect(rotatedRelays(['wss://a'], 1).length).toBe(1)
-    expect(rotatedRelays([], 1)).toEqual([])
-  })
-
-  it('deterministico sullo stesso seed', () => {
-    expect(rotatedRelays(relays, 42)).toEqual(rotatedRelays(relays, 42))
-  })
-
-  it('contiene solo relay dell\'input', () => {
-    for (const r of rotatedRelays(relays, 7)) expect(relays).toContain(r)
-  })
-
-  it('seed diversi danno (di norma) selezioni diverse', () => {
-    const seen = new Set<string>()
-    for (let s = 1; s <= 20; s++) seen.add(rotatedRelays(relays, s).join(','))
-    expect(seen.size).toBeGreaterThan(1)
   })
 })
 

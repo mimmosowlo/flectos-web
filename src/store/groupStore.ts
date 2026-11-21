@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { cacheMessages } from '../lib/chat/messageCache'
 import type { Group, GroupKey, DecryptedMessage, PendingGroupInvite } from '../types/nostr'
 
 interface JoinRequest {
@@ -78,7 +79,7 @@ export const useGroupStore = create<GroupStore>((set, get) => ({
   }),
 
   setGroupMessages: (groupId, msgs) => set((state) => ({
-    groupMessages: { ...state.groupMessages, [groupId]: msgs }
+    groupMessages: cacheMessages(state.groupMessages,groupId,msgs,state.activeGroup)
   })),
 
   addGroupMessage: (msg) => set((state) => {
@@ -86,14 +87,14 @@ export const useGroupStore = create<GroupStore>((set, get) => ({
     const existing = state.groupMessages[groupId] ?? []
     if (existing.some(m => m.id === msg.id)) return state
     const updated = [...existing, msg].sort((a, b) => a.createdAt - b.createdAt)
-    return { groupMessages: { ...state.groupMessages, [groupId]: updated } }
+    return { groupMessages: cacheMessages(state.groupMessages,groupId,updated,state.activeGroup) }
   }),
 
   updateGroupMessage: (msg) => set((state) => {
     const groupId = msg.groupId ?? msg.conversationId
     const existing = state.groupMessages[groupId] ?? []
     const updated = existing.map(m => m.id === msg.id ? msg : m)
-    return { groupMessages: { ...state.groupMessages, [groupId]: updated } }
+    return { groupMessages: cacheMessages(state.groupMessages,groupId,updated,state.activeGroup) }
   }),
 
   // Rimuove un messaggio di gruppo per id (elimina-per-tutti / effimeri scaduti).

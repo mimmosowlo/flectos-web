@@ -7,7 +7,6 @@ import { useProfileStore } from '../../store/profileStore'
 import { isRemoteLogin } from '../../lib/nostr/remoteSigner'
 import { setProfileNip05, getProfileNip05 } from '../../lib/nostr/profilePublish'
 import {
-  TIERS,
   type Tier,
   type ReservePayment,
   type MyName,
@@ -20,8 +19,10 @@ import {
   revokeName,
   restoreName,
   listMyNames,
-  getNameStatus,
 } from '../../lib/nostr/nip05Register'
+import { pollNamePayment } from '../../lib/nostr/nip05PaymentPolling'
+import { loadNip05Policy, type Nip05PolicyState } from '../../lib/nostr/nip05Policy'
+import { NIP05_POLICY, selectableNip05Tiers } from '../../../shared/nip05Policy'
 import { RinunciaRecesso } from '../ui/RinunciaRecesso'
 import { Modal } from '../ui/Modal'
 import { Icon } from '../ui/Icon'
@@ -230,7 +231,13 @@ const TONE_CLASS: Record<'good' | 'warn' | 'bad' | 'muted', string> = {
   muted: 'text-gray-400 dark:text-gray-500',
 }
 
-export function Nip05Page({ variant = 'page', onClose }: { variant?: Nip05Variant; onClose?: () => void } = {}) {
+type Nip05PageProps = { variant?: Nip05Variant; onClose?: () => void }
+export function Nip05Page(props: Nip05PageProps = {}) {
+  const owner = useAuthStore(state => state.publicKey)
+  return <IdentityNip05Page key={owner ?? ''} {...props} />
+}
+
+function IdentityNip05Page({ variant = 'page', onClose }: Nip05PageProps) {
   const navigate = useNavigate()
   const { t, locale } = useTranslation()
   const { isAuthenticated, publicKey, loginMethod, hasKey } = useAuthStore()
@@ -242,14 +249,24 @@ export function Nip05Page({ variant = 'page', onClose }: { variant?: Nip05Varian
   // L'acquisto non parte senza la presa d'atto sul recesso: vedi RinunciaRecesso.
   const [rinuncia, setRinuncia] = useState(false)
   const [tier, setTier] = useState<Tier>('1y')
+  const [policyState, setPolicyState] = useState<Nip05PolicyState>({ policy: NIP05_POLICY, source: 'embedded' })
+  const tiers = useMemo(() => selectableNip05Tiers(policyState.policy), [policyState])
   const [availability, setAvailability] = useState<Availability>('idle')
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useMessaggio()
   const [flow, setFlow] = useState<PaymentFlow | null>(null)
   const [qr, setQr] = useState<string | null>(null)
   const [activated, setActivated] = useState(false)
+  const [expired, setExpired] = useState(false)
+  const [ownershipMissing, setOwnershipMissing] = useState(false)
   const [invoiceCopied, setInvoiceCopied] = useState(false) // feedback "copiato" sull'invoice
   const checkSeq = useRef(0)
+  const policySeq = useRef(0)
+  const refreshPolicy = useCallback(async () => {
+    const seq = ++policySeq.current
+    const value = await loadNip05Policy()
+    if (seq === policySeq.current) setPolicyState(value)
+  }, [])
 
   // --- "I miei nomi" --------------------------------------------------------
   const [myNames, setMyNames] = useState<MyName[] | null>(null)
@@ -266,8 +283,17 @@ export function Nip05Page({ variant = 'page', onClose }: { variant?: Nip05Varian
   // quale nome è già "indossato" come identità. Best-effort, fetchato una volta.
   const [currentNip05, setCurrentNip05] = useState<string | null>(null)
 
+  useEffect(() => {
+    void refreshPolicy()
+    return () => { ++policySeq.current }
+  }, [refreshPolicy])
+  useEffect(() => {
+    if (!tiers.some(info => info.id === tier)) setTier(tiers[0].id)
+    if (!tiers.some(info => info.id === renewTier)) setRenewTier(tiers[0].id)
+  }, [tiers, tier, renewTier])
+
   const name = normalizeName(rawName)
-  const formatError = useMemo(() => (name ? validateNameClient(name) : null), [name])
+  const formatError = useMemo(() => (name ? validateNameClient(name, policyState.policy) : null), [name, policyState])
   const canSign = isRemoteLogin(loginMethod ?? 'generated') || hasKey
 
   const loadNames = useCallback(async () => {
@@ -275,14 +301,14 @@ export function Nip05Page({ variant = 'page', onClose }: { variant?: Nip05Varian
     setNamesLoading(true)
     setNamesError(null)
     try {
-      const list = await listMyNames(loginMethod ?? 'generated')
+      const list = await listMyNames(loginMethod ?? 'generated', { expectedPubkey: publicKey ?? undefined })
       setMyNames(list)
     } catch (e) {
       setNamesError(daErrore(e, 'nip05.error.loadNames'))
     } finally {
       setNamesLoading(false)
     }
-  }, [loginMethod, hasKey, t])
+  }, [loginMethod, hasKey, publicKey, t])
 
   // Carica la lista quando l'utente è loggato e la chiave è pronta (e non siamo
   // in un flusso di pagamento).
@@ -308,16 +334,17 @@ export function Nip05Page({ variant = 'page', onClose }: { variant?: Nip05Varian
   // Controllo disponibilità con debounce: solo se il formato è valido.
   useEffect(() => {
     setError(null)
+    const seq = ++checkSeq.current
     if (!name || formatError) {
       setAvailability('idle')
       return
     }
     // Riservato: feedback immediato, niente lookup (il server lo rifiuterebbe 409).
-    if (isReservedName(name)) {
+    if (isReservedName(name, policyState.policy)) {
       setAvailability('reserved')
       return
     }
-    const seq = ++checkSeq.current
+    if (policyState.source !== 'network') { setAvailability('idle'); return }
     setAvailability('checking')
     const t = setTimeout(async () => {
       try {
@@ -329,7 +356,7 @@ export function Nip05Page({ variant = 'page', onClose }: { variant?: Nip05Varian
       }
     }, 400)
     return () => clearTimeout(t)
-  }, [name, formatError])
+  }, [name, formatError, policyState])
 
   const canSubmit =
     isAuthenticated &&
@@ -350,6 +377,8 @@ export function Nip05Page({ variant = 'page', onClose }: { variant?: Nip05Varian
     try {
       const r = await reserveName({ name, pubkey: publicKey, tier, loginMethod: loginMethod ?? 'generated' })
       setActivated(false)
+      setExpired(false)
+      setOwnershipMissing(false)
       setFlow({ kind: 'reserve', name: r.name, payment: r.payment, deadline: r.reserved_until })
     } catch (e) {
       setError(daErrore(e, 'nip05.error.reserve'))
@@ -371,11 +400,13 @@ export function Nip05Page({ variant = 'page', onClose }: { variant?: Nip05Varian
         return
       }
       setActivated(false)
+      setExpired(false)
+      setOwnershipMissing(false)
       setFlow({
         kind: 'renew',
         name: r.name,
         payment: r.payment,
-        deadline: Math.floor(Date.now() / 1000) + INVOICE_TTL_SEC,
+        deadline: r.reserved_until ?? Math.floor(Date.now() / 1000) + INVOICE_TTL_SEC,
         wouldExpireAt: r.would_expire_at,
       })
     } catch (e) {
@@ -449,43 +480,30 @@ export function Nip05Page({ variant = 'page', onClose }: { variant?: Nip05Varian
 
   const bolt11 = flow?.payment.bolt11 ?? null
 
-  // Dopo reserve/renew con invoice reale: genera il QR e fa polling dello stato.
-  // Completamento: reserve → status 'active'; renew → status 'active' E scadenza
-  // estesa fino a wouldExpireAt (o expires_at null se rinnovo a vita).
+  // The public endpoint does not prove ownership. Serial polling confirms the
+  // signed owner list and the renewal target, and stops at the invoice deadline.
   useEffect(() => {
-    if (!flow || !bolt11 || activated) return
-    qrDataUrl(bolt11.toUpperCase())
-      .then(setQr)
-      .catch(() => setQr(null))
-    let stop = false
-    const isDone = (s: { status: string; expires_at?: number | null }): boolean => {
-      if (flow.kind === 'reserve') return s.status === 'active'
-      if (s.status !== 'active') return false
-      const target = flow.wouldExpireAt
-      if (target == null) return s.expires_at == null // rinnovo a vita
-      return s.expires_at != null && s.expires_at >= target
-    }
-    const poll = async () => {
-      try {
-        const s = await getNameStatus(flow.name)
-        if (!stop && isDone(s)) setActivated(true)
-      } catch {
-        /* riprova al giro dopo */
-      }
-    }
-    const id = setInterval(poll, 3000)
-    poll()
-    return () => {
-      stop = true
-      clearInterval(id)
-    }
-  }, [flow, bolt11, activated])
+    if (!flow || !bolt11 || activated || expired || !publicKey) return
+    let current = true
+    setQr(null)
+    void qrDataUrl(bolt11.toUpperCase()).then(value => { if (current) setQr(value) }).catch(() => { if (current) setQr(null) })
+    const stop = pollNamePayment({
+      flow, owner: publicKey, loginMethod: loginMethod ?? 'generated',
+      isCurrent: () => current && useAuthStore.getState().publicKey === publicKey,
+      onActivated: () => setActivated(true),
+      onExpired: () => setExpired(true),
+      onOwnershipChecked: owned => setOwnershipMissing(!owned),
+    })
+    return () => { current = false; stop() }
+  }, [flow, bolt11, activated, expired, publicKey, loginMethod])
 
   // Chiude il flusso e torna alla gestione (ricaricando la lista aggiornata).
   function backToManage() {
     setFlow(null)
     setQr(null)
     setActivated(false)
+    setExpired(false)
+    setOwnershipMissing(false)
     void loadNames()
   }
 
@@ -533,7 +551,10 @@ export function Nip05Page({ variant = 'page', onClose }: { variant?: Nip05Varian
           </p>
         </div>
 
-        {bolt11 ? (
+        {ownershipMissing && !expired && <p role="status" className="text-sm text-amber-700 dark:text-amber-300 text-center">{t('nip05.pay.ownershipMissing')}</p>}
+        {expired ? (
+          <p role="status" className="text-sm text-amber-700 dark:text-amber-300 text-center">{t('nip05.pay.expired')}</p>
+        ) : bolt11 ? (
           <>
             <p className="text-sm text-gray-500 dark:text-gray-400 text-center">
               <Trans
@@ -743,7 +764,7 @@ export function Nip05Page({ variant = 'page', onClose }: { variant?: Nip05Varian
                   {renewFor === n.name ? (
                     <div className="space-y-2 pt-1">
                       <div className="grid grid-cols-3 gap-1.5">
-                        {TIERS.map((tier) => (
+                        {tiers.map((tier) => (
                           <button
                             key={tier.id}
                             type="button"
@@ -952,8 +973,14 @@ export function Nip05Page({ variant = 'page', onClose }: { variant?: Nip05Varian
 
       <div className="space-y-2">
         <label className="text-sm font-medium text-gray-700 dark:text-gray-300">{t('nip05.duration.label')}</label>
+        {policyState.source !== 'network' && (
+          <div role="status" className="text-xs text-amber-700 dark:text-amber-400">
+            <p>{t('nip05.policy.fallback', { version: policyState.policy.version })}</p>
+            <button type="button" className="underline" onClick={() => void refreshPolicy()}>{t('nip05.policy.refresh')}</button>
+          </div>
+        )}
         <div className="grid grid-cols-3 gap-2">
-          {TIERS.map((info) => (
+          {tiers.map((info) => (
             <button
               key={info.id}
               type="button"

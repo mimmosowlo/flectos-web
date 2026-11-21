@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { finalizeEvent, getPublicKey } from 'nostr-tools'
 import { sqliteD1 } from '../../../lib/__tests__/sqliteDb'
 import { sha256Hex } from '../../../lib/nip98'
@@ -25,10 +25,10 @@ async function call(tier = 'base_1y') {
 }
 beforeEach(() => {
   h = sqliteD1()
-  for (const file of ['0001_create_names.sql', '0007_create_entitlements.sql', '0013_rate_limits.sql',
-    '0016_entitlements_bolt11.sql', '0017_orphan_payments.sql']) {
+  for (const file of readdirSync(new URL('../../../../migrations/',import.meta.url)).filter(f=>f.endsWith('.sql')).sort()) {
     h.sqlite.exec(readFileSync(new URL(`../../../../migrations/${file}`, import.meta.url), 'utf8'))
   }
+  h.sqlite.prepare(`INSERT INTO payment_reconciliation(payment_hash,service,pubkey_hex,created_at,amount_sat,tier,duration_sec,terms_source) VALUES(?,'inbox',?,0,10000,'base_1y',31536000,'created')`).run(OLD,PK)
   h.sqlite.prepare(`INSERT INTO entitlements(pubkey_hex,service,tier,status,paid_until,invoice_id,bolt11,created_at,updated_at)
     VALUES(?,'inbox','base_1y','active',?,?,'lnbc-old',0,0)`).run(PK, NOW + 1000, OLD)
   env = { DB: h.db, PHOENIXD_URL: 'https://payments.example', PHOENIXD_PASSWORD: 'test' } as Env

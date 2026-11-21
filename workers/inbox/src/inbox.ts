@@ -2,12 +2,13 @@
 // Pezzo 1: NIP-01 (EVENT/REQ/CLOSE) su WebSocket + store/query.
 // Pezzo 2: NIP-42 AUTH (solo il titolare legge), policy di accettazione
 // (owner-authored / kind:1059 #p==owner) e gating sull'entitlement `inbox` (D1).
-// TODO Pezzo 3: retention/alarm + semantica replaceable.
+// Retention e sostituzione sono persistenti; le query applicano i filtri in SQL.
 
 import { verifyEvent, matchFilters, authedPubkey, isAcceptable, isReplaceable, isAddressable, CALL_SIGNAL_KIND, type NostrEvent, type Filter } from './nostr'
 // Fonte di verità della retention: il registry dei tier (services.ts). Evita il
 // drift di valori cablati, la retention dichiarata dal tier è quella applicata.
 import { getTierDef } from '../../../functions/lib/pay/services'
+import { buildInboxQuery } from './query'
 
 export interface Env {
   INBOX: DurableObjectNamespace
@@ -23,8 +24,6 @@ export interface Env {
   PUSH_TICK_URL?: string      // es. https://flectos.com/api/push/tick
 }
 
-const MAX_LIMIT = 2000
-const DEFAULT_LIMIT = 500
 const ENTITLEMENT_TTL = 60 // cache del gating, secondi
 const HEX64 = /^[0-9a-f]{64}$/
 const DAY = 86400
@@ -659,17 +658,11 @@ export class Inbox {
     this.send(ws, ['EOSE', subId])
   }
 
-  // Pezzo 1/2: prende gli ultimi N e filtra in memoria. Pezzo 3 spingerà i filtri in SQL.
   private query(filters: Filter[]): NostrEvent[] {
-    const limit = Math.min(MAX_LIMIT, Math.max(DEFAULT_LIMIT, ...filters.map((f) => f.limit ?? 0)))
-    const now = Math.floor(Date.now() / 1000)
-    // Non servire gli scaduti anche se lo sweep non è ancora passato.
-    const rows = this.sql.exec<{ raw: string }>(
-      `SELECT raw FROM events WHERE expires_at IS NULL OR expires_at >= ? ORDER BY created_at DESC LIMIT ?`,
-      now, limit,
-    ).toArray()
-    const events = rows.map((r) => JSON.parse(r.raw) as NostrEvent)
-    return filters.length ? events.filter((e) => matchFilters(filters, e)) : events
+    const query = buildInboxQuery(filters, Math.floor(Date.now() / 1000))
+    if (!query) return []
+    return this.sql.exec<{ raw: string }>(query.text, ...query.bindings).toArray()
+      .map(row => JSON.parse(row.raw) as NostrEvent)
   }
 
   private broadcast(e: NostrEvent) {

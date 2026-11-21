@@ -3,12 +3,9 @@
 // metodo di login, POST del body firmato. I prezzi vengono dal catalogo pubblico
 // /api/entitlement/tiers (nessun prezzo hardcoded lato client).
 
-import { bytesToHex } from '@noble/hashes/utils.js'
-import { sha256 } from '@noble/hashes/sha2.js'
-import { createNip98AuthEvent, createNip98AuthEventNip07 } from './nip96'
-import { getSigner, getFreshNip46Signer } from './remoteSigner'
+import { signedPost } from './signedHttp'
 import type { LoginMethod } from '../../store/authStore'
-import { erroreHttpApi } from '../api/errori'
+export { signedPost } from './signedHttp'
 
 export interface TierCatalogEntry {
   id: string
@@ -36,8 +33,9 @@ export interface EntitlementPayment {
 export interface ReserveEntitlementResult {
   service: string
   tier: string
-  status: 'pending' | 'active'
+  status: 'pending' | 'active' | 'grace'
   paid_until?: number
+  would_paid_until?: number
   reserved_until?: number
   payment?: EntitlementPayment
 }
@@ -52,38 +50,11 @@ export interface EntitlementStatus {
   reserved_until: number | null
 }
 
-// Instrada la firma NIP-98 per metodo di login (come nip05Register).
-async function buildAuthEvent(url: string, method: string, payloadHash: string, loginMethod: LoginMethod): Promise<object> {
-  if (loginMethod === 'nip46') return createNip98AuthEventNip07(url, method, await getFreshNip46Signer(), payloadHash)
-  if (loginMethod === 'nip07') return createNip98AuthEventNip07(url, method, getSigner('nip07'), payloadHash)
-  return createNip98AuthEvent(url, method, payloadHash)
-}
-
-/**
- * POST firmato NIP-98. Esportato perché lo riusa anche accountClient: la firma
- * è legata all'''hash del body, quindi il body va serializzato UNA volta sola e
- * quella logica non va duplicata.
- */
-export async function signedPost<T>(path: string, bodyObj: unknown, loginMethod: LoginMethod): Promise<T> {
-  const url = `${location.origin}${path}`
-  // Il body firmato DEVE essere identico a quello inviato: serializza una volta.
-  const body = JSON.stringify(bodyObj)
-  const payloadHash = bytesToHex(sha256(new TextEncoder().encode(body)))
-  const authEvent = await buildAuthEvent(url, 'POST', payloadHash, loginMethod)
-
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Nostr ${btoa(JSON.stringify(authEvent))}` },
-    body,
-  })
-  if (!res.ok) throw await erroreHttpApi(res)
-  return (await res.json()) as T
-}
-
 /** Catalogo pubblico di un servizio: tier + (per blossom) tariffe per-GB. */
-export async function fetchCatalog(service: string): Promise<{ tiers: TierCatalogEntry[]; pricing: BlossomPricing | null }> {
+export async function fetchCatalog(service: string, signal?: AbortSignal): Promise<{ tiers: TierCatalogEntry[]; pricing: BlossomPricing | null }> {
   const res = await fetch(`${location.origin}/api/entitlement/tiers?service=${encodeURIComponent(service)}`, {
     headers: { Accept: 'application/json' },
+    ...(signal ? { signal } : {}),
   })
   if (!res.ok) throw new Error(`tiers ${res.status}`)
   const data = (await res.json()) as { tiers?: TierCatalogEntry[]; pricing?: BlossomPricing }
@@ -95,11 +66,13 @@ export async function reserveEntitlement(params: {
   service: string
   tier: string
   loginMethod: LoginMethod
+  signal?: AbortSignal
 }): Promise<ReserveEntitlementResult> {
   return signedPost<ReserveEntitlementResult>(
     '/api/entitlement/reserve',
     { service: params.service, tier: params.tier },
     params.loginMethod,
+    params.signal,
   )
 }
 
@@ -111,11 +84,13 @@ export async function renewEntitlement(params: {
   service: string
   tier: string
   loginMethod: LoginMethod
+  signal?: AbortSignal
 }): Promise<ReserveEntitlementResult> {
   return signedPost<ReserveEntitlementResult>(
     '/api/entitlement/renew',
     { service: params.service, tier: params.tier },
     params.loginMethod,
+    params.signal,
   )
 }
 
@@ -134,6 +109,7 @@ export async function fetchStorageUsage(loginMethod: LoginMethod): Promise<Stora
 export async function getEntitlementStatus(params: {
   service: string
   loginMethod: LoginMethod
+  signal?: AbortSignal
 }): Promise<EntitlementStatus> {
-  return signedPost<EntitlementStatus>('/api/entitlement/status', { service: params.service }, params.loginMethod)
+  return signedPost<EntitlementStatus>('/api/entitlement/status', { service: params.service }, params.loginMethod, params.signal)
 }

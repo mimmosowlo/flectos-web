@@ -241,8 +241,10 @@ export const en = {
   // Un solo conteggio per chiave: i quattro numeri stanno tutti nella stessa
   // frase, così non si concatena niente (GLOSSARIO §7.2).
   'settings.privacy.accountDelete.done':
-    'Done: {names} names revoked, {subs} subscriptions, {files} files, {devices} devices. Final copy downloaded.',
+    'Account data removed: {names} names revoked, {subs} subscriptions, {files} file ownerships, {devices} devices. Final copy downloaded.',
   'settings.privacy.accountDelete.failed': 'Deletion failed.',
+  'settings.privacy.accountDelete.cleanupPending': 'Account data removed: {names} names revoked, {subs} subscriptions, {files} file ownerships, {devices} devices. Physical removal of unshared files is queued and has not been confirmed yet. Final copy downloaded.',
+  'settings.privacy.accountDelete.cleanupBlocked': 'Account data removed: {names} names revoked, {subs} subscriptions, {files} file ownerships, {devices} devices. Physical file removal is queued, but the cleanup service is not configured. Contact support. Final copy downloaded.',
 
   // ── Media (tab Storage) ───────────────────────────────────────────────────
   'settings.media.title': 'Media',
@@ -1144,6 +1146,8 @@ export const en = {
   'nip05.pay.qrAlt': 'QR of the Lightning invoice',
   'nip05.pay.copied': 'Invoice copied',
   'nip05.pay.copy': '(copy)',
+  'nip05.pay.ownershipMissing': 'The name is active but does not appear among your names. This does not confirm your purchase: you can return to the list to check. We will keep checking until the invoice expires.',
+  'nip05.pay.expired': 'The invoice has expired. Return to your names to check its status before trying again.',
   'nip05.pay.waiting': 'Waiting for payment… (~{minutes} min)',
   // Senza invoice: la prenotazione resta in attesa e scade da sola. Il tipo di
   // operazione (rinnovo o prenotazione) cambia la frase, il resto no.
@@ -1700,6 +1704,9 @@ export const en = {
   // dentro una conversazione, ed è un'area a sé. `search.title` riusa
   // `chat.search.inMessages`, che rende le stesse parole con lo stesso senso.
   'search.placeholder': 'Search messages…',
+  'search.error': 'Search failed. Try changing the search text.',
+  'search.more': 'Show more results',
+  'search.unknownDate': 'Date unavailable',
   'search.cancel': 'Cancel',
   'search.hint': 'Type at least one character to search your local messages.',
   'search.noResults': 'No results',
@@ -1996,6 +2003,7 @@ export const en = {
   'upgrade.openWalletAria': 'Open in the Lightning wallet',
   'upgrade.qrAlt': 'Lightning invoice QR code',
   'upgrade.waiting': 'Waiting for payment…',
+  'upgrade.invoiceExpired': 'This reservation has expired. Close and reopen this window to check its status.',
   'upgrade.waitingShort': 'Please wait…',
   'upgrade.errStub': 'Lightning is not configured in this environment (stub response).',
   'upgrade.errStubLong':
@@ -2384,6 +2392,7 @@ export const en = {
   'api.ENTITLEMENT_RESERVE_RATE_LIMITED': 'Too many reservations, try again later.',
   'api.PAY_UNAVAILABLE': 'Payment temporarily unavailable, try again shortly.',
   'api.PAY_TIER_NOT_PURCHASABLE': 'Tier not purchasable.',
+  'api.INVOICE_CREATION_PAUSED': 'New invoices are temporarily paused for maintenance. Try again shortly.',
   'api.TURN_CREDENTIALS_RATE_LIMITED': 'Too many credential requests, try again later.',
   'api.BLOSSOM_UPLOAD_RATE_LIMITED': 'Too many uploads, try again later.',
   'api.BLOSSOM_FREE_TIER_FULL': 'Free space exhausted: move to the trial.',
@@ -2404,6 +2413,16 @@ export const en = {
   'upgrade.resumePending': "Resume previous plan",
   'api.ENTITLEMENT_PENDING_TIER_CONFLICT': "An unpaid invoice already exists for another plan. Resume that plan or wait for the invoice to expire before choosing a different one.",
   'settings.inbox.storage.full': "Inbox full: new messages are being refused. Free up space in settings; existing history is preserved.",
+  'nip05.policy.fallback': 'Cached name policy {version}. Prices and availability will be confirmed by the server when you request an invoice.',
+  'chat.history.today': 'Today',
+  'chat.history.yesterday': 'Yesterday',
+  'chat.history.openReply': 'Open quoted message',
+  'chat.history.missing': 'Message no longer available',
+  'ui.loading': 'Loading…',
+  'chat.history.older': 'Previous messages',
+  'chat.history.newer': 'Next messages',
+  'chat.history.retry': 'Could not load messages. Retry',
+  'nip05.policy.refresh': 'Refresh name policy',
 } satisfies Record<string, TranslationValue>
 
 /**

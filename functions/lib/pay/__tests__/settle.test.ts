@@ -100,7 +100,7 @@ function fakeDb(riga: EntitlementRow | null) {
       return {
         bind(...args: unknown[]) {
           return {
-            first: async () => (n.startsWith('SELECT * FROM entitlements') ? riga : null),
+            first: async () => n.startsWith('SELECT * FROM payment_reconciliation') ? { payment_hash: HASH, service: 'blossom', pubkey_hex: 'a'.repeat(64), name: null, tier: TIER, amount_sat: 20000, duration_sec: YEAR, terms_source: 'created', account_deleted: 0 } : (n.startsWith('SELECT * FROM entitlements') ? riga : null),
             run: async () => {
               if (n.startsWith('UPDATE entitlements')) {
                 updates.push(n)

@@ -55,7 +55,7 @@ function isNascosto(owner: string, id: string, rumorId?: string): boolean {
 import { useReplaceableSyncStore, groupReplaceableKey } from '../../store/replaceableSyncStore'
 import { RelayMonitor } from '../../lib/nostr/relayMonitor'
 import {
-  saveMessage, getConversationSummaries, getMessageById,
+  saveMessage, getConversationSummary, subscribeDeletedPreview, getConversationSummaries, getMessageById,
   getMessageByRumorId, getPendingRepliesForRumorId, deleteMessageById,
   getAllGroups, getMembersForGroup, getCurrentGroupKey, getAllGroupKeys,
   getGroupById, upsertGroup, upsertGroupMembers, replaceGroupMembers, upsertGroupKey,
@@ -387,6 +387,36 @@ export function ChatLayout() {
     ? resolveDisplayName(null, ownProfile ?? null, publicKey)
     : t('auth.identity.title')
   const [showIdentity, setShowIdentity] = useState(false)
+  // History pages may evict the former last row. Repair a deleted sidebar
+  // preview from its persisted summary while retaining the session's read badge.
+  useEffect(()=> {
+    let active=true
+    const requests=new Map<string,number>()
+    const queued=new Map<string,Set<string>>()
+    let timer:ReturnType<typeof setTimeout>|undefined
+    const stop=subscribeDeletedPreview((id,deletedId)=> {
+      if (!useChatStore.getState().conversations.some(c=>c.contactPubkey===id)) return
+      const deleted=queued.get(id) ?? new Set<string>();deleted.add(deletedId);queued.set(id,deleted)
+      requests.set(id,(requests.get(id) ?? 0)+1)
+      clearTimeout(timer)
+      timer=setTimeout(()=> {
+        const batch=[...queued];queued.clear()
+        for(const [id,deleted] of batch) {
+          const token=requests.get(id)
+          void getConversationSummary(id).then(summary=> {
+            if (!active || useAuthStore.getState().publicKey!==publicKey || requests.get(id)!==token) return
+            useChatStore.setState(state=>({conversations:state.conversations.map(c=> {
+              if(c.contactPubkey!==id) return c
+              if(c.lastMessage && !deleted.has(c.lastMessage.id) && summary && c.lastMessage.createdAt>summary.lastMessage.createdAt) return c
+              return {...c,lastMessage:summary?.lastMessage,unreadCount:Math.min(c.unreadCount,summary?.unreadCount ?? 0)}
+            })}))
+          }).catch(()=>{})
+        }
+      },0)
+    })
+    return ()=>{active=false;clearTimeout(timer);queued.clear();stop()}
+  },[publicKey])
+
   const [showNip05, setShowNip05] = useState(false)
   const [showContacts, setShowContacts] = useState(false)
   const [showSettings, setShowSettings] = useState(false)
@@ -1358,7 +1388,7 @@ export function ChatLayout() {
     if (hasKey) {
       client.setWorkerAuth()
     } else if (isRemoteLogin(loginMethod ?? 'generated')) {
-      client.enableRemoteAuth(getSigner(loginMethod ?? 'generated'), loginMethod === 'nip46' ? 'nip46' : 'nip07')
+      client.enableRemoteAuth(getSigner(loginMethod ?? 'generated'))
     }
 
     const monitor = new RelayMonitor(setStatus, () => client.getConnectionStatus())
@@ -1468,6 +1498,7 @@ export function ChatLayout() {
     getConversationSummaries()
       .catch((): ConversationSummary[] => [])
       .then(summaries => {
+        if(cancelled || useAuthStore.getState().publicKey!==publicKey)return
         // Filtra i messaggi di gruppo (conversationId = UUID, non pubkey valida)
         // altrimenti nip19.npubEncode() lancia un'eccezione nel rendering.
         // unreadCount: badge dei non letti col principio "ultimo inviato" (calcolato
@@ -1731,6 +1762,7 @@ export function ChatLayout() {
   }
 
   const handleSelectGroup = (groupId: string) => {
+    setScrollToMessageId(null)
     clearActiveConversation()
     setActiveGroup(groupId)
     markGroupRead(groupId)
@@ -1751,7 +1783,8 @@ export function ChatLayout() {
     setShowSidebar(false)
   }
 
-  const handleSelectGroupResult = (groupId: string) => {
+  const handleSelectGroupResult = (groupId: string,messageId?:string) => {
+    setScrollToMessageId(messageId ?? null)
     clearActiveConversation()
     setActiveGroup(groupId)
     markGroupRead(groupId)
@@ -1892,6 +1925,7 @@ export function ChatLayout() {
         {activeGroup ? (
           <GroupChatWindow
             groupId={activeGroup}
+            scrollToMessageId={scrollToMessageId}
             nostrClient={clientRef.current}
             onBack={handleBackToList}
             loginMethod={loginMethod ?? 'generated'}

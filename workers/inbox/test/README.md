@@ -1,5 +1,19 @@
 # Prova end-to-end del relay inbox
 
+## Regressioni aggiunte il 2026-10-20
+
+`npm run test:query` verifica nel runtime workerd i limiti 0/1, l'unione
+dei filtri, l'ordine a parità di timestamp, gli estremi inclusivi e il
+proseguimento della ricezione live con limit 0.
+`npm run test:cleanup` verifica autenticazione, scansione e cancellazione
+selettiva. Entrambi sono ora inclusi nel workflow Inbox.
+
+I test usano il titolare sintetico e il D1 locale preparati dal workflow,
+come `test:e2e`. Eseguire query e cleanup prima di `test:f31`, che consuma
+deliberatamente il budget di scrittura dell'inbox. Il test delle query oltre
+2.100 righe vive nella suite Vitest del repository principale:
+`functions/__tests__/inboxQueryRegression.test.ts`.
+
 `inbox-e2e.mjs` fa il giro completo contro un Worker vero: sfida NIP-42,
 autenticazione, REQ/EOSE, EVENT, broadcast live, CLOSE, rate-limit e tetto
 alle sottoscrizioni.

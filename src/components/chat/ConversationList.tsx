@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useChatStore } from '../../store/chatStore'
 import { useAuthStore } from '../../store/authStore'
 import { useBlockStore } from '../../store/blockStore'
@@ -22,6 +22,7 @@ import { Icon } from '../ui/Icon'
 import { getCachedDecryptedMediaUrl } from '../../lib/media/mediaCrypto'
 import { useTranslation, type TranslationKey } from '../../i18n'
 import { Trans } from '../../i18n/Trans'
+import { debouncedSearch, emptySearch } from '../../lib/chat/debouncedSearch'
 
 // Etichetta leggibile del tipo di media nell'anteprima (invece di "[image]").
 // Chiavi e non testo: la traduzione si risolve al render, dove `t()` esiste. La
@@ -78,7 +79,12 @@ interface CtxMenu {
   pubkey: string
 }
 
-export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewChat, onAcceptGroupInvite, onDeclineGroupInvite }: Props) {
+export function ConversationList(props: Props) {
+  const owner = useAuthStore(s => s.publicKey)
+  return <IdentityConversationList key={owner ?? ''} {...props} />
+}
+
+function IdentityConversationList({ onSelect, onSelectGroup, nostrClient, onNewChat, onAcceptGroupInvite, onDeclineGroupInvite }: Props) {
   const { t, locale } = useTranslation()
   const dataLocale = locale === 'it' ? dataIt : dataEn
   const { conversations, activeConversation, deleteConversation } = useChatStore()
@@ -100,8 +106,10 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
   // Ricerca UNIFICATA: oltre a filtrare le conversazioni per nome/npub (sincrono,
   // sotto), cerchiamo anche nel CONTENUTO dei messaggi via searchMessages (async,
   // decifra at-rest). Debounce per non decifrare l'intero DB a ogni tasto.
-  const [msgHits, setMsgHits] = useState<DecryptedMessage[]>([])
-  const msgSearchRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const [{ results: msgHits, isSearching, hasMore, failed }, setMessageSearch] = useState(emptySearch<DecryptedMessage>)
+  const searchRunner = useMemo(() => debouncedSearch<DecryptedMessage>(
+    (term, signal, limit) => searchMessages(term, { signal, limit }), setMessageSearch,
+  ), [])
   const menuRef = useRef<HTMLDivElement>(null)
   // mountedRef: signal che si cancella solo all'unmount del componente, non ad ogni
   // cambio di `conversations`. Il pattern precedente (signal.cancelled = true nel
@@ -113,20 +121,12 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
     return () => { mountedRef.current = false }
   }, [])
 
-  // Ricerca per contenuto messaggi, debounced. Aggiorna msgHits; si annulla se la
-  // query cambia prima che la searchMessages precedente risolva (evita risultati stale).
-  useEffect(() => {
-    const term = search.trim()
-    if (!term) { setMsgHits([]); return }
-    if (msgSearchRef.current) clearTimeout(msgSearchRef.current)
-    let cancelled = false
-    msgSearchRef.current = setTimeout(() => {
-      searchMessages(term)
-        .then(hits => { if (!cancelled) setMsgHits(hits) })
-        .catch(() => { if (!cancelled) setMsgHits([]) })
-    }, 250)
-    return () => { cancelled = true; if (msgSearchRef.current) clearTimeout(msgSearchRef.current) }
-  }, [search])
+  useEffect(() => () => searchRunner.dispose(), [searchRunner])
+  function changeSearch(value: string) {
+    setSearch(value)
+    // Invalidate and abort immediately, including while the next debounce waits.
+    searchRunner.update(value, 200, 250)
+  }
 
   useEffect(() => {
     if (!nostrClient) return
@@ -302,12 +302,12 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
             type="text"
             placeholder={t('chat.search.placeholder')}
             value={search}
-            onChange={e => setSearch(e.target.value)}
+            onChange={e => changeSearch(e.target.value)}
             className="w-full pl-9 pr-3 py-2 rounded-xl text-xs bg-[#f3eeff] dark:bg-amoled-elevated border-0 text-gray-800 dark:text-gray-200 placeholder:text-gray-400 dark:placeholder:text-gray-600 focus:outline-none focus:ring-2 focus:ring-primary/50"
           />
           {search && (
             <button
-              onClick={() => setSearch('')}
+              onClick={() => changeSearch('')}
               className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 flex items-center"
               aria-label={t('chat.search.clear')}
             >
@@ -605,6 +605,15 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
               )
             })}
           </>
+        )}
+        {q && (isSearching || failed || hasMore) && (
+          <li className="px-4 py-3 text-sm text-gray-500" aria-live="polite">
+            {isSearching ? t('ui.loading') : failed ? t('search.error') : (
+              <button className="text-purple-600 dark:text-purple-400" onClick={() => searchRunner.update(search, msgHits.length + 200, 0)}>
+                {t('search.more')}
+              </button>
+            )}
+          </li>
         )}
       </ul>
 

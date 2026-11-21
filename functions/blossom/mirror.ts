@@ -8,17 +8,12 @@ import { nowSec, type Env } from '../lib/db'
 import { HEX64, MAX_BLOB_BYTES, withCors, preflight, serverHostOf } from '../lib/blossom/http'
 import { verifyBlossomAuth } from '../lib/blossom/auth'
 import { checkUrlSsrf } from '../lib/blossom/ssrf'
-import { resolveBlossomQuota, getBlobUsage, ownsBlob, insertBlobOwnership, countOwners } from '../lib/blossom/blobs'
-import {
-  checkAndRecordUploadRate, uploadRateMax, uploadRateWindowSec,
-  getFreeBytesTotal, globalFreeCapBytes, recordBlobBilling, LARGE_BLOB_MIN_BYTES,
-  largeUploadRateMax,
-} from '../lib/blossom/limits'
+import { blobUploadAllowance, blobUploadRate, blobFreePoolFull } from '../lib/blossom/uploadPolicy'
+import { beginBlobUpload, abandonBlobUpload, publishStoredBlobUpload } from '../lib/blossom/objects'
 import { safeBlobMime } from '../lib/blossom/mime'
 import { fixedLengthBody, isOverLength } from '../lib/blossom/stream'
 import { CODICI } from '../lib/codici'
 import { corpoErrore } from '../lib/errore'
-import { checkAndRecordRate } from '../lib/ratelimit'
 
 const MAX_REDIRECTS = 3
 
@@ -85,54 +80,15 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
   // dichiarato, un upstream senza Content-Length (o che mente) riempirebbe
   // altrimenti R2 e bypasserebbe la quota. Tetto = MAX_BLOB_BYTES e, per un blob
   // nuovo, la quota residua della pubkey.
-  const declaredLen = Number(res.headers.get('Content-Length'))
-  const alreadyOwns = await ownsBlob(env.DB, xHash, pubkey)
-  let cap = MAX_BLOB_BYTES
-  let isFree = false
-  let wasDistinct = false
+  const rawLength=res.headers.get('Content-Length')
+  const declaredLen=rawLength!==null && /^\d+$/.test(rawLength.trim()) ? Number(rawLength) : NaN
+  const { alreadyOwns, isFree, quotaBytes, usage, cap, exhausted } = await blobUploadAllowance(env.DB, xHash, pubkey, now)
   if (!alreadyOwns) {
-    const { quotaBytes, tier } = await resolveBlossomQuota(env.DB, pubkey, now)
-    isFree = tier === 'free'
-    const usage = await getBlobUsage(env.DB, pubkey)
-    const remaining = quotaBytes - usage
-    if (remaining <= 0) return json({ error: 'quota_exceeded', quota: quotaBytes, used: usage }, 402, 'quota_exceeded')
-    cap = Math.min(MAX_BLOB_BYTES, remaining)
-    // Rate-limit anti-churn per-pubkey (#21): solo per i blob piccoli, come
-    // nell'upload diretto (vedi LARGE_BLOB_MIN_BYTES). Un mirror di un chunk
-    // grande non è churn. Lunghezza ignota = non classificabile → si conta.
-    if (!Number.isFinite(declaredLen) || declaredLen < LARGE_BLOB_MIN_BYTES) {
-      const esito = await checkAndRecordUploadRate(env.DB, pubkey, now, uploadRateMax(env), uploadRateWindowSec(env))
-      if (!esito.ok) {
-        return json(corpoErrore(CODICI.BLOSSOM_UPLOAD_RATE_LIMITED), 429, 'rate_limited', esito.retryAfterSec)
-      }
-    } else if (
-      // I grandi non passano dal freno anti-churn, ma un tetto ce l'hanno:
-      // «non contarli come churn» e «non avere alcun tetto» non sono la stessa
-      // cosa, e le chiavi sono gratis. 2000/ora non lo tocca nessun uso reale
-      // (il piano da 100 GB fa ~3200 chunk in tutto, non all'ora); lo tocca solo
-      // chi cicla upload/delete. Vedi `largeUploadRateMax`.
-      !(await checkAndRecordRate(
-        env.DB,
-        {
-          bucket: 'blossom_large',
-          subject: pubkey,
-          max: largeUploadRateMax(env),
-          windowSec: uploadRateWindowSec(env),
-        },
-        now,
-      ))
-    ) {
-      return json(corpoErrore(CODICI.BLOSSOM_UPLOAD_RATE_LIMITED), 429, 'rate_limited', uploadRateWindowSec(env))
-    }
-    // Cap globale free (#21): blob distinto di pubkey free. Il tetto effettivo
-    // sullo stream è già il minore tra MAX/quota; qui blocchiamo in anticipo se
-    // il pool free globale è pieno.
-    wasDistinct = (await countOwners(env.DB, xHash)) === 0
-    if (isFree && wasDistinct) {
-      const freeTotal = await getFreeBytesTotal(env.DB)
-      if (freeTotal >= globalFreeCapBytes(env)) {
-        return json(corpoErrore(CODICI.BLOSSOM_FREE_TIER_FULL), 507, 'free_tier_full')
-      }
+    if (exhausted) return json({ error: 'quota_exceeded', quota: quotaBytes, used: usage }, 402, 'quota_exceeded')
+    const rate = await blobUploadRate(env.DB, env, pubkey, declaredLen, now)
+    if (!rate.ok) return json(corpoErrore(CODICI.BLOSSOM_UPLOAD_RATE_LIMITED), 429, 'rate_limited', rate.retryAfterSec)
+    if (await blobFreePoolFull(env.DB, env, xHash, isFree)) {
+      return json(corpoErrore(CODICI.BLOSSOM_FREE_TIER_FULL), 507, 'free_tier_full')
     }
   }
   // Fast-reject se l'upstream dichiara già una dimensione oltre il tetto.
@@ -152,7 +108,8 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
   // Upstream senza Content-Length: non specchiabile. R2 pretende uno stream di
   // lunghezza nota (vedi stream.ts) e bufferare in RAM riaprirebbe il buco che
   // il tetto #19 chiudeva. Il blob resta prendibile con un upload diretto.
-  if (!Number.isFinite(declaredLen)) {
+  if (!Number.isSafeInteger(declaredLen)) {
+    await res.body.cancel().catch(()=>{})
     return json({ error: 'upstream_length_unknown' }, 502, 'upstream_length_unknown')
   }
 
@@ -160,10 +117,12 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
   // (il confronto con `cap` e' gia' avvenuto sopra), R2 verifica lo SHA-256
   // contro il tag `x` firmato (BUD-04: hash mismatch → 409).
   const { readable, drained } = fixedLengthBody(res.body, declaredLen)
+  const upload = await beginBlobUpload(env.DB, xHash, pubkey, now)
   let obj: R2Object
   try {
-    obj = await bucket.put(xHash, readable, { httpMetadata: { contentType }, sha256: xHash })
+    obj = await bucket.put(upload.key, readable, { httpMetadata: { contentType }, sha256: xHash })
   } catch (err) {
+    await abandonBlobUpload(env.DB, upload)
     await drained
     // L'upstream ha mandato piu' byte di quanti ne dichiarava: non e' l'hash.
     if (isOverLength(err)) return json({ error: 'upstream_length_mismatch', declared: declaredLen }, 502, 'upstream_length_mismatch')
@@ -172,10 +131,8 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
   await drained
 
   const size = obj.size
-  await insertBlobOwnership(env.DB, { sha256: xHash, pubkey, size, type: contentType, now })
-  if (!alreadyOwns && wasDistinct) {
-    await recordBlobBilling(env.DB, xHash, size, isFree)
-  }
+  const published = await publishStoredBlobUpload(env.DB, bucket, upload, { size, type: contentType, now, isFree })
+  if (!published) return json({ error: 'upload_expired' }, 503, 'retry_upload')
 
   const origin = new URL(request.url).origin
   return json({ url: `${origin}/blossom/${xHash}`, sha256: xHash, size, type: contentType, uploaded: now }, 201)

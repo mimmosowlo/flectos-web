@@ -218,12 +218,6 @@ export async function buildAndPublishGroupEvent(
   return getCryptoWorker().signEvent(template)
 }
 
-// ── Decifra un evento kind:1060 in arrivo ────────────────────────────────────
-
-export function decryptGroupEvent(event: Event, groupKeyHex: string): string {
-  return decryptGroupMessage(event.content, groupKeyHex)
-}
-
 // ── Firma generica, usata da groupService per kind:39100/39101 ───────────────
 
 export async function signEventTemplate(

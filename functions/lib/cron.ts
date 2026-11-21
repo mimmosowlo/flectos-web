@@ -10,11 +10,11 @@ import { nowSec, type Env } from './db'
 import { runMaintenance } from './lifecycle'
 import { runEntitlementMaintenance } from './pay/maintenance'
 import { phoenixdConfigured, phoenixd } from './lightning'
-import { settleByPaymentHash } from './settle'
-import { settleGeneric } from './pay/settle'
+import { reconcilePayments, type ReconciliationSummary } from './pay/reconciliation'
 import { sendDueReminders, type ReminderSummary } from './reminders'
 import { sendDueEntitlementReminders } from './pay/reminders'
 import { runBlobRetention, type BlobRetentionSummary } from './blossom/retention'
+import {blobGcHealth} from './blossom/gcHealth'
 import { runPushTick, type PushTickSummary } from './push/tick'
 import { timingSafeEqual } from './timing'
 
@@ -49,39 +49,12 @@ export async function handleCron(request: Request, env: Env): Promise<Response> 
   // Riconciliazione PRIMA della pulizia: recupera i pagamenti il cui webhook è
   // andato perso, sia per names sia per entitlements. Così un pending pagato non
   // viene rimosso dalla maintenance prima di essere attivato.
-  let reconciled = 0
+  let reconciliation: ReconciliationSummary = { checked: 0, credited: 0, paid: 0, failed: 0 }
   const cfg = phoenixdConfigured(env)
   if (cfg) {
-    const provider = phoenixd(cfg)
-
-    // names (comportamento NIP-05 invariato).
-    const nameRows = await env.DB.prepare(
-      "SELECT invoice_id FROM names WHERE invoice_id IS NOT NULL AND invoice_id NOT LIKE 'stub_%' " +
-        "AND status IN ('pending','active','grace') LIMIT 50",
-    ).all<{ invoice_id: string }>()
-    for (const r of nameRows.results ?? []) {
-      try {
-        const res = await settleByPaymentHash(env.DB, provider, r.invoice_id, now)
-        if (res === 'activated' || res === 'renewed') reconciled++
-      } catch {
-        // phoenixd irraggiungibile o altro: si riprova al giro dopo.
-      }
-    }
-
-    // entitlements (rail generico), settleGeneric instrada e verifica su phoenixd.
-    const entRows = await env.DB.prepare(
-      "SELECT invoice_id FROM entitlements WHERE invoice_id IS NOT NULL AND invoice_id NOT LIKE 'stub_%' " +
-        "AND status IN ('pending','active','grace') LIMIT 50",
-    ).all<{ invoice_id: string }>()
-    for (const r of entRows.results ?? []) {
-      try {
-        const res = await settleGeneric(env.DB, provider, r.invoice_id, now)
-        if (res === 'activated' || res === 'renewed') reconciled++
-      } catch {
-        // idem: retry al giro successivo.
-      }
-    }
+    reconciliation = await reconcilePayments(env.DB, phoenixd(cfg), now)
   }
+  const reconciled = reconciliation.credited
 
   const names = await runMaintenance(env.DB, now)
   const entitlements = await runEntitlementMaintenance(env.DB, now)
@@ -91,13 +64,15 @@ export async function handleCron(request: Request, env: Env): Promise<Response> 
   // e lo fa solo per entitlement blossom scaduti (7gg oltre paid_until).
   let blobRetention: BlobRetentionSummary = { blobs_deleted: 0, objects_gc: 0 }
   if (env.BLOSSOM_BUCKET) {
-    blobRetention = await runBlobRetention(env.DB, env.BLOSSOM_BUCKET, 100)
+    blobRetention = await runBlobRetention(env.DB, env.BLOSSOM_BUCKET, 100, now)
   }
+  const blob_gc=await blobGcHealth(env.DB,!!env.BLOSSOM_BUCKET,now)
+  if(blob_gc.blocked_by_missing_bucket)console.error('[cron] blob_gc_missing_bucket',{pending_objects:blob_gc.pending_objects})
 
   // Push gateway (Fase 3): sveglia i device registrati sui nuovi gift wrap.
   // Self-guard: no-op se VAPID non è configurato. In try/catch: uno scan relay
   // lento non deve far fallire la manutenzione critica.
-  let push: PushTickSummary = { push_pubkeys: 0, push_sent: 0, push_pruned: 0 }
+  let push: PushTickSummary = { push_pubkeys: 0, push_sent: 0, push_pruned: 0, push_deferred: 0 }
   try {
     push = await runPushTick(env.DB, env, now)
   } catch {
@@ -144,10 +119,10 @@ export async function handleCron(request: Request, env: Env): Promise<Response> 
     // saperlo per capire che qualcosa è fallito: basta il codice.
     console.error('[cron] invio dei solleciti fallito:', e)
     return json(
-      { ok: true, now, reconciled, names, entitlements, blob_retention: blobRetention, push, reminders, entitlement_reminders: entitlementReminders, zap_pruned: zapPruned, rate_limit_pruned: rateLimitPruned, reminders_error: 'reminders-failed' },
+      { ok: true, now, reconciled, reconciliation, names, entitlements, blob_retention: blobRetention, blob_gc, push, reminders, entitlement_reminders: entitlementReminders, zap_pruned: zapPruned, rate_limit_pruned: rateLimitPruned, reminders_error: 'reminders-failed' },
       200,
     )
   }
 
-  return json({ ok: true, now, reconciled, names, entitlements, blob_retention: blobRetention, push, reminders, entitlement_reminders: entitlementReminders, zap_pruned: zapPruned, rate_limit_pruned: rateLimitPruned }, 200)
+  return json({ ok: true, now, reconciled, reconciliation, names, entitlements, blob_retention: blobRetention, blob_gc, push, reminders, entitlement_reminders: entitlementReminders, zap_pruned: zapPruned, rate_limit_pruned: rateLimitPruned }, 200)
 }

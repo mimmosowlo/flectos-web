@@ -12,17 +12,13 @@
 import { nowSec, type Env } from '../lib/db'
 import { HEX64, MAX_BLOB_BYTES, preflight, serverHostOf, withCors } from '../lib/blossom/http'
 import { verifyBlossomAuth } from '../lib/blossom/auth'
-import { resolveBlossomQuota, getBlobUsage, ownsBlob, insertBlobOwnership, countOwners } from '../lib/blossom/blobs'
-import {
-  checkAndRecordUploadRate, uploadRateMax, uploadRateWindowSec,
-  getFreeBytesTotal, globalFreeCapBytes, recordBlobBilling, LARGE_BLOB_MIN_BYTES,
-  largeUploadRateMax,
-} from '../lib/blossom/limits'
+import { resolveBlossomQuota, getBlobUsage, ownsBlob } from '../lib/blossom/blobs'
+import { blobUploadAllowance, blobUploadRate, blobFreePoolFull } from '../lib/blossom/uploadPolicy'
+import { beginBlobUpload, abandonBlobUpload, publishStoredBlobUpload } from '../lib/blossom/objects'
 import { safeBlobMime } from '../lib/blossom/mime'
 import { fixedLengthBody, isOverLength } from '../lib/blossom/stream'
 import { CODICI } from '../lib/codici'
 import { corpoErrore } from '../lib/errore'
-import { checkAndRecordRate } from '../lib/ratelimit'
 
 function json(body: unknown, status: number, reason?: string, retryAfterSec?: number): Response {
   const headers = withCors({ 'Content-Type': 'application/json' })
@@ -113,67 +109,17 @@ async function putUpload(request: Request, env: Env): Promise<Response> {
   }
 
   // Pre-check quota + freni anti-abuso (#21), solo per un blob NUOVO per l'owner.
-  const alreadyOwns = await ownsBlob(env.DB, xHash, pubkey)
-  let cap = MAX_BLOB_BYTES
-  let isFree = false
-  let wasDistinct = false
+  const { alreadyOwns, isFree, quotaBytes, usage, cap, exhausted } = await blobUploadAllowance(env.DB, xHash, pubkey, now)
   if (!alreadyOwns) {
-    const { quotaBytes, tier } = await resolveBlossomQuota(env.DB, pubkey, now)
-    isFree = tier === 'free'
-    // Quota per-pubkey. Il tetto effettivo dello stream è il minore fra il cap
-    // per-blob e la quota residua: vale anche quando la lunghezza non è nota.
-    const usage = await getBlobUsage(env.DB, pubkey)
-    const remaining = quotaBytes - usage
-    if (remaining <= 0) {
-      return json({ error: 'quota_exceeded', quota: quotaBytes, used: usage }, 402, 'quota_exceeded')
-    }
-    cap = Math.min(MAX_BLOB_BYTES, remaining)
-    // Fast-reject se il client dichiara già una dimensione oltre il tetto.
+    if (exhausted) return json({ error: 'quota_exceeded', quota: quotaBytes, used: usage }, 402, 'quota_exceeded')
+    // Direct uploads reject declared over-quota bytes before consuming rate budget.
     if (hasDeclaredLen && declaredLen > cap) {
       return json({ error: 'quota_exceeded', quota: quotaBytes, used: usage }, 402, 'quota_exceeded')
     }
-    // Rate-limit anti-churn per-pubkey: SOLO per i blob piccoli (vedi
-    // LARGE_BLOB_MIN_BYTES). I chunk di un file grande non sono churn — per
-    // ripeterne tanti bisogna spedire davvero quei byte sulla propria rete — e
-    // contarli faceva fallire a metà un upload da 1,55 GB: ~50 chunk contro un
-    // tetto pensato per gli oggetti minuscoli. Una lunghezza ignota non è
-    // classificabile e viene contata (prudente): quel caso esce comunque 411
-    // più sotto.
-    if (!hasDeclaredLen || declaredLen < LARGE_BLOB_MIN_BYTES) {
-      const esito = await checkAndRecordUploadRate(env.DB, pubkey, now, uploadRateMax(env), uploadRateWindowSec(env))
-      if (!esito.ok) {
-        return json(corpoErrore(CODICI.BLOSSOM_UPLOAD_RATE_LIMITED), 429, 'rate_limited', esito.retryAfterSec)
-      }
-    } else if (
-      // I grandi non passano dal freno anti-churn, ma un tetto ce l'hanno:
-      // «non contarli come churn» e «non avere alcun tetto» non sono la stessa
-      // cosa, e le chiavi sono gratis. 2000/ora non lo tocca nessun uso reale
-      // (il piano da 100 GB fa ~3200 chunk in tutto, non all'ora); lo tocca solo
-      // chi cicla upload/delete. Vedi `largeUploadRateMax`.
-      !(await checkAndRecordRate(
-        env.DB,
-        {
-          bucket: 'blossom_large',
-          subject: pubkey,
-          max: largeUploadRateMax(env),
-          windowSec: uploadRateWindowSec(env),
-        },
-        now,
-      ))
-    ) {
-      return json(corpoErrore(CODICI.BLOSSOM_UPLOAD_RATE_LIMITED), 429, 'rate_limited', uploadRateWindowSec(env))
-    }
-    // Cap globale del free tier: solo per un blob DISTINTO (nuovo su R2) di una
-    // pubkey free. I paganti (trial/GB) non sono soggetti al cap free.
-    wasDistinct = (await countOwners(env.DB, xHash)) === 0
-    if (isFree && wasDistinct) {
-      const freeTotal = await getFreeBytesTotal(env.DB)
-      const freeCap = globalFreeCapBytes(env)
-      // Pool già pieno, oppure lo riempirebbe la dimensione dichiarata. Con
-      // lunghezza ignota resta il tetto sullo stream a fare da rete.
-      if (freeTotal >= freeCap || (hasDeclaredLen && freeTotal + declaredLen > freeCap)) {
-        return json(corpoErrore(CODICI.BLOSSOM_FREE_TIER_FULL), 507, 'free_tier_full')
-      }
+    const rate = await blobUploadRate(env.DB, env, pubkey, declaredLen, now)
+    if (!rate.ok) return json(corpoErrore(CODICI.BLOSSOM_UPLOAD_RATE_LIMITED), 429, 'rate_limited', rate.retryAfterSec)
+    if (await blobFreePoolFull(env.DB, env, xHash, isFree, hasDeclaredLen ? declaredLen : undefined)) {
+      return json(corpoErrore(CODICI.BLOSSOM_FREE_TIER_FULL), 507, 'free_tier_full')
     }
   }
 
@@ -190,13 +136,15 @@ async function putUpload(request: Request, env: Env): Promise<Response> {
   // dichiara poco e poi spedisce molto. R2 verifica in piu' lo SHA-256 nativo
   // contro il tag `x` firmato, quindi i byte non possono nemmeno cambiare.
   const { readable, drained } = fixedLengthBody(request.body, declaredLen)
+  const upload = await beginBlobUpload(env.DB, xHash, pubkey, now)
   let obj: R2Object
   try {
-    obj = await bucket.put(xHash, readable, {
+    obj = await bucket.put(upload.key, readable, {
       httpMetadata: { contentType },
       sha256: xHash,
     })
   } catch (err) {
+    await abandonBlobUpload(env.DB, upload)
     await drained
     // Piu' byte del dichiarato: e' una violazione del protocollo, non un hash
     // sbagliato. Erano lo stesso 400 e mandavano la diagnosi fuori strada.
@@ -206,11 +154,8 @@ async function putUpload(request: Request, env: Env): Promise<Response> {
   await drained
 
   const size = obj.size
-  await insertBlobOwnership(env.DB, { sha256: xHash, pubkey, size, type: contentType, now })
-  // Contabilizza il blob distinto nel cap globale free (#21) se era nuovo su R2.
-  if (!alreadyOwns && wasDistinct) {
-    await recordBlobBilling(env.DB, xHash, size, isFree)
-  }
+  const published = await publishStoredBlobUpload(env.DB, bucket, upload, { size, type: contentType, now, isFree })
+  if (!published) return json({ error: 'upload_expired' }, 503, 'retry_upload')
 
   const origin = new URL(request.url).origin
   return json(

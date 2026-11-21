@@ -33,7 +33,10 @@ function sorgentiDiRedirects(): string[] {
     .split('\n')
     .map((r) => r.trim())
     .filter((r) => r !== '' && !r.startsWith('#'))
-    .map((r) => r.split(/\s+/)[0])
+    .map((r) => r.split(/\s+/))
+    // Only SPA rewrites participate; asset aliases are real HTTP redirects.
+    .filter((parts) => parts[1] === '/index.html' && parts[2] === '200')
+    .map((parts) => parts[0])
     .map((r) => (r.includes('/:') ? `${r.slice(0, r.indexOf('/:'))}/` : r))
 }
 

@@ -121,7 +121,7 @@ export function GroupJoinPage() {
           )
           const client = new NostrClient(relays)
           if (hasKey) client.setWorkerAuth()
-          else if (isRemoteLogin(loginMethod ?? 'generated')) client.enableRemoteAuth(getSigner(loginMethod ?? 'generated'), loginMethod === 'nip46' ? 'nip46' : 'nip07')
+          else if (isRemoteLogin(loginMethod ?? 'generated')) client.enableRemoteAuth(getSigner(loginMethod ?? 'generated'))
           await client.publish(toRecipient)
           client.close()
           setPhase('done')

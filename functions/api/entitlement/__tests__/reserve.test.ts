@@ -78,12 +78,14 @@ function fakeDb(iniziale: Riga | null = null) {
   const orphans: unknown[][] = []
 
   const db = {
+    async batch(statements: {run:()=>Promise<unknown>}[]) { return Promise.all(statements.map(s=>s.run())) },
     prepare(sql: string) {
       const n = sql.replace(/\s+/g, ' ').trim()
       return {
         bind(...args: unknown[]) {
           return {
             first: async () => {
+              if (n.startsWith('SELECT * FROM payment_reconciliation')) return { payment_hash: VECCHIO_HASH, service:'blossom',pubkey_hex:PUBKEY,name:null,tier:TIER,amount_sat:20000,duration_sec:31536000,terms_source:'created',account_deleted:0 }
               if (n.startsWith('SELECT * FROM entitlements')) {
                 const [pk, svc] = args as [string, string]
                 return row && row.pubkey_hex === pk && row.service === svc ? { ...row } : null

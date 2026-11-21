@@ -42,3 +42,7 @@ e2e/shots/
 # Solo la root: `workers/inbox/wrangler.toml` è tracciato ed è la config VERA
 # di quel Worker.
 /wrangler.toml
+
+# Inventari finanziari privati e runtime sintetico della preparazione staging.
+/ops/staging/private/
+/ops/staging/.runtime/

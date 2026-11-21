@@ -8,8 +8,8 @@
 import { nowSec, type Env } from '../lib/db'
 import { HEX64, corsResponse, preflight, parseRange, serverHostOf } from '../lib/blossom/http'
 import { verifyBlossomAuth } from '../lib/blossom/auth'
-import { deleteBlobOwnership, countOwners } from '../lib/blossom/blobs'
-import { releaseBlobBilling } from '../lib/blossom/limits'
+import { deleteBlobOwnership } from '../lib/blossom/blobs'
+import { blobObjectKey, runBlobGc } from '../lib/blossom/objects'
 import { hardenBlobHeaders } from '../lib/blossom/mime'
 import { corpoErrore } from '../lib/errore'
 
@@ -36,6 +36,8 @@ export const onRequest: PagesFunction<Env> = async ({ request, params, env }) =>
     return corsResponse(JSON.stringify({ error: 'storage_unavailable' }), { status: 503, headers: { 'Content-Type': 'application/json' } })
   }
 
+  const objectKey = await blobObjectKey(env.DB, hash)
+  if (!objectKey) return corsResponse(null, { status: 404 })
   const etag = `"${hash}"`
 
   // Conditional: content-addressed, quindi If-None-Match sull'hash è definitivo.
@@ -46,7 +48,7 @@ export const onRequest: PagesFunction<Env> = async ({ request, params, env }) =>
 
   // HEAD: solo metadata, nessun body.
   if (request.method === 'HEAD') {
-    const meta = await bucket.head(hash)
+    const meta = await bucket.head(objectKey)
     if (!meta) return corsResponse(null, { status: 404 })
     const headers = new Headers()
     meta.writeHttpMetadata(headers)
@@ -60,14 +62,14 @@ export const onRequest: PagesFunction<Env> = async ({ request, params, env }) =>
   // GET con Range: prima la size (head), valida, poi get parziale.
   const rangeHeader = request.headers.get('Range')
   if (rangeHeader) {
-    const meta = await bucket.head(hash)
+    const meta = await bucket.head(objectKey)
     if (!meta) return corsResponse(null, { status: 404 })
     const r = parseRange(rangeHeader, meta.size)
     if (r === 'unsatisfiable') {
       return corsResponse(null, { status: 416, headers: { 'Content-Range': `bytes */${meta.size}`, 'Accept-Ranges': 'bytes' } })
     }
     if (r) {
-      const obj = await bucket.get(hash, { range: { offset: r.offset, length: r.length } })
+      const obj = await bucket.get(objectKey, { range: { offset: r.offset, length: r.length } })
       if (!obj) return corsResponse(null, { status: 404 })
       const headers = new Headers()
       obj.writeHttpMetadata(headers)
@@ -81,7 +83,7 @@ export const onRequest: PagesFunction<Env> = async ({ request, params, env }) =>
     // range malformato: cade al full body sotto.
   }
 
-  const obj = await bucket.get(hash)
+  const obj = await bucket.get(objectKey)
   if (!obj) return corsResponse(null, { status: 404 })
   const headers = new Headers()
   obj.writeHttpMetadata(headers)
@@ -109,14 +111,13 @@ async function handleDelete(hash: string, request: Request, env: Env): Promise<R
   const auth = verifyBlossomAuth(request.headers.get('Authorization'), { verb: 'delete', now, serverHost: serverHostOf(request), blobHash: hash })
   if (!auth.ok) return json(corpoErrore(auth.code, auth.dettaglio), 401)
 
+  const objectKey = await blobObjectKey(env.DB, hash)
   const existed = await deleteBlobOwnership(env.DB, hash, auth.pubkey)
   if (!existed) return json({ error: 'not_found' }, 404)
 
-  // Ultimo owner? allora l'oggetto R2 è orfano: rimuovilo e libera il billing
-  // (decrementa il cap globale free se il blob era del pool free, #21).
-  if ((await countOwners(env.DB, hash)) === 0) {
-    await bucket.delete(hash)
-    await releaseBlobBilling(env.DB, hash)
-  }
+  // Ownership removal atomically retires the last physical generation via the
+  // migration trigger. Physical cleanup may fail; its durable job survives.
+  if (objectKey) await runBlobGc(env.DB, bucket, now, { limit: 1, scanKeys: 0, stagingLimit: 0, onlyKey: objectKey })
+
   return json({ deleted: true, sha256: hash }, 200)
 }

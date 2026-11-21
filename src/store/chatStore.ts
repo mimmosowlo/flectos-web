@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { cacheMessages } from '../lib/chat/messageCache'
 import type { DecryptedMessage, Conversation } from '../types/nostr'
 
 interface ChatStore {
@@ -9,6 +10,7 @@ interface ChatStore {
   setActiveConversation: (pubkey: string) => void
   clearActiveConversation: () => void
   addMessage: (msg: DecryptedMessage) => void
+  addMessages: (msgs: DecryptedMessage[]) => void
   updateMessage: (msg: DecryptedMessage) => void
   upsertConversation: (msg: DecryptedMessage) => void
   setConversations: (convs: Conversation[]) => void
@@ -31,14 +33,36 @@ export const useChatStore = create<ChatStore>((set) => ({
     const existing = state.messages[key] ?? []
     if (existing.some(m => m.id === msg.id)) return state
     const updated = [...existing, msg].sort((a, b) => a.createdAt - b.createdAt)
-    return { messages: { ...state.messages, [key]: updated } }
+    return { messages: cacheMessages(state.messages,key,updated,state.activeConversation) }
+  }),
+
+  addMessages: (msgs) => set((state) => {
+    const changed = new Map<string, { rows: DecryptedMessage[]; ids: Set<string> }>()
+    for (const msg of msgs) {
+      const key = msg.conversationId
+      let bucket = changed.get(key)
+      if (!bucket) {
+        const existing = state.messages[key] ?? []
+        bucket = { rows: [...existing], ids: new Set(existing.map(m => m.id)) }
+        changed.set(key, bucket)
+      }
+      if (bucket.ids.has(msg.id)) continue
+      bucket.ids.add(msg.id)
+      bucket.rows.push(msg)
+    }
+    let messages = state.messages
+    for (const [key, bucket] of changed) {
+      if (bucket.rows.length === (state.messages[key]?.length ?? 0)) continue
+      messages=cacheMessages(messages,key,bucket.rows,state.activeConversation)
+    }
+    return messages === state.messages ? state : { messages }
   }),
 
   updateMessage: (msg) => set((state) => {
     const key = msg.conversationId
     const existing = state.messages[key] ?? []
     const updated = existing.map(m => m.id === msg.id ? msg : m)
-    return { messages: { ...state.messages, [key]: updated } }
+    return { messages: cacheMessages(state.messages,key,updated,state.activeConversation) }
   }),
 
   upsertConversation: (msg) => set((state) => {

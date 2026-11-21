@@ -62,6 +62,9 @@ export interface Env {
   // Secret condiviso col Worker inbox per /api/push/notify (#22, push event-driven).
   // Se assente, l'endpoint notify risponde 503 (il push resta via cron-poll).
   PUSH_NOTIFY_SECRET?: string
+  // Cutover fatture: "1" blocca reserve/renew prima di creare nuove invoice.
+  // Il settlement di quelle già emesse (webhook/cron) continua.
+  INVOICE_CREATION_PAUSED?: string
 }
 
 export type NameStatus = 'pending' | 'active' | 'grace' | 'revoked'

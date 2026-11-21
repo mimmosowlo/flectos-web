@@ -1,0 +1,113 @@
+{
+  "format": "flectos-access-plan-v1",
+  "status": "APPLIED_ACCESS_ONLY",
+  "createdAt": "2026-10-23",
+  "account": "e73728dbe06dbd9a0813e45e11a83b14",
+  "project": {
+    "name": "flectos-staging",
+    "id": "8a2d7cfb-5219-45b5-9786-aa96791d316f",
+    "deployments": 0
+  },
+  "hosts": {
+    "site": "flectos-staging.pages.dev",
+    "preview": "*.flectos-staging.pages.dev"
+  },
+  "sessionDuration": "8h",
+  "apps": [
+    {
+      "template": "staging-site.access-app.json",
+      "name": "flectos-staging — sito",
+      "host": "flectos-staging.pages.dev",
+      "covers": "URL canonico del progetto e tutte le rotte, incluse /api/*"
+    },
+    {
+      "template": "staging-preview.access-app.json",
+      "name": "flectos-staging — preview",
+      "host": "*.flectos-staging.pages.dev",
+      "covers": "alias di deployment e di branch, ogni preview"
+    }
+  ],
+  "policy": {
+    "template": "staging-policy.template.json",
+    "name": "flectos-staging — identità autorizzate",
+    "decision": "allow",
+    "reusable": true,
+    "attachedTo": [
+      "flectos-staging.pages.dev",
+      "*.flectos-staging.pages.dev"
+    ],
+    "notAttachedToOtherApps": true
+  },
+  "identitySource": "identities.json",
+  "identitiesConfirmed": true,
+  "idp": {
+    "selection": "identities.json#idp",
+    "allowedValues": [
+      "onetimepin",
+      "cloudflare"
+    ],
+    "note": "onetimepin serve identità esterne all'account; cloudflare accetta solo i membri dell'account (restrict_to_account_members=true)."
+  },
+  "forbiddenRules": [
+    "bypass",
+    "everyone",
+    "service_token (salvo necessità dimostrata e nuova approvazione)",
+    "destination overrides con behaviour=public",
+    "esclusione generale di /api/*"
+  ],
+  "limits": {
+    "appsPerAccount": 500,
+    "reusablePolicies": 500,
+    "customApplicationsFree": 50,
+    "rulesPerApp": 1000,
+    "domainsPerApp": 50,
+    "source": "https://developers.cloudflare.com/cloudflare-one/account-limits/"
+  },
+  "rollback": {
+    "scope": "solo le risorse create da questa operazione, registrate in un file di stato privato",
+    "order": [
+      "apps",
+      "policy"
+    ],
+    "requiresConfirmation": true
+  },
+  "verification": {
+    "preApply": [
+      "cf account",
+      "progetto Pages",
+      "assenza app/policy con lo stesso host o nome"
+    ],
+    "postApply": [
+      "app e policy leggibili via API",
+      "hostname, identità, regole e collegamenti uguali al piano"
+    ],
+    "postDeploy": [
+      "utente non autenticato: redirect al login Access",
+      "identità autorizzata: accesso",
+      "identità non autorizzata: blocco",
+      "hostname principale",
+      "hostname preview",
+      "/api/* raggiungibile solo dopo autenticazione",
+      "navigazione e fetch same-origin della SPA dietro Access",
+      "pausa creazione fatture (503 INVOICE_CREATION_PAUSED)",
+      "isolamento da produzione"
+    ]
+  },
+  "appliedResources": {
+    "policy": {
+      "id": "0d70e28e-1505-4254-9970-3f6f56a32d8d",
+      "name": "flectos-staging — identità autorizzate"
+    },
+    "apps": [
+      {
+        "id": "627616e7-5e11-40a0-8844-18bb0f68f219",
+        "host": "flectos-staging.pages.dev"
+      },
+      {
+        "id": "7fcd3996-363c-4e7e-bd02-11bd3feb680c",
+        "host": "*.flectos-staging.pages.dev"
+      }
+    ],
+    "deployExecuted": false
+  }
+}

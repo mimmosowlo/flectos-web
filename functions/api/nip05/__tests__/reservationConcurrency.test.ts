@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { finalizeEvent, getPublicKey } from 'nostr-tools'
 import { sqliteD1 } from '../../../lib/__tests__/sqliteDb'
 import { sha256Hex } from '../../../lib/nip98'
@@ -33,6 +33,7 @@ async function call(kind: 'reserve' | 'renew', tier = '1y') {
   return (kind === 'reserve' ? reserve : renew)({ request: await request(kind, tier), env } as never)
 }
 function active() {
+  h.sqlite.prepare(`INSERT INTO payment_reconciliation(payment_hash,service,pubkey_hex,name,created_at,amount_sat,tier,duration_sec,terms_source) VALUES(?,'nip05',?,'alice',0,2500,'1y',31536000,'created')`).run(OLD,PK)
   h.sqlite.prepare(`INSERT INTO names(name,pubkey_hex,status,tier,invoice_id,expires_at,created_at,updated_at)
     VALUES('alice',?,'active','1y',?,?,?,?)`).run(PK, OLD, NOW + 1000, NOW - 100, NOW - 100)
 }
@@ -43,10 +44,10 @@ function twoCreatesMeet() {
 }
 beforeEach(() => {
   h = sqliteD1()
-  for (const file of ['0001_create_names.sql', '0003_add_reminded_stage.sql', '0013_rate_limits.sql',
-    '0017_orphan_payments.sql', '0018_nip05_settled_payments.sql']) {
+  for (const file of readdirSync(new URL('../../../../migrations/',import.meta.url)).filter(f=>f.endsWith('.sql')).sort()) {
     h.sqlite.exec(readFileSync(new URL(`../../../../migrations/${file}`, import.meta.url), 'utf8'))
   }
+  h.sqlite.exec('DELETE FROM names')
   env = { DB: h.db, PHOENIXD_URL: 'https://payments.example', PHOENIXD_PASSWORD: 'test' } as Env
   nonce = 0; minted = 0; paid = false; providerFails = false; onCreate = undefined; lookupCount = 0
   vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(NOW * 1000)

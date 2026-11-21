@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { settleByPaymentHash } from '../lib/settle'
 import { sqliteD1 } from '../lib/__tests__/sqliteDb'
 import type { LightningProvider } from '../lib/lightning'
@@ -7,9 +7,11 @@ import type { LightningProvider } from '../lib/lightning'
 const NOW = 1_700_000_000, HASH = 'b'.repeat(64)
 function setup() {
   const h = sqliteD1()
-  for (const file of ['0001_create_names.sql', '0003_add_reminded_stage.sql', '0017_orphan_payments.sql', '0018_nip05_settled_payments.sql']) {
+  for (const file of readdirSync(new URL('../../migrations/',import.meta.url)).filter(f=>f.endsWith('.sql')).sort()) {
     h.sqlite.exec(readFileSync(new URL(`../../migrations/${file}`, import.meta.url), 'utf8'))
   }
+  h.sqlite.exec('DELETE FROM names')
+  h.sqlite.prepare(`INSERT INTO payment_reconciliation(payment_hash,service,pubkey_hex,name,created_at,amount_sat,tier,duration_sec,terms_source) VALUES(?,'nip05',?,'alice',0,2500,'1y',31536000,'created')`).run(HASH,'a'.repeat(64))
   h.sqlite.prepare(`INSERT INTO names(name,pubkey_hex,status,tier,invoice_id,created_at,updated_at)
     VALUES('alice',?,'pending','1y',?,0,0)`).run('a'.repeat(64), HASH)
   return h
@@ -34,6 +36,7 @@ describe('R13 real SQL settlement and credit ledger', () => {
     const { db, sqlite } = setup()
     await settleByPaymentHash(db, provider, HASH, NOW)
     const renewal = 'c'.repeat(64)
+    sqlite.prepare(`INSERT INTO payment_reconciliation(payment_hash,service,pubkey_hex,name,created_at,amount_sat,tier,duration_sec,terms_source) VALUES(?,'nip05',?,'alice',0,2500,'1y',31536000,'created')`).run(renewal,'a'.repeat(64))
     sqlite.prepare('UPDATE names SET invoice_id=?').run(renewal)
     expect(await settleByPaymentHash(db, provider, renewal, NOW + 1)).toBe('renewed')
     expect(await settleByPaymentHash(db, provider, HASH, NOW + 2)).toBe('ignored')

@@ -1,9 +1,11 @@
-import { useState, useEffect, useRef, useCallback } from 'react'
+import { useState, useEffect, useRef, useMemo } from 'react'
+import { debouncedSearch, emptySearch } from '../../lib/chat/debouncedSearch'
 import { searchMessages } from '../../lib/db/database'
 import { useProfileStore } from '../../store/profileStore'
 import { useNicknameStore } from '../../store/nicknameStore'
 import { resolveDisplayName } from '../../lib/displayName'
 import { useGroupStore } from '../../store/groupStore'
+import { useAuthStore } from '../../store/authStore'
 import { Avatar } from '../ui/Avatar'
 import { formatDistanceToNow } from 'date-fns'
 import { enUS as dataEn, it as dataIt } from 'date-fns/locale'
@@ -14,7 +16,7 @@ import { useTranslation } from '../../i18n'
 
 interface Props {
   onSelectResult: (contactPubkey: string, messageId?: string) => void
-  onSelectGroup?: (groupId: string) => void
+  onSelectGroup?: (groupId: string, messageId?:string) => void
   onClose: () => void
 }
 
@@ -51,15 +53,20 @@ function groupByConversation(messages: DecryptedMessage[]): GroupedResult[] {
   }))
 }
 
-export function SearchPanel({ onSelectResult, onSelectGroup, onClose }: Props) {
+export function SearchPanel(props: Props) {
+  const owner = useAuthStore(s => s.publicKey)
+  return <IdentitySearchPanel key={owner ?? ''} {...props} />
+}
+
+function IdentitySearchPanel({ onSelectResult, onSelectGroup, onClose }: Props) {
   const { t, locale } = useTranslation()
   const dataLocale = locale === 'it' ? dataIt : dataEn
   const [query, setQuery] = useState('')
-  const [results, setResults] = useState<DecryptedMessage[]>([])
-  const [isSearching, setIsSearching] = useState(false)
-  const [hasSearched, setHasSearched] = useState(false)
+  const [{ results, isSearching, hasSearched, hasMore, failed }, setSearch] = useState(emptySearch<DecryptedMessage>)
+  const runner = useMemo(() => debouncedSearch<DecryptedMessage>(
+    (text, signal, limit) => searchMessages(text, { signal, limit }), setSearch,
+  ), [])
   const inputRef = useRef<HTMLInputElement>(null)
-  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const profiles = useProfileStore((s) => s.profiles)
   const getNickname = useNicknameStore((s) => s.getNickname)
   const groups = useGroupStore((s) => s.groups)
@@ -68,34 +75,15 @@ export function SearchPanel({ onSelectResult, onSelectGroup, onClose }: Props) {
     inputRef.current?.focus()
   }, [])
 
-  const runSearch = useCallback(async (q: string) => {
-    if (!q.trim()) {
-      setResults([])
-      setHasSearched(false)
-      setIsSearching(false)
-      return
-    }
-    setIsSearching(true)
-    try {
-      const found = await searchMessages(q)
-      setResults(found)
-      setHasSearched(true)
-    } finally {
-      setIsSearching(false)
-    }
-  }, [])
-
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const val = e.target.value
     setQuery(val)
-    if (debounceRef.current) clearTimeout(debounceRef.current)
-    debounceRef.current = setTimeout(() => runSearch(val), 300)
+    runner.update(val)
   }
 
   const handleClear = () => {
     setQuery('')
-    setResults([])
-    setHasSearched(false)
+    runner.update('')
     inputRef.current?.focus()
   }
 
@@ -109,9 +97,9 @@ export function SearchPanel({ onSelectResult, onSelectGroup, onClose }: Props) {
 
   useEffect(() => {
     return () => {
-      if (debounceRef.current) clearTimeout(debounceRef.current)
+      runner.dispose()
     }
-  }, [])
+  }, [runner])
 
   const grouped = groupByConversation(results)
 
@@ -194,7 +182,9 @@ export function SearchPanel({ onSelectResult, onSelectGroup, onClose }: Props) {
           </div>
         )}
 
-        {!isSearching && hasSearched && results.length === 0 && (
+        {failed && <p role="alert" className="p-4 text-sm text-red-600">{t('search.error')}</p>}
+
+        {!isSearching && hasSearched && !failed && results.length === 0 && (
           <div className="flex flex-col items-center justify-center h-full text-center px-6 pb-8">
             <div className="w-14 h-14 rounded-2xl bg-gray-100 dark:bg-amoled-elevated text-gray-400 dark:text-gray-600 flex items-center justify-center mb-3">
               <Icon name="search" className="w-7 h-7" />
@@ -252,7 +242,7 @@ export function SearchPanel({ onSelectResult, onSelectGroup, onClose }: Props) {
                   {messages.map(msg => (
                     <button
                       key={msg.id}
-                      onClick={() => isGroup ? onSelectGroup?.(key) : onSelectResult(key, msg.id)}
+                      onClick={() => isGroup ? onSelectGroup?.(key,msg.id) : onSelectResult(key, msg.id)}
                       className="w-full flex flex-col px-4 py-2.5 hover:bg-purple-50 dark:hover:bg-purple-950/30 transition-colors border-l-2 border-transparent hover:border-purple-400 dark:hover:border-purple-600 text-left"
                     >
                       <p className="text-xs text-gray-700 dark:text-gray-300 leading-relaxed line-clamp-2">
@@ -260,16 +250,20 @@ export function SearchPanel({ onSelectResult, onSelectGroup, onClose }: Props) {
                       </p>
                       <p className="text-xs text-gray-400 dark:text-gray-600 mt-1">
                         {msg.isOwn ? `${t('search.ownPrefix')} ` : ''}
-                        {formatDistanceToNow(new Date(msg.createdAt * 1000), {
+                        {Number.isFinite(msg.createdAt) ? formatDistanceToNow(new Date(msg.createdAt * 1000), {
                           addSuffix: true,
                           locale: dataLocale
-                        })}
+                        }) : t('search.unknownDate')}
                       </p>
                     </button>
                   ))}
                 </div>
               )
             })}
+            {hasMore && <button onClick={() => runner.update(query, results.length + 200, 0)}
+              className="w-full px-4 py-3 text-sm text-purple-600">
+              {t('search.more')}
+            </button>}
           </>
         )}
       </div>

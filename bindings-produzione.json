@@ -89,6 +89,12 @@
         "nota": "Bearer condiviso fra il worker inbox e /api/push/*: e' l'unica cosa che autorizza il trigger di notifica."
       },
       {
+        "nome": "INVOICE_CREATION_PAUSED",
+        "tipo": "var",
+        "richiesto": false,
+        "nota": "Finestra di cutover 0024: '1' blocca reserve/renew prima di creare nuove invoice. Webhook e cron continuano a riconciliare quelle gia' emesse."
+      },
+      {
         "nome": "TURN_KEY_ID",
         "tipo": "var",
         "richiesto": false,

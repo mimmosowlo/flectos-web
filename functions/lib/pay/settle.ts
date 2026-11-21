@@ -1,15 +1,16 @@
 // Conferma pagamento -> attivazione/rinnovo dell'entitlement. Come per NIP-05,
 // la verità è phoenixd (getIncomingPayment), MAI il body del webhook: il webhook
 // è solo un trigger. Instrada su `service`: se l'externalId è NIP-05, delega al
-// lifecycle esistente (invariato); altrimenti agisce sulla tabella entitlements.
+// lifecycle nomi; entrambi usano i termini immutabili della fattura.
 // Spec: design interno Fase 0 (payment rail generico) §5.1.
 
 import type { LightningProvider } from '../lightning'
 import { settleByPaymentHash, type SettleResult } from '../settle'
+import { getInvoiceTerms, knownTerms } from './terms'
 import { parseExternalId } from './externalId'
 import { getEntitlement, type EntitlementRow } from './entitlement'
 import { recordOrphanPayment } from './orphans'
-import { getTierDef, LIFETIME_SENTINEL, type Service, type TierDef } from './services'
+import { LIFETIME_SENTINEL, type Service, type TierDef } from './services'
 
 export interface SettlementPlan {
   result: SettleResult
@@ -46,7 +47,7 @@ export function planEntitlementSettlement(
   paymentHash: string,
   now: number,
 ): SettlementPlan {
-  if (!def) return { result: 'unknown' }        // tier non nel registry
+  if (!def) return { result: 'unknown' }        // original invoice terms unavailable
   if (!row) return { result: 'unknown' }
   // La riga deve attendere PROPRIO questa invoice (guardia di idempotenza).
   if (row.invoice_id !== paymentHash) return { result: 'ignored' }
@@ -69,7 +70,7 @@ export function planEntitlementSettlement(
 
 /**
  * Verifica su phoenixd che `paymentHash` sia pagato e applica l'effetto.
- * NIP-05 -> delega a settleByPaymentHash (comportamento invariato).
+ * NIP-05 -> delega a settleByPaymentHash riusando la stessa risposta verificata.
  *
  * `settleGenericOutcome` è la versione che dice anche SE phoenixd ha incassato:
  * il chiamante che deve decidere se sovrascrivere un'invoice pendente (reserve)
@@ -110,7 +111,7 @@ export async function settleGenericOutcome(
   // Routing: i pagamenti NIP-05 restano gestiti dal loro lifecycle, che
   // registra il proprio orfano (functions/lib/settle.ts).
   if (parsed.service === 'nip05') {
-    return { result: await settleByPaymentHash(db, provider, paymentHash, now), paid: true }
+    return { result: await settleByPaymentHash(db, provider, paymentHash, now, pay), paid: true }
   }
 
   const service: Service = parsed.service
@@ -124,7 +125,15 @@ export async function settleGenericOutcome(
     now,
   }
 
-  const def = getTierDef(service, parsed.tier)
+  const terms = await getInvoiceTerms(db, paymentHash)
+  if (terms?.credited_at != null) return { result: 'ignored', paid: true }
+  if (terms?.account_deleted) {
+    await recordOrphanPayment(db, { ...orphan, result: 'account_deleted' })
+    return { result: 'ignored', paid: true }
+  }
+  const def: TierDef | null = knownTerms(terms) && terms.service === service &&
+    terms.pubkey_hex === parsed.pubkey && terms.tier === parsed.tier
+    ? { priceSat: terms.amount_sat, durationSec: terms.duration_sec, reminderDaysBefore: [] } : null
   const row = await getEntitlement(db, parsed.pubkey, service)
   const plan = planEntitlementSettlement(row, def, parsed.tier, pay.receivedSat, paymentHash, now)
 
@@ -135,9 +144,9 @@ export async function settleGenericOutcome(
       .prepare(
         "UPDATE entitlements SET status='active', tier=?, paid_until=?, grace_until=NULL, " +
           'reserved_until=NULL, invoice_id=NULL, bolt11=NULL, payment_ref=?, reminded_stage=NULL, updated_at=? ' +
-          'WHERE pubkey_hex=? AND service=? AND invoice_id=?',
+          'WHERE pubkey_hex=? AND service=? AND invoice_id=? AND EXISTS (SELECT 1 FROM payment_reconciliation WHERE payment_hash=? AND account_deleted=0)',
       )
-      .bind(plan.apply.tier, plan.apply.paid_until, plan.apply.payment_ref, now, parsed.pubkey, service, paymentHash)
+      .bind(plan.apply.tier, plan.apply.paid_until, plan.apply.payment_ref, now, parsed.pubkey, service, paymentHash, paymentHash)
       .run()
 
     // 0 righe = la riga è cambiata tra la lettura e la scrittura. Non è un

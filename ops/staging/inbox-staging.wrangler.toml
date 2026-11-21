@@ -1,0 +1,36 @@
+# CONFIGURAZIONE STAGING — Worker Inbox + Durable Object.
+#
+# NON ESEGUITO: la creazione di questo Worker richiede un `wrangler deploy`,
+# quindi rientra nella proposta finale da approvare. Il file serve a rendere la
+# proposta concreta e verificabile.
+#
+# Differenze volute rispetto a workers/inbox/wrangler.toml (produzione):
+#   - nome Worker separato: nessuna collisione con `flectos-web`;
+#   - D1 del binding DB = SOLO staging a44d739d-d8ca-4e00-8a2f-9e0ad6e501bd;
+#   - nessun Custom Domain (in produzione è inbox.flectos.com);
+#   - nessun Cron Trigger: niente push tick automatico, niente chiamate a
+#     endpoint di produzione;
+#   - PUSH_NOTIFY_URL / PUSH_TICK_URL / PUSH_NOTIFY_SECRET assenti: con il
+#     secret mancante l'invio push è no-op, quindi non contatta servizi reali;
+#   - workers_dev e preview_urls disabilitati: il Worker non è raggiungibile
+#     da URL pubblici finché non si decide un ingresso protetto.
+
+name = "flectos-inbox-staging"
+main = "../../workers/inbox/src/index.ts"
+# Stessa data del Worker Inbox di produzione (workers/inbox/wrangler.toml).
+compatibility_date = "2025-06-01"
+workers_dev = false
+preview_urls = false
+
+[[d1_databases]]
+binding = "DB"
+database_name = "flectos-nip05-staging"
+database_id = "a44d739d-d8ca-4e00-8a2f-9e0ad6e501bd"
+
+[[durable_objects.bindings]]
+name = "INBOX"
+class_name = "Inbox"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Inbox"]

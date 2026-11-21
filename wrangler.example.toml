@@ -59,6 +59,12 @@ bucket_name = "flectos-blossom"
 # imposta e il client non puo' sovrascrivere. Se assente, nessuna esenzione.
 # [vars] PHOENIXD_WEBHOOK_IP = "..."
 #
+# --- Cutover fatture (0024) ---
+# Impostare a "1" solo durante la finestra di drenaggio, poi rimuovere.
+# Blocca reserve/renew prima della creazione dell'invoice; webhook e cron
+# continuano a riconciliare le invoice già emesse.
+# [vars] INVOICE_CREATION_PAUSED = "1"
+#
 # --- Web Push gateway (Fase 3) ---
 # VAPID_PUBLIC   -> chiave pubblica VAPID (esposta al client via /api/push/vapid-public)
 # VAPID_PRIVATE  -> chiave privata VAPID (SECRET: firma il JWT VAPID). Mai nel repo.

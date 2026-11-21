@@ -1,0 +1,29 @@
+# SOLO runtime locale. Nessuna risorsa Cloudflare è stata creata.
+# Non usare deploy, --remote o questi identificatori per uno staging remoto.
+# Per Pages dev copiare questo file in wrangler.toml NELLA STESSA directory:
+# vedere RUNBOOK-STAGING.md. Non copiarlo nella root del progetto web.
+name = "flectos-staging-local-only-pages"
+pages_build_output_dir = "../../dist"
+compatibility_date = "2025-01-01"
+
+[vars]
+INVOICE_CREATION_PAUSED = "1"
+# Valore sintetico pubblico, autorizza soltanto il runtime di prova su loopback.
+CRON_SECRET = "synthetic-local-only-not-a-production-secret"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "flectos-staging-local-only-d1"
+# Identificatore volutamente fittizio: non identifica un database remoto.
+database_id = "LOCAL_ONLY_NO_REMOTE_D1"
+migrations_dir = "../../migrations"
+remote = false
+
+[[r2_buckets]]
+binding = "BLOSSOM_BUCKET"
+bucket_name = "flectos-staging-local-only-blossom"
+remote = false
+
+# Nessun provider, wallet, VAPID, account di servizio, TURN o endpoint cron
+# remoto. Senza provider gli endpoint non pausati possono usare lo stub:
+# uno stub NON prova emissione, pagamento o settlement Lightning reale.

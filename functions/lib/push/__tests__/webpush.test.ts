@@ -84,6 +84,23 @@ describe('signVapidJwt', () => {
 describe('sendEmptyWebPush', () => {
   afterEach(() => vi.unstubAllGlobals())
 
+  it('times out a stalled push service instead of blocking the device pool', async () => {
+    const { vapid } = await genVapid()
+    vi.stubGlobal('fetch', (_url: string, init: RequestInit) => new Promise((_resolve, reject) => {
+      init.signal!.addEventListener('abort', () => reject(init.signal!.reason), { once: true })
+    }))
+    await expect(sendEmptyWebPush(ENDPOINT, vapid, NOW, undefined, undefined, 10))
+      .rejects.toMatchObject({ name: 'TimeoutError' })
+  })
+
+  it('releases an unused error response body', async () => {
+    const { vapid } = await genVapid(), cancelled = vi.fn()
+    const body = new ReadableStream({ cancel: cancelled })
+    vi.stubGlobal('fetch', async () => new Response(body, { status: 503 }))
+    expect((await sendEmptyWebPush(ENDPOINT, vapid, NOW)).ok).toBe(false)
+    expect(cancelled).toHaveBeenCalledOnce()
+  })
+
   async function captureRequest(status = 201): Promise<{ url: string; init: RequestInit }> {
     const { vapid } = await genVapid()
     let captured: { url: string; init: RequestInit } | null = null

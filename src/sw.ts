@@ -4,6 +4,7 @@ import { PrecacheController } from 'workbox-precaching'
 import { NavigationRoute, registerRoute } from 'workbox-routing'
 import { NetworkOnly } from 'workbox-strategies'
 import { testoNotificaPush, linguaSupportata, mittenteDellaStessaOrigine } from './lib/notifications/swPolicy'
+import { NAVIGATION_DENYLIST, shouldHandleStatic } from './lib/sw/routing'
 
 declare const self: ServiceWorkerGlobalScope & {
   __WB_MANIFEST: Array<{ url: string; revision: string | null }>
@@ -106,18 +107,20 @@ registerRoute(
 
 // Navigation fallback: serve /index.html for all SPA navigations.
 // createHandlerBoundToURL uses our controller (not the default singleton).
+// La denylist include /cdn-cgi/: login e callback di Access devono arrivare a
+// Cloudflare, non essere serviti con l'HTML dell'app (vedi lib/sw/routing.ts).
 const indexHandler = controller.createHandlerBoundToURL('/index.html')
 registerRoute(
   new NavigationRoute(indexHandler, {
-    denylist: [/^\/__.*$/, /\/api\//, /\.\w{2,6}$/],
+    denylist: NAVIGATION_DENYLIST,
   })
 )
 
 // Same-origin non-asset requests (icons, favicon, manifest.json, etc.):
 // serve from current precache with network fallback.
 registerRoute(
-  ({ sameOrigin, request }: { sameOrigin: boolean; request: Request }) =>
-    sameOrigin && request.mode !== 'navigate',
+  ({ sameOrigin, request, url }: { sameOrigin: boolean; request: Request; url: URL }) =>
+    shouldHandleStatic({ sameOrigin, mode: request.mode, pathname: url.pathname }),
   controller.strategy
 )
 

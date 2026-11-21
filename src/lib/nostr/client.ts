@@ -1,7 +1,6 @@
 import { SimplePool } from 'nostr-tools'
 import type { Event, Filter, EventTemplate, VerifiedEvent } from 'nostr-tools'
 import type { AbstractRelay } from 'nostr-tools/abstract-relay'
-import { useDebugStore } from '../../store/debugStore'
 import { useSettingsStore } from '../../store/settingsStore'
 import { useDeliveryTraceStore } from '../../store/deliveryTraceStore'
 import { getCryptoWorker } from '../crypto/workerClient'
@@ -62,8 +61,6 @@ export class NostrClient {
   // i login senza privkey locale. Necessario perché l'AUTH NIP-42 va comunque
   // eseguito, altrimenti damus/snort non servono i kind:1059.
   private remoteSigner: NostrSigner | null = null
-  // Distingue il tipo di signer remoto per la diagnostica (pannello Debug).
-  private remoteAuthMethod: 'nip07' | 'nip46' = 'nip07'
 
   // S32 (gruppi grandi): groupId attivi della sessione. Servono al re-fetch
   // post-AUTH in _registerAuth per recuperare anche i kind:1060/39100/39101,
@@ -172,9 +169,8 @@ export class NostrClient {
   // saltato e i relay con AUTH (damus, snort) non consegnerebbero i kind:1059
   // → EOSE ricevuto, zero eventi. Chiamare PRIMA di subscribeToMessages()
   // quando il login è remoto (nip07 | nip46).
-  enableRemoteAuth(signer: NostrSigner, method: 'nip07' | 'nip46' = 'nip07') {
+  enableRemoteAuth(signer: NostrSigner) {
     this.remoteSigner = signer
-    this.remoteAuthMethod = method
   }
 
   // True se è disponibile un qualsiasi metodo per firmare l'AUTH NIP-42.
@@ -232,16 +228,7 @@ export class NostrClient {
   // e possiamo aprire la REQ subito senza pre-connect bloccante (niente AUTH race).
   // La url del relay è nel tag ["relay", …] dell'evento kind:22242 (NIP-42).
   private _onauthSigner = async (evt: EventTemplate): Promise<VerifiedEvent> => {
-    const relayUrl = evt.tags.find(t => t[0] === 'relay')?.[1] ?? '?'
-    useDebugStore.getState().markAuth(relayUrl, 'requested')
-    try {
-      const signed = await this._signAuthEvent(evt) as VerifiedEvent
-      useDebugStore.getState().markAuth(relayUrl, 'ok')
-      return signed
-    } catch (e) {
-      useDebugStore.getState().markAuth(relayUrl, 'failed', String(e))
-      throw e
-    }
+    return await this._signAuthEvent(evt) as VerifiedEvent
   }
 
   // Registra l'handler NIP-42 su un relay GIÀ connesso.
@@ -254,46 +241,34 @@ export class NostrClient {
     // nostr-tools 2.23.5: relay.onauth è il signer NIP-42 (EventTemplate → VerifiedEvent).
     // Sostituisce relay._onauth + relay.auth() di 2.10.x.
     relay.onauth = async (evt: EventTemplate): Promise<VerifiedEvent> => {
-      useDebugStore.getState().markAuth(relay.url, 'requested')
-      try {
-        const signed = await this._signAuthEvent(evt) as VerifiedEvent
-        useDebugStore.getState().markAuth(relay.url, 'ok')
-        // onauth ritorna il signed event prima che il relay completi l'handshake AUTH:
-        // il querySync va schedulato dopo per trovare il relay già autenticato.
-        setTimeout(async () => {
-          // S32: oltre ai kind:1059 (filter), rifetcha anche gli eventi di gruppo
-          // Tipo B se ci sono groupId attivi. Senza questo, i kind:1060 storici su
-          // relay NIP-42 non venivano mai recuperati dopo l'AUTH (i relay non li
-          // rimandano), lasciando i gruppi grandi vuoti anche ad autenticazione ok.
-          const filters: Filter[] = [filter]
-          if (this._activeGroupIds.length > 0) {
-            filters.push({ kinds: [1060, 39100, 39101], since, '#g': this._activeGroupIds })
-          }
-          try {
-            const results = await Promise.all(
-              filters.map((f) => this.pool.querySync([relay.url], f))
-            )
-            const events = results.flat()
-            console.debug('[NostrClient] re-fetch post-AUTH:', events.length, 'eventi da', relay.url)
-            events.forEach((ev) => {
-              if (this._isDuplicateLive(ev.id)) return
-              useDebugStore.getState().addEvent({
-                id: ev.id,
-                receivedAt: Math.floor(Date.now() / 1000),
-                createdAt: ev.created_at,
-                relayHint: 'refetch'
-              })
-              onEvent(ev)
-            })
-          } catch (e) {
-            console.warn('[NostrClient] re-fetch post-AUTH fallito', relay.url, e)
-          }
-        }, 500)
-        return signed
-      } catch (e) {
-        useDebugStore.getState().markAuth(relay.url, 'failed', String(e))
-        throw e
-      }
+      const signed = await this._signAuthEvent(evt) as VerifiedEvent
+
+      // onauth ritorna il signed event prima che il relay completi l'handshake AUTH:
+      // il querySync va schedulato dopo per trovare il relay già autenticato.
+      setTimeout(async () => {
+        // S32: oltre ai kind:1059 (filter), rifetcha anche gli eventi di gruppo
+        // Tipo B se ci sono groupId attivi. Senza questo, i kind:1060 storici su
+        // relay NIP-42 non venivano mai recuperati dopo l'AUTH (i relay non li
+        // rimandano), lasciando i gruppi grandi vuoti anche ad autenticazione ok.
+        const filters: Filter[] = [filter]
+        if (this._activeGroupIds.length > 0) {
+          filters.push({ kinds: [1060, 39100, 39101], since, '#g': this._activeGroupIds })
+        }
+        try {
+          const results = await Promise.all(
+            filters.map((f) => this.pool.querySync([relay.url], f))
+          )
+          const events = results.flat()
+          console.debug('[NostrClient] re-fetch post-AUTH:', events.length, 'eventi da', relay.url)
+          events.forEach((ev) => {
+            if (this._isDuplicateLive(ev.id)) return
+            onEvent(ev)
+          })
+        } catch (e) {
+          console.warn('[NostrClient] re-fetch post-AUTH fallito', relay.url, e)
+        }
+      }, 500)
+      return signed
     }
   }
 
@@ -311,12 +286,6 @@ export class NostrClient {
 
     const subRelays = this._allRelays()
     console.debug('[NostrClient] subscribeToMessages, pubkey:', pubkey.slice(0, 8), ', since:', new Date(since * 1000).toISOString(), ', relay:', subRelays)
-
-    // Sessione 20 (BUG-20): registra nel pannello lo stato d'avvio.
-    useDebugStore.getState().markSubStart(
-      subRelays,
-      this.useWorkerAuth ? 'worker' : this.remoteSigner ? this.remoteAuthMethod : 'none'
-    )
 
     // AUTH NIP-42, doppia rete, niente race:
     //
@@ -346,7 +315,6 @@ export class NostrClient {
       })
     } else {
       console.warn('[NostrClient] nessun metodo AUTH attivo, i relay NIP-42 non serviranno kind:1059')
-      useDebugStore.getState().log('⚠️ AUTH non attivo: relay con NIP-42 non consegneranno messaggi')
     }
 
     const sub = this.pool.subscribeMany(
@@ -365,17 +333,10 @@ export class NostrClient {
             return
           }
           console.debug('[NostrClient] evento ricevuto, id:', event.id.slice(0, 8), 'kind:', event.kind)
-          useDebugStore.getState().addEvent({
-            id: event.id,
-            receivedAt: Math.floor(Date.now() / 1000),
-            createdAt: event.created_at,
-            relayHint: 'sub'
-          })
           this._enqueueEvent(event, onEvent)
         },
         oneose: () => {
           console.debug('[NostrClient] EOSE, fine eventi storici, in ascolto live')
-          useDebugStore.getState().markEose()
         }
       }
     )

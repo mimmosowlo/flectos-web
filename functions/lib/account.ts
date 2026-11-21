@@ -12,8 +12,6 @@
 // per dire all'utente che un dato esiste senza dargli modo di rimuoverlo.
 
 import type { Env } from './db'
-import { countOwners } from './blossom/blobs'
-import { releaseBlobBilling } from './blossom/limits'
 import { CODICI } from './codici'
 
 /** Tutto ciò che il servizio conserva su una pubkey. */
@@ -26,9 +24,13 @@ export interface AccountExport {
   entitlements: unknown[]
   /** Blob posseduti: hash, dimensione, tipo. NON il contenuto, è ciphertext che solo tu puoi leggere. */
   blob: unknown[]
+  blob_uploads: unknown[]
   /** Dispositivi registrati per le notifiche push. */
   push: unknown[]
   push_relays: unknown[]
+  push_poll: unknown[]
+  payment_reconciliation: unknown[]
+  orphan_payments: unknown[]
   /** Promemoria di scadenza inviati. */
   reminder: unknown[]
   /** Cosa NON è qui dentro, e perché. */
@@ -70,12 +72,21 @@ export async function esportaAccount(db: D1Database, pubkey: string, now: number
       'SELECT sha256, size, type, created_at FROM blobs WHERE pubkey_hex = ? ORDER BY created_at',
       pubkey,
     ),
+    blob_uploads: await tutte(db,
+      "SELECT sha256, created_at FROM blob_objects WHERE staging_pubkey = ? AND state = 'staging' ORDER BY created_at", pubkey),
     push: await tutte(
       db,
       'SELECT endpoint, created_at, last_push_at FROM push_subs WHERE pubkey_hex = ? ORDER BY created_at',
       pubkey,
     ),
     push_relays: await tutte(db, 'SELECT relays_json, updated_at FROM push_relay_snapshots WHERE pubkey_hex = ?', pubkey),
+    push_poll: await tutte(db, 'SELECT endpoint, last_polled_at FROM push_poll_schedule WHERE pubkey_hex = ?', pubkey),
+    payment_reconciliation: await tutte(db,
+      'SELECT payment_hash, service, name, amount_sat, tier, duration_sec, terms_source, credited_at, created_at, next_attempt_at, attempts, resolved_at FROM payment_reconciliation WHERE pubkey_hex = ? ORDER BY created_at', pubkey),
+    orphan_payments: await tutte(db,
+      `SELECT o.payment_hash,o.received_sat,o.external_id,o.service,o.name,o.tier,o.result,o.created_at,o.resolved_at
+       FROM orphan_payments o LEFT JOIN payment_reconciliation p USING(payment_hash)
+       WHERE ? IN (o.pubkey_hex,p.pubkey_hex) ORDER BY o.created_at`, pubkey),
     reminder: await tutte(
       db,
       `SELECT name, stage, days_left, expires_at, relays_ok, relays_tried, sent_at
@@ -98,6 +109,9 @@ export interface EsitoCancellazione {
   entitlements_rimossi: number
   blob_rimossi: number
   oggetti_cancellati: number
+  /** Logical erasure succeeded; physical unshared generations are durable GC jobs. */
+  pulizia_fisica: 'not_needed' | 'pending'
+  pulizia_fisica_bloccata: boolean
   push_rimossi: number
   reminder_rimossi: number
   rate_limit_rimossi: number
@@ -125,35 +139,43 @@ export async function cancellaAccount(
   pubkey: string,
   now: number,
 ): Promise<EsitoCancellazione> {
-  // I blob per primi: serve leggere la lista PRIMA di rimuovere le righe, e la
-  // GC su R2 va fatta a proprietà già tolta per contare gli owner correttamente.
-  const posseduti = (
-    await db.prepare('SELECT sha256 FROM blobs WHERE pubkey_hex = ?').bind(pubkey).all<{ sha256: string }>()
-  ).results ?? []
+  // Cancel uncommitted writers and remove ownership atomically. Triggers
+  // retire exact physical generations into the durable GC queue. No array of
+  // every hash or unbounded R2 loop in this HTTP request. The D1 deletion still
+  // scales with the number of ownership rows; very large accounts need a job.
+  const cleanup = await db.batch([
+    db.prepare(`SELECT COUNT(*) AS n FROM blob_objects o WHERE
+      (o.state='staging' AND o.staging_pubkey=?) OR
+      (o.state='live' AND EXISTS(SELECT 1 FROM blobs b WHERE b.sha256=o.sha256 AND b.pubkey_hex=?)
+       AND NOT EXISTS(SELECT 1 FROM blobs b WHERE b.sha256=o.sha256 AND b.pubkey_hex<>?))`)
+      .bind(pubkey,pubkey,pubkey),
+    db.prepare("UPDATE blob_objects SET state='retired',staging_pubkey=NULL,next_attempt_at=0 WHERE staging_pubkey=? AND state='staging'").bind(pubkey),
+    db.prepare('DELETE FROM blobs WHERE pubkey_hex = ?').bind(pubkey),
+  ])
+  const blobRimossi = cleanup[2]
+  // This is a conservative receipt: another GC may finish before the response.
+  // Never advertise physical completion while this request merely queued work.
+  const pendingPhysical=Number((cleanup[0].results?.[0] as {n:number}|undefined)?.n ?? 0)>0
+  const oggettiCancellati = 0
 
-  const blobRimossi = await db.prepare('DELETE FROM blobs WHERE pubkey_hex = ?').bind(pubkey).run()
-
-  let oggettiCancellati = 0
-  for (const { sha256 } of posseduti) {
-    if ((await countOwners(db, sha256)) > 0) continue // lo possiede ancora qualcun altro
-    if (bucket) await bucket.delete(sha256)
-    await releaseBlobBilling(db, sha256)
-    oggettiCancellati++
-  }
-
-  const nomi = await db
-    .prepare(
-      `UPDATE names
-          SET status = 'revoked', revoked_reason = 'account_deleted',
-              grace_until = ?, updated_at = ?, invoice_id = NULL, relays_json = NULL
-        WHERE pubkey_hex = ? AND status <> 'revoked'`,
-    )
-    .bind(now, now, pubkey)
-    .run()
-
-  const entitlements = await db.prepare('DELETE FROM entitlements WHERE pubkey_hex = ?').bind(pubkey).run()
+  // Triggers capture the final invoice references before unlinking. Keep only
+  // anonymous financial evidence; the entire unlink+anonymize operation is atomic
+  // against settlements, including a provider lookup already in flight.
+  const paymentDeletion = await db.batch([
+    db.prepare(`UPDATE nip05_settled_payments SET name='' WHERE name IN (SELECT name FROM names WHERE pubkey_hex=?)`).bind(pubkey),
+    db.prepare(`UPDATE names SET status='revoked', revoked_reason='account_deleted',
+      grace_until=?,updated_at=?,invoice_id=NULL,relays_json=NULL,pubkey_hex=lower(hex(zeroblob(32)))
+      WHERE pubkey_hex=?`).bind(now,now,pubkey),
+    db.prepare('DELETE FROM entitlements WHERE pubkey_hex=?').bind(pubkey),
+    db.prepare(`UPDATE orphan_payments SET pubkey_hex=NULL,name=NULL,external_id=NULL
+      WHERE pubkey_hex=? OR payment_hash IN (SELECT payment_hash FROM payment_reconciliation WHERE pubkey_hex=?)`).bind(pubkey,pubkey),
+    db.prepare(`UPDATE payment_reconciliation SET pubkey_hex='',name=NULL,account_deleted=1
+      WHERE pubkey_hex=?`).bind(pubkey),
+  ])
+  const [, nomi, entitlements] = paymentDeletion
   const push = await db.prepare('DELETE FROM push_subs WHERE pubkey_hex = ?').bind(pubkey).run()
   await db.prepare('DELETE FROM push_relay_snapshots WHERE pubkey_hex = ?').bind(pubkey).run()
+  await db.prepare('DELETE FROM push_poll_schedule WHERE pubkey_hex = ?').bind(pubkey).run()
   const reminder = await db.prepare('DELETE FROM reminder_log WHERE pubkey_hex = ?').bind(pubkey).run()
   // Le due tabelle di housekeeping non sono dati dell'utente: sono contatori
   // anti-abuso. Vanno ripulite, ma un problema qui NON deve far fallire la
@@ -174,6 +196,8 @@ export async function cancellaAccount(
     entitlements_rimossi: entitlements.meta?.changes ?? 0,
     blob_rimossi: blobRimossi.meta?.changes ?? 0,
     oggetti_cancellati: oggettiCancellati,
+    pulizia_fisica: pendingPhysical ? 'pending' : 'not_needed',
+    pulizia_fisica_bloccata: pendingPhysical && !bucket,
     push_rimossi: push.meta?.changes ?? 0,
     reminder_rimossi: reminder.meta?.changes ?? 0,
     rate_limit_rimossi: potate[0] + potate[1],

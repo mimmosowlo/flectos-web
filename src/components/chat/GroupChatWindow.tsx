@@ -1,3 +1,8 @@
+import { MessageDateSeparator } from './MessageDateSeparator'
+import { useMessageHistory } from '../../hooks/useMessageHistory'
+import { HistoryPager } from './HistoryPager'
+import { VirtualHistory } from './VirtualHistory'
+import { messageTime } from '../../lib/db/messageHistory'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { randomUUID } from '../../lib/uuid'
 import { useGroupStore } from '../../store/groupStore'
@@ -13,8 +18,7 @@ import { Icon } from '../ui/Icon'
 import { ProfileModal } from './ProfileModal'
 import { GroupInfoPanel } from './GroupInfoPanel'
 import { Modal } from '../ui/Modal'
-import { format, isSameDay } from 'date-fns'
-import { it } from 'date-fns/locale'
+import { isSameDay } from 'date-fns'
 import { createGroupGiftWraps, createGroupControlGiftWraps, buildAndPublishGroupEvent, encodeGroupFileContent, encodeGroupControl } from '../../lib/nostr/nip17Group'
 import { createGiftWrapsAny } from '../../lib/nostr/nip17'
 import { useReactionStore } from '../../store/reactionStore'
@@ -23,7 +27,7 @@ import { useDeletedMessagesStore } from '../../store/deletedMessagesStore'
 import { useHiddenMessagesStore } from '../../store/hiddenMessagesStore'
 import { useEphemeralTimerStore } from '../../store/ephemeralTimerStore'
 import { fetchAndStoreProfile } from '../../lib/nostr/profile'
-import { getMessagesByConversation, saveMessage, getCurrentGroupKey, deleteMessageById, getMembersForGroup, deleteGroup } from '../../lib/db/database'
+import { saveMessage, getCurrentGroupKey, deleteMessageById, getMembersForGroup, deleteGroup } from '../../lib/db/database'
 import { confirmUnconfirmedGroup, withGroupMutation } from '../../lib/nostr/groupConsent'
 import { useLeftGroupsStore } from '../../store/leftGroupsStore'
 import type { NostrClient } from '../../lib/nostr/client'
@@ -39,6 +43,7 @@ interface Props {
   nostrClient: NostrClient | null
   onBack?: () => void
   loginMethod: LoginMethod
+  scrollToMessageId?: string | null
 }
 
 // Durate del timer effimero di gruppo (NIP-40). 0 = disattivato.
@@ -66,26 +71,10 @@ function emojiMap(entries?: Record<string, { emoji: string; ts: number }>): Reco
 const currentMemberPubkeys = async (groupId: string): Promise<string[]> =>
   (await getMembersForGroup(groupId)).map(m => m.pubkey)
 
-function DateSep({ timestamp }: { timestamp: number }) {
-  const date = new Date(timestamp * 1000)
-  const today = new Date()
-  const yesterday = new Date(today); yesterday.setDate(today.getDate() - 1)
-  let label = format(date, 'EEEE d MMMM yyyy', { locale: it })
-  if (isSameDay(date, today)) label = 'Oggi'
-  else if (isSameDay(date, yesterday)) label = 'Ieri'
-  return (
-    <div className="flex items-center gap-3 my-3">
-      <div className="flex-1 h-px bg-gray-200 dark:bg-amoled-border" />
-      <span className="text-xs font-medium text-gray-400 dark:text-gray-600 capitalize">{label}</span>
-      <div className="flex-1 h-px bg-gray-200 dark:bg-amoled-border" />
-    </div>
-  )
-}
-
-export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: Props) {
+export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scrollToMessageId }: Props) {
   const { t } = useTranslation()
   const { publicKey } = useAuthStore()
-  const { groups, groupMessages, setGroupMessages, addGroupMessage, upsertGroupConversation, removeGroupMessage, groupKeys, deleteGroup: deleteGroupStore } = useGroupStore()
+  const { groups, setGroupMessages, addGroupMessage, upsertGroupConversation, removeGroupMessage, groupKeys, deleteGroup: deleteGroupStore } = useGroupStore()
   const { conversations, addMessage, upsertConversation } = useChatStore()
   const { getProfile, isStale } = useProfileStore()
   const { getNickname } = useNicknameStore()
@@ -100,7 +89,9 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
   // Ordine nomi UNICO (nickname → display_name → name → nip05 verificato → npub).
   const resolveSenderName = (pubkey: string): string =>
     resolveDisplayName(getNickname(pubkey), getProfile(pubkey), pubkey)
-  const [loading, setLoading] = useState(true)
+  const history=useMessageHistory(groupId,publicKey,0,false,scrollToMessageId)
+  const {loading}=history
+  const scrollRef=useRef<HTMLDivElement>(null)
   // Risposte: solo Tipo A. Il kind:1060 del Tipo B non porta un tag "e" (vedi
   // buildGroupEventTemplate), quindi li' la citazione non viaggerebbe e mostrarla
   // in locale sarebbe una bugia: la vedrebbe solo chi l'ha scritta.
@@ -117,7 +108,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
   const [isAtBottom, setIsAtBottom] = useState(true)
 
   const group = groups.find(g => g.groupId === groupId)
-  const msgs = groupMessages[groupId] ?? []
+  const msgs=history.page.messages
   // Autore del messaggio CITATO, per rumorId. In un gruppo non si puo' dedurre
   // dall'interlocutore come nella chat 1:1: chi ha scritto il messaggio citato puo'
   // essere chiunque, e `replyToIsOwn` distingue solo noi da "un altro".
@@ -135,18 +126,6 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
     return author ? resolveSenderName(author) : t('chat.quotedMessage')
   }
   const groupKey = groupKeys[groupId]
-
-  // Carica messaggi da DB
-  useEffect(() => {
-    setLoading(true)
-    let cancelled = false
-    getMessagesByConversation(groupId).then(rows => {
-      if (cancelled || useAuthStore.getState().publicKey !== publicKey) return
-      setGroupMessages(groupId, rows)
-      setLoading(false)
-    })
-    return () => { cancelled = true }
-  }, [groupId, publicKey]) // eslint-disable-line
 
   // NIP-40: purge dei messaggi di gruppo effimeri scaduti (DB + store). Al mount, ad
   // ogni cambio di msgs e ogni 30s (per le scadenze che maturano a gruppo aperto).
@@ -183,12 +162,13 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
 
   // Scroll al fondo quando arrivano nuovi messaggi
   useLayoutEffect(() => {
-    if (isAtBottom) bottomRef.current?.scrollIntoView({ behavior: 'auto' })
-  }, [msgs.length, isAtBottom])
+    if (isAtBottom && !history.page.hasNewer) bottomRef.current?.scrollIntoView({ behavior: 'auto' })
+  }, [msgs[msgs.length-1]?.id, isAtBottom])
 
   const handleScroll = (e: React.UIEvent<HTMLDivElement>) => {
     const el = e.currentTarget
-    setIsAtBottom(el.scrollHeight - el.scrollTop - el.clientHeight < 60)
+    const atBottom=el.scrollHeight - el.scrollTop - el.clientHeight < 60
+    setIsAtBottom(atBottom);history.setFollowing(atBottom)
   }
 
   // Chiave della reazione: Tipo A → rumorId; Tipo B → id del messaggio kind:1060
@@ -615,9 +595,12 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
         </button>
       </div>
 
+      <HistoryPager page={history.page} loading={loading} error={history.error} onNavigate={history.navigate} onRetry={history.retry} />
       {/* Messaggi */}
       <div
         className="flex-1 overflow-y-auto overflow-x-hidden overscroll-x-none px-4 py-3 space-y-0.5 min-h-0"
+        ref={scrollRef}
+        style={{overflowAnchor:'none'}}
         onScroll={handleScroll}
       >
         {loading ? (
@@ -636,17 +619,17 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
           </div>
         ) : (
           <>
-            {msgs.map((msg, i) => {
+            <VirtualHistory scrollRef={scrollRef} focus={history.focus} items={msgs.map((msg, i) => {
               const prev = msgs[i - 1]
-              const showDate = !prev || !isSameDay(new Date(msg.createdAt * 1000), new Date(prev.createdAt * 1000))
+              const showDate = !prev || !isSameDay(new Date(messageTime(msg) * 1000), new Date(messageTime(prev) * 1000))
               const senderProfile = msg.isOwn ? null : getProfile(msg.senderPubkey)
               const senderName = msg.isOwn ? null : resolveSenderName(msg.senderPubkey)
               // Raggruppa messaggi consecutivi dello STESSO mittente entro 5' (angolo
               // top squadrato + nome mostrato una sola volta per gruppo). Parità col 1:1.
               const grouped = !!prev && !showDate && prev.senderPubkey === msg.senderPubkey && (msg.createdAt - prev.createdAt) < 300
-              return (
-                <div key={msg.id}>
-                  {showDate && <DateSep timestamp={msg.createdAt} />}
+              return {key:msg.id,node:(
+                <div>
+                  {showDate && <MessageDateSeparator timestamp={msg.createdAt} />}
                   {/* Nome mittente per messaggi altrui, una volta per gruppo */}
                   {senderName && !grouped && (
                     <p className="text-xs text-purple-500 dark:text-purple-400 font-medium ml-12 mb-0.5 mt-1.5">
@@ -670,6 +653,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
                       // FL-23: si mostrano solo le reazioni di QUESTO gruppo.
                       reactions={emojiMap(reazioniNelContesto(reactionsByRumor[reactionTargetId(msg) ?? ''], contestoGruppo(groupId)))}
                       myPubkey={publicKey ?? undefined}
+                      onOpenReply={msg.replyToId ? ()=>history.jump(msg.replyToId!) : undefined}
                       onReply={group?.groupType === 'small' ? () => setReplyTo(msg) : undefined}
                       onDelete={() => handleDeleteMessage(msg)}
                       // Inoltro non implementato nei gruppi: undefined e non una
@@ -681,8 +665,8 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
                     />
                   </div>
                 </div>
-              )
-            })}
+              )}
+            })} />
             {/* Bolla ottimistica */}
             {optimisticText && !msgs.some(m => m.rumorId === optimisticRumorId || m.id === optimisticRumorId) && (
               <div className="flex justify-end">

@@ -117,6 +117,8 @@ export const CODICI = {
   // ── Pagamento (condiviso fra NIP-05 ed entitlement) ─────────────────────
   PAY_UNAVAILABLE: 'PAY_UNAVAILABLE',
   PAY_TIER_NOT_PURCHASABLE: 'PAY_TIER_NOT_PURCHASABLE',
+  /** Finestra di cutover: non si creano nuove invoice, il settlement continua. */
+  INVOICE_CREATION_PAUSED: 'INVOICE_CREATION_PAUSED',
 
   // ── Chiamate (credenziali TURN) ─────────────────────────────────────────
   TURN_CREDENTIALS_RATE_LIMITED: 'TURN_CREDENTIALS_RATE_LIMITED',

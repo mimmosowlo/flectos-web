@@ -1,53 +1,34 @@
-import { readFileSync } from 'node:fs'
-import ts from 'typescript'
-import { expect, it, vi } from 'vitest'
-
-// Execute the real React effect body with a controllable DB completion. This
-// covers the interval before React processes an account switch and its cleanup.
-for (const component of ['ChatWindow', 'GroupChatWindow']) {
-  it(`${component}: ignores old-owner history before cleanup and binds reload to owner`, async () => {
-    const source = readFileSync(`src/components/chat/${component}.tsx`, 'utf8')
-    const read = source.indexOf('    getMessagesByConversation(')
-    const start = source.lastIndexOf('  useEffect(() => {', read)
-    const end = source.indexOf('// eslint-disable-line', read)
-    const effect = source.slice(start, end)
-    let resolve!: (rows: unknown[]) => void
-    const pending = new Promise<unknown[]>(done => { resolve = done })
-    let owner = 'A', cleanup = () => {}
-    let deps: unknown[] = []
-    const setGroupMessages = vi.fn(), addMessage = vi.fn(), setLoading = vi.fn()
-    const scope = { publicKey: 'A', groupId: 'same-id', contactPubkey: 'same-id', messages: {},
-      useAuthStore: { getState: () => ({ publicKey: owner }) },
-      useEffect: (body: () => () => void, dependencies: unknown[]) => { cleanup = body(); deps = dependencies },
-      getMessagesByConversation: () => pending, setGroupMessages, addMessage, setLoading }
-    new Function('scope', `with(scope){${ts.transpileModule(effect, {compilerOptions: {target: ts.ScriptTarget.ES2022}}).outputText}}`)(scope)
-    expect(deps).toEqual(['same-id', 'A'])
-    owner = 'B'
-    resolve([{ id: 'A-private-history' }])
-    await pending; await Promise.resolve()
-    expect(setGroupMessages).not.toHaveBeenCalled()
-    expect(addMessage).not.toHaveBeenCalled()
-    expect(setLoading).not.toHaveBeenCalledWith(false)
-    cleanup()
-  })
-
-  it(`${component}: ignores history for a component that was already cleaned up`, async () => {
-    const source = readFileSync(`src/components/chat/${component}.tsx`, 'utf8')
-    const read = source.indexOf('    getMessagesByConversation(')
-    const effect = source.slice(source.lastIndexOf('  useEffect(() => {', read), source.indexOf('// eslint-disable-line', read))
-    let resolve!: (rows: unknown[]) => void
-    const pending = new Promise<unknown[]>(done => { resolve = done })
-    let cleanup = () => {}
-    const setGroupMessages = vi.fn(), addMessage = vi.fn()
-    const scope = { publicKey: 'A', groupId: 'same-id', contactPubkey: 'same-id', messages: {},
-      useAuthStore: { getState: () => ({ publicKey: 'A' }) },
-      useEffect: (body: () => () => void) => { cleanup = body() },
-      getMessagesByConversation: () => pending, setGroupMessages, addMessage, setLoading: vi.fn() }
-    new Function('scope', `with(scope){${ts.transpileModule(effect, {compilerOptions: {target: ts.ScriptTarget.ES2022}}).outputText}}`)(scope)
-    cleanup()
-    resolve([{ id: 'old-conversation-history' }])
-    await pending; await Promise.resolve()
-    expect(setGroupMessages).not.toHaveBeenCalled()
-    expect(addMessage).not.toHaveBeenCalled()
-  })
-}
+import { beforeEach, expect, it, vi } from 'vitest'
+const {runtime}=vi.hoisted(()=>({runtime:{owner:'A',states:[] as any[],effects:[] as (()=>(()=>void)|void)[],read:vi.fn(),boundary:vi.fn(),listener:null as null|(()=>void)}}))
+// Actual shared hook, controlled completions. Browser QA verifies React/DOM;
+// these promises exercise identity and navigation races deterministically.
+vi.mock('react',()=>({
+  useState:(initial:any)=>{const i=runtime.states.length;runtime.states.push(initial);return [initial,(value:any)=>{runtime.states[i]=typeof value==='function'?value(runtime.states[i]):value}]},
+  useRef:(value:any)=>({current:value}),useCallback:(fn:any)=>fn,
+  useEffect:(fn:()=>void)=>{runtime.effects.push(fn as any)},
+}))
+vi.mock('../../../lib/db/database',()=>({purgeExpiredMessageHistory:async()=>0,getHistoryMessageId:async(_id:string,wireId:string)=>wireId,getMessageHistoryPage:(...args:any[])=>runtime.read(...args),getConversationHistoryBoundary:(...args:any[])=>runtime.boundary(...args),subscribeMessageHistory:(fn:()=>void)=>{runtime.listener=fn;return()=>{runtime.listener=null}}}))
+vi.mock('../../../store/authStore',()=>({useAuthStore:{getState:()=>({publicKey:runtime.owner})}}))
+import { useMessageHistory } from '../../../hooks/useMessageHistory'
+function deferred<T>(){let resolve!:(value:T)=>void;const promise=new Promise<T>(r=>{resolve=r});return {promise,resolve}}
+const page=(id:string)=>({messages:[{id}],first:{id,time:1},last:{id,time:1},hasOlder:false,hasNewer:false})
+const settle=async()=>{for(let i=0;i<8;i++)await Promise.resolve()}
+beforeEach(()=>{runtime.owner='A';runtime.states=[];runtime.effects=[];runtime.read.mockReset();runtime.boundary.mockReset().mockResolvedValue(undefined)})
+function mount(){const history=useMessageHistory('same-id','A');const cleanups=runtime.effects.map(fn=>fn());return {history,unmount:()=>cleanups.forEach(fn=>fn?.())}}
+it('does not publish A history after the owner changes before cleanup',async()=>{
+  const waiting=deferred<any>();runtime.read.mockReturnValue(waiting.promise)
+  const mounted=mount();runtime.owner='B';waiting.resolve(page('A-private'));await settle()
+  expect(runtime.states[0].messages).toEqual([]);expect(runtime.states[2]).toBe(true);mounted.unmount()
+})
+it('does not publish history after the chat is unmounted',async()=>{
+  const waiting=deferred<any>();runtime.read.mockReturnValue(waiting.promise)
+  const mounted=mount();mounted.unmount();waiting.resolve(page('old-chat'));await settle()
+  expect(runtime.states[0].messages).toEqual([]);expect(runtime.listener).toBeNull()
+})
+it('a delayed first page cannot replace a newer explicit jump',async()=>{
+  const old=deferred<any>(),jump=deferred<any>()
+  runtime.read.mockReturnValueOnce(old.promise).mockReturnValueOnce(jump.promise)
+  const mounted=mount();void mounted.history.jump('target');await settle()
+  jump.resolve(page('target'));await settle();old.resolve(page('old'));await settle()
+  expect(runtime.states[0].messages).toEqual([{id:'target'}]);expect(runtime.states[2]).toBe(false);mounted.unmount()
+})

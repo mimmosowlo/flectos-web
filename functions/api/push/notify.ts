@@ -43,7 +43,10 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
     : []
   if (ids.length === 0) return json({ error: 'no_ids' }, 400)
 
-  const devices = await loadDevicesForPubkey(env.DB, pubkey)
+  // The Inbox retries 503 through its durable alarm queue. Select only devices
+  // still missing one of these IDs, so retries progress beyond the first batch.
+  const deadlineMs=Date.now()+7_000
+  const devices = await loadDevicesForPubkey(env.DB, pubkey,ids,201)
   if (devices.length === 0) return json({ ok: true, sent: 0, pruned: 0 }, 200)
   // Chiamata in arrivo: TTL corto e Topic separato. Una notifica di chiamata
   // consegnata dieci minuti dopo è spazzatura, peggio, fa richiamare qualcuno
@@ -53,10 +56,10 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   const r = await pushToDevices(
     env.DB,
     vapid,
-    devices,
+    devices.slice(0,200),
     ids,
     nowSec(),
-    isCall ? { ttlSec: 45, topic: 'flectos-call' } : {},
+    { deadlineMs,...(isCall ? { ttlSec: 45, topic: 'flectos-call' } : {}) },
   )
   // §5, metrica 4: il momento in cui il push parte davvero, che è l'unico istante
   // che il server conosce di questa catena (quello di ricezione sul device non
@@ -64,5 +67,6 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   // qualcosa è partito: una riga per messaggio ricevuto sarebbe rumore proporzionale
   // al traffico invece che ai push.
   if (r.sent > 0) logMetrica('push_notify', { sent: r.sent, pruned: r.pruned, call: isCall })
-  return json({ ok: r.failed === 0, sent: r.sent, pruned: r.pruned }, r.failed > 0 ? 503 : 200)
+  const deferred=devices.length>200 || r.failed>0
+  return json({ ok: !deferred, sent: r.sent, pruned: r.pruned, deferred }, deferred ? 503 : 200)
 }

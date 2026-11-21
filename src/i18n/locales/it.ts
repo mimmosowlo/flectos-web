@@ -201,8 +201,10 @@ export const it: Record<TranslationKey, TranslationValue> = {
   'settings.privacy.accountDelete.confirm':
     'Eliminare tutto ciò che i server di Flectos conservano su di te?\n\nI nomi NIP-05 vengono REVOCATI e gli abbonamenti attivi rimossi, senza rimborso. L’operazione è irreversibile.\n\nTi verrà scaricata una copia finale dei dati.',
   'settings.privacy.accountDelete.done':
-    'Fatto: {names} nomi revocati, {subs} abbonamenti, {files} file, {devices} dispositivi. Copia finale scaricata.',
+    'Dati dell’account rimossi: {names} nomi revocati, {subs} abbonamenti, {files} proprietà di file, {devices} dispositivi. Copia finale scaricata.',
   'settings.privacy.accountDelete.failed': 'Eliminazione fallita.',
+  'settings.privacy.accountDelete.cleanupPending': 'Dati dell’account rimossi: {names} nomi revocati, {subs} abbonamenti, {files} proprietà di file, {devices} dispositivi. La rimozione fisica dei file non condivisi è accodata e non è ancora confermata. Copia finale scaricata.',
+  'settings.privacy.accountDelete.cleanupBlocked': 'Dati dell’account rimossi: {names} nomi revocati, {subs} abbonamenti, {files} proprietà di file, {devices} dispositivi. La rimozione fisica dei file è accodata, ma il servizio di pulizia non è configurato. Contatta l’assistenza. Copia finale scaricata.',
 
   // ── Media (tab Spazio) ────────────────────────────────────────────────────
   'settings.media.title': 'Media',
@@ -1072,6 +1074,8 @@ export const it: Record<TranslationKey, TranslationValue> = {
   'nip05.pay.qrAlt': 'QR dell’invoice Lightning',
   'nip05.pay.copied': 'Invoice copiata',
   'nip05.pay.copy': '(copia)',
+  'nip05.pay.ownershipMissing': 'Il nome è attivo, ma non risulta tra i tuoi nomi. Non è una conferma di acquisto: puoi tornare alla lista per verificarlo. Continueremo a controllare fino alla scadenza della fattura.',
+  'nip05.pay.expired': 'La fattura è scaduta. Torna ai tuoi nomi per verificarne lo stato prima di riprovare.',
   'nip05.pay.waiting': 'In attesa del pagamento… (~{minutes} min)',
   'nip05.pay.pendingRenew': 'Rinnovo valido ancora [[~{minutes} min]].',
   'nip05.pay.pendingReserve': 'Prenotazione valida ancora [[~{minutes} min]].',
@@ -1548,6 +1552,9 @@ export const it: Record<TranslationKey, TranslationValue> = {
   'chat.voice.record': 'Tocca per registrare',
   'chat.voice.stop': 'Tocca per fermare',
   'search.placeholder': 'Cerca nei messaggi…',
+  'search.error': 'Ricerca non riuscita. Prova a modificare il testo cercato.',
+  'search.more': 'Mostra altri risultati',
+  'search.unknownDate': 'Data non disponibile',
   'search.cancel': 'Annulla',
   'search.hint': 'Digita almeno un carattere per cercare tra i tuoi messaggi locali.',
   'search.noResults': 'Nessun risultato',
@@ -1800,6 +1807,7 @@ export const it: Record<TranslationKey, TranslationValue> = {
   'upgrade.openWalletAria': 'Apri nel wallet Lightning',
   'upgrade.qrAlt': 'QR invoice Lightning',
   'upgrade.waiting': 'In attesa del pagamento…',
+  'upgrade.invoiceExpired': 'Questa prenotazione è scaduta. Chiudi e riapri la finestra per verificarne lo stato.',
   'upgrade.waitingShort': 'Attendere…',
   'upgrade.errStub': 'Lightning non configurato su questo ambiente (risposta stub).',
   'upgrade.errStubLong':
@@ -2154,6 +2162,7 @@ export const it: Record<TranslationKey, TranslationValue> = {
   'api.ENTITLEMENT_RESERVE_RATE_LIMITED': 'Troppe prenotazioni, riprova più tardi.',
   'api.PAY_UNAVAILABLE': 'Pagamento momentaneamente non disponibile, riprova tra poco.',
   'api.PAY_TIER_NOT_PURCHASABLE': 'Tier non acquistabile.',
+  'api.INVOICE_CREATION_PAUSED': 'Le nuove fatture sono temporaneamente sospese per manutenzione. Riprova tra poco.',
   'api.TURN_CREDENTIALS_RATE_LIMITED': 'Troppe richieste di credenziali, riprova più tardi.',
   'api.BLOSSOM_UPLOAD_RATE_LIMITED': 'Troppi upload, riprova più tardi.',
   'api.BLOSSOM_FREE_TIER_FULL': 'Spazio free esaurito: passa al trial.',
@@ -2174,6 +2183,16 @@ export const it: Record<TranslationKey, TranslationValue> = {
   'upgrade.resumePending': "Riprendi il piano precedente",
   'api.ENTITLEMENT_PENDING_TIER_CONFLICT': "Esiste già una fattura non pagata per un altro piano. Riprendi quel piano oppure attendi la scadenza della fattura prima di sceglierne uno diverso.",
   'settings.inbox.storage.full': "Inbox piena: i nuovi messaggi vengono rifiutati. Libera spazio nelle impostazioni; lo storico è conservato.",
+  'nip05.policy.fallback': 'Policy nomi salvata {version}. Prezzi e disponibilità saranno confermati dal server quando richiedi una fattura.',
+  'chat.history.today': 'Oggi',
+  'chat.history.yesterday': 'Ieri',
+  'chat.history.openReply': 'Apri messaggio citato',
+  'chat.history.missing': 'Messaggio non più disponibile',
+  'ui.loading': 'Caricamento…',
+  'chat.history.older': 'Messaggi precedenti',
+  'chat.history.newer': 'Messaggi successivi',
+  'chat.history.retry': 'Impossibile caricare i messaggi. Riprova',
+  'nip05.policy.refresh': 'Aggiorna policy nomi',
 }
 
 /**

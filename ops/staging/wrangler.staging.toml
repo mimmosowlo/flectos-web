@@ -1,0 +1,45 @@
+# CONFIGURAZIONE STAGING — progetto Pages `flectos-staging`.
+#
+# Non è la configurazione di produzione. Gli identificativi qui sotto sono
+# esclusivamente le risorse staging approvate il 2026-10-23:
+#   D1  flectos-nip05-staging     a44d739d-d8ca-4e00-8a2f-9e0ad6e501bd
+#   R2  flectos-blossom-staging
+# Non inserire MAI qui l'UUID D1 di produzione né il bucket `flectos-blossom`:
+# la Preview del progetto `flectos` condivide quelle risorse con la produzione.
+#
+# Uso previsto: riferimento canonico della configurazione staging.
+# ATTENZIONE: i comandi Pages NON accettano --config (errore verificato:
+# "Pages does not support custom paths for the Wrangler configuration file").
+# Per il deploy si usa la copia con nome standard in
+# ops/staging/deploy-staging/wrangler.toml, che contiene gli stessi valori.
+# Non rinominare questo file in `wrangler.toml` dentro la root web: la root
+# deve continuare a contenere la config attuale.
+#
+# Le variabili sotto sono SOLO quelle approvate per lo staging. Nessun segreto,
+# nessun provider Lightning, nessun endpoint cron/notify, nessuna chiave VAPID,
+# TURN o di servizio viene copiato dalla produzione: senza quelle variabili il
+# codice degrada (push no-op, TURN solo STUN, provider assente → stub).
+
+name = "flectos-staging"
+pages_build_output_dir = "../../dist"
+# Allineata alla produzione (verificata via API: 2026-05-18), non alla data di
+# creazione del progetto staging (2026-10-23): un runtime diverso cambierebbe il
+# comportamento sotto test.
+compatibility_date = "2026-05-18"
+
+[vars]
+# Finestra di pausa: reserve/renew rispondono 503 prima di creare fatture.
+INVOICE_CREATION_PAUSED = "1"
+# Marcatore di configurazione: prova QUALE file Wrangler ha risolto. Se una
+# config antenata prevalesse, questo var non comparirebbe nel riepilogo.
+STAGING_CONFIG_MARKER = "flectos-staging-config-v1"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "flectos-nip05-staging"
+database_id = "a44d739d-d8ca-4e00-8a2f-9e0ad6e501bd"
+migrations_dir = "../../migrations"
+
+[[r2_buckets]]
+binding = "BLOSSOM_BUCKET"
+bucket_name = "flectos-blossom-staging"

@@ -6,15 +6,16 @@
 // l'ambiguità visiva e gli omoglifi sfruttabili per impersonazione.
 
 import { CODICI } from './codici'
+import { NIP05_POLICY } from '../../shared/nip05Policy'
 
 // Lunghezze: min 2 evita nomi-lettera contesi e indistinguibili; max 30 è un
 // cap di sanità (i local-part lunghi non servono a nessuno e gonfiano il JSON).
-export const NAME_MIN_LENGTH = 2
-export const NAME_MAX_LENGTH = 30
+export const NAME_MIN_LENGTH = NIP05_POLICY.name.minLength
+export const NAME_MAX_LENGTH = NIP05_POLICY.name.maxLength
 
 // Charset consentito. NB: nessuna maiuscola, i nomi sono normalizzati a
 // lowercase per evitare squatting tra varianti case (mario vs Mario).
-const NAME_CHARSET_REGEX = /^[a-z0-9_-]+$/
+const NAME_CHARSET_REGEX = new RegExp(NIP05_POLICY.name.pattern)
 
 // pubkey Nostr: hex lowercase, esattamente 64 caratteri (mai npub lato server).
 const PUBKEY_HEX_REGEX = /^[0-9a-f]{64}$/
@@ -23,20 +24,7 @@ const PUBKEY_HEX_REGEX = /^[0-9a-f]{64}$/
 // reputazione a terzi (§9). Lista versionata e code-reviewed invece che in
 // tabella DB: è policy, deve passare da una PR, non da una INSERT.
 // `_` è il root identifier NIP-05 (flectos.com nudo): mai assegnabile.
-export const RESERVED_NAMES: ReadonlySet<string> = new Set([
-  '_',
-  // identità del servizio
-  'flectos', 'flecto', 'team', 'official', 'staff', 'owner',
-  // assegnato alla chiave di firma B via migrations/0015_service_name.sql
-  'servizio',
-  // ruoli / contatti
-  'admin', 'administrator', 'root', 'mod', 'moderator', 'support', 'help',
-  'info', 'contact', 'abuse', 'security', 'privacy', 'legal', 'billing',
-  'payments', 'donate', 'noreply', 'no-reply', 'postmaster', 'webmaster',
-  // superfici tecniche / rotte
-  'api', 'app', 'www', 'mail', 'status', 'relay', 'relays', 'well-known',
-  'nostr', 'pay', 'invoice', 'register', 'login', 'auth',
-])
+export const RESERVED_NAMES: ReadonlySet<string> = new Set(NIP05_POLICY.name.reserved)
 
 /**
  * Esito della validazione.

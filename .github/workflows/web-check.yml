@@ -43,6 +43,9 @@ jobs:
       - name: Install
         run: npm ci
 
+      - name: Verify generated NIP-05 policy provenance
+        run: npm run check:nip05-policy
+
       - name: Test
         run: npm test
 

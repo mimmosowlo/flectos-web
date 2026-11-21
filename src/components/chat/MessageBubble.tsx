@@ -1,3 +1,4 @@
+import {hasMessageTime} from '../../lib/chat/messageOrder'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { copyText } from '../../lib/clipboard'
@@ -26,6 +27,7 @@ interface Props {
   onForward?: (content: string) => void
   onDelete?: (id: string) => void
   onReply?: (message: DecryptedMessage) => void
+  onOpenReply?: () => void
   onReact?: (emoji: string) => void
   /** Elimina per tutti (best-effort, NIP-09): presente solo sui messaggi propri. */
   onDeleteForEveryone?: () => void
@@ -92,14 +94,14 @@ function InlineImage({ src, alt }: { src?: string; alt?: string }) {
   )
 }
 
-export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey, onForward, onDelete, onReply, onReact, onDeleteForEveryone, onRetry, grouped }: Props) {
+export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey, onForward, onDelete, onReply, onOpenReply, onReact, onDeleteForEveryone, onRetry, grouped }: Props) {
   const { t, locale } = useTranslation()
   const { content, createdAt, isOwn, mediaUrl, mediaType, id, mediaKey, mediaNonce, mediaHash, mediaMime } = message
   // 24 ore in italiano, 12 con AM/PM in inglese (GLOSSARIO-i18n.md §4.4: la
   // variante scelta è en-US). Il formato è una proprietà della LINGUA, non del
   // messaggio: `HH:mm` in un'interfaccia inglese si legge, ma non è la forma
   // che un anglofono si aspetta.
-  const time = format(createdAt * 1000, locale === 'it' ? 'HH:mm' : 'h:mm a', {
+  const time = !hasMessageTime(message) ? t('search.unknownDate') : format(createdAt * 1000, locale === 'it' ? 'HH:mm' : 'h:mm a', {
     locale: locale === 'it' ? dataIt : dataEn,
   })
 
@@ -325,7 +327,7 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
         >
           {/* Anteprima messaggio citato */}
           {message.replyToContent && replyToSenderLabel && (
-            <div className={`flex gap-2 mb-2 rounded-lg p-2 ${
+            <button type="button" disabled={!onOpenReply} onClick={event=>{event.stopPropagation();onOpenReply?.()}} aria-label={t('chat.history.openReply')} className={`w-full text-left flex gap-2 mb-2 rounded-lg p-2 ${
               isOwn ? 'bg-purple-700/30' : 'bg-gray-100 dark:bg-amoled-muted'
             }`}>
               <div className={`w-0.5 rounded-full self-stretch shrink-0 ${
@@ -339,7 +341,7 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
                   isOwn ? 'text-purple-100/70' : 'text-gray-500 dark:text-gray-400'
                 }`}>{message.replyToContent}</p>
               </div>
-            </div>
+            </button>
           )}
 
           {/* Media E2EE: stato decrypt / errore integrità */}

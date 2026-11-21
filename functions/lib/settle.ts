@@ -3,8 +3,8 @@
 // getIncomingPayment, non ci si fida del body del webhook.
 
 import { getName } from './db'
-import { tierToExpiry } from './lifecycle'
-import { priceForTier, type LightningProvider } from './lightning'
+import { type LightningProvider, type IncomingPayment } from './lightning'
+import { getInvoiceTerms, knownTerms, nip05Expiry } from './pay/terms'
 import { parseExternalId } from './pay/externalId'
 import { recordOrphanPayment } from './pay/orphans'
 
@@ -25,8 +25,9 @@ export async function settleByPaymentHash(
   provider: LightningProvider,
   paymentHash: string,
   now: number,
+  incoming?: IncomingPayment,
 ): Promise<SettleResult> {
-  const pay = await provider.getIncomingPayment(paymentHash)
+  const pay = incoming ?? await provider.getIncomingPayment(paymentHash)
   if (!pay || !pay.isPaid) return 'not_paid'
 
   // Record only real paid-but-uncredited invoices. The exact credit ledger
@@ -59,6 +60,12 @@ export async function settleByPaymentHash(
     return 'unknown'
   }
 
+  const terms = await getInvoiceTerms(db, paymentHash)
+  if (terms?.credited_at != null || await giaAccreditato()) return 'ignored'
+  if (terms?.account_deleted) {
+    await registraOrfano('account_deleted')
+    return 'ignored'
+  }
   const row = await getName(db, parsed.name)
   if (!row) {
     await registraOrfano('unknown', { name: parsed.name, tier: parsed.tier })
@@ -74,19 +81,24 @@ export async function settleByPaymentHash(
     return 'ignored'
   }
   // Pagamento insufficiente per il tier richiesto: incassato ma non accreditato.
-  if (pay.receivedSat < priceForTier(parsed.tier)) {
+  if (!knownTerms(terms) || terms.service !== 'nip05' || terms.name !== parsed.name ||
+      terms.pubkey_hex !== row.pubkey_hex || terms.tier !== parsed.tier) {
+    await registraOrfano('terms_unknown', { name: parsed.name, tier: parsed.tier })
+    return 'unknown'
+  }
+  if (pay.receivedSat < terms.amount_sat) {
     await registraOrfano('ignored', { name: parsed.name, tier: parsed.tier })
     return 'ignored'
   }
 
   if (row.status === 'pending') {
-    const expiresAt = tierToExpiry(parsed.tier, now)
+    const expiresAt = nip05Expiry(terms, now)
     const res = await db
       .prepare(
         "UPDATE names SET status='active', tier=?, expires_at=?, reserved_until=NULL, " +
-          'grace_until=NULL, invoice_id=NULL, updated_at=? WHERE name=? AND invoice_id=? AND status=?',
+          'grace_until=NULL, invoice_id=NULL, updated_at=? WHERE name=? AND invoice_id=? AND status=? AND EXISTS (SELECT 1 FROM payment_reconciliation WHERE payment_hash=? AND account_deleted=0)',
       )
-      .bind(parsed.tier, expiresAt, now, parsed.name, paymentHash, row.status)
+      .bind(parsed.tier, expiresAt, now, parsed.name, paymentHash, row.status, paymentHash)
       .run()
     if ((res.meta.changes ?? 0) === 0) {
       if (await giaAccreditato()) return 'ignored'
@@ -99,13 +111,13 @@ export async function settleByPaymentHash(
   if (row.status === 'active' || row.status === 'grace') {
     // Rinnovo: estende dalla scadenza attuale se ancora attivo, altrimenti da ora.
     const base = row.status === 'active' && row.expires_at && row.expires_at > now ? row.expires_at : now
-    const expiresAt = tierToExpiry(parsed.tier, base)
+    const expiresAt = nip05Expiry(terms, base)
     const res = await db
       .prepare(
         "UPDATE names SET status='active', tier=?, expires_at=?, grace_until=NULL, " +
-          'invoice_id=NULL, reminded_stage=NULL, updated_at=? WHERE name=? AND invoice_id=? AND status=?',
+          'invoice_id=NULL, reminded_stage=NULL, updated_at=? WHERE name=? AND invoice_id=? AND status=? AND EXISTS (SELECT 1 FROM payment_reconciliation WHERE payment_hash=? AND account_deleted=0)',
       )
-      .bind(parsed.tier, expiresAt, now, parsed.name, paymentHash, row.status)
+      .bind(parsed.tier, expiresAt, now, parsed.name, paymentHash, row.status, paymentHash)
       .run()
     if ((res.meta.changes ?? 0) === 0) {
       if (await giaAccreditato()) return 'ignored'

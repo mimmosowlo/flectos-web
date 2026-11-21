@@ -658,7 +658,9 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
                         scaricaJson(`flectos-final-copy-${new Date().toISOString().slice(0, 10)}.json`, esito.copia_finale)
                         const c = esito.cancellato
                         setAccountEsito(
-                          { chiave: 'settings.privacy.accountDelete.done', vars: {
+                          { chiave: c.pulizia_fisica_bloccata ? 'settings.privacy.accountDelete.cleanupBlocked'
+                            : c.pulizia_fisica==='pending' ? 'settings.privacy.accountDelete.cleanupPending'
+                            : 'settings.privacy.accountDelete.done', vars: {
                             names: c.nip05_revocati,
                             subs: c.entitlements_rimossi,
                             files: c.blob_rimossi,

@@ -26,11 +26,13 @@ on:
     branches: [main]
     paths:
       - 'workers/inbox/**'
+      - 'functions/lib/pay/services.ts'
       - '.github/workflows/inbox-worker.yml'
   pull_request:
     branches: [main]
     paths:
       - 'workers/inbox/**'
+      - 'functions/lib/pay/services.ts'
       - '.github/workflows/inbox-worker.yml'
   workflow_dispatch: {}
 
@@ -110,6 +112,11 @@ jobs:
 
       - name: Prova end-to-end
         run: npm run test:e2e
+
+      - name: Query, limiti e pulizia selettiva
+        run: |
+          npm run test:query
+          npm run test:cleanup
 
       - name: Tetto di scrittura per-inbox (F-31)
         run: npm run test:f31

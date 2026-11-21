@@ -40,7 +40,9 @@ export async function recordOrphanPayment(db: D1Database, orphan: OrphanPayment)
     .prepare(
       `INSERT OR IGNORE INTO orphan_payments
          (payment_hash, received_sat, external_id, service, pubkey_hex, name, tier, result, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?
+       WHERE NOT EXISTS (SELECT 1 FROM payment_reconciliation WHERE payment_hash=? AND credited_at IS NOT NULL)
+         AND NOT EXISTS (SELECT 1 FROM nip05_settled_payments WHERE payment_hash=?)`,
     )
     .bind(
       orphan.paymentHash,
@@ -52,6 +54,8 @@ export async function recordOrphanPayment(db: D1Database, orphan: OrphanPayment)
       orphan.tier ?? null,
       orphan.result,
       orphan.now,
+      orphan.paymentHash,
+      orphan.paymentHash,
     )
     .run()
 }

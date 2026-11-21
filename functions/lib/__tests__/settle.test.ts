@@ -42,7 +42,7 @@ function fakeDb(row: NameRow | null, credited = new Set<string>()) {
       return {
         bind(...args: unknown[]) {
           return {
-            first: async () => n.startsWith('SELECT * FROM names') ? row :
+            first: async () => n.startsWith('SELECT * FROM payment_reconciliation') ? { payment_hash: HASH, service: 'nip05', pubkey_hex: 'a'.repeat(64), name: NAME, tier: '1y', amount_sat: 2500, duration_sec: 365*86400, terms_source: 'created', account_deleted: 0 } : n.startsWith('SELECT * FROM names') ? row :
               n.startsWith('SELECT payment_hash FROM nip05_settled_payments') && credited.has(args[0] as string) ? { payment_hash: args[0] } : null,
             run: async () => {
               if (n.startsWith('UPDATE names')) return { success: true, meta: { changes: updateChanges } }

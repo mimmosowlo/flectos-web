@@ -1,3 +1,4 @@
+import { purchaseTerms, writeInvoice } from './terms'
 // CRUD della tabella `entitlements` + gating (`checkEntitlement`), il cuore del
 // controllo accessi dei servizi a pagamento generici. Lo usa ogni superficie
 // (HTTP/Blossom/relay) dopo aver verificato la firma della pubkey.
@@ -218,9 +219,10 @@ export async function reservePaidEntitlement(
     now: number
     /** L'invoice_id osservato dal chiamante prima di coniare (NULL se nessuna). */
     expectedInvoiceId: string | null
+    terms?: { amountSat: number; durationSec: number | null; tier: string }
   },
 ): Promise<number> {
-  const res = await db
+  const changes = await writeInvoice(db, { hash: args.invoiceId, service: args.service, pubkey: args.pubkey, now: args.now, terms: args.terms ?? purchaseTerms(args.service,args.tier) }, db
     .prepare(
       `INSERT INTO entitlements (pubkey_hex, service, tier, status, invoice_id, bolt11, reserved_until, created_at, updated_at)
        VALUES (?, ?, ?, 'pending', ?, ?, ?, ?, ?)
@@ -240,9 +242,8 @@ export async function reservePaidEntitlement(
       args.now,
       args.now,
       args.expectedInvoiceId,
-    )
-    .run()
-  return res.meta.changes ?? 0
+    ))
+  return changes
 }
 
 /**

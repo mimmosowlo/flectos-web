@@ -1,3 +1,4 @@
+import { purchaseTerms, getInvoiceTerms, knownTerms } from '../../lib/pay/terms'
 // POST /api/entitlement/reserve, prenota un servizio a pagamento (generico).
 // Body { service, tier }, firmato NIP-98 dalla pubkey. Rispecchia nip05/reserve
 // ma senza layer nomi: la chiave è (pubkey, service).
@@ -7,7 +8,8 @@ import { consumeAuthEvent, nowSec, type Env } from '../../lib/db'
 import { verifyNip98 } from '../../lib/nip98'
 import { checkAndRecordRate, clientIp, type RateLimit } from '../../lib/ratelimit'
 import { phoenixdConfigured, phoenixd } from '../../lib/lightning'
-import { isService, getTierDef, tierToPaidUntil, priceForTier } from '../../lib/pay/services'
+import { getTierDef, tierToPaidUntil } from '../../lib/pay/services'
+import { parseServicePurchase } from '../../lib/pay/request'
 import { createEntitlementInvoice } from '../../lib/pay/invoice'
 import {
   getEntitlement,
@@ -20,6 +22,7 @@ import { settleGenericOutcome } from '../../lib/pay/settle'
 import { CODICI, type CodiceApi } from '../../lib/codici'
 import { corpoErrore } from '../../lib/errore'
 import { logMetrica } from '../../lib/metriche'
+import { invoiceCreationPaused, invoicePausedResponse } from '../../lib/pay/cutover'
 
 // TTL prenotazione = scadenza invoice.
 const RESERVE_TTL_SEC = 15 * 60
@@ -58,22 +61,12 @@ function err(code: CodiceApi, status: number, dettaglio?: string): Response {
 }
 
 export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
+  if (invoiceCreationPaused(env)) return invoicePausedResponse()
   const rawBody = await request.text()
 
-  let parsed: { service?: unknown; tier?: unknown }
-  try {
-    parsed = JSON.parse(rawBody)
-  } catch {
-    return err(CODICI.REQUEST_BODY_INVALID, 400)
-  }
-  if (typeof parsed.service !== 'string' || !isService(parsed.service)) {
-    return err(CODICI.ENTITLEMENT_SERVICE_INVALID, 422)
-  }
-  if (typeof parsed.tier !== 'string' || !getTierDef(parsed.service, parsed.tier)) {
-    return err(CODICI.ENTITLEMENT_TIER_INVALID, 422)
-  }
-  const service = parsed.service
-  const tier = parsed.tier
+  const parsed = parseServicePurchase(rawBody)
+  if (!parsed.ok) return parsed.response
+  const { service, tier } = parsed
 
   const now = nowSec()
   const auth = await verifyNip98(request.headers.get('Authorization'), request.url, 'POST', rawBody, now)
@@ -129,6 +122,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   }
 
   const def = getTierDef(service, tier)!
+  const terms = purchaseTerms(service, tier)
 
   // Tier gratuito: concessione diretta, niente Lightning.
   if (def.priceSat <= 0) {
@@ -177,7 +171,15 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
       pending_tier: row.tier, reserved_until: row.reserved_until }, 422)
   }
 
+  const originalTerms = row?.invoice_id ? await getInvoiceTerms(env.DB, row.invoice_id) : null
+  const invoiceAmount = knownTerms(originalTerms) ? originalTerms.amount_sat : null
   const plan = planEntitlementReserve(row, now, check)
+  // Do not invite a new payment while the original offer cannot be verified.
+  // Operators can recover evidence-backed terms; a paid legacy invoice remains
+  // recorded as an outstanding orphan instead of being replaced or repriced.
+  if ((plan.kind === 'reuse' || plan.kind === 'paid_uncredited') && !knownTerms(originalTerms)) {
+    return err(CODICI.PAY_UNAVAILABLE, 503)
+  }
 
   if (plan.kind === 'already_active') {
     const after = await getEntitlement(env.DB, pubkey, service)
@@ -198,7 +200,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
         payment: {
           provider: 'phoenixd',
           bolt11: row?.bolt11 ?? undefined,
-          amount_sat: priceForTier(service, tier),
+          amount_sat: invoiceAmount,
           payment_hash: plan.invoiceId,
         },
       },
@@ -218,7 +220,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
         payment: {
           provider: 'phoenixd',
           bolt11: plan.bolt11,
-          amount_sat: priceForTier(service, tier),
+          amount_sat: invoiceAmount,
           payment_hash: plan.invoiceId,
         },
       },
@@ -241,6 +243,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
         tier,
         webhookUrl: `${origin}/api/entitlement/ln-webhook`,
         expirySeconds: RESERVE_TTL_SEC,
+        terms,
       })
       if (!inv) return err(CODICI.PAY_TIER_NOT_PURCHASABLE, 422)
       invoiceId = inv.paymentHash
@@ -265,6 +268,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
     reservedUntil,
     now,
     expectedInvoiceId: row?.invoice_id ?? null,
+    terms,
   })
   if (written === 0) {
     // CAS fallita: tra la lettura e la scrittura la riga è cambiata, tipicamente

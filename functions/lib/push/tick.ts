@@ -11,10 +11,20 @@ import { checkEntitlement } from '../pay/entitlement'
 import { mescola } from '../casuale'
 
 const SEEN_CAP = 50
-// Tetto ai relay dichiarati che si interrogano per un singolo utente. Allineato a
-// MAX_PUBLISHED_DM_RELAYS del client (kind:10050): oltre, la lista non e' piu'
-// una dichiarazione ma un modo per far aprire connessioni a vuoto.
-const MAX_SUBS_PER_TICK = 200
+const MAX_DEVICES_PER_TICK = 200
+const TICK_BUDGET_MS = 45_000
+const USER_CONCURRENCY = 4
+const DEVICE_CONCURRENCY = 4
+
+/** Await every worker, including on failure, so no sends outlive the caller. */
+async function forEachBounded<T>(items: T[], concurrency: number, action: (item: T) => Promise<void>): Promise<void> {
+  let cursor = 0
+  const results = await Promise.allSettled(Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+    while (cursor < items.length) await action(items[cursor++])
+  }))
+  const failed = results.find(r => r.status === 'rejected')
+  if (failed?.status === 'rejected') throw failed.reason
+}
 
 /** Config VAPID dall'ambiente, o null se il push non è configurato. */
 export function getVapidConfig(env: Env): VapidConfig | null {
@@ -57,13 +67,24 @@ export interface PushTickSummary {
   push_pubkeys: number
   push_sent: number
   push_pruned: number
+  push_deferred: number
 }
 
 /** I device (subscription) registrati per una pubkey. Usato dall'endpoint notify. */
-export async function loadDevicesForPubkey(db: D1Database, pubkey: string): Promise<SubRow[]> {
+export async function loadDevicesForPubkey(db: D1Database, pubkey: string, pendingIds?: string[], limit = 201): Promise<SubRow[]> {
+  // `last_polled_at` is an attempt cursor, not a success timestamp. Notify
+  // updates it when it claims a subscription, so a device that keeps failing
+  // cannot occupy the first 200 slots forever. `last_push_at` remains the
+  // successful-delivery timestamp and is the secondary ordering.
   const res = await db
-    .prepare('SELECT pubkey_hex, endpoint, seen_ids FROM push_subs WHERE pubkey_hex = ?')
-    .bind(pubkey)
+    .prepare(`SELECT d.pubkey_hex, d.endpoint, d.seen_ids FROM push_subs d
+      LEFT JOIN push_poll_schedule s
+        ON s.pubkey_hex=d.pubkey_hex AND s.endpoint=d.endpoint
+      WHERE d.pubkey_hex = ?
+      AND (? IS NULL OR EXISTS(SELECT 1 FROM json_each(?) fresh WHERE NOT EXISTS(
+        SELECT 1 FROM json_each(CASE WHEN json_valid(d.seen_ids) THEN d.seen_ids ELSE '[]' END) seen WHERE seen.value=fresh.value)))
+      ORDER BY COALESCE(s.last_polled_at,0), COALESCE(d.last_push_at,0), d.endpoint LIMIT ?`)
+    .bind(pubkey,pendingIds ? JSON.stringify(pendingIds) : null,JSON.stringify(pendingIds ?? []),Math.min(201,Math.max(1,limit)))
     .all<SubRow>()
   return res.results ?? []
 }
@@ -79,57 +100,67 @@ export async function pushToDevices(
   devices: SubRow[],
   ids: string[],
   now: number,
-  opts: { ttlSec?: number; topic?: string } = {},
+  opts: { ttlSec?: number; topic?: string; canSend?: () => boolean; deadlineMs?: number; claims?: ReadonlyMap<string,string> } = {},
 ): Promise<{ sent: number; pruned: number; failed: number }> {
   let sent = 0
   let pruned = 0
   let failed = 0
-  for (const dev of devices) {
-    const plan = planPush(ids, parseSeen(dev.seen_ids))
-    if (!plan.shouldPush) continue
+  await forEachBounded(devices, DEVICE_CONCURRENCY, async dev => {
+    if ((opts.canSend && !opts.canSend()) || (opts.deadlineMs!==undefined && Date.now()>=opts.deadlineMs)) { failed++; return }
+    // Cron and event-driven notify share the same per-subscription lease. The
+    // seen set is reread under that lease; a caller's old snapshot cannot erase
+    // IDs delivered by another request. Conditional finalization fences expiry.
+    const token=opts.claims?.get(dev.endpoint) ?? crypto.randomUUID()
+    if(!opts.claims?.has(dev.endpoint)) {
+      // Advance the attempt cursor even when the delivery later fails. The
+      // Inbox retry then rotates through the devices instead of selecting the
+      // same first batch indefinitely.
+      const claim=await db.prepare('UPDATE push_poll_schedule SET last_polled_at=?,lease_until=?,lease_token=? WHERE pubkey_hex=? AND endpoint=? AND lease_until<=?')
+        .bind(now,now+120,token,dev.pubkey_hex,dev.endpoint,now).run()
+      if(!claim.meta.changes){failed++;return}
+    }
+    try {
+    const current=opts.claims?.has(dev.endpoint) ? {seen_ids:dev.seen_ids} : await db.prepare(`SELECT d.seen_ids FROM push_subs d JOIN push_poll_schedule s
+      ON s.pubkey_hex=d.pubkey_hex AND s.endpoint=d.endpoint
+      WHERE d.pubkey_hex=? AND d.endpoint=? AND s.lease_token=? AND s.lease_until>?`)
+      .bind(dev.pubkey_hex,dev.endpoint,token,now).first<{seen_ids:string|null}>()
+    if(!current){failed++;return}
+    const plan=planPush(ids,parseSeen(current.seen_ids))
+    if(!plan.shouldPush)return
+    if ((opts.canSend && !opts.canSend()) || (opts.deadlineMs!==undefined && Date.now()>=opts.deadlineMs)) { failed++; return }
     let result
     try {
-      result = await sendEmptyWebPush(dev.endpoint, vapid, now, opts.ttlSec, opts.topic)
+      const timeoutMs = opts.deadlineMs === undefined ? 10_000 : Math.min(10_000, Math.max(1, opts.deadlineMs - Date.now()))
+      result = await sendEmptyWebPush(dev.endpoint, vapid, now, opts.ttlSec, opts.topic, timeoutMs)
     } catch {
       failed++
-      continue // endpoint transitorio: si riprova al giro dopo
+      return // endpoint transitorio: si riprova al giro dopo
     }
     if (result.gone) {
-      await db.prepare('DELETE FROM push_subs WHERE pubkey_hex = ? AND endpoint = ?').bind(dev.pubkey_hex, dev.endpoint).run()
-      pruned++
-      continue
+      const removed=await db.prepare(`DELETE FROM push_subs WHERE pubkey_hex=? AND endpoint=? AND EXISTS(
+        SELECT 1 FROM push_poll_schedule WHERE pubkey_hex=? AND endpoint=? AND lease_token=?)`)
+        .bind(dev.pubkey_hex,dev.endpoint,dev.pubkey_hex,dev.endpoint,token).run()
+      pruned+=removed.meta.changes ?? 0
+      return
     }
     // Solo un invio ANDATO A BUON FINE marca gli id come visti. Un errore non
     // definitivo (429 rate-limit, 5xx del push service) prima veniva contato come
     // `sent` e scritto in seen_ids: la notifica era persa per sempre, perché il
     // tick successivo considerava quegli id già inviati. Ora si lascia lo stato
     // invariato e il giro dopo riprova.
-    if (!result.ok) { failed++; continue }
-    await db
-      .prepare('UPDATE push_subs SET seen_ids = ?, last_push_at = ? WHERE pubkey_hex = ? AND endpoint = ?')
-      .bind(JSON.stringify(plan.newSeen), now, dev.pubkey_hex, dev.endpoint)
+    if (!result.ok) { failed++; return }
+    const updated=await db
+      .prepare(`UPDATE push_subs SET seen_ids=?,last_push_at=? WHERE pubkey_hex=? AND endpoint=? AND EXISTS(
+        SELECT 1 FROM push_poll_schedule WHERE pubkey_hex=? AND endpoint=? AND lease_token=?)`)
+      .bind(JSON.stringify(plan.newSeen), now, dev.pubkey_hex, dev.endpoint,dev.pubkey_hex,dev.endpoint,token)
       .run()
-    sent++
-  }
+    if(updated.meta.changes)sent++;else failed++
+    }finally{
+      if(!opts.claims?.has(dev.endpoint))await db.prepare('UPDATE push_poll_schedule SET lease_until=0,lease_token=NULL WHERE pubkey_hex=? AND endpoint=? AND lease_token=?')
+        .bind(dev.pubkey_hex,dev.endpoint,token).run()
+    }
+  })
   return { sent, pruned, failed }
-}
-
-// Rotazione + jitter (#22): mescola i relay e ne polla un sottoinsieme per tick,
-// così nessun relay vede a ogni giro l'intero watched-set dei non-inbox. Riduce
-// la frequenza di campionamento per-relay (mitigazione, non eliminazione: quella
-// la dà il percorso inbox). Un messaggio su un relay non pollato è catturato a un
-// tick successivo. Puro/deterministico su `seed` per i test.
-export function rotatedRelays(relays: readonly string[], seed: number): string[] {
-  const arr = [...relays]
-  // Fisher-Yates con PRNG lineare seedato (jitter dell'ordine).
-  let s = (seed >>> 0) || 1
-  const rnd = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 0x100000000)
-  for (let i = arr.length - 1; i > 0; i--) {
-    const j = Math.floor(rnd() * (i + 1))
-    ;[arr[i], arr[j]] = [arr[j], arr[i]]
-  }
-  const subset = Math.max(1, Math.ceil(arr.length / 2))
-  return arr.slice(0, subset)
 }
 
 /** Lista autenticata inviata dal client, senza metadati verso relay di fallback. */
@@ -147,19 +178,41 @@ async function loadDeclaredRelays(db: D1Database, pubkey: string): Promise<strin
 
 export async function runPushTick(db: D1Database, env: Env, now: number): Promise<PushTickSummary> {
   const vapid = getVapidConfig(env)
-  if (!vapid) return { push_pubkeys: 0, push_sent: 0, push_pruned: 0 }
+  if (!vapid) return { push_pubkeys: 0, push_sent: 0, push_pruned: 0, push_deferred: 0 }
+  const deadline = Date.now() + TICK_BUDGET_MS
 
   const res = await db
-    .prepare('SELECT pubkey_hex, endpoint, seen_ids FROM push_subs LIMIT ?')
-    .bind(MAX_SUBS_PER_TICK)
+    .prepare('SELECT s.pubkey_hex, s.endpoint, d.seen_ids FROM push_poll_schedule s JOIN push_subs d ON d.pubkey_hex=s.pubkey_hex AND d.endpoint=s.endpoint ' +
+      'WHERE s.lease_until <= ? AND s.last_polled_at < ? ORDER BY s.last_polled_at, s.pubkey_hex, s.endpoint LIMIT ?')
+    .bind(now, now, MAX_DEVICES_PER_TICK)
     .all<SubRow>()
-
-  // Raggruppa i device per pubkey: un solo scan relay per pubkey.
-  const byPubkey = new Map<string, SubRow[]>()
-  for (const r of res.results ?? []) {
-    const arr = byPubkey.get(r.pubkey_hex) ?? []
-    arr.push(r)
-    byPubkey.set(r.pubkey_hex, arr)
+  const byPubkey = new Map<string, { device: SubRow; token: string }[]>()
+  // Claim the bounded batch before networking, so a slow device cannot prevent
+  // progress to the rest of the queue on the next tick.
+  for (const device of res.results ?? []) {
+    const token = crypto.randomUUID()
+    const claimed = await db.prepare(
+      'UPDATE push_poll_schedule SET last_polled_at=?, lease_until=?, lease_token=? WHERE pubkey_hex=? AND endpoint=? AND lease_until<=?',
+    ).bind(now, now + 120, token, device.pubkey_hex, device.endpoint, now).run()
+    if (!claimed.meta.changes) continue
+    const devices = byPubkey.get(device.pubkey_hex) ?? []
+    devices.push({ device, token }); byPubkey.set(device.pubkey_hex, devices)
+  }
+  // Read all cron snapshots AFTER claiming, under the shared delivery leases.
+  // One bounded query avoids adding a D1 read/release pair for every device.
+  const tokens=[...byPubkey.values()].flatMap(devices=>devices.map(c=>c.token))
+  const snapshotTokens=new Set<string>()
+  if(tokens.length){
+    const current=await db.prepare(`SELECT s.pubkey_hex,s.endpoint,d.seen_ids,s.lease_token FROM push_poll_schedule s
+      JOIN push_subs d ON d.pubkey_hex=s.pubkey_hex AND d.endpoint=s.endpoint
+      WHERE s.lease_token IN (SELECT value FROM json_each(?)) AND s.lease_until>?`)
+      .bind(JSON.stringify(tokens),now).all<SubRow & {lease_token:string}>()
+    const snapshots=new Map((current.results ?? []).map(d=>[d.lease_token,d]))
+    for(const token of snapshots.keys())snapshotTokens.add(token)
+    for(const devices of byPubkey.values())for(const c of devices){
+      const snapshot=snapshots.get(c.token)
+      if(snapshot)c.device.seen_ids=snapshot.seen_ids
+    }
   }
 
   // Jitter: ordine delle pubkey mescolato; i relay restano quelli scelti dal client.
@@ -171,24 +224,42 @@ export async function runPushTick(db: D1Database, env: Env, now: number): Promis
   let sent = 0
   let pruned = 0
   let polled = 0
-  for (const pubkey of pubkeys) {
-    // Ibrido (#22): chi ha l'inbox attivo riceve il push per via event-driven
-    // (l'inbox chiama /api/push/notify) → il cron NON lo polla, così nessun `#p`
-    // per lui finisce ai relay esterni. Il leak resta solo per i non-inbox.
-    if ((await checkEntitlement(db, pubkey, 'inbox', now)).active) continue
-    // FL-85: i relay dell'utente, non i nostri default. La lettura e' una query in
-    // piu' per pubkey pollata (al massimo MAX_SUBS_PER_TICK per giro, ogni 5
-    // minuti): il costo e' trascurabile rispetto al leak che toglie.
-    const dichiarati = await loadDeclaredRelays(db, pubkey).catch(() => null)
-    const relays = relaysForUser(dichiarati, now)
-    if (relays.length === 0) continue
-    polled++
-    const ids = await fetchRecentGiftWrapIds(relays, pubkey).catch(() => [])
-    if (ids.length === 0) continue
-    const r = await pushToDevices(db, vapid, byPubkey.get(pubkey)!, ids, now)
-    sent += r.sent
-    pruned += r.pruned
-  }
+  let deferred = 0
+  await forEachBounded(pubkeys, USER_CONCURRENCY, async pubkey => {
+    const claimed = byPubkey.get(pubkey)!
+    try {
+    if (Date.now() >= deadline) { deferred += claimed.length; return }
+      const deliverable=claimed.filter(c=>snapshotTokens.has(c.token))
+      if(!deliverable.length)return
+      // Ibrido (#22): chi ha l'inbox attivo riceve il push per via event-driven
+      // (l'inbox chiama /api/push/notify) → il cron NON lo polla, così nessun `#p`
+      // per lui finisce ai relay esterni. Il leak resta solo per i non-inbox.
+      if ((await checkEntitlement(db, pubkey, 'inbox', now)).active) return
+      // FL-85: i relay dell'utente, non i nostri default. La lettura e' una query in
+      // piu' per pubkey pollata (al massimo MAX_DEVICES_PER_TICK per giro, ogni 5
+      // minuti): il costo e' trascurabile rispetto al leak che toglie.
+      const dichiarati = await loadDeclaredRelays(db, pubkey).catch(() => null)
+      const relays = relaysForUser(dichiarati, now)
+      if (relays.length === 0) return
+      polled++
+      const ids = await fetchRecentGiftWrapIds(relays, pubkey).catch(() => [])
+      if (ids.length === 0) return
+      const r = await pushToDevices(db, vapid, deliverable.map(c => c.device), ids, now, {
+        claims: new Map(claimed.map(c=>[c.device.endpoint,c.token])),
+        deadlineMs: deadline,
+        canSend: () => {
+          if (Date.now() < deadline) return true
+          deferred++; return false
+        },
+      })
+      sent += r.sent
+      pruned += r.pruned
+    } finally {
+      for (const { device, token } of claimed) await db.prepare(
+        'UPDATE push_poll_schedule SET lease_until=0, lease_token=NULL WHERE pubkey_hex=? AND endpoint=? AND lease_token=?',
+      ).bind(pubkey, device.endpoint, token).run()
+    }
+  })
 
-  return { push_pubkeys: polled, push_sent: sent, push_pruned: pruned }
+  return { push_pubkeys: polled, push_sent: sent, push_pruned: pruned, push_deferred: deferred }
 }

@@ -1,6 +1,6 @@
 import { beforeEach, afterEach, expect, it, vi } from 'vitest'
 import type { DecryptedMessage, Group } from '../../../types/nostr'
-const { state } = vi.hoisted(() => ({ state: { key: null as CryptoKey | null, keyOwner: '', activeOwner: '', openGate: null as Promise<void> | null, instances: new Map<string, any>() } }))
+const { state } = vi.hoisted(() => ({ state: { key: null as CryptoKey | null, keyOwner: '', activeOwner: '', openGate: null as Promise<void> | null, deleteGate: null as Promise<void> | null, openHook: null as (() => void) | null, instances: new Map<string, any>() } }))
 vi.mock('../../../store/authStore', () => ({ useAuthStore: { getState: () => ({ publicKey: state.activeOwner }) } }))
 vi.mock('../../crypto/keys', () => ({ getDbKey: () => state.keyOwner === state.activeOwner ? state.key : null }))
 // Only IndexedDB transport is replaced. Production database APIs, encryption,
@@ -9,21 +9,38 @@ vi.mock('dexie', () => {
   class Rows {
     rows = new Map<string, any>()
     constructor(private table: string) {}
-    id(r: any) { return JSON.stringify(this.table === 'groups' ? r.groupId : this.table === 'groupKeys' ? [r.groupId, r.keyVersion] : this.table === 'groupMembers' ? [r.groupId, r.pubkey] : this.table === 'pendingGroupInvites' ? [r.groupId, r.senderPubkey] : r.id) }
+    id(r: any) { return JSON.stringify(this.table === 'historyState' ? r.key : this.table === 'conversationMeta' ? r.conversationId : this.table === 'groups' ? r.groupId : this.table === 'groupKeys' ? [r.groupId, r.keyVersion] : this.table === 'groupMembers' ? [r.groupId, r.pubkey] : this.table === 'pendingGroupInvites' ? [r.groupId, r.senderPubkey] : r.id) }
     async put(r: any) { this.rows.set(this.id(r), structuredClone(r)) }
     async bulkPut(rows: any[]) { for (const r of rows) await this.put(r) }
     async get(id: any) { const r = this.rows.get(JSON.stringify(id)); return r ? structuredClone(r) : undefined }
+    async bulkGet(ids:any[]) {return Promise.all(ids.map(id=>this.get(id)))}
     async delete(id: any) { this.rows.delete(JSON.stringify(id)) }
     async bulkDelete(ids: any[]) { for (const id of ids) await this.delete(id) }
     async clear() { this.rows.clear() }
     async toArray() { return structuredClone([...this.rows.values()]) }
     filter(fn: (r: any) => boolean) { return this.query(fn) }
-    where(field: string) { return { equals: (value: any) => this.query((r: any) => r[field] === value) } }
-    orderBy(field: string) { return { uniqueKeys: async () => [...new Set([...this.rows.values()].map(r => r[field]))] } }
+    field(row:any,field:string):any {return field.startsWith('[') ? field.slice(1,-1).split('+').map(k=>row[k]) : row[field===':id'?'id':field]}
+    compare(a:any,b:any):number {if(Array.isArray(a)&&Array.isArray(b)){for(let i=0;i<Math.min(a.length,b.length);i++){const d=this.compare(a[i],b[i]);if(d)return d}return a.length-b.length} if(a===b)return 0;if(b===Infinity)return -1;if(a===Infinity)return 1;return a<b?-1:1}
+    where(field: string) { return {
+      equals: (value: any) => this.query((r: any) => this.compare(this.field(r,field),value)===0,field),
+      between: (a:any,b:any,includeA=false,includeB=false)=>this.query((r:any)=>{const x=this.field(r,field);return this.compare(x,a)>(includeA?-1:0)&&this.compare(x,b)<(includeB?1:0)},field),
+      belowOrEqual:(value:any)=>this.query((r:any)=>this.field(r,field)!==undefined && this.compare(this.field(r,field),value)<=0,field),
+      above: (value: any) => this.query((r: any) => r[field === ':id' ? 'id' : field] > value),
+    } }
+    orderBy(field: string) { return {
+      ...this.query(() => true),
+      uniqueKeys: async () => [...new Set([...this.rows.values()].map(r => r[field]))],
+    } }
     toCollection() { return { primaryKeys: async () => [...this.rows.keys()].map(k => JSON.parse(k)) } }
-    query(fn: (r: any) => boolean) {
-      const selected = () => [...this.rows.values()].filter(fn)
+    query(fn: (r: any) => boolean,field='id') {
+      let limit = Infinity,reverse=false,offset=0
+      let extra=(_r:any)=>true
+      const selected = () => [...this.rows.values()].filter(fn).filter(r=>extra(r)).sort((a,b)=>(reverse?-1:1)*this.compare(this.field(a,field),this.field(b,field))).slice(offset,offset+limit)
       return {
+        limit(count: number) { limit = count; return this },
+        offset(count:number){offset=count;return this},
+        filter(fn:(r:any)=>boolean) {const prev=extra;extra=(r:any)=>prev(r)&&fn(r);return this},
+        reverse() {reverse=!reverse;return this},clone(){return this},count:async()=>selected().length,primaryKeys:async()=>selected().map(r=>JSON.parse(this.id(r))),
         toArray: async () => structuredClone(selected()), first: async () => structuredClone(selected()[0]),
         sortBy: async (field: string) => structuredClone(selected().sort((a, b) => a[field] - b[field])),
         delete: async () => { for (const r of selected()) this.rows.delete(this.id(r)) },
@@ -33,13 +50,17 @@ vi.mock('dexie', () => {
   }
   class FakeDexie {
     [key: string]: any
+    static vip<T>(fn:()=>T):T{return fn()}
+    static waitFor<T>(promise:Promise<T>):Promise<T>{return promise}
+    static minKey=-Infinity
+    static maxKey=Infinity
     static async exists() { return false }
-    static async delete() {}
+    static async delete() { if (state.deleteGate) await state.deleteGate }
     constructor(public name: string) { state.instances.set(name, this) }
     version() { return { stores: (tables: Record<string, string>) => { for (const t of Object.keys(tables)) this[t] ??= new Rows(t) } } }
     on() {}
     isOpen() { return !state.openGate }
-    async open() { await state.openGate }
+    async open() { await state.openGate; state.openHook?.() }
     close() {}
     async transaction(...args: any[]) { return args[args.length - 1]() }
   }
@@ -111,8 +132,27 @@ it('search, media and sidebar summaries include the same unsaved in-memory messa
   await database.saveMessage(m)
   expect(await database.searchMessages('secret')).toEqual([m])
   expect(await database.getMediaMessages()).toEqual([m])
-  expect((await database.getConversationSummaries())[0]?.lastMessage).toEqual(m)
-  expect(await database.getLatestMessagePerConversation()).toEqual([m])
+  expect(await database.getConversationSummaries()).toEqual([{ lastMessage: m, unreadCount: 0 }])
+})
+
+it('search pages raw history, retains newest matches and finds legacy rows without timestamps', async () => {
+  const raw = state.instances.get('nostr-chat-v1-' + A)
+  await raw.messages.clear()
+  await raw.messages.bulkPut([
+    ...Array.from({ length: 1001 }, (_, i) => ({ ...message('row-' + String(i).padStart(4, '0')), createdAt: i })),
+    { ...message('legacy'), createdAt: undefined, content: 'legacy missing date' },
+  ])
+  vi.spyOn(raw.messages, 'toArray').mockRejectedValue(new Error('Unbounded full table read'))
+  expect((await database.searchMessages('secret', { limit: 3 })).map(m => m.createdAt)).toEqual([1000, 999, 998])
+  expect((await database.searchMessages('missing date')).map(m => m.id)).toEqual(['legacy'])
+  expect((await database.searchMessages('row-0001')).map(m => m.id)).toEqual(['row-0001'])
+})
+
+it('search cancellation prevents publishing a stale batch', async () => {
+  const controller = new AbortController()
+  const searching = database.searchMessages('secret', { signal: controller.signal })
+  controller.abort()
+  await expect(searching).rejects.toMatchObject({ name: 'AbortError' })
 })
 
 it('a queued backup cannot restore into another account or resurrect data after deletion', async () => {
@@ -139,6 +179,49 @@ it('a message arriving while B database opens remains owned by still-active A', 
   expect(await database.getMessageById('during-switch')).toBeUndefined()
   await select(A); await unlock()
   expect((await database.getMessageById('during-switch'))?.content).toBe('secret during-switch')
+})
+
+it('deleting an inactive identity cancels its still-opening DB before delete', async () => {
+  let resume!: () => void
+  state.openGate = new Promise(r => { resume = r })
+  const opening = database.openDbForIdentity(B)
+  const deletion = database.deleteIdentityDb(B)
+  resume()
+  await expect(opening).rejects.toThrow('DB_OPEN_CANCELLED')
+  await deletion
+  state.openGate = null
+})
+
+it('rejects an open when deletion starts between open resolution and activation', async () => {
+  let resume!: () => void
+  let deletion!: Promise<void>
+  state.openGate = new Promise(r => { resume = r })
+  // Two microtask hops put the deletion *after* the open continuation that
+  // performs the lifecycle/generation checks, but keep beginDeletion before the
+  // activation check. This isolates the isDeleting(name) guard: removing it
+  // makes the opening resolve instead of rejecting.
+  state.openHook = () => queueMicrotask(() => queueMicrotask(() => {
+    deletion = database.deleteIdentityDb(B)
+  }))
+  const opening = database.openDbForIdentity(B)
+  resume()
+  await expect(opening).rejects.toThrow('DB_OPEN_CANCELLED')
+  await deletion
+  state.openGate = null
+  state.openHook = null
+})
+
+it('keeps the deletion gate closed until the last concurrent delete finishes', async () => {
+  let resume!: () => void
+  state.deleteGate = new Promise(r => { resume = r })
+  const first = database.deleteIdentityDb(A)
+  const second = database.deleteIdentityDb(A)
+  await expect(database.openDbForIdentity(A)).rejects.toThrow('DB_OPEN_CANCELLED')
+  resume()
+  await Promise.all([first, second])
+  state.deleteGate = null
+  // The last delete released the gate; a fresh open is allowed again.
+  await database.openDbForIdentity(A)
 })
 
 it('opening B keeps A database selected until atomic activation, and cancelled opens never activate', async () => {
@@ -215,4 +298,68 @@ it('legacy sweep honors encryption opt-out and failed encryption leaves original
   vi.spyOn(crypto.subtle, 'encrypt').mockRejectedValueOnce(new Error('encryption unavailable'))
   await expect(database.sweepLegacyPlaintext()).rejects.toThrow('encryption unavailable')
   expect((await state.instances.get('nostr-chat-v1-' + A).messages.get('legacy-failure')).content).toBe('secret legacy-failure')
+})
+
+it('a one-row around window keeps a large deferred overlay bounded', async()=> {
+  for(let i=0;i<350;i++) await database.saveMessage({...message('overlay-'+String(i).padStart(3,'0')),createdAt:i,isOwn:false})
+  const page=await database.getMessageHistoryPage('peer',{aroundId:'overlay-175',limit:1})
+  expect(page.messages.map(m=>m.id)).toEqual(['overlay-175'])
+  expect(page.hasOlder).toBe(true);expect(page.hasNewer).toBe(true)
+  expect((await database.getMessageHistoryPage('peer')).messages).toHaveLength(100)
+})
+it('deleting the final persisted preview removes its metadata without materializing history',async()=>{
+  await unlock();await database.saveMessage(message('last'))
+  expect((await database.getConversationSummary('peer'))?.lastMessage.id).toBe('last')
+  await database.deleteMessageById('last')
+  expect(await database.getConversationSummary('peer')).toBeUndefined()
+  expect(await database.getMessageHistoryPage('peer')).toMatchObject({messages:[],hasOlder:false,hasNewer:false})
+})
+it('a deferred update replaces its persisted cursor when checking older/newer pages',async()=>{
+  await unlock()
+  for(let i=0;i<3;i++)await database.saveMessage({...message('row'+i),createdAt:i,isOwn:false})
+  const {pauseAtRestWrites}=await import('../atRestPolicy')
+  const release=await pauseAtRestWrites(A)
+  try {
+  await database.saveMessage({...message('row1'),createdAt:99,isOwn:false,content:'new unsaved revision'})
+  const old=await database.getMessageHistoryPage('peer',{before:{time:50,id:'x'}})
+  expect(old.messages.map(m=>m.id)).toEqual(['row0','row2']);expect(old.hasNewer).toBe(true)
+  const latest=await database.getMessageHistoryPage('peer',{limit:1})
+  expect(latest.messages[0].content).toBe('new unsaved revision')
+  expect(latest.hasNewer).toBe(false)
+  } finally {release()}
+})
+
+it('expiry removes old off-page history in bounded batches and repairs summaries',async()=>{
+  await unlock()
+  for(let i=0;i<450;i++) await database.saveMessage({...message('expired-'+String(i).padStart(3,'0')),createdAt:i,expiresAt:1})
+  await database.saveMessage({...message('kept'),createdAt:1000,isOwn:false})
+  expect(await database.purgeExpiredMessageHistory(A)).toBe(450)
+  expect((await database.getMessageHistoryPage('peer')).messages.map(m=>m.id)).toEqual(['kept'])
+  expect((await database.getConversationSummaries())[0].unreadCount).toBe(1)
+})
+it('expiry respects a newer deferred TTL and cancels an expired unsaved row',async()=>{
+  await unlock();await database.saveMessage({...message('extended'),expiresAt:1})
+  const {pauseAtRestWrites}=await import('../atRestPolicy');const release=await pauseAtRestWrites(A)
+  try {
+    await database.saveMessage({...message('extended'),expiresAt:4_000_000_000})
+    await database.saveMessage({...message('expired-unsaved'),expiresAt:1})
+    expect(await database.purgeExpiredMessageHistory(A)).toBe(1)
+    expect((await database.getMessageById('extended'))?.expiresAt).toBe(4_000_000_000)
+    expect(await database.getMessageById('expired-unsaved')).toBeUndefined()
+  } finally {release()}
+})
+
+it('before the first sent message the separator follows the session badge across indexed and deferred rows',async()=>{
+  await unlock()
+  for(let i=0;i<300;i++)await database.saveMessage({...message('badge-'+i),createdAt:i,isOwn:false})
+  expect((await database.getConversationHistoryBoundary('peer',3))?.firstUnreadId).toBe('badge-297')
+  expect((await database.getConversationHistoryBoundary('peer',0))?.firstUnreadId).toBeUndefined()
+  const {pauseAtRestWrites}=await import('../atRestPolicy');const release=await pauseAtRestWrites(A)
+  try {
+    await database.saveMessage({...message('badge-299'),createdAt:-1,isOwn:false})
+    await database.saveMessage({...message('badge-new'),createdAt:500,isOwn:false})
+    expect((await database.getConversationHistoryBoundary('peer',3))?.firstUnreadId).toBe('badge-297')
+    expect((await database.getConversationHistoryBoundary('peer',1))?.firstUnreadId).toBe('badge-new')
+    expect((await database.getConversationHistoryBoundary('peer',999))?.firstUnreadId).toBe('badge-299')
+  } finally {release()}
 })

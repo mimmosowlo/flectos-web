@@ -29,11 +29,14 @@ export interface AccountExport {
 
 export interface EsitoEliminazione {
   ok: true
+  status?: 'pending_cleanup' | 'account_data_removed'
   cancellato: {
     nip05_revocati: number
     entitlements_rimossi: number
     blob_rimossi: number
     oggetti_cancellati: number
+    pulizia_fisica?: 'not_needed' | 'pending'
+    pulizia_fisica_bloccata?: boolean
     push_rimossi: number
     reminder_rimossi: number
     rate_limit_rimossi: number

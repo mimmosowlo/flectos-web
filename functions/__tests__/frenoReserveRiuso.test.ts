@@ -90,6 +90,7 @@ function fintoDb() {
   const chiave = (bucket: string, subject: string) => `${bucket}|${subject}`
 
   const db = {
+    async batch(statements: {run:()=>Promise<unknown>}[]) { return Promise.all(statements.map(s=>s.run())) },
     gettoni,
     prepare(sql: string) {
       const q = sql.replace(/\s+/g, ' ').trim()
@@ -97,12 +98,14 @@ function fintoDb() {
         bind(...args: unknown[]) {
           return {
             first: async () => {
+              if (q.startsWith('SELECT * FROM payment_reconciliation')) return {payment_hash:HASH,service:SERVIZIO,pubkey_hex:PUBKEY,name:null,tier:TIER,amount_sat:20000,duration_sec:31536000,terms_source:'created',account_deleted:0}
               throw new Error(`query non prevista dal finto (first): ${q}`)
             },
             all: async () => {
               throw new Error(`query non prevista dal finto (all): ${q}`)
             },
             run: async (): Promise<EsitoSql> => {
+              if (q.startsWith('INSERT OR IGNORE INTO payment_reconciliation')) return {success:true,meta:{changes:1}}
               if (q.startsWith('INSERT INTO used_auth_events')) {
                 const [id] = args as [string]
                 if (usati.has(id)) return { success: false, meta: { changes: 0 } }

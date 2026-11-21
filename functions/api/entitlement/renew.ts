@@ -1,3 +1,4 @@
+import { purchaseTerms, writeInvoice } from '../../lib/pay/terms'
 // POST /api/entitlement/renew, rinnova/estende un servizio attivo (generico).
 // Body { service, tier }, firmato NIP-98. Valido per entitlement active o grace.
 // L'estensione di paid_until la applica settle al pagamento confermato.
@@ -6,13 +7,15 @@
 import { consumeAuthEvent, nowSec, type Env } from '../../lib/db'
 import { verifyNip98 } from '../../lib/nip98'
 import { phoenixdConfigured, phoenixd } from '../../lib/lightning'
-import { isService, getTierDef, tierToPaidUntil } from '../../lib/pay/services'
+import { getTierDef, tierToPaidUntil } from '../../lib/pay/services'
+import { parseServicePurchase } from '../../lib/pay/request'
 import { createEntitlementInvoice } from '../../lib/pay/invoice'
 import { getEntitlement } from '../../lib/pay/entitlement'
 import { settleGenericOutcome } from '../../lib/pay/settle'
 import { checkAndRecordRate, clientIp } from '../../lib/ratelimit'
 import { CODICI, type CodiceApi } from '../../lib/codici'
 import { corpoErrore } from '../../lib/errore'
+import { invoiceCreationPaused, invoicePausedResponse } from '../../lib/pay/cutover'
 
 const RESERVE_TTL_SEC = 15 * 60
 
@@ -24,22 +27,12 @@ function err(code: CodiceApi, status: number, dettaglio?: string): Response {
 }
 
 export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
+  if (invoiceCreationPaused(env)) return invoicePausedResponse()
   const rawBody = await request.text()
 
-  let parsed: { service?: unknown; tier?: unknown }
-  try {
-    parsed = JSON.parse(rawBody)
-  } catch {
-    return err(CODICI.REQUEST_BODY_INVALID, 400)
-  }
-  if (typeof parsed.service !== 'string' || !isService(parsed.service)) {
-    return err(CODICI.ENTITLEMENT_SERVICE_INVALID, 422)
-  }
-  if (typeof parsed.tier !== 'string' || !getTierDef(parsed.service, parsed.tier)) {
-    return err(CODICI.ENTITLEMENT_TIER_INVALID, 422)
-  }
-  const service = parsed.service
-  const tier = parsed.tier
+  const parsed = parseServicePurchase(rawBody)
+  if (!parsed.ok) return parsed.response
+  const { service, tier } = parsed
 
   const now = nowSec()
   const auth = await verifyNip98(request.headers.get('Authorization'), request.url, 'POST', rawBody, now)
@@ -57,6 +50,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   }
 
   const def = getTierDef(service, tier)!
+  const terms = purchaseTerms(service, tier)
   if (def.priceSat <= 0) {
     return err(CODICI.ENTITLEMENT_NOT_RENEWABLE_FREE, 409)
   }
@@ -109,6 +103,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
         tier,
         webhookUrl: `${origin}/api/entitlement/ln-webhook`,
         expirySeconds: RESERVE_TTL_SEC,
+        terms,
       })
       if (!inv) return err(CODICI.PAY_TIER_NOT_PURCHASABLE, 422)
       invoiceId = inv.paymentHash
@@ -126,11 +121,11 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   // Preserve the existing unpaid-replacement policy. If the old invoice is
   // paid later its settlement records a manual orphan. Concurrent renewals or
   // settlements must never be overwritten by a stale provider response.
-  const written = await env.DB.prepare(
+  const written = await writeInvoice(env.DB, { hash: invoiceId, service, pubkey, now, terms }, env.DB.prepare(
     'UPDATE entitlements SET invoice_id=?, bolt11=?, updated_at=? ' +
       'WHERE pubkey_hex=? AND service=? AND status=? AND invoice_id IS ? AND paid_until IS ?',
-  ).bind(invoiceId, bolt11, now, pubkey, service, row.status, row.invoice_id, row.paid_until).run()
-  if ((written.meta.changes ?? 0) === 0) return err(CODICI.ENTITLEMENT_ALREADY_ACTIVE, 409)
+  ).bind(invoiceId, bolt11, now, pubkey, service, row.status, row.invoice_id, row.paid_until))
+  if (written === 0) return err(CODICI.ENTITLEMENT_ALREADY_ACTIVE, 409)
 
-  return json({ service, tier, status: row.status, would_paid_until: wouldPaidUntil, payment }, 201)
+  return json({ service, tier, status: row.status, would_paid_until: wouldPaidUntil, reserved_until: now + RESERVE_TTL_SEC, payment }, 201)
 }

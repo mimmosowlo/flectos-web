@@ -7,6 +7,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && tsc -p tsconfig.functions.json --noEmit && vite build",
+    "build:staging": "node scripts/build-staging.mjs",
     "preview": "vite preview",
     "budget:peso": "node scripts/budget-peso.mjs",
     "test": "vitest run",
@@ -16,14 +17,16 @@
     "e2e:tutto": "node e2e/accesso.mjs && node e2e/gruppi.mjs && node e2e/personali.mjs && node e2e/dati.mjs && node e2e/piani.mjs && node e2e/chiamate.mjs",
     "e2e:personali": "node e2e/personali.mjs",
     "e2e:accesso": "node e2e/accesso.mjs",
-    "e2e:chiamate": "node e2e/chiamate.mjs"
+    "e2e:chiamate": "node e2e/chiamate.mjs",
+    "check:nip05-policy": "node scripts/sync-nip05-policy.mjs --check",
+    "check:invoice-cutover": "node scripts/invoice-terms-preflight.mjs",
+    "inventory:invoice-terms": "node scripts/invoice-terms-inventory.mjs"
   },
   "dependencies": {
     "@noble/curves": "2.0.1",
     "@noble/hashes": "2.0.1",
     "date-fns": "^3.6.0",
     "dexie": "^4.4.3",
-    "dexie-react-hooks": "^1.1.7",
     "nostr-tools": "2.23.5",
     "qrcode": "^1.5.4",
     "react": "^18.3.0",
