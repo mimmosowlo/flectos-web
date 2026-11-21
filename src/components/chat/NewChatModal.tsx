@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
+import { useNavigate } from 'react-router'
 import { nip19 } from 'nostr-tools'
 import { Modal } from '../ui/Modal'
 import { Icon } from '../ui/Icon'
@@ -8,6 +9,10 @@ import type { NostrClient } from '../../lib/nostr/client'
 import { useTranslation } from '../../i18n'
 import { useMessaggio } from '../../i18n/messaggio'
 import { Trans } from '../../i18n/Trans'
+import { parseContactInput, type ContactInput } from '../../lib/nostr/contactInput'
+
+// Lazy: la fotocamera e il decodificatore servono solo a chi tocca "Scansiona".
+const QrScannerModal = lazy(() => import('./QrScannerModal'))
 
 interface Props {
   onClose: () => void
@@ -35,17 +40,28 @@ export function NewChatModal({ onClose, onStart, onGroupCreated, nostrClient }: 
   const [input, setInput] = useState('')
   const [error, setError] = useMessaggio()
   const [isLooking, setIsLooking] = useState(false)
+  const [scanning, setScanning] = useState(false)
+  const navigate = useNavigate()
 
   const handleSubmit = async () => {
     const val = input.trim()
     if (!val) return
 
-    const looksLikeNip05 = val.includes('@') && !val.startsWith('npub1') && !/^[0-9a-f]{64}$/i.test(val)
-    if (looksLikeNip05) {
+    const parsed = parseContactInput(val)
+    if (!parsed) {
+      setError({ chiave: 'chat.resolve.invalidEntryRetry' })
+      return
+    }
+    if (parsed.kind === 'groupInvite') {
+      onClose()
+      navigate('/group/join?' + parsed.query)
+      return
+    }
+    if (parsed.kind === 'nip05') {
       setIsLooking(true)
       setError(null)
       try {
-        const pubkey = await lookupNip05(val)
+        const pubkey = await lookupNip05(parsed.address)
         if (!pubkey) {
           setError({ chiave: 'chat.resolve.notFoundRetry' })
           return
@@ -59,18 +75,28 @@ export function NewChatModal({ onClose, onStart, onGroupCreated, nostrClient }: 
       return
     }
 
-    try {
-      let pubkey = val
-      if (val.startsWith('npub1')) {
-        const decoded = nip19.decode(val)
-        if (decoded.type !== 'npub') throw new Error()
-        pubkey = decoded.data as string
-      }
-      if (!/^[0-9a-f]{64}$/.test(pubkey)) throw new Error()
-      onStart(pubkey)
-    } catch {
-      setError({ chiave: 'chat.resolve.invalidEntryRetry' })
+    onStart(parsed.pubkey)
+  }
+
+  // Il QR letto torna nel campo e NON avvia la chat: l'utente vede chi e' e
+  // conferma. Una pubkey si mostra come npub, la forma che riconosce.
+  const onScanned = (_text: string, parsed: ContactInput) => {
+    setScanning(false)
+    setError(null)
+    if (parsed.kind === 'groupInvite') {
+      onClose()
+      navigate('/group/join?' + parsed.query)
+      return
     }
+    setInput(parsed.kind === 'pubkey' ? nip19.npubEncode(parsed.pubkey) : parsed.address)
+  }
+
+  if (scanning) {
+    return (
+      <Suspense fallback={null}>
+        <QrScannerModal onBack={() => setScanning(false)} onClose={onClose} onResult={onScanned} />
+      </Suspense>
+    )
   }
 
   // Tab gruppo: mostra NewGroupModal con ← per tornare alla tab "Chat privata".
@@ -129,17 +155,29 @@ export function NewChatModal({ onClose, onStart, onGroupCreated, nostrClient }: 
         <p className="text-sm text-gray-500 dark:text-gray-400">
           <Trans k="chat.newChatModal.intro" code={Forte} components={{ m: Mono }} />
         </p>
+        <div className="flex gap-2">
         <input
           type="text"
+          aria-label={t('chat.newChatModal.inputLabel')}
           placeholder={t('chat.newChatModal.placeholder')}
           value={input}
           onChange={(e) => { setInput(e.target.value); setError(null) }}
           onKeyDown={(e) => e.key === 'Enter' && !isLooking && handleSubmit()}
           autoFocus
-          className="w-full px-4 py-3 border border-gray-200 dark:border-amoled-border rounded-xl text-sm bg-white dark:bg-amoled-elevated text-gray-900 dark:text-gray-100 placeholder:text-gray-400 dark:placeholder:text-gray-600 focus:outline-none focus:ring-2 focus:ring-primary"
+          className="flex-1 min-w-0 px-4 py-3 border border-gray-200 dark:border-amoled-border rounded-xl text-sm bg-white dark:bg-amoled-elevated text-gray-900 dark:text-gray-100 placeholder:text-gray-400 dark:placeholder:text-gray-600 focus:outline-none focus:ring-2 focus:ring-primary"
           spellCheck={false}
           autoComplete="off"
         />
+        <button
+          type="button"
+          onClick={() => setScanning(true)}
+          aria-label={t('chat.qrScan.open')}
+          title={t('chat.qrScan.open')}
+          className="shrink-0 w-12 rounded-xl border border-gray-200 dark:border-amoled-border text-gray-600 dark:text-gray-300 flex items-center justify-center hover:bg-gray-50 dark:hover:bg-amoled-elevated transition-colors"
+        >
+          <Icon name="qr" className="w-5 h-5" />
+        </button>
+        </div>
         {isLooking && (
           <div className="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
             <span className="inline-block w-3 h-3 border-2 border-purple-400 border-t-transparent rounded-full animate-spin" />

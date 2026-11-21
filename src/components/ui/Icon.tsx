@@ -13,7 +13,7 @@ type IconName =
   | 'trash' | 'ban' | 'reply' | 'forward' | 'edit' | 'star' | 'timer' | 'chevronDown'
   | 'close' | 'plug' | 'bell' | 'image'
   | 'user' | 'download' | 'unlock' | 'refresh' | 'camera' | 'music' | 'video' | 'play'
-  | 'phone' | 'phoneOff'
+  | 'phone' | 'phoneOff' | 'qr'
 
 // Solo il contenuto interno del path: il wrapper <svg> è condiviso sotto.
 const PATHS: Record<IconName, React.ReactNode> = {
@@ -192,6 +192,15 @@ const PATHS: Record<IconName, React.ReactNode> = {
     </>
   ),
   refresh: <path d="M20 11A8 8 0 0 0 6.3 6.3L4 8.5M4 4v4.5H8.5M4 13a8 8 0 0 0 13.7 4.7L20 15.5M20 20v-4.5h-4.5" />,
+  // QR: tre marcatori di posizione e qualche modulo, leggibile anche a 16px.
+  qr: (
+    <>
+      <rect x="3.5" y="3.5" width="6" height="6" rx="1" />
+      <rect x="14.5" y="3.5" width="6" height="6" rx="1" />
+      <rect x="3.5" y="14.5" width="6" height="6" rx="1" />
+      <path d="M14.5 14.5h2.5v2.5M20.5 14.5v0M14.5 20.5h2.5M20.5 18v2.5" />
+    </>
+  ),
   camera: (
     <>
       <path d="M4 8h3l1.5-2h7L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z" />
