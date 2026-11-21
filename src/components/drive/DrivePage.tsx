@@ -397,7 +397,7 @@ export function DrivePage() {
   }
 
   return (
-    <div
+    <main
       className="flex flex-col h-[100dvh] bg-gray-50 dark:bg-amoled-bg dark:text-gray-100"
       // Safe-area iOS (vedi ChatLayout): tiene header e azioni sotto lo status bar.
       style={{
@@ -992,6 +992,6 @@ export function DrivePage() {
           </div>
         </Modal>
       )}
-    </div>
+    </main>
   )
 }

@@ -62,8 +62,11 @@ interface PaymentFlow {
 // Il titolo della modale è il NOME DEL SERVIZIO (NIP-05 è termine di
 // protocollo, GLOSSARIO §1): resta identico in entrambe le lingue.
 function Shell({ children }: { children: React.ReactNode }) {
+  const { t } = useTranslation()
   return (
-    <div className="min-h-[100dvh] bg-gray-50 dark:bg-amoled-bg p-6">
+    <main className="min-h-[100dvh] bg-gray-50 dark:bg-amoled-bg p-6">
+      {/* Titolo della pagina per screen reader: i titoli visibili sono h2 per stato. */}
+      <h1 className="sr-only">{t('nip05.title')}</h1>
       <div className="w-full max-w-md mx-auto flex items-center justify-end pb-3">
         <LocaleSwitcher />
       </div>
@@ -72,7 +75,7 @@ function Shell({ children }: { children: React.ReactNode }) {
           {children}
         </div>
       </div>
-    </div>
+    </main>
   )
 }
 

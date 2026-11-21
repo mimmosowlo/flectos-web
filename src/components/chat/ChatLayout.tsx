@@ -1793,7 +1793,7 @@ export function ChatLayout() {
   }
 
   return (
-    <div
+    <main
       className="flex h-[100dvh] overflow-hidden bg-gray-50 dark:bg-amoled-bg dark:text-gray-100"
       // Safe-area iOS (PWA standalone, status bar translucida): senza questo la
       // sidebar e le header finiscono SOTTO orologio/batteria e i bottoni in cima
@@ -1817,7 +1817,10 @@ export function ChatLayout() {
       )}
 
       {/* SIDEBAR */}
-      <aside
+      {/* Titolo della pagina per screen reader (VoiceOver/TalkBack navigano per titoli). */}
+      <h1 className="sr-only">{t('chat.landmark.title')}</h1>
+      <nav
+        aria-label={t('chat.landmark.list')}
         className={`
           flex flex-col
           bg-white dark:bg-amoled-surface
@@ -1909,10 +1912,11 @@ export function ChatLayout() {
             <ConversationList onSelect={handleSelectConversation} onSelectGroup={handleSelectGroup} nostrClient={clientRef.current} onNewChat={() => setShowNewChat(true)} onAcceptGroupInvite={handleAcceptGroupInvite} onDeclineGroupInvite={handleDeclineGroupInvite} />
           )}
         </div>
-      </aside>
+      </nav>
 
       {/* AREA CHAT */}
-      <main
+      <section
+        aria-label={t('chat.landmark.chat')}
         className={`
           flex-1 flex flex-col min-w-0
           ${showSidebar ? 'hidden md:flex' : 'flex'}
@@ -1961,7 +1965,7 @@ export function ChatLayout() {
             </div>
           </div>
         )}
-      </main>
+      </section>
 
       {/* Nuova chat: ora sempre nell'header della sidebar (avatar-menu + Cerca +
           Nuova chat), quindi niente FAB duplicato. */}
@@ -2000,6 +2004,6 @@ export function ChatLayout() {
           si auto-nascondono quando non c'è nulla da mostrare. */}
       <IncomingCallModal />
       <CallOverlay />
-    </div>
+    </main>
   )
 }

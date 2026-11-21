@@ -1662,6 +1662,9 @@ export const en = {
   // rendono la stessa parola con lo stesso senso. Duplicarle qui creerebbe due
   // stringhe che possono divergere al primo ritocco.
   'chat.accountMenu': 'Account menu',
+  'chat.landmark.title': 'Flectos chats',
+  'chat.landmark.list': 'Conversations',
+  'chat.landmark.chat': 'Open conversation',
   'chat.backToList': 'Back to the list',
   'chat.moreActions': 'More actions',
   'chat.nip05.verifiedShort': 'verified',

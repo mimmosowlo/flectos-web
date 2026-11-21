@@ -1523,6 +1523,9 @@ export const it: Record<TranslationKey, TranslationValue> = {
     'Apri [[nsec.app]] sul tuo dispositivo e autorizza l’operazione, poi riprova.',
   // ── Chat: guscio, menu account e notifiche ────────────────────────────────
   'chat.accountMenu': 'Menu account',
+  'chat.landmark.title': 'Chat di Flectos',
+  'chat.landmark.list': 'Conversazioni',
+  'chat.landmark.chat': 'Conversazione aperta',
   'chat.backToList': 'Torna alla lista',
   'chat.moreActions': 'Altre azioni',
   'chat.nip05.verifiedShort': 'verificato',
