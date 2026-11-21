@@ -408,7 +408,7 @@ export function DrivePage() {
     >
       {/* header */}
       <div className="flex items-center gap-2 px-4 h-14 border-b border-gray-200 dark:border-amoled-border shrink-0">
-        <button onClick={() => navigate('/')} aria-label={t('drive.backToChats')} className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-amoled-elevated">
+        <button onClick={() => navigate('/')} aria-label={t('drive.backToChats')} className="w-10 h-10 sm:w-8 sm:h-8 rounded-lg flex items-center justify-center text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-amoled-elevated">
           <Icon name="back" className="w-5 h-5" />
         </button>
         <h1 className="font-semibold text-sm text-gray-900 dark:text-gray-100">{t('drive.title')}</h1>
@@ -432,9 +432,12 @@ export function DrivePage() {
         <input ref={fileInput} type="file" multiple className="hidden" onChange={(e) => { doUpload([...(e.target.files ?? [])]); e.target.value = '' }} />
       </div>
 
-      {/* breadcrumb + ricerca */}
-      <div className="flex items-center gap-2 px-4 py-2 shrink-0">
-        <div className="flex items-center gap-1 text-sm text-gray-500 dark:text-gray-400 min-w-0 flex-1">
+      {/* breadcrumb + ricerca. Su mobile due righe: sopra la breadcrumb a tutta
+          larghezza, sotto ricerca + ordinamento. A 390px su una riga sola la
+          breadcrumb veniva schiacciata e «Home» finiva sotto il menu. Da sm in su
+          resta una riga, come prima. */}
+      <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 px-4 py-2 shrink-0">
+        <div className="flex items-center gap-1 text-sm text-gray-500 dark:text-gray-400 min-w-0 basis-full sm:basis-auto flex-1">
           {searching ? (
             <span className="text-gray-400 dark:text-gray-600 truncate">{t('drive.searchResults', { query: query.trim() })}</span>
           ) : (
@@ -444,14 +447,14 @@ export function DrivePage() {
                 onDragOver={(e) => onFolderDragOver(e, '/')}
                 onDragLeave={() => setDropFolder(null)}
                 onDrop={(e) => onFolderDrop(e, '/')}
-                className={`rounded px-1 hover:text-gray-800 dark:hover:text-gray-200 ${dropFolder === '/' ? 'bg-primary/10 dark:bg-purple-500/20 ring-1 ring-primary/40' : ''}`}
+                className={`shrink-0 rounded px-1 hover:text-gray-800 dark:hover:text-gray-200 ${dropFolder === '/' ? 'bg-primary/10 dark:bg-purple-500/20 ring-1 ring-primary/40' : ''}`}
               >
                 {t('drive.home')}
               </button>
               {crumbs.map((c, i) => {
                 const path = '/' + crumbs.slice(0, i + 1).join('/')
                 return (
-                  <span key={i} className="flex items-center gap-1">
+                  <span key={i} className="flex items-center gap-1 min-w-0">
                     <span className="text-gray-300 dark:text-gray-600">/</span>
                     <button
                       onClick={() => setFolder(path)}
@@ -468,11 +471,12 @@ export function DrivePage() {
             </>
           )}
         </div>
-        <div className="flex items-center gap-1 shrink-0">
+        <div className="flex items-center gap-1 shrink-0 order-3 sm:order-2">
           <select
             value={sort}
             onChange={(e) => setSort(e.target.value as 'name' | 'date' | 'size')}
-            className="py-1.5 px-2 rounded-lg text-sm border border-gray-200 dark:border-amoled-border bg-transparent text-gray-600 dark:text-gray-400"
+            aria-label={t('drive.sortBy')}
+            className="h-10 sm:h-auto py-1.5 px-2 rounded-lg text-sm border border-gray-200 dark:border-amoled-border bg-transparent text-gray-600 dark:text-gray-400"
             title={t('drive.sortBy')}
           >
             <option value="name">{t('drive.sort.name')}</option>
@@ -482,25 +486,26 @@ export function DrivePage() {
           <button
             onClick={() => setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'))}
             aria-label={t('drive.sortDirection')}
-            className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-500 dark:text-gray-400 border border-gray-200 dark:border-amoled-border hover:bg-gray-100 dark:hover:bg-amoled-elevated"
+            className="w-10 h-10 sm:w-8 sm:h-8 rounded-lg flex items-center justify-center text-gray-500 dark:text-gray-400 border border-gray-200 dark:border-amoled-border hover:bg-gray-100 dark:hover:bg-amoled-elevated"
           >
             <Icon name="chevronDown" className={`w-4 h-4 ${sortDir === 'asc' ? 'rotate-180' : ''}`} />
           </button>
           <button
             onClick={() => setGrid((g) => !g)}
             aria-label={grid ? t('drive.viewList') : t('drive.viewGrid')}
-            className={`w-8 h-8 rounded-lg flex items-center justify-center border border-gray-200 dark:border-amoled-border hover:bg-gray-100 dark:hover:bg-amoled-elevated ${grid ? 'text-primary dark:text-purple-300' : 'text-gray-500 dark:text-gray-400'}`}
+            className={`w-10 h-10 sm:w-8 sm:h-8 rounded-lg flex items-center justify-center border border-gray-200 dark:border-amoled-border hover:bg-gray-100 dark:hover:bg-amoled-elevated ${grid ? 'text-primary dark:text-purple-300' : 'text-gray-500 dark:text-gray-400'}`}
           >
             <Icon name="image" className="w-4 h-4" />
           </button>
         </div>
-        <div className="relative shrink-0">
+        <div className="relative flex-1 min-w-0 sm:flex-none order-2 sm:order-3">
           <Icon name="search" className="w-4 h-4 absolute left-2 top-1/2 -translate-y-1/2 text-gray-400" />
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={t('drive.searchFiles')}
-            className="w-32 pl-7 pr-2 py-1.5 rounded-lg text-sm border border-gray-200 dark:border-amoled-border bg-transparent text-gray-800 dark:text-gray-200"
+            aria-label={t('drive.searchFiles')}
+            className="w-full sm:w-32 h-10 sm:h-auto pl-7 pr-2 py-1.5 rounded-lg text-sm border border-gray-200 dark:border-amoled-border bg-transparent text-gray-800 dark:text-gray-200"
           />
         </div>
       </div>
