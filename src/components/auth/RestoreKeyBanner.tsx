@@ -6,6 +6,7 @@ import { hasPasskey, isPasskeySupported, unlockWithPasskeyFor } from '../../lib/
 import { Icon } from '../ui/Icon'
 import { useTranslation } from '../../i18n'
 import { useMessaggio, daErrore } from '../../i18n/messaggio'
+import { useDialogFocus } from '../ui/useDialogFocus'
 
 function derivePublicKey(privkeyHex: string): string {
   return getPublicKey(hexToBytes(privkeyHex))
@@ -24,35 +25,20 @@ export function RestoreKeyBanner() {
   const biometricBtnRef = useRef<HTMLButtonElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
 
+  // Dialog accessibile (useDialogFocus): il focus resta intrappolato dentro la
+  // modale (Tab/Shift+Tab ciclano sugli elementi interni, niente fuga dietro al
+  // backdrop per tastiera e screen reader). Escape NON chiude: la chiave è
+  // necessaria per usare l'app; la via d'uscita esplicita è il bottone "Esci e
+  // cambia identità". Dichiarato PRIMA del focus iniziale qui sotto, così
+  // ricorda dov'era il focus prima dell'apertura e ce lo riporta alla chiusura.
+  useDialogFocus(dialogRef)
+
   // Focus iniziale: biometria se disponibile (più sicura e rapida su mobile),
   // altrimenti il campo chiave.
   useEffect(() => {
     if (canBiometric) biometricBtnRef.current?.focus()
     else inputRef.current?.focus()
   }, [canBiometric])
-
-  // Dialog accessibile: il focus resta intrappolato dentro la modale (Tab/Shift+Tab
-  // ciclano sugli elementi interni, niente fuga dietro al backdrop per tastiera e
-  // screen reader). Escape NON chiude: la chiave è necessaria per usare l'app;
-  // la via d'uscita esplicita è il bottone "Esci e cambia identità".
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    if (e.key !== 'Tab') return
-    const root = dialogRef.current
-    if (!root) return
-    const focusable = root.querySelectorAll<HTMLElement>(
-      'button:not([disabled]), input:not([disabled]), [href], [tabindex]:not([tabindex="-1"])'
-    )
-    if (focusable.length === 0) return
-    const first = focusable[0]
-    const last = focusable[focusable.length - 1]
-    if (e.shiftKey && document.activeElement === first) {
-      e.preventDefault()
-      last.focus()
-    } else if (!e.shiftKey && document.activeElement === last) {
-      e.preventDefault()
-      first.focus()
-    }
-  }
 
   const handleBiometric = async () => {
     setError(null)
@@ -109,8 +95,8 @@ export function RestoreKeyBanner() {
         aria-modal="true"
         aria-labelledby="restore-key-title"
         aria-describedby="restore-key-desc"
-        onKeyDown={handleKeyDown}
-        className="w-full max-w-sm bg-white dark:bg-amoled-surface rounded-2xl shadow-2xl p-6 space-y-4 border border-gray-200 dark:border-amoled-border"
+        tabIndex={-1}
+        className="w-full max-w-sm bg-white dark:bg-amoled-surface rounded-2xl shadow-2xl p-6 space-y-4 focus:outline-none border border-gray-200 dark:border-amoled-border"
       >
         <div className="flex items-start gap-3">
           <span className="text-primary dark:text-purple-300 shrink-0" aria-hidden="true"><Icon name="key" className="w-6 h-6" /></span>

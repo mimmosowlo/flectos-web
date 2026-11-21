@@ -9,6 +9,7 @@ import type { DecryptedMessage } from '../../types/nostr'
 import { parseGeoUri } from '../../lib/geo/geohash'
 import { decryptMediaToObjectUrl } from '../../lib/media/mediaCrypto'
 import { LocationCard } from './LocationCard'
+import { useDialogFocus } from '../ui/useDialogFocus'
 import { DriveShareCard, parseShareMessage } from './DriveShareCard'
 import { Icon } from '../ui/Icon'
 import { DeliveryDetails } from './DeliveryDetails'
@@ -672,21 +673,42 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
       )}
 
       {lightbox && safeMediaUrl && createPortal(
-        <div
-          onClick={() => setLightbox(false)}
-          role="dialog"
-          aria-label={t('chat.bubble.lightbox')}
-          className="fixed inset-0 z-[60] bg-black/85 flex items-center justify-center p-4 cursor-zoom-out"
-        >
-          <img
-            src={safeMediaUrl}
-            alt={t('chat.media.image')}
-            referrerPolicy="no-referrer"
-            className="max-w-full max-h-full object-contain rounded-lg"
-          />
-        </div>,
+        <ImageLightbox
+          src={safeMediaUrl}
+          alt={t('chat.media.image')}
+          label={t('chat.bubble.lightbox')}
+          onClose={() => setLightbox(false)}
+        />,
         document.body
       )}
     </>
+  )
+}
+
+/**
+ * Ingrandimento immagine. Si chiude con un clic ovunque o con Esc; il focus
+ * entra all'apertura e torna dov'era alla chiusura (useDialogFocus): prima
+ * con la tastiera ci si restava chiusi dentro.
+ */
+function ImageLightbox({ src, alt, label, onClose }: { src: string; alt: string; label: string; onClose: () => void }) {
+  const ref = useRef<HTMLDivElement>(null)
+  useDialogFocus(ref, onClose)
+  return (
+    <div
+      ref={ref}
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-label={label}
+      tabIndex={-1}
+      className="fixed inset-0 z-[60] bg-black/85 flex items-center justify-center p-4 cursor-zoom-out focus:outline-none"
+    >
+      <img
+        src={src}
+        alt={alt}
+        referrerPolicy="no-referrer"
+        className="max-w-full max-h-full object-contain rounded-lg"
+      />
+    </div>
   )
 }

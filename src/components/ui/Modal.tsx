@@ -1,7 +1,8 @@
-import { useEffect, type ReactNode } from 'react'
+import { useId, useRef, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Icon } from './Icon'
 import { useTranslation } from '../../i18n'
+import { useDialogFocus } from './useDialogFocus'
 
 interface ModalProps {
   onClose: () => void
@@ -38,17 +39,15 @@ interface ModalProps {
  * - bottom-sheet ancorato in basso su mobile (raggiungibile col pollice),
  *   card centrata su desktop
  * - safe-area-inset sul fondo per non finire sotto la home bar di iOS
+ * - dialog accessibile: nome dal titolo (aria-labelledby), focus portato
+ *   dentro all'apertura, intrappolato con Tab, restituito alla chiusura; con
+ *   modali annidati Esc chiude solo quello in cima (useDialogFocus)
  */
 export function Modal({ onClose, title, children, footer, maxWidth = 'max-w-sm', headerExtra, onBack, minHeight = '' }: ModalProps) {
   const { t } = useTranslation()
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
-    }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  }, [onClose])
+  const dialogRef = useRef<HTMLDivElement>(null)
+  const titleId = useId()
+  useDialogFocus(dialogRef, onClose)
 
   // Portal su document.body: così il `fixed inset-0` è ancorato al viewport e
   // NON viene intrappolato da un ancestor con backdrop-filter/transform/filter
@@ -59,10 +58,13 @@ export function Modal({ onClose, title, children, footer, maxWidth = 'max-w-sm',
       onClick={onClose}
     >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
+        aria-labelledby={title != null ? titleId : undefined}
+        tabIndex={-1}
         className={`
-          flex flex-col w-full ${maxWidth} max-h-[92dvh] ${minHeight}
+          flex flex-col focus:outline-none w-full ${maxWidth} max-h-[92dvh] ${minHeight}
           bg-white dark:bg-amoled-surface
           dark:border dark:border-amoled-border
           shadow-xl dark:shadow-none
@@ -81,7 +83,7 @@ export function Modal({ onClose, title, children, footer, maxWidth = 'max-w-sm',
                 <Icon name="back" className="w-5 h-5" />
               </button>
             )}
-            <h2 className="flex-1 min-w-0 truncate text-lg font-semibold text-gray-900 dark:text-gray-100">
+            <h2 id={titleId} className="flex-1 min-w-0 truncate text-lg font-semibold text-gray-900 dark:text-gray-100">
               {title}
             </h2>
             {headerExtra}
