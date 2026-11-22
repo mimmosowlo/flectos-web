@@ -90,13 +90,13 @@ export function ProfileModal({ pubkey, nostrClient, onClose }: Props) {
 
         <div className="min-w-0 w-full">
           <p className="text-base font-semibold text-gray-900 dark:text-gray-100 truncate">
-            {name}{isSelf && <span className="text-gray-400 dark:text-gray-500 font-normal"> {t('chat.profileModal.you')}</span>}
+            {name}{isSelf && <span className="text-gray-500 dark:text-gray-400 font-normal"> {t('chat.profileModal.you')}</span>}
           </p>
           {cached?.nip05 && (
             <p className="text-xs mt-0.5 flex items-center justify-center gap-1">
               <span className={
                 cached.nip05Verified === true ? 'text-emerald-600 dark:text-emerald-400'
-                  : cached.nip05Verified === false ? 'text-gray-400 dark:text-gray-600 line-through'
+                  : cached.nip05Verified === false ? 'text-gray-500 dark:text-gray-400 line-through'
                   : 'text-gray-500 dark:text-gray-400'
               }>
                 {cached.nip05.replace(/^_@/, '')}
@@ -118,7 +118,7 @@ export function ProfileModal({ pubkey, nostrClient, onClose }: Props) {
             className="w-full flex items-center gap-2 px-3 py-2 rounded-lg bg-gray-50 dark:bg-amoled-elevated hover:bg-gray-100 dark:hover:bg-amoled-muted transition-colors"
             title={t('chat.profileModal.copyNpub')}
           >
-            <span className="text-xs text-gray-400 dark:text-gray-600 shrink-0">npub</span>
+            <span className="text-xs text-gray-500 dark:text-gray-400 shrink-0">npub</span>
             <span className="text-xs font-mono text-gray-600 dark:text-gray-300 truncate flex-1">{npub}</span>
             <span className="text-xs text-primary shrink-0 inline-flex items-center gap-1">{copied ? <><Icon name="check" className="w-3.5 h-3.5" /> {t('chat.action.copied')}</> : t('chat.action.copy')}</span>
           </button>
@@ -165,7 +165,7 @@ export function ProfileModal({ pubkey, nostrClient, onClose }: Props) {
           {impronta && (
             <div className="w-full px-3 py-2 rounded-lg bg-gray-50 dark:bg-amoled-elevated space-y-1">
               <div className="flex items-center gap-2">
-                <span className="text-xs text-gray-400 dark:text-gray-600 shrink-0">{t('chat.profileModal.safetyLabel')}</span>
+                <span className="text-xs text-gray-500 dark:text-gray-400 shrink-0">{t('chat.profileModal.safetyLabel')}</span>
                 <span className="text-xs font-mono tracking-wider text-gray-700 dark:text-gray-200 flex-1">
                   {impronta}
                 </span>
@@ -183,7 +183,7 @@ export function ProfileModal({ pubkey, nostrClient, onClose }: Props) {
                   {improntaCopiata ? <><Icon name="check" className="w-3.5 h-3.5" /> {t('chat.action.copied')}</> : t('chat.action.copy')}
                 </button>
               </div>
-              <p className="text-[11px] leading-snug text-gray-400 dark:text-gray-600">
+              <p className="text-[11px] leading-snug text-gray-500 dark:text-gray-400">
                 {isSelf
                   ? t('chat.profileModal.safetySelf')
                   : t('chat.profileModal.safetyOther')}

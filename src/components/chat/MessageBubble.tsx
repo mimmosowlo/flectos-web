@@ -1,3 +1,4 @@
+import {hasMessageTime} from '../../lib/chat/messageOrder'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { copyText } from '../../lib/clipboard'
@@ -8,6 +9,7 @@ import type { DecryptedMessage } from '../../types/nostr'
 import { parseGeoUri } from '../../lib/geo/geohash'
 import { decryptMediaToObjectUrl } from '../../lib/media/mediaCrypto'
 import { LocationCard } from './LocationCard'
+import { useDialogFocus } from '../ui/useDialogFocus'
 import { DriveShareCard, parseShareMessage } from './DriveShareCard'
 import { Icon } from '../ui/Icon'
 import { DeliveryDetails } from './DeliveryDetails'
@@ -26,6 +28,7 @@ interface Props {
   onForward?: (content: string) => void
   onDelete?: (id: string) => void
   onReply?: (message: DecryptedMessage) => void
+  onOpenReply?: () => void
   onReact?: (emoji: string) => void
   /** Elimina per tutti (best-effort, NIP-09): presente solo sui messaggi propri. */
   onDeleteForEveryone?: () => void
@@ -66,7 +69,7 @@ function InlineImage({ src, alt }: { src?: string; alt?: string }) {
 
   if (!src || !isSafeUrl(src)) {
     return (
-      <span className="inline-flex items-center gap-1 text-xs italic text-gray-400 dark:text-gray-600">
+      <span className="inline-flex items-center gap-1 text-xs italic text-gray-500 dark:text-gray-400">
         <Icon name="image" className="w-3.5 h-3.5" /> {t('chat.bubble.imageRemoved')}
       </span>
     )
@@ -92,14 +95,14 @@ function InlineImage({ src, alt }: { src?: string; alt?: string }) {
   )
 }
 
-export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey, onForward, onDelete, onReply, onReact, onDeleteForEveryone, onRetry, grouped }: Props) {
+export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey, onForward, onDelete, onReply, onOpenReply, onReact, onDeleteForEveryone, onRetry, grouped }: Props) {
   const { t, locale } = useTranslation()
   const { content, createdAt, isOwn, mediaUrl, mediaType, id, mediaKey, mediaNonce, mediaHash, mediaMime } = message
   // 24 ore in italiano, 12 con AM/PM in inglese (GLOSSARIO-i18n.md §4.4: la
   // variante scelta è en-US). Il formato è una proprietà della LINGUA, non del
   // messaggio: `HH:mm` in un'interfaccia inglese si legge, ma non è la forma
   // che un anglofono si aspetta.
-  const time = format(createdAt * 1000, locale === 'it' ? 'HH:mm' : 'h:mm a', {
+  const time = !hasMessageTime(message) ? t('search.unknownDate') : format(createdAt * 1000, locale === 'it' ? 'HH:mm' : 'h:mm a', {
     locale: locale === 'it' ? dataIt : dataEn,
   })
 
@@ -325,7 +328,7 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
         >
           {/* Anteprima messaggio citato */}
           {message.replyToContent && replyToSenderLabel && (
-            <div className={`flex gap-2 mb-2 rounded-lg p-2 ${
+            <button type="button" disabled={!onOpenReply} onClick={event=>{event.stopPropagation();onOpenReply?.()}} aria-label={t('chat.history.openReply')} className={`w-full text-left flex gap-2 mb-2 rounded-lg p-2 ${
               isOwn ? 'bg-purple-700/30' : 'bg-gray-100 dark:bg-amoled-muted'
             }`}>
               <div className={`w-0.5 rounded-full self-stretch shrink-0 ${
@@ -339,7 +342,7 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
                   isOwn ? 'text-purple-100/70' : 'text-gray-500 dark:text-gray-400'
                 }`}>{message.replyToContent}</p>
               </div>
-            </div>
+            </button>
           )}
 
           {/* Media E2EE: stato decrypt / errore integrità */}
@@ -355,7 +358,7 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
               <Icon name="lock" className="w-4 h-4 text-gray-400 dark:text-gray-500" />
             </div>
           ) : mediaPending ? (
-            <span className="flex items-center gap-1.5 text-xs italic text-gray-400 dark:text-gray-500 mb-2 animate-pulse">
+            <span className="flex items-center gap-1.5 text-xs italic text-gray-500 dark:text-gray-400 mb-2 animate-pulse">
               <Icon name="lock" className="w-3.5 h-3.5 shrink-0" /> {t('chat.bubble.decrypting')}
             </span>
           ) : null}
@@ -463,7 +466,7 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
               in quel caso lo stato è già mostrato da consenso/spinner/errore sopra,
               e questo messaggio sarebbe fuorviante. */}
           {mediaUrl && !safeMediaUrl && !isEncryptedMedia && (
-            <span className="block text-xs italic text-gray-400 dark:text-gray-600 mb-2">
+            <span className="block text-xs italic text-gray-500 dark:text-gray-400 mb-2">
               {t('chat.bubble.mediaRemoved')}
             </span>
           )}
@@ -670,21 +673,42 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
       )}
 
       {lightbox && safeMediaUrl && createPortal(
-        <div
-          onClick={() => setLightbox(false)}
-          role="dialog"
-          aria-label={t('chat.bubble.lightbox')}
-          className="fixed inset-0 z-[60] bg-black/85 flex items-center justify-center p-4 cursor-zoom-out"
-        >
-          <img
-            src={safeMediaUrl}
-            alt={t('chat.media.image')}
-            referrerPolicy="no-referrer"
-            className="max-w-full max-h-full object-contain rounded-lg"
-          />
-        </div>,
+        <ImageLightbox
+          src={safeMediaUrl}
+          alt={t('chat.media.image')}
+          label={t('chat.bubble.lightbox')}
+          onClose={() => setLightbox(false)}
+        />,
         document.body
       )}
     </>
+  )
+}
+
+/**
+ * Ingrandimento immagine. Si chiude con un clic ovunque o con Esc; il focus
+ * entra all'apertura e torna dov'era alla chiusura (useDialogFocus): prima
+ * con la tastiera ci si restava chiusi dentro.
+ */
+function ImageLightbox({ src, alt, label, onClose }: { src: string; alt: string; label: string; onClose: () => void }) {
+  const ref = useRef<HTMLDivElement>(null)
+  useDialogFocus(ref, onClose)
+  return (
+    <div
+      ref={ref}
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-label={label}
+      tabIndex={-1}
+      className="fixed inset-0 z-[60] bg-black/85 flex items-center justify-center p-4 cursor-zoom-out focus:outline-none"
+    >
+      <img
+        src={src}
+        alt={alt}
+        referrerPolicy="no-referrer"
+        className="max-w-full max-h-full object-contain rounded-lg"
+      />
+    </div>
   )
 }

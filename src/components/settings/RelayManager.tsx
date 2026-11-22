@@ -110,7 +110,7 @@ export function RelayManager() {
           {/* whitespace-nowrap + shrink-0 impedisce troncamento */}
           <button
             onClick={resetToDefaults}
-            className="text-xs text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 transition-colors shrink-0 whitespace-nowrap"
+            className="text-xs text-gray-500 dark:text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 transition-colors shrink-0 whitespace-nowrap"
           >
             {t('settings.relays.reset')}
           </button>

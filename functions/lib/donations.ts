@@ -139,3 +139,19 @@ export function buildZapReceipt(
   }
   return finalizeEvent(tmpl, service.sk)
 }
+
+/**
+ * Relay del zap request su cui pubblicare la receipt, oltre a quelli Flectos.
+ * NIP-57 non fissa un tetto e i client reali ne mandano 3-8: senza limite, uno
+ * zap da 1 sat con centinaia di URL faceva aprire al Worker centinaia di
+ * WebSocket verso host scelti da chi paga (lo scudo SSRF ferma le reti
+ * interne, non il volume).
+ */
+export const MAX_REQUESTED_RELAYS = 10
+
+/** Relay richiesti: solo wss://, senza doppioni, al massimo MAX_REQUESTED_RELAYS. */
+export function requestedRelays(zap: { tags?: string[][] }): string[] {
+  const tag = (zap.tags || []).find((t) => t[0] === 'relays')
+  const urls = tag ? tag.slice(1).filter((r) => typeof r === 'string' && r.startsWith('wss://')) : []
+  return [...new Set(urls)].slice(0, MAX_REQUESTED_RELAYS)
+}

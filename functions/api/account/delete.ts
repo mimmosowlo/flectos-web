@@ -69,6 +69,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   return json(
     {
       ok: true,
+      status: esito.pulizia_fisica === 'pending' ? 'pending_cleanup' : 'account_data_removed',
       cancellato: esito,
       copia_finale: copia,
       // Codici, non frasi: le rende il client nella lingua dell'utente.
@@ -78,6 +79,6 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
         CODICI.ACCOUNT_NOTE_INBOX_EXPIRY,
       ],
     },
-    200,
+    esito.pulizia_fisica === 'pending' ? 202 : 200,
   )
 }

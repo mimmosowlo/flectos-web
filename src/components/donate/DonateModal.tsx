@@ -165,7 +165,7 @@ export function DonateModal({ onClose }: { onClose: () => void }) {
             >
               {t('donate.openWallet')}
             </a>
-            <p className="text-xs text-center text-gray-400 dark:text-gray-500 leading-relaxed">
+            <p className="text-xs text-center text-gray-500 dark:text-gray-400 leading-relaxed">
               {t('donate.afterPayment')}
             </p>
           </div>
@@ -202,11 +202,11 @@ export function DonateModal({ onClose }: { onClose: () => void }) {
                 aria-label={t('donate.customAria')}
                 className="flex-1 min-w-0 bg-transparent text-sm text-gray-800 dark:text-gray-200 outline-none placeholder:text-gray-400"
               />
-              <span className="text-xs text-gray-400 shrink-0">sats</span>
+              <span className="text-xs text-gray-500 dark:text-gray-400 shrink-0">sats</span>
             </label>
 
             {usingCustom && !validAmount && (
-              <p className="text-xs text-gray-400 dark:text-gray-500">
+              <p className="text-xs text-gray-500 dark:text-gray-400">
                 {t('donate.range', {
                   min: fmt(DONATION_MIN_SAT, locale),
                   max: fmt(DONATION_MAX_SAT, locale),

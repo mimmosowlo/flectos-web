@@ -5,6 +5,7 @@ import { createSingleGiftWrapWorker, createSingleGiftWrapNip07, fileMetaToTags }
 import type { FileMeta } from './nip17'
 import { getCryptoWorker } from '../crypto/workerClient'
 import { getSigner, isRemoteLogin } from './remoteSigner'
+import { requireGroupSignerTimestamp } from './groupSigning'
 
 export type LoginMethod = 'generated' | 'nsec' | 'nip07' | 'nip46'
 
@@ -98,6 +99,16 @@ export function generateGroupKey(): string {
 function _hexToConvKey(groupKeyHex: string): Uint8Array {
   // La group key viene passata direttamente come conversation key NIP-44,
   // bypassando lo step ECDH (design scelto: group key = shared conversation key).
+  //
+  // FL-63 (audit 2026-09-21): la chiave va VALIDATA qui. Su un valore corrotto
+  // (chiave ripristinata da un backup, payload di un client vecchio) `match`
+  // restituisce `null` e il `!` fa esplodere un TypeError opaco; su un hex di
+  // lunghezza sbagliata si otterrebbero byte di lunghezza sbagliata, e NIP-44
+  // fallirebbe più avanti con un errore che non dice niente su CHI ERA il
+  // colpevole. Il tipo di errore deve nominare il dato, non il parser.
+  if (!/^[0-9a-f]{64}$/i.test(groupKeyHex)) {
+    throw new Error('Chiave di gruppo non valida: attesi 64 caratteri esadecimali')
+  }
   return new Uint8Array(groupKeyHex.match(/.{2}/g)!.map(h => parseInt(h, 16)))
 }
 
@@ -207,20 +218,18 @@ export async function buildAndPublishGroupEvent(
   return getCryptoWorker().signEvent(template)
 }
 
-// ── Decifra un evento kind:1060 in arrivo ────────────────────────────────────
-
-export function decryptGroupEvent(event: Event, groupKeyHex: string): string {
-  return decryptGroupMessage(event.content, groupKeyHex)
-}
-
 // ── Firma generica, usata da groupService per kind:39100/39101 ───────────────
 
 export async function signEventTemplate(
   template: EventTemplate,
   loginMethod: LoginMethod
 ): Promise<Event> {
-  if (isRemoteLogin(loginMethod)) {
-    return getSigner(loginMethod).signEvent(template)
-  }
-  return getCryptoWorker().signEvent(template)
+  // Snapshot before awaiting the signer: an extension may mutate its input.
+  const kind = template.kind
+  const createdAt = template.created_at
+  const event = isRemoteLogin(loginMethod)
+    ? await getSigner(loginMethod).signEvent(template)
+    : await getCryptoWorker().signEvent(template)
+  requireGroupSignerTimestamp(kind, createdAt, event.created_at)
+  return event
 }

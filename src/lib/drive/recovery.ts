@@ -15,11 +15,6 @@ import type { LoginMethod } from '../../store/authStore'
 
 const BLOB_PREFIX = 'flectos-dbkey-'
 
-/** True se esiste almeno un blob DB-key at-rest in localStorage. */
-export function hasRecoverableBlob(): boolean {
-  return Object.keys(localStorage).some((k) => k.startsWith(BLOB_PREFIX))
-}
-
 async function keyFromCiphertext(ct: string, pubkey: string): Promise<CryptoKey | null> {
   try {
     const keyHex = await getCryptoWorker().nip44Decrypt(ct, pubkey)
@@ -39,13 +34,11 @@ async function keyFromCiphertext(ct: string, pubkey: string): Promise<CryptoKey 
  */
 async function candidateDbKeys(pubkey: string, loginMethod: LoginMethod): Promise<CryptoKey[]> {
   const out: CryptoKey[] = []
-  // 1) HKDF (solo login locali: la privkey è nel worker).
+  // 1) HKDF (solo login locali: la privkey è nel worker). FL-07: la chiave arriva
+  // già importata dal worker, non come hex da importare qui.
   if (loginMethod === 'generated' || loginMethod === 'nsec') {
     try {
-      const hex = await getCryptoWorker().getDbKeyHex()
-      if (/^[0-9a-f]{64}$/i.test(hex)) {
-        out.push(await crypto.subtle.importKey('raw', hexToBytes(hex) as BufferSource, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']))
-      }
+      out.push(await getCryptoWorker().deriveDbKey())
     } catch { /* privkey non nel worker: skip */ }
   }
   // 2) blob at-rest.

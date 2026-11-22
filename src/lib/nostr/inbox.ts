@@ -5,7 +5,7 @@
 // - subscribeInbox: legge i gift wrap conservati facendo NIP-42 AUTH, e li passa
 //   alla stessa pipeline dei messaggi (onEvent) → retention "consumata" al login.
 
-import { SimplePool, type EventTemplate, type Event } from 'nostr-tools'
+import { SimplePool, verifyEvent, type EventTemplate, type Event } from 'nostr-tools'
 import { useRelayStore } from '../../store/relayStore'
 import { useSettingsStore } from '../../store/settingsStore'
 import { useRelayStatusStore } from '../../store/relayStatusStore'
@@ -13,6 +13,12 @@ import { getEntitlementStatus, type EntitlementStatus } from './entitlementClien
 import { signEventAny } from './nip51Mute'
 import type { LoginMethod } from '../../store/authStore'
 import { t } from '../../i18n'
+import { useAuthStore } from '../../store/authStore'
+import { useInboxStatusStore } from '../../store/inboxStatusStore'
+import { useContactsStore } from '../../store/contactsStore'
+import { hasUnreadableBlob, createEncryptedStorage } from '../crypto/encryptedStorage'
+import { unwrapGiftWrapAny } from './nip17'
+
 
 // Tetto ai relay dichiarati nel kind:10050. La fusione con quanto pubblicato da
 // altri client può far crescere la lista, e ogni relay dichiarato costa una
@@ -29,8 +35,7 @@ export function inboxRelayUrl(pubkey: string, host?: string): string {
 /**
  * Pubblica la lista DM-relay NIP-17 (kind:10050) includendo il proprio inbox relay,
  * così i mittenti recapitano i gift wrap lì. Best-effort.
- */
-export async function publishInboxDmRelay(
+ */export async function publishInboxDmRelay(
   pubkey: string,
   loginMethod: LoginMethod,
   includeInbox = true,
@@ -215,6 +220,242 @@ export async function reconcileInboxMembership(pubkey: string, loginMethod: Logi
 }
 
 /**
+ * FL-01 (audit 2026-09-21): verbo sul relay inbox su una connessione DEDICATA.
+ *
+ * Il purge e il contatore del budget sono azioni rare e manuali: non hanno senso
+ * sulla subscription sempre aperta, che resta così com'è (meno rischio di
+ * regressione sui messaggi). Qui si apre, si fa NIP-42 AUTH come la subscription,
+ * si manda il verbo e si aspetta la risposta, con un timeout.
+ *
+ * Ritorna il messaggio che soddisfa `match`, o null su timeout/errore.
+ */
+/** Esito di un verbo inbox: o la risposta del relay, o il motivo del silenzio. */
+export type InboxVerbResult =
+  | { ok: true; msg: unknown[] }
+  | { ok: false; reason: 'timeout' | 'unreachable' | 'no-host' }
+
+async function runInboxVerb(
+  pubkey: string,
+  loginMethod: LoginMethod,
+  verb: unknown[],
+  match: (msg: unknown[]) => boolean,
+  timeoutMs = 8000,
+): Promise<InboxVerbResult> {
+  const url = inboxRelayUrl(pubkey)
+  if (!url) return { ok: false, reason: 'no-host' }
+  return await new Promise<InboxVerbResult>((resolve) => {
+    let ws: WebSocket | null = null
+    let done = false
+    let inviato = false
+    const finish = (v: InboxVerbResult) => {
+      if (done) return
+      done = true
+      clearTimeout(timer)
+      try { ws?.close() } catch { /* già chiusa */ }
+      resolve(v)
+    }
+    const timer = setTimeout(() => finish({ ok: false, reason: 'timeout' }), timeoutMs)
+    try {
+      ws = new WebSocket(url)
+    } catch {
+      finish({ ok: false, reason: 'unreachable' })
+      return
+    }
+    ws.onmessage = async (ev) => {
+      let msg: unknown
+      try {
+        msg = JSON.parse(typeof ev.data === 'string' ? ev.data : '')
+      } catch {
+        return
+      }
+      if (!Array.isArray(msg)) return
+      if (msg[0] === 'AUTH' && typeof msg[1] === 'string') {
+        try {
+          const auth = await signEventAny(
+            {
+              kind: 22242,
+              content: '',
+              created_at: Math.floor(Date.now() / 1000),
+              tags: [['relay', url], ['challenge', msg[1]]],
+            },
+            loginMethod,
+          )
+          ws?.send(JSON.stringify(['AUTH', auth]))
+        } catch {
+          // Senza AUTH il verbo non ha senso: il DO pretende la firma del titolare.
+          finish({ ok: false, reason: 'unreachable' })
+        }
+        return
+      }
+      // Il primo OK positivo è la risposta all'AUTH (il DO risponde con l'id
+      // dell'evento di auth): solo allora si manda il verbo, una volta sola.
+      if (!inviato && msg[0] === 'OK' && msg[2] === true) {
+        inviato = true
+        ws?.send(JSON.stringify(verb))
+        return
+      }
+      if (match(msg)) finish({ ok: true, msg })
+    }
+    ws.onerror = () => finish({ ok: false, reason: 'unreachable' })
+    ws.onclose = () => finish({ ok: false, reason: 'unreachable' })
+  })
+}
+
+/**
+ * La selezione avviene solo dopo decifratura sul dispositivo: il relay non
+ * conosce autore reale o rubrica. Payload indecifrabili e gruppi si conservano.
+ * `all` è riservato al flusso esplicito di cancellazione dell'account e continua
+ * a inviare soltanto ID enumerati, mai un PURGE senza selezione.
+ */
+export async function purgeInbox(
+  pubkey: string,
+  loginMethod: LoginMethod,
+  timeoutMs = 120_000,
+  scope: 'unknown' | 'all' = 'unknown',
+): Promise<{ ok: boolean; message: string }> {
+  const url = inboxRelayUrl(pubkey)
+  if (!url) return { ok: false, message: 'no-host' }
+  if (useAuthStore.getState().publicKey !== pubkey) return { ok: false, message: 'identity-changed' }
+  if (scope === 'unknown') {
+    if (hasUnreadableBlob('flectos-contacts')) return { ok: false, message: 'contacts-locked' }
+    const stored = localStorage.getItem(`flectos-contacts::${pubkey}`) ?? localStorage.getItem('flectos-contacts')
+    if (stored !== null && await createEncryptedStorage().getItem('flectos-contacts') === null) {
+      return { ok: false, message: 'contacts-locked' }
+    }
+    await useContactsStore.persist.rehydrate()
+    if (!useContactsStore.persist.hasHydrated()) return { ok: false, message: 'contacts-locked' }
+  }
+  return new Promise((resolve) => {
+    let ws: WebSocket | null = null
+    let done = false
+    let authed = false
+    let authId = ''
+    let cursor = ''
+    let pageDone = false
+    let pendingIds: string[] = []
+    let purged = 0
+    let busy = false
+    let activeIdentity = true
+    const stopIdentity = useAuthStore.subscribe((state, previous) => {
+      if (state.publicKey !== previous.publicKey || state.loginMethod !== previous.loginMethod) {
+        activeIdentity = false
+        finish(false, 'identity-changed')
+      }
+    })
+    const finish = (ok: boolean, message: string) => {
+      if (done) return
+      if (ok && purged > 0) useInboxStatusStore.getState().setFull(pubkey, false)
+      done = true
+      clearTimeout(timer)
+      stopIdentity()
+      try { ws?.close() } catch { /* già chiusa */ }
+      resolve({ ok, message })
+    }
+    const timer = setTimeout(() => finish(false, 'timeout'), timeoutMs)
+    const current = () => !done && activeIdentity && useAuthStore.getState().publicKey === pubkey
+    const nextPage = () => {
+      if (!current()) { finish(false, 'identity-changed'); return }
+      ws?.send(JSON.stringify(['CLEANUP_SCAN', cursor]))
+    }
+    try { ws = new WebSocket(url) } catch { finish(false, 'unreachable'); return }
+    ws.onmessage = async (ev) => {
+      if (done || busy) return
+      let msg: unknown
+      try { msg = JSON.parse(typeof ev.data === 'string' ? ev.data : '') } catch { return }
+      if (!Array.isArray(msg)) return
+      if (msg[0] === 'AUTH' && typeof msg[1] === 'string' && !authed) {
+        busy = true
+        try {
+          const auth = await signEventAny({ kind: 22242, content: '', created_at: Math.floor(Date.now() / 1000),
+            tags: [['relay', url], ['challenge', msg[1]]], }, loginMethod)
+          if (!current()) return
+          authId = auth.id
+          ws?.send(JSON.stringify(['AUTH', auth]))
+        } catch { finish(false, 'unreachable') }
+        finally { busy = false }
+        return
+      }
+      if (!authed && msg[0] === 'OK' && msg[1] === authId && authId) {
+        if (msg[2] !== true) { finish(false, 'auth-failed'); return }
+        authed = true
+        nextPage()
+        return
+      }
+      if (!authed) return
+      if (msg[0] === 'CLOSED') { finish(false, String(msg[2] ?? 'rejected')); return }
+      if (msg[0] === 'CLEANUP_SCAN') {
+        const page = msg[1] as { events?: unknown; cursor?: unknown; done?: unknown } | null
+        if (!page || !Array.isArray(page.events) || page.events.length > 16 || typeof page.cursor !== 'string' ||
+            typeof page.done !== 'boolean' || (!page.done && page.cursor <= cursor)) {
+          finish(false, 'bad-page'); return
+        }
+        busy = true
+        pendingIds = []
+        const candidateAuthors = new Map<string, string>()
+        try {
+          for (const event of page.events) {
+            if (!current()) { finish(false, 'identity-changed'); return }
+            // Ignora tutto ciò che non è un wrap valido indirizzato a noi.
+            if (!verifyEvent(event as Event) || (event as Event).kind !== 1059 ||
+                !(event as Event).tags.some(tag => tag[0] === 'p' && tag[1] === pubkey)) continue
+            if (scope === 'all') { pendingIds.push((event as Event).id); continue }
+            try {
+              const rumor = await unwrapGiftWrapAny(event as Event, loginMethod)
+              // Rileggere la rubrica dopo ogni await rispetta un contatto appena
+              // aggiunto mentre la pulizia è in corso.
+              if (rumor.senderPubkey !== pubkey && !rumor.groupId &&
+                  !useContactsStore.getState().isContact(pubkey, rumor.senderPubkey)) {
+                pendingIds.push((event as Event).id)
+                candidateAuthors.set((event as Event).id, rumor.senderPubkey)
+              }
+            } catch { /* non classificabile: preserva, non indovinare */ }
+          }
+          if (!current()) { finish(false, 'identity-changed'); return }
+          if (scope === 'unknown') pendingIds = pendingIds.filter(id =>
+            !useContactsStore.getState().isContact(pubkey, candidateAuthors.get(id)!))
+          cursor = page.cursor
+          pageDone = page.done
+          if (pendingIds.length) ws?.send(JSON.stringify(['PURGE', pendingIds]))
+          else if (pageDone) finish(true, `purged: ${purged}`)
+          else nextPage()
+        } finally { busy = false }
+        return
+      }
+      if (msg[0] === 'OK' && msg[1] === 'purge' && pendingIds.length) {
+        if (msg[2] !== true) { finish(false, String(msg[3] ?? 'rejected')); return }
+        const count = /^purged: (\d+)$/.exec(String(msg[3] ?? ''))
+        if (!count || Number(count[1]) > pendingIds.length) { finish(false, 'bad-count'); return }
+        purged += Number(count[1])
+        pendingIds = []
+        if (pageDone) finish(true, `purged: ${purged}`)
+        else nextPage()
+      }
+    }
+    ws.onerror = () => finish(false, 'unreachable')
+    ws.onclose = () => finish(false, 'unreachable')
+  })
+}
+
+/**
+ * FL-01: consumo del budget dei wrap di terzi, per il contatore nella UI.
+ * Ritorna null se il relay non risponde (nessun dato inventato).
+ */
+export async function fetchInboxBudget(
+  pubkey: string,
+  loginMethod: LoginMethod,
+): Promise<{ used: number; budget: number; evicted: number } | null> {
+  const r = await runInboxVerb(pubkey, loginMethod, ['BUDGET'], (m) => m[0] === 'BUDGET')
+  if (!r.ok || typeof r.msg[1] !== 'object' || r.msg[1] === null) return null
+  const b = r.msg[1] as { used?: unknown; budget?: unknown; evicted?: unknown; full?: unknown }
+  if (typeof b.full === 'boolean') useInboxStatusStore.getState().setFull(pubkey, b.full)
+  return {
+    used: typeof b.used === 'number' ? b.used : 0,
+    budget: typeof b.budget === 'number' ? b.budget : 0,
+    evicted: typeof b.evicted === 'number' ? b.evicted : 0,
+  }
+}
+
+/**
  * Legge i gift wrap conservati sull'inbox relay. Apre la WS, fa NIP-42 AUTH col
  * proprio signer, poi REQ dei kind:1059 a sé indirizzati e li passa a onEvent
  * (stessa pipeline dei messaggi). Riconnessione automatica. Ritorna lo stop.
@@ -258,7 +499,11 @@ export function subscribeInbox(
         return
       }
       if (!Array.isArray(msg)) return
-      if (msg[0] === 'AUTH' && typeof msg[1] === 'string') {
+      if (msg[0] === 'NOTICE' && authed && typeof msg[1] === 'string' && msg[1].startsWith('inbox-full:')) {
+        useInboxStatusStore.getState().setFull(pubkey, true)
+      } else if (msg[0] === 'NOTICE' && authed && typeof msg[1] === 'string' && msg[1].startsWith('inbox-space-available:')) {
+        useInboxStatusStore.getState().setFull(pubkey, false)
+      } else if (msg[0] === 'AUTH' && typeof msg[1] === 'string') {
         console.debug('[inbox] AUTH challenge ricevuta, firmo…')
         try {
           const auth = await signEventAny(

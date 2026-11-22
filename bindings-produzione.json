@@ -1,0 +1,236 @@
+{
+  "_nota": "FL-67 (audit 2026-09-21). I binding di produzione delle Pages erano gestiti dalla dashboard e non verificabili dal repository: aggiungere un binding al codice e dimenticarlo in produzione, o toglierlo dalla dashboard lasciando il codice che lo usa, erano due guasti senza nessun segnale. Questo file e' l'elenco di cio' che il codice PRETENDE. Non configura niente (la config di produzione resta dove sta: la dashboard), ma rende verificabile la domanda 'la produzione ha tutto?'. I due controlli: functions/__tests__/bindingsProduzione.test.ts confronta questo elenco con l'uso reale di `env.X` nel codice; scripts/verifica-bindings.mjs lo confronta con il progetto Pages via API.",
+  "pages": {
+    "progetto": "flectos",
+    "binding": [
+      {
+        "nome": "DB",
+        "tipo": "d1",
+        "richiesto": true,
+        "nota": "Tutto lo stato del servizio: nomi NIP-05, entitlement e invoice, proprieta' dei blob, subscription push, rate limit, log dei reminder, eventi di auth usati. Senza, nessuna Function risponde."
+      },
+      {
+        "nome": "BLOSSOM_BUCKET",
+        "tipo": "r2",
+        "richiesto": false,
+        "nota": "I byte dei blob E2EE (Blossom). Opzionale nel tipo ma non nella pratica: senza, gli endpoint /blossom rispondono 503 e la quota storage non ha dove vivere."
+      },
+      {
+        "nome": "ASSETS",
+        "tipo": "asset",
+        "richiesto": true,
+        "fornitoDallaPiattaforma": true,
+        "nota": "Il sito statico pubblicato da Pages. Lo usa il middleware per servire index.html sulle rotte SPA. Non si configura: esiste perche' il progetto e' un sito Pages."
+      },
+      {
+        "nome": "CRON_SECRET",
+        "tipo": "secret",
+        "richiesto": false,
+        "nota": "Bearer per /api/nip05/cron (manutenzione scadenze). Assente = l'endpoint non e' azionabile dall'esterno."
+      },
+      {
+        "nome": "ADMIN_PUBKEYS",
+        "tipo": "var",
+        "richiesto": false,
+        "nota": "Pubkey (separate da virgola) autorizzate agli endpoint admin, es. il log dei reminder."
+      },
+      {
+        "nome": "FLECTOS_SERVICE_NSEC",
+        "tipo": "secret",
+        "richiesto": false,
+        "nota": "Chiave dell'account di servizio Flectos per inviare i reminder di scadenza NIP-17."
+      },
+      {
+        "nome": "PHOENIXD_URL",
+        "tipo": "var",
+        "richiesto": false,
+        "nota": "Endpoint REST di phoenixd per il rail Lightning (invoice e verifica dei pagamenti)."
+      },
+      {
+        "nome": "PHOENIXD_PASSWORD",
+        "tipo": "secret",
+        "richiesto": false,
+        "nota": "http-password-limited-access di phoenixd, NON la full: la limited non puo' spendere."
+      },
+      {
+        "nome": "PHOENIXD_WEBHOOK_IP",
+        "tipo": "var",
+        "richiesto": false,
+        "nota": "IP da cui arrivano i webhook di phoenixd, esente dal tetto anti-amplificazione. Senza, i webhook legittimi passano dal tetto condiviso."
+      },
+      {
+        "nome": "DONATION_LN_NAME",
+        "tipo": "var",
+        "richiesto": false,
+        "nota": "Nome del lightning address di donazione servito da /.well-known/lnurlp/[name]."
+      },
+      {
+        "nome": "VAPID_PUBLIC",
+        "tipo": "var",
+        "richiesto": false,
+        "nota": "Chiave pubblica VAPID per il Web Push (la legge il client per sottoscriversi)."
+      },
+      {
+        "nome": "VAPID_PRIVATE",
+        "tipo": "secret",
+        "richiesto": false,
+        "nota": "Chiave privata VAPID con cui il server firma i push. Compromessa = si possono inviare push a nome del servizio."
+      },
+      {
+        "nome": "VAPID_SUBJECT",
+        "tipo": "var",
+        "richiesto": false,
+        "nota": "Contatto 'mailto:' richiesto dal protocollo Web Push."
+      },
+      {
+        "nome": "PUSH_NOTIFY_SECRET",
+        "tipo": "secret",
+        "richiesto": false,
+        "nota": "Bearer condiviso fra il worker inbox e /api/push/*: e' l'unica cosa che autorizza il trigger di notifica."
+      },
+      {
+        "nome": "INVOICE_CREATION_PAUSED",
+        "tipo": "var",
+        "richiesto": false,
+        "nota": "Finestra di cutover 0024: '1' blocca reserve/renew prima di creare nuove invoice. Webhook e cron continuano a riconciliare quelle gia' emesse."
+      },
+      {
+        "nome": "TURN_KEY_ID",
+        "tipo": "var",
+        "richiesto": false,
+        "nota": "Key ID di Cloudflare Realtime per emettere credenziali TURN temporanee."
+      },
+      {
+        "nome": "TURN_KEY_API_TOKEN",
+        "tipo": "secret",
+        "richiesto": false,
+        "nota": "Token dell'API Realtime per firmare le credenziali TURN."
+      },
+      {
+        "nome": "NIP05_RESERVE_MAX",
+        "tipo": "var",
+        "richiesto": false,
+        "nota": "Taratura dei freni (default nel codice): prenotazioni per pubkey nella finestra."
+      },
+      {
+        "nome": "NIP05_RESERVE_IP_MAX",
+        "tipo": "var",
+        "richiesto": false,
+        "nota": "Taratura: prenotazioni per IP nella finestra."
+      },
+      {
+        "nome": "NIP05_RESERVE_WINDOW_SEC",
+        "tipo": "var",
+        "richiesto": false,
+        "nota": "Taratura: ampiezza della finestra di prenotazione."
+      },
+      {
+        "nome": "NIP05_PENDING_MAX",
+        "tipo": "var",
+        "richiesto": false,
+        "nota": "Taratura: nomi 'pending' contemporanei per pubkey."
+      },
+      {
+        "nome": "LNURL_CALLBACK_MAX",
+        "tipo": "var",
+        "richiesto": false,
+        "nota": "Taratura: invoice di donazione per IP nella finestra."
+      },
+      {
+        "nome": "LNURL_CALLBACK_WINDOW_SEC",
+        "tipo": "var",
+        "richiesto": false,
+        "nota": "Taratura: ampiezza della finestra delle donazioni."
+      },
+      {
+        "nome": "LNURL_SETTLED_MAX",
+        "tipo": "var",
+        "richiesto": false,
+        "nota": "Taratura: chiamate a /api/lnurlp/settled per IP all'ora (default 120). Il nodo (PHOENIXD_WEBHOOK_IP) e' esente."
+      },
+      {
+        "nome": "ACCOUNT_EXPORT_MAX",
+        "tipo": "var",
+        "richiesto": false,
+        "nota": "Taratura: export account per pubkey nella finestra."
+      },
+      {
+        "nome": "ACCOUNT_EXPORT_WINDOW_SEC",
+        "tipo": "var",
+        "richiesto": false,
+        "nota": "Taratura: ampiezza della finestra di export."
+      },
+      {
+        "nome": "BLOSSOM_FREE_CAP_BYTES",
+        "tipo": "var",
+        "richiesto": false,
+        "nota": "Taratura: cap globale dei byte gratuiti (default 50 GB)."
+      },
+      {
+        "nome": "BLOSSOM_RATE_MAX",
+        "tipo": "var",
+        "richiesto": false,
+        "nota": "Taratura: upload piccoli per pubkey nella finestra."
+      },
+      {
+        "nome": "BLOSSOM_LARGE_RATE_MAX",
+        "tipo": "var",
+        "richiesto": false,
+        "nota": "Taratura: upload grandi per pubkey nella finestra."
+      },
+      {
+        "nome": "BLOSSOM_RATE_WINDOW_SEC",
+        "tipo": "var",
+        "richiesto": false,
+        "nota": "Taratura: ampiezza della finestra di upload."
+      },
+      {
+        "nome": "TURN_RATE_MAX",
+        "tipo": "var",
+        "richiesto": false,
+        "nota": "Taratura: richieste di credenziali TURN per pubkey nella finestra."
+      },
+      {
+        "nome": "TURN_RATE_WINDOW_SEC",
+        "tipo": "var",
+        "richiesto": false,
+        "nota": "Taratura (default nel codice): ampiezza della finestra in cui si contano le richieste di credenziali TURN per pubkey. Serve a stringere senza un redeploy."
+      }
+    ]
+  },
+  "worker": {
+    "nome": "flectos-inbox",
+    "binding": [
+      {
+        "nome": "INBOX",
+        "tipo": "durable_object",
+        "richiesto": true,
+        "nota": "Il Durable Object che tiene le code dei gift wrap per i titolari offline. Dichiarato in workers/inbox/wrangler.toml, che e' TRACCIATO: per questo worker i binding sono gia' verificabili dal repository."
+      },
+      {
+        "nome": "DB",
+        "tipo": "d1",
+        "richiesto": false,
+        "nota": "Lo stesso D1 delle Pages: serve solo al gating dell'entitlement inbox."
+      },
+      {
+        "nome": "PUSH_NOTIFY_URL",
+        "tipo": "var",
+        "richiesto": false,
+        "nota": "URL di /api/push/notify sulle Pages, chiamato quando arriva un gift wrap nuovo."
+      },
+      {
+        "nome": "PUSH_NOTIFY_SECRET",
+        "tipo": "secret",
+        "richiesto": false,
+        "nota": "Bearer condiviso con le Pages: senza, il trigger event-driven non parte e il push resta via cron."
+      },
+      {
+        "nome": "PUSH_TICK_URL",
+        "tipo": "var",
+        "richiesto": false,
+        "nota": "URL di /api/push/tick, chiamato dal Cron Trigger del worker per i non-inbox."
+      }
+    ]
+  }
+}

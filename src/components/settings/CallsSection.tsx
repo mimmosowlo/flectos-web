@@ -270,7 +270,7 @@ export function CallsSection() {
             >
               {salvato ? t('settings.calls.turn.saved') : t('settings.save')}
             </button>
-            <p className="text-[11px] text-gray-400 dark:text-gray-600">
+            <p className="text-[11px] text-gray-500 dark:text-gray-400">
               {t('settings.calls.turn.note')}
             </p>
           </div>

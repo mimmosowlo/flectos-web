@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useChatStore } from '../../store/chatStore'
 import { useAuthStore } from '../../store/authStore'
 import { useBlockStore } from '../../store/blockStore'
@@ -22,6 +22,7 @@ import { Icon } from '../ui/Icon'
 import { getCachedDecryptedMediaUrl } from '../../lib/media/mediaCrypto'
 import { useTranslation, type TranslationKey } from '../../i18n'
 import { Trans } from '../../i18n/Trans'
+import { debouncedSearch, emptySearch } from '../../lib/chat/debouncedSearch'
 
 // Etichetta leggibile del tipo di media nell'anteprima (invece di "[image]").
 // Chiavi e non testo: la traduzione si risolve al render, dove `t()` esiste. La
@@ -78,7 +79,12 @@ interface CtxMenu {
   pubkey: string
 }
 
-export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewChat, onAcceptGroupInvite, onDeclineGroupInvite }: Props) {
+export function ConversationList(props: Props) {
+  const owner = useAuthStore(s => s.publicKey)
+  return <IdentityConversationList key={owner ?? ''} {...props} />
+}
+
+function IdentityConversationList({ onSelect, onSelectGroup, nostrClient, onNewChat, onAcceptGroupInvite, onDeclineGroupInvite }: Props) {
   const { t, locale } = useTranslation()
   const dataLocale = locale === 'it' ? dataIt : dataEn
   const { conversations, activeConversation, deleteConversation } = useChatStore()
@@ -100,8 +106,10 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
   // Ricerca UNIFICATA: oltre a filtrare le conversazioni per nome/npub (sincrono,
   // sotto), cerchiamo anche nel CONTENUTO dei messaggi via searchMessages (async,
   // decifra at-rest). Debounce per non decifrare l'intero DB a ogni tasto.
-  const [msgHits, setMsgHits] = useState<DecryptedMessage[]>([])
-  const msgSearchRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const [{ results: msgHits, isSearching, hasMore, failed }, setMessageSearch] = useState(emptySearch<DecryptedMessage>)
+  const searchRunner = useMemo(() => debouncedSearch<DecryptedMessage>(
+    (term, signal, limit) => searchMessages(term, { signal, limit }), setMessageSearch,
+  ), [])
   const menuRef = useRef<HTMLDivElement>(null)
   // mountedRef: signal che si cancella solo all'unmount del componente, non ad ogni
   // cambio di `conversations`. Il pattern precedente (signal.cancelled = true nel
@@ -113,20 +121,12 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
     return () => { mountedRef.current = false }
   }, [])
 
-  // Ricerca per contenuto messaggi, debounced. Aggiorna msgHits; si annulla se la
-  // query cambia prima che la searchMessages precedente risolva (evita risultati stale).
-  useEffect(() => {
-    const term = search.trim()
-    if (!term) { setMsgHits([]); return }
-    if (msgSearchRef.current) clearTimeout(msgSearchRef.current)
-    let cancelled = false
-    msgSearchRef.current = setTimeout(() => {
-      searchMessages(term)
-        .then(hits => { if (!cancelled) setMsgHits(hits) })
-        .catch(() => { if (!cancelled) setMsgHits([]) })
-    }, 250)
-    return () => { cancelled = true; if (msgSearchRef.current) clearTimeout(msgSearchRef.current) }
-  }, [search])
+  useEffect(() => () => searchRunner.dispose(), [searchRunner])
+  function changeSearch(value: string) {
+    setSearch(value)
+    // Invalidate and abort immediately, including while the next debounce waits.
+    searchRunner.update(value, 200, 250)
+  }
 
   useEffect(() => {
     if (!nostrClient) return
@@ -235,14 +235,14 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
         </div>
         <div>
           <p className="text-sm font-medium text-gray-700 dark:text-gray-300">{t('chat.empty.title')}</p>
-          <p className="text-xs text-gray-400 dark:text-gray-500 mt-1">
+          <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
             {t('chat.empty.body')}
           </p>
         </div>
         {onNewChat && (
           <button
             onClick={onNewChat}
-            className="inline-flex items-center gap-1.5 px-5 py-2 bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium rounded-xl hover:brightness-110 transition"
+            className="inline-flex items-center gap-1.5 px-5 py-2 touch:min-h-11 bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium rounded-xl hover:brightness-110 transition"
           >
             <Icon name="plus" className="w-4 h-4" />
             {t('chat.empty.start')}
@@ -266,7 +266,7 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
         <button
           onClick={() => toggleCollapsed(id)}
           aria-expanded={!isCollapsed}
-          className="flex items-center gap-1.5 text-xs font-semibold text-gray-400 dark:text-gray-600 uppercase tracking-wider hover:text-gray-600 dark:hover:text-gray-400 transition-colors"
+          className="flex items-center gap-1.5 text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider hover:text-gray-600 dark:hover:text-gray-400 transition-colors"
         >
           <span className={`inline-block transition-transform ${isCollapsed ? '' : 'rotate-90'}`} aria-hidden="true">›</span>
           {label}
@@ -281,7 +281,7 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
                 : t('chat.sections.moveUp', { label })
             }
             title={isFirst ? t('chat.sections.moveDownShort') : t('chat.sections.moveUpShort')}
-            className="w-6 h-6 flex items-center justify-center rounded text-sm text-gray-400 dark:text-gray-600 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-amoled-muted transition-colors"
+            className="w-6 h-6 flex items-center justify-center rounded text-sm text-gray-500 dark:text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-amoled-muted transition-colors"
           >
             {isFirst ? '↓' : '↑'}
           </button>
@@ -302,12 +302,12 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
             type="text"
             placeholder={t('chat.search.placeholder')}
             value={search}
-            onChange={e => setSearch(e.target.value)}
+            onChange={e => changeSearch(e.target.value)}
             className="w-full pl-9 pr-3 py-2 rounded-xl text-xs bg-[#f3eeff] dark:bg-amoled-elevated border-0 text-gray-800 dark:text-gray-200 placeholder:text-gray-400 dark:placeholder:text-gray-600 focus:outline-none focus:ring-2 focus:ring-primary/50"
           />
           {search && (
             <button
-              onClick={() => setSearch('')}
+              onClick={() => changeSearch('')}
               className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 flex items-center"
               aria-label={t('chat.search.clear')}
             >
@@ -453,7 +453,7 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
             <Fragment key="private">
               {sectionHeader('private', t('chat.section.private'), visibleConversations.length)}
               {!collapsed.private && filtered.length === 0 && !(q && hitGroups.length > 0) && (
-                <li className="px-4 py-8 text-center text-xs text-gray-400 dark:text-gray-600">
+                <li className="px-4 py-8 text-center text-xs text-gray-500 dark:text-gray-400">
                   {t('chat.search.noResults', { query: search })}
                 </li>
               )}
@@ -473,9 +473,20 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
             : ''
           // Thumbnail SOLO per immagini GIÀ decifrate (cache-only: nessun fetch/
           // decrypt in sidebar → nessun IP leak). Cache miss → resta l'etichetta.
-          const lastThumb = lastMedia === 'image' && conv.lastMessage?.mediaUrl
-            ? getCachedDecryptedMediaUrl(conv.lastMessage.mediaUrl)
-            : null
+          // FL-21: la cache si interroga con TUTTI i parametri del media, non col
+          // solo url. Se manca uno dei campi, nessuna thumbnail: la sidebar non
+          // scarica e non decifra, quindi l'alternativa sarebbe indovinare.
+          const lm = conv.lastMessage
+          const lastThumb =
+            lastMedia === 'image' && lm?.mediaUrl && lm.mediaKey && lm.mediaNonce
+              ? getCachedDecryptedMediaUrl(
+                  lm.mediaUrl,
+                  lm.mediaKey,
+                  lm.mediaNonce,
+                  lm.mediaHash ?? '',
+                  lm.mediaMime ?? '',
+                )
+              : null
           const lastTime = conv.lastMessage
             ? formatDistanceToNow(conv.lastMessage.createdAt * 1000, { addSuffix: true, locale: dataLocale })
             : ''
@@ -533,7 +544,7 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
               {/* Bottone opzioni, accessibile da tastiera e hover */}
               <button
                 onClick={(e) => handleOptionsButton(e, conv.contactPubkey)}
-                className="absolute right-2 top-1/2 -translate-y-1/2 w-6 h-6 rounded-md flex items-center justify-center text-gray-400 dark:text-gray-600 opacity-0 group-hover:opacity-100 focus:opacity-100 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-all"
+                className="absolute right-2 top-1/2 -translate-y-1/2 w-6 h-6 rounded-md flex items-center justify-center text-gray-500 dark:text-gray-400 opacity-0 group-hover:opacity-100 focus:opacity-100 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-all"
                 aria-label={t('chat.conv.options', { name: displayName })}
                 aria-haspopup="true"
                 aria-expanded={ctxMenu?.pubkey === conv.contactPubkey}
@@ -554,7 +565,7 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
             <li className="flex items-center px-4 py-1.5 bg-gray-50 dark:bg-amoled-muted/40 border-b border-gray-100 dark:border-amoled-border">
               <span className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">
                 {t('chat.section.inMessages')}
-                <span className="ml-1 font-normal text-gray-400 dark:text-gray-600">{hitCount}</span>
+                <span className="ml-1 font-normal text-gray-500 dark:text-gray-400">{hitCount}</span>
               </span>
             </li>
             {hitGroups.map(({ key, isGroup, msgs }) => {
@@ -581,7 +592,7 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
                           {name}
                           {isGroup && <span className="ml-1 text-xs text-purple-500 dark:text-purple-400 font-normal">{t('chat.group.badge')}</span>}
                         </span>
-                        <span className="text-xs text-gray-400 dark:text-gray-600 shrink-0 ml-2 bg-gray-100 dark:bg-amoled-muted rounded-full px-2 py-0.5">
+                        <span className="text-xs text-gray-500 dark:text-gray-400 shrink-0 ml-2 bg-gray-100 dark:bg-amoled-muted rounded-full px-2 py-0.5">
                           {msgs.length}
                         </span>
                       </div>
@@ -594,6 +605,15 @@ export function ConversationList({ onSelect, onSelectGroup, nostrClient, onNewCh
               )
             })}
           </>
+        )}
+        {q && (isSearching || failed || hasMore) && (
+          <li className="px-4 py-3 text-sm text-gray-500" aria-live="polite">
+            {isSearching ? t('ui.loading') : failed ? t('search.error') : (
+              <button className="text-purple-600 dark:text-purple-400" onClick={() => searchRunner.update(search, msgHits.length + 200, 0)}>
+                {t('search.more')}
+              </button>
+            )}
+          </li>
         )}
       </ul>
 

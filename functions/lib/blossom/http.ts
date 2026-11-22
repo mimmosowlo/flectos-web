@@ -34,6 +34,21 @@ export function preflight(): Response {
   return corsResponse(null, { status: 204 })
 }
 
+/**
+ * Il dominio di QUESTO server, come lo vede il richiedente: serve al controllo
+ * del tag `server` di BUD-11, che confronta il token col dominio che lo riceve.
+ *
+ * `URL.host` (non `hostname`) perché include la porta quando c'è: in sviluppo il
+ * server sta su `localhost:8788`, e il client — che deriva lo stesso valore
+ * dall'URL che chiama — manderebbe `localhost:8788`. Confrontare la sola
+ * `hostname` farebbe combaciare un token emesso per `localhost:9999`. Il
+ * confronto in `auth.ts` è case-insensitive, quindi il `toLowerCase()` qui è
+ * solo per normalizzare ciò che restituiamo.
+ */
+export function serverHostOf(request: Request): string {
+  return new URL(request.url).host.toLowerCase()
+}
+
 export type RangeResult =
   | { offset: number; length: number } // range valido
   | 'unsatisfiable' // range fuori dai limiti -> 416

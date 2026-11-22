@@ -4,7 +4,13 @@ import { Icon } from '../ui/Icon'
 import { InboxUpgradeModal } from '../inbox/InboxUpgradeModal'
 import { useAuthStore } from '../../store/authStore'
 import { type EntitlementStatus } from '../../lib/nostr/entitlementClient'
-import { publishInboxDmRelay, inboxRelayUrl, reconcileInboxMembership } from '../../lib/nostr/inbox'
+import {
+  publishInboxDmRelay,
+  inboxRelayUrl,
+  reconcileInboxMembership,
+  purgeInbox,
+  fetchInboxBudget,
+} from '../../lib/nostr/inbox'
 import { useSettingsStore } from '../../store/settingsStore'
 import { useTranslation, type TranslationKey, type TranslationVars } from '../../i18n'
 import { useMessaggio, daErrore } from '../../i18n/messaggio'
@@ -30,6 +36,12 @@ function planLabel(tier: string | null, t: Traduci): string {
   return t('settings.inbox.plan.base')
 }
 
+/** Byte in MB leggibili: un decimale sotto i 10 MB, intero sopra. */
+function mb(bytes: number): string {
+  const v = bytes / (1024 * 1024)
+  return v < 10 ? v.toFixed(1) : String(Math.round(v))
+}
+
 export function InboxSection() {
   const { t } = useTranslation()
   const { loginMethod, publicKey } = useAuthStore()
@@ -42,6 +54,12 @@ export function InboxSection() {
   const [modal, setModal] = useState(false)
   const [copied, setCopied] = useState(false)
   const optOut = useSettingsStore((st) => (publicKey ? st.inboxOptOut[publicKey] === true : false))
+  // FL-01: consumo del budget dei messaggi da sconosciuti, e l'azione di recupero.
+  // `null` = non ancora letto (o relay muto): la UI dice "controllo…", non inventa 0.
+  const [budget, setBudget] = useState<{ used: number; budget: number; evicted: number } | null>(null)
+  const [confirmPurge, setConfirmPurge] = useState(false)
+  const [purging, setPurging] = useState(false)
+  const [purgeResult, setPurgeResult] = useState<string | null>(null)
 
   function load() {
     setErr(false)
@@ -64,8 +82,33 @@ export function InboxSection() {
         setPerche(daErrore(e, 'settings.inbox.reason.unknownError'))
       })
   }
+  function loadBudget() {
+    if (!publicKey) return
+    void fetchInboxBudget(publicKey, loginMethod).then(setBudget).catch(() => setBudget(null))
+  }
+
+  // La selezione degli sconosciuti avviene localmente dopo decifratura.
+  // Il relay cancella soltanto gli ID espliciti decisi dal client.
+  async function doPurge() {
+    if (!publicKey) return
+    setPurging(true)
+    const esito = await purgeInbox(publicKey, loginMethod).catch(() => ({ ok: false, message: 'unreachable' }))
+    setPurging(false)
+    setConfirmPurge(false)
+    if (!esito.ok) {
+      setPurgeResult(t('settings.inbox.storage.failed'))
+      return
+    }
+    const n = Number(esito.message.replace(/[^0-9]/g, '')) || 0
+    setPurgeResult(t('settings.inbox.storage.done', { count: n }))
+    loadBudget()
+  }
+
   useEffect(() => {
-    if (publicKey) load()
+    if (publicKey) {
+      load()
+      loadBudget()
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [publicKey])
 
@@ -82,7 +125,7 @@ export function InboxSection() {
         <span className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 bg-[#f3eeff] dark:bg-purple-500/10 text-primary dark:text-purple-300">
           <Icon name="bell" className="w-4 h-4" />
         </span>
-        <span className="text-xs font-semibold text-gray-400 dark:text-gray-600 uppercase tracking-wider">{t('settings.inbox.heading')}</span>
+        <span className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">{t('settings.inbox.heading')}</span>
       </h3>
 
       <div className="space-y-3">
@@ -100,7 +143,7 @@ export function InboxSection() {
                 ? 'text-amber-600 dark:text-amber-400'
                 : active
                   ? 'text-green-600 dark:text-green-400'
-                  : 'text-gray-400 dark:text-gray-600'
+                  : 'text-gray-500 dark:text-gray-400'
             }`}
           >
             {unknown ? t('settings.inbox.unverifiable') : active ? t('settings.inbox.active') : t('settings.inbox.inactive')}
@@ -122,7 +165,7 @@ export function InboxSection() {
           <div className="bg-gray-50 dark:bg-amoled-elevated rounded-xl p-3 flex items-start justify-between gap-3">
             <div className="min-w-0">
               <p className="text-sm text-gray-700 dark:text-gray-300">{t('settings.inbox.receive.title')}</p>
-              <p className="text-[11px] text-gray-400 dark:text-gray-600 mt-0.5">
+              <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5">
                 {t('settings.inbox.receive.note')}
               </p>
             </div>
@@ -158,7 +201,7 @@ export function InboxSection() {
 
         {active && publicKey && !optOut && (
           <div className="space-y-1">
-            <p className="text-[11px] text-gray-400 dark:text-gray-600">{t('settings.inbox.url.note')}</p>
+            <p className="text-[11px] text-gray-500 dark:text-gray-400">{t('settings.inbox.url.note')}</p>
             <div className="flex items-center gap-2 bg-gray-50 dark:bg-amoled-elevated rounded-xl p-2">
               <input
                 readOnly
@@ -173,12 +216,66 @@ export function InboxSection() {
                 <Icon name={copied ? 'check' : 'copy'} className="w-4 h-4" /> {copied ? t('settings.copied') : t('settings.copy')}
               </button>
             </div>
+
+            {/* Budget dei wrap cifrati: nessuna eviction automatica. La pulizia
+                selettiva conserva contatti, self-copy e contenuti non classificabili. */}
+            <div className="pt-3 mt-1 space-y-2">
+              <div className="flex items-baseline justify-between gap-2">
+                <p className="text-xs font-medium text-gray-700 dark:text-gray-300">
+                  {t('settings.inbox.storage.title')}
+                </p>
+                <p className="text-[11px] text-gray-500 dark:text-gray-400">
+                  {budget
+                    ? t('settings.inbox.storage.usage', {
+                        used: mb(budget.used),
+                        budget: mb(budget.budget),
+                      })
+                    : t('settings.inbox.storage.checking')}
+                </p>
+              </div>
+              {budget && budget.evicted > 0 && (
+                <p className="text-[11px] text-amber-600 dark:text-amber-400">
+                  {t('settings.inbox.storage.evicted', { count: budget.evicted })}
+                </p>
+              )}
+              <p className="text-[11px] text-gray-500 dark:text-gray-400">
+                {t('settings.inbox.storage.note')}
+              </p>
+              {confirmPurge ? (
+                <div className="flex gap-2">
+                  <button
+                    onClick={doPurge}
+                    disabled={purging}
+                    className="flex-1 py-2 text-xs rounded-xl bg-red-500 text-white hover:bg-red-600 transition-colors font-medium disabled:opacity-50"
+                  >
+                    {purging ? t('settings.inbox.storage.purging') : t('settings.inbox.storage.confirm')}
+                  </button>
+                  <button
+                    onClick={() => setConfirmPurge(false)}
+                    className="flex-1 py-2 text-xs rounded-xl bg-gray-100 dark:bg-amoled-elevated text-gray-600 dark:text-gray-300 hover:bg-gray-200 transition-colors"
+                  >
+                    {t('chat.action.cancel')}
+                  </button>
+                </div>
+              ) : (
+                <button
+                  onClick={() => setConfirmPurge(true)}
+                  disabled={!budget || budget.used === 0}
+                  className="w-full py-2 touch:min-h-11 text-xs rounded-xl border border-gray-200 dark:border-amoled-border text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-amoled-elevated transition-colors disabled:opacity-40"
+                >
+                  {t('settings.inbox.storage.action')}
+                </button>
+              )}
+              {purgeResult && (
+                <p className="text-[11px] text-gray-500 dark:text-gray-400">{purgeResult}</p>
+              )}
+            </div>
           </div>
         )}
 
         <button
           onClick={() => (unknown ? load() : setModal(true))}
-          className="w-full py-2 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium hover:brightness-110 transition"
+          className="w-full py-2 touch:min-h-11 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium hover:brightness-110 transition"
         >
           {unknown ? t('settings.retry') : active ? t('settings.inbox.changePlan') : t('settings.inbox.activate')}
         </button>

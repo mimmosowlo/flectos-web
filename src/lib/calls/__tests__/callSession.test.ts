@@ -1,3 +1,4 @@
+import { useLocaleStore } from '../../../store/localeStore'
 // Macchina a stati delle chiamate. Copre gli stessi gruppi di casi dei test
 // vector della spec: stati (S), buffering dei candidate (B), rinegoziazione e
 // glare (R). WebRTC e i media sono iniettati come finti, qui si verifica la
@@ -1005,3 +1006,6 @@ describe('saluto pre-armato (F-46)', () => {
     expect(s.takeArmedHangup()).toBeNull()
   })
 })
+
+// Error-message assertions below intentionally exercise the Italian catalogue.
+beforeEach(() => useLocaleStore.setState({ locale: 'it' }))

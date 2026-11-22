@@ -1,6 +1,7 @@
 import { create } from 'zustand'
-import { persist, createJSONStorage } from 'zustand/middleware'
-import { createEncryptedStorage } from '../lib/crypto/encryptedStorage'
+import { persist } from 'zustand/middleware'
+import { hasUnreadableBlob } from '../lib/crypto/encryptedStorage'
+import { identityScopedPersist } from './identityScopedPersist'
 import { registerRehydrate } from '../lib/crypto/dbKeyEvents'
 
 // Anti-rollback per eventi replaceable/addressable (fix F4).
@@ -54,18 +55,58 @@ export function groupReplaceableKey(groupId: string, kind: number): string {
 }
 
 interface ReplaceableSyncStore {
+  isReady: () => boolean
+  issued: Record<string, number> // ultime versioni emesse, persistite prima dell'eco
   applied: Record<string, number> // chiave → created_at dell'ultima versione applicata
   shouldApply: (key: string, createdAt: number) => boolean
   markApplied: (key: string, createdAt: number) => void
+}
+
+/**
+ * Nome dello storage persistito. Estratto in una costante perché lo usa anche il
+ * controllo "il blob è cifrato e non leggibile?": con la stringa duplicata, il
+ * giorno in cui una delle due cambia il controllo guarda un blob che non esiste e
+ * non fallisce più chiuso — in silenzio.
+ */
+const NOME_STORAGE = 'flectos-replaceable-sync'
+
+/**
+ * La baseline è IGNOTA (blob cifrato e chiave at-rest non ancora arrivata)?
+ *
+ * FL-22 (audit 2026-09-21): zustand, quando non riesce a leggere il blob, reidrata
+ * con `applied = {}` — indistinguibile da "non ho mai applicato nulla". Con la
+ * baseline vuota `shouldApplyReplaceable(undefined, x)` è vero per QUALUNQUE x,
+ * quindi durante quella finestra la protezione anti-rollback non c'è: un relay che
+ * ri-serve una versione vecchia la fa applicare, e per i gruppi significa un membro
+ * rimosso che rientra. È la stessa finestra che per la block list era stata chiusa
+ * con `hasUnreadableBlob` (F-41), e qui vale di più: la block list fallisce chiuso
+ * bloccando, questa deve fallire chiuso RIFIUTANDO l'aggiornamento.
+ *
+ * Rifiutare non perde nulla: gli eventi replaceable vengono ri-consegnati dai relay
+ * a ogni riconnessione, e appena la chiave arriva `registerRehydrate` rilegge la
+ * baseline vera e le versioni nuove si applicano.
+ */
+function baselineIgnota(): boolean {
+  return hasUnreadableBlob(NOME_STORAGE) || !useReplaceableSyncStore.persist.hasHydrated()
 }
 
 export const useReplaceableSyncStore = create<ReplaceableSyncStore>()(
   persist(
     (set, get) => ({
       applied: {},
-      shouldApply: (key, createdAt) => shouldApplyReplaceable(get().applied[key], createdAt),
+      issued: {},
+      isReady: () => !baselineIgnota(),
+      shouldApply: (key, createdAt) => {
+        if (baselineIgnota()) return false
+        return shouldApplyReplaceable(get().applied[key], createdAt)
+      },
       markApplied: (key, createdAt) =>
         set((state) => {
+          // FL-22: con la baseline ignota non si scrive: il valore finirebbe in un
+          // insieme che non è quello persistito, e allo sblocco la baseline vera
+          // tornerebbe a essere l'unica — con dentro, o fuori, questa chiave a
+          // seconda dell'ordine. Meglio non toccare nulla finché non si sa.
+          if (baselineIgnota()) return state
           // No-op se non più nuova (evita write/rerender inutili, stesso pattern
           // dei no-op di blockStore).
           if (!shouldApplyReplaceable(state.applied[key], createdAt)) return state
@@ -73,8 +114,8 @@ export const useReplaceableSyncStore = create<ReplaceableSyncStore>()(
         }),
     }),
     {
-      name: 'flectos-replaceable-sync',
-      storage: createJSONStorage(createEncryptedStorage),
+      name: NOME_STORAGE,
+      ...identityScopedPersist<ReplaceableSyncStore>(NOME_STORAGE, () => ({ applied: {}, issued: {} })),
     }
   )
 )

@@ -79,13 +79,11 @@ export interface Titolare {
 export const TITOLARE: Titolare | null = {
   nome: 'Jacopo Musti',
   // PEC e non un indirizzo postale: è un domicilio digitale a tutti gli
-  // effetti, soddisfa l'art. 13 e non pubblica dove abita una persona. È la
-  // stessa scelta già fatta sull'informativa di jacopomusti.com.
+  // effetti, soddisfa l'art. 13 e non pubblica dove abita una persona.
   pec: 'jacopo.musti@pec.it',
   paese: 'IT',
   // DA CONFERMARE: è l'unico valore che non viene da una dichiarazione legale.
-  // L'ho dedotto dal sito personale, che si descrive come attività a Roma. Se
-  // il foro competente è un altro, si cambia questa riga e basta — e per i
+  // Se il foro competente è un altro, si cambia questa riga e basta — e per i
   // CONSUMATORI vale comunque il foro di residenza, che la clausola fa salvo.
   foro: 'Roma',
 }

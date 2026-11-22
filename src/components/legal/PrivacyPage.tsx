@@ -166,6 +166,47 @@ export function PrivacyPage() {
         <Trans k="privacy.transfers.body" code={Forte} />
       </p>
 
+      {/* FL-14, FL-39, FL-55, FL-57, FL-58, FL-71, FL-72, FL-74: i limiti che
+          l'utente ha diritto di sapere, raccolti in un posto solo. Ogni voce dice
+          cosa NON è protetto, e dove c'è qualcosa che l'utente può fare lo dice:
+          una dichiarazione senza un'azione è mezza dichiarazione. Non è una
+          pagina di dettagli tecnici — è la parte che serve a decidere cosa
+          scrivere e quanto proteggere la chiave. */}
+      <h2>{t('privacy.limits.title')}</h2>
+      <p>{t('privacy.limits.lead')}</p>
+      <ul>
+        <li>
+          <Trans k="privacy.limits.fs" code={Forte} />
+        </li>
+        <li>
+          <Trans k="privacy.limits.stun" code={Forte} />
+        </li>
+        <li>
+          <Trans k="privacy.limits.notifiche" code={Forte} />
+        </li>
+        <li>
+          <Trans k="privacy.limits.grafo" code={Forte} />
+        </li>
+        <li>
+          <Trans k="privacy.limits.cache" code={Forte} />
+        </li>
+        <li>
+          <Trans k="privacy.limits.push" code={Forte} />
+        </li>
+        <li>
+          <Trans k="privacy.limits.inbox" code={Forte} />
+        </li>
+        <li>
+          <Trans k="privacy.limits.esterni" code={Forte} />
+        </li>
+        <li>
+          <Trans k="privacy.limits.atrest" code={Forte} />
+        </li>
+        <li>
+          <Trans k="privacy.limits.scoperta" code={Forte} />
+        </li>
+      </ul>
+
       <h2>{t('privacy.rights.title')}</h2>
       <p>
         <Trans k="privacy.rights.body" code={Forte} />

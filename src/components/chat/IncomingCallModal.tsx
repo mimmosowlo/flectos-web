@@ -53,7 +53,7 @@ export function IncomingCallModal() {
             dal primo istante: candidate col nostro indirizzo non vengono
             generati, e promettere un'esposizione che non avverrà contraddice
             l'interruttore che l'utente ha acceso apposta. */}
-        <p className="text-[11px] text-center text-gray-400 dark:text-gray-600 leading-relaxed">
+        <p className="text-[11px] text-center text-gray-500 dark:text-gray-400 leading-relaxed">
           {relayDisponibile && forceRelay
             ? t('calls.incoming.relayNote')
             : t('calls.incoming.directNote')}

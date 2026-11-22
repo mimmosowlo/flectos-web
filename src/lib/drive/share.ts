@@ -65,7 +65,10 @@ export async function resolveShare(sha: string, keyUrl: string, server: string):
   // Parametri dal link non fidati: valida forma dell'hash e scheme del server.
   if (!/^[0-9a-f]{64}$/i.test(sha) || !/^https:\/\//i.test(server)) throw new Error(t('drive.error.shareLinkInvalid'))
   const shareKey = await importKeyB64(urlToB64(keyUrl))
-  const res = await fetch(`${server.replace(/\/+$/, '')}/${sha}`)
+  // `no-referrer`: oltre a non dire DA DOVE arriva la richiesta, non manda il
+  // percorso del link (che contiene la share-key nel FRAGMENT: i browser non lo
+  // trasmettono, ma un `Referer` mal calcolato da un proxy non deve poterlo fare).
+  const res = await fetch(`${server.replace(/\/+$/, '')}/${sha}`, { referrerPolicy: 'no-referrer' })
   if (!res.ok) throw new Error('Condivisione non trovata o revocata.')
   const desc = await decryptJson<ShareDescriptor>(new Uint8Array(await res.arrayBuffer()), shareKey)
   if (!desc || desc.v !== SHARE_VERSION || !Array.isArray(desc.chunks) || typeof desc.name !== 'string' || typeof desc.fileKey !== 'string') {

@@ -8,6 +8,7 @@
 
 import { verifyEvent, type Event } from 'nostr-tools'
 import { checkRelayUrlSsrf } from './blossom/ssrf'
+import { suffissoCasuale } from './casuale'
 
 /**
  * Scopre la lista relay-per-DM (NIP-17 kind:10050) di `pubkeyHex` interrogando
@@ -51,7 +52,9 @@ async function fetchOne10050(url: string, pubkeyHex: string, timeoutMs: number):
   if (!ws) return null
   ws.accept()
 
-  const subId = 'dm' + Math.random().toString(36).slice(2, 10)
+  // FL-61: un id di sottoscrizione prevedibile e' un metadato che collega due
+  // sottoscrizioni allo stesso client. Vedi `lib/casuale.ts`.
+  const subId = 'dm' + suffissoCasuale(8)
   return await new Promise<Event | null>((resolve) => {
     let done = false
     let newest: Event | null = null

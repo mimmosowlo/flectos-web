@@ -8,60 +8,18 @@
 
 import { bytesToHex } from '@noble/hashes/utils.js'
 import { sha256 } from '@noble/hashes/sha2.js'
-import {
-  createNip98AuthEvent,
-  createNip98AuthEventNip07,
-} from './nip96'
-import { getSigner, getFreshNip46Signer } from './remoteSigner'
+import { buildAuthEvent, signedPost } from './signedHttp'
 import type { LoginMethod } from '../../store/authStore'
 import { t } from '../../i18n'
 import { erroreHttpApi } from '../api/errori'
+import { NIP05_POLICY, type Nip05Policy } from '../../../shared/nip05Policy'
 
-// Charset/lunghezze allineati a functions/lib/names.ts (server = fonte di verità,
-// qui solo per feedback immediato; i nomi riservati li rifiuta il server con 409).
-const NAME_RE = /^[a-z0-9_-]+$/
-export const NAME_MIN = 2
-export const NAME_MAX = 30
-
-// Mirror della lista riservati del server (functions/lib/names.ts RESERVED_NAMES):
-// il server resta la FONTE DI VERITÀ (rifiuta con 409 name_reserved), qui solo
-// per dare feedback immediato in pagina ("Riservato") invece di "Disponibile →
-// errore". TENERE IN SYNC con la lista server quando cambia.
-const RESERVED_NAMES: ReadonlySet<string> = new Set([
-  '_',
-  'flectos', 'flecto', 'team', 'official', 'staff', 'owner',
-  'admin', 'administrator', 'root', 'mod', 'moderator', 'support', 'help',
-  'info', 'contact', 'abuse', 'security', 'privacy', 'legal', 'billing',
-  'payments', 'donate', 'noreply', 'no-reply', 'postmaster', 'webmaster',
-  'api', 'app', 'www', 'mail', 'status', 'relay', 'relays', 'well-known',
-  'nostr', 'pay', 'invoice', 'register', 'login', 'auth',
-])
-
-/** True se il nome (già normalizzato) è riservato. Vedi nota su RESERVED_NAMES. */
-export function isReservedName(name: string): boolean {
-  return RESERVED_NAMES.has(name)
+// Embedded values derive from the same versioned dataset as the server.
+// The page passes the fetched policy for live feedback and displayed prices.
+export function isReservedName(name: string, policy: Nip05Policy = NIP05_POLICY): boolean {
+  return policy.name.reserved.includes(name)
 }
-
 export type Tier = '1y' | '5y' | 'lifetime'
-
-export interface TierInfo {
-  id: Tier
-  priceSat: number
-}
-
-// priceSat va tenuto allineato a functions/lib/lightning.ts TIER_PRICES_SAT
-// (il server resta la fonte di verità: l'importo reale arriva nella risposta
-// di reserve; qui è solo per mostrarlo prima della prenotazione).
-// `label` e `hint` NON stanno qui, ed e' voluto. Erano frasi italiane dentro
-// una costante di modulo, e `Nip05Page` le ha gia' sostituite con
-// `nip05.tier.<id>.label` / `.hint` lette dal dizionario: lasciarle sarebbe
-// stato italiano morto in attesa che qualcuno lo riusasse. Il testo di un tier
-// si chiede a `t()`, non a questa tabella, che resta la sola fonte dei PREZZI.
-export const TIERS: readonly TierInfo[] = [
-  { id: '1y', priceSat: 2500 },
-  { id: '5y', priceSat: 10000 },
-  { id: 'lifetime', priceSat: 30000 },
-]
 
 export interface ReservePayment {
   provider: string
@@ -92,9 +50,9 @@ export interface StatusResult {
 }
 
 /** Stato corrente di un nome (per il polling post-invoice). */
-export async function getNameStatus(name: string): Promise<StatusResult> {
+export async function getNameStatus(name: string, signal?: AbortSignal): Promise<StatusResult> {
   const url = `${location.origin}/api/nip05/status?name=${encodeURIComponent(normalizeName(name))}`
-  const res = await fetch(url, { headers: { Accept: 'application/json' } })
+  const res = await fetch(url, { signal, headers: { Accept: 'application/json' } })
   if (!res.ok) throw new Error(`status ${res.status}`)
   return (await res.json()) as StatusResult
 }
@@ -117,11 +75,11 @@ export function normalizeName(raw: string): string {
  * oppure null se il formato è valido. Non controlla i nomi riservati: quello è
  * compito del server (risponde 409 name_reserved).
  */
-export function validateNameClient(name: string): string | null {
+export function validateNameClient(name: string, policy: Nip05Policy = NIP05_POLICY): string | null {
   if (name.length === 0) return t('nip05.validate.nameRequired')
-  if (name.length < NAME_MIN) return t('nip05.validate.tooShort', { min: NAME_MIN })
-  if (name.length > NAME_MAX) return t('nip05.validate.tooLong', { max: NAME_MAX })
-  if (!NAME_RE.test(name)) return t('nip05.validate.charset')
+  if (name.length < policy.name.minLength) return t('nip05.validate.tooShort', { min: policy.name.minLength })
+  if (name.length > policy.name.maxLength) return t('nip05.validate.tooLong', { max: policy.name.maxLength })
+  if (!new RegExp(policy.name.pattern).test(name)) return t('nip05.validate.charset')
   return null
 }
 
@@ -129,32 +87,17 @@ export function validateNameClient(name: string): string | null {
  * Verifica se un nome risulta già ATTIVO (registrato) interrogando l'endpoint
  * pubblico NIP-05. Best-effort: una prenotazione `pending` altrui non compare
  * qui (solo le entry active), la verità definitiva la dà reserveName (409).
- * Ritorna la pubkey hex se attivo, null se libero.
+ * Ritorna la pubkey hex se attivo, null se non attivo. Errori di rete/formato
+ * sono eccezioni, non una prova di disponibilità.
  */
 export async function lookupActiveName(name: string): Promise<string | null> {
   const url = `${location.origin}/.well-known/nostr.json?name=${encodeURIComponent(name)}`
   const res = await fetch(url, { headers: { Accept: 'application/json' } })
-  if (!res.ok) return null
-  const data = await res.json().catch(() => null)
+  if (!res.ok) throw new Error(`lookup ${res.status}`)
+  const data = await res.json()
+  if (!data || typeof data.names !== 'object' || data.names === null) throw new Error('Malformed name lookup')
   const pk = data?.names?.[name]
   return typeof pk === 'string' ? pk : null
-}
-
-// Costruisce l'evento NIP-98 firmato instradando per metodo di login.
-async function buildAuthEvent(
-  url: string,
-  method: string,
-  payloadHash: string,
-  loginMethod: LoginMethod,
-): Promise<object> {
-  if (loginMethod === 'nip46') {
-    return createNip98AuthEventNip07(url, method, await getFreshNip46Signer(), payloadHash)
-  }
-  if (loginMethod === 'nip07') {
-    return createNip98AuthEventNip07(url, method, getSigner('nip07'), payloadHash)
-  }
-  // chiave locale (generated / nsec / passkey-restored): firma nel Worker
-  return createNip98AuthEvent(url, method, payloadHash)
 }
 
 /**
@@ -168,29 +111,7 @@ export async function reserveName(params: {
   tier: Tier
   loginMethod: LoginMethod
 }): Promise<ReserveResult> {
-  const name = normalizeName(params.name)
-  const url = `${location.origin}/api/nip05/reserve`
-
-  // Il body firmato DEVE essere identico al body inviato: lo serializziamo una
-  // volta sola e ne calcoliamo l'hash per il tag `payload` (anti-sostituzione).
-  const body = JSON.stringify({ name, pubkey_hex: params.pubkey, tier: params.tier })
-  const payloadHash = bytesToHex(sha256(new TextEncoder().encode(body)))
-
-  const authEvent = await buildAuthEvent(url, 'POST', payloadHash, params.loginMethod)
-  const authHeader = btoa(JSON.stringify(authEvent))
-
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Nostr ${authHeader}`,
-    },
-    body,
-  })
-
-  if (!res.ok) throw await erroreHttpApi(res)
-
-  return (await res.json()) as ReserveResult
+  return signedPost<ReserveResult>('/api/nip05/reserve', { name: normalizeName(params.name), pubkey_hex: params.pubkey, tier: params.tier }, params.loginMethod)
 }
 
 // --- Gestione dei nomi posseduti (lista / rinnovo / revoca) -----------------
@@ -218,18 +139,30 @@ interface MyNamesResult {
 /**
  * Elenca i nomi del titolare loggato. Firma NIP-98 su GET (body vuoto): il
  * server ricava la pubkey dalla firma e ritorna SOLO i nomi di quella pubkey
- * (niente reverse-enumeration via query param). Lettura: non brucia auth event.
+ * (niente reverse-enumeration via query param).
+ *
+ * L'endpoint e' monouso come tutti gli altri (FL-24): ogni chiamata firma un
+ * evento nuovo, e da FL-24 quel nuovo evento porta anche un tag `nonce` casuale
+ * (vedi `nonceNip98` in nip96.ts), quindi due letture nello stesso secondo non
+ * collidono sull'id.
  */
-export async function listMyNames(loginMethod: LoginMethod): Promise<MyName[]> {
+export async function listMyNames(loginMethod: LoginMethod, options: { signal?: AbortSignal; expectedPubkey?: string } = {}): Promise<MyName[]> {
+  const { signal, expectedPubkey } = options
+  if (signal?.aborted) throw new DOMException('Aborted', 'AbortError')
   const url = `${location.origin}/api/nip05/names`
   const authEvent = await buildAuthEvent(url, 'GET', EMPTY_PAYLOAD_HASH, loginMethod)
+  if (signal?.aborted) throw new DOMException('Aborted', 'AbortError')
   const authHeader = btoa(JSON.stringify(authEvent))
 
   const res = await fetch(url, {
+    signal,
     headers: { Accept: 'application/json', Authorization: `Nostr ${authHeader}` },
   })
   if (!res.ok) throw await erroreHttpApi(res)
-  return ((await res.json()) as MyNamesResult).names
+  const result = (await res.json()) as MyNamesResult
+  if (signal?.aborted) throw new DOMException('Aborted', 'AbortError')
+  if (expectedPubkey && result.pubkey !== expectedPubkey) throw new Error('Name owner changed')
+  return result.names
 }
 
 // --- Audit dei reminder inviati (solo admin) --------------------------------
@@ -276,9 +209,10 @@ export interface ReminderLogPage {
 
 /**
  * Legge il log dei reminder inviati. Firma NIP-98 su GET (body vuoto); il server
- * ammette solo pubkey in ADMIN_PUBKEYS (403 altrimenti). Lettura idempotente:
- * non brucia auth event. `before` pagina "più vecchi di" (next_before), `name`
- * filtra un singolo nome.
+ * ammette solo pubkey in ADMIN_PUBKEYS (403 altrimenti). Monouso: e' l'unico
+ * endpoint firmato che espone dati di nomi ALTRUI, e il consumo dell'evento c'e'
+ * dal fix che lo ha reso tale. `before` pagina "più vecchi di" (next_before),
+ * `name` filtra un singolo nome.
  */
 export async function listReminderLog(params: {
   loginMethod: LoginMethod
@@ -305,40 +239,36 @@ export async function listReminderLog(params: {
   return (await res.json()) as ReminderLogPage
 }
 
-export interface RenewResult {
+export type RenewResult = {
   name: string
   status: 'active' | 'grace'
   tier: Tier
   would_expire_at: number | null
+  reserved_until?: number
+  settled?: false
   payment: ReservePayment
+} | {
+  name: string
+  status: 'active'
+  tier: Tier | null
+  expires_at: number | null
+  would_expire_at: number | null
+  settled: true
 }
 
 /**
  * Rinnova un nome posseduto: firma NIP-98 sul body {name,tier}, POST a
  * /api/nip05/renew. Ritorna la stessa shape `payment` di reserve (bolt11/QR),
  * così la UI riusa il flusso invoice+polling. Il pagamento estende expires_at
- * fino a `would_expire_at` (lato server/settle).
+ * fino a `would_expire_at` (lato server/settle). Se il pagamento precedente
+ * risulta già pagato, lo accredita e ritorna `settled: true` senza nuovo conio.
  */
 export async function renewName(params: {
   name: string
   tier: Tier
   loginMethod: LoginMethod
 }): Promise<RenewResult> {
-  const name = normalizeName(params.name)
-  const url = `${location.origin}/api/nip05/renew`
-  const body = JSON.stringify({ name, tier: params.tier })
-  const payloadHash = bytesToHex(sha256(new TextEncoder().encode(body)))
-
-  const authEvent = await buildAuthEvent(url, 'POST', payloadHash, params.loginMethod)
-  const authHeader = btoa(JSON.stringify(authEvent))
-
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Nostr ${authHeader}` },
-    body,
-  })
-  if (!res.ok) throw await erroreHttpApi(res)
-  return (await res.json()) as RenewResult
+  return signedPost<RenewResult>('/api/nip05/renew', { name: normalizeName(params.name), tier: params.tier }, params.loginMethod)
 }
 
 export interface RestoreResult {
@@ -356,21 +286,7 @@ export async function restoreName(params: {
   name: string
   loginMethod: LoginMethod
 }): Promise<RestoreResult> {
-  const name = normalizeName(params.name)
-  const url = `${location.origin}/api/nip05/restore`
-  const body = JSON.stringify({ name })
-  const payloadHash = bytesToHex(sha256(new TextEncoder().encode(body)))
-
-  const authEvent = await buildAuthEvent(url, 'POST', payloadHash, params.loginMethod)
-  const authHeader = btoa(JSON.stringify(authEvent))
-
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Nostr ${authHeader}` },
-    body,
-  })
-  if (!res.ok) throw await erroreHttpApi(res)
-  return (await res.json()) as RestoreResult
+  return signedPost<RestoreResult>('/api/nip05/restore', { name: normalizeName(params.name) }, params.loginMethod)
 }
 
 export interface RevokeResult {
@@ -389,21 +305,5 @@ export async function revokeName(params: {
   reason?: string
   loginMethod: LoginMethod
 }): Promise<RevokeResult> {
-  const name = normalizeName(params.name)
-  const url = `${location.origin}/api/nip05/revoke`
-  const payload: { name: string; reason?: string } = { name }
-  if (params.reason) payload.reason = params.reason
-  const body = JSON.stringify(payload)
-  const payloadHash = bytesToHex(sha256(new TextEncoder().encode(body)))
-
-  const authEvent = await buildAuthEvent(url, 'POST', payloadHash, params.loginMethod)
-  const authHeader = btoa(JSON.stringify(authEvent))
-
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Nostr ${authHeader}` },
-    body,
-  })
-  if (!res.ok) throw await erroreHttpApi(res)
-  return (await res.json()) as RevokeResult
+  return signedPost<RevokeResult>('/api/nip05/revoke', { name: normalizeName(params.name), ...(params.reason ? { reason: params.reason } : {}) }, params.loginMethod)
 }

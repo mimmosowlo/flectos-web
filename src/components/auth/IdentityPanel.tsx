@@ -1,15 +1,15 @@
 import { useState, useEffect, useRef } from 'react'
 import { copyText } from '../../lib/clipboard'
 import { qrToCanvas } from '../../lib/qr'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate } from 'react-router'
 import { Modal } from '../ui/Modal'
 import { Icon } from '../ui/Icon'
 import { useAuthStore } from '../../store/authStore'
 import { useThemeStore } from '../../store/themeStore'
 import { useProfileStore } from '../../store/profileStore'
 import { nip19 } from 'nostr-tools'
-import { exportToNsec } from '../../lib/crypto/keys'
-import { enrollPasskey, clearPasskey, deletePasskeyBackup, hasPasskey, isPasskeySupported, unlockWithPasskeyFor } from '../../lib/auth/passkey'
+import { exportToNsec, importFromNsec } from '../../lib/crypto/keys'
+import { enrollPasskey, clearPasskey, deletePasskeyBackup, hasPasskey, isPasskeySupported, revealPrivkeyWithPasskey } from '../../lib/auth/passkey'
 import { AccountSwitcher } from './AccountSwitcher'
 import { ProfileEditor } from './ProfileEditor'
 import { useTranslation } from '../../i18n'
@@ -64,6 +64,7 @@ export function IdentityPanel({ onClose, onOpenNip05 }: Props) {
   const [showEditor, setShowEditor] = useState(false)
   const [passkeyOn, setPasskeyOn] = useState(() => hasPasskey(publicKey))
   const [pkBusy, setPkBusy] = useState(false)
+  const [enrollmentNsec, setEnrollmentNsec] = useState('')
   const [pkMsg, setPkMsg] = useMessaggio()
   const canvasRef = useRef<HTMLCanvasElement>(null)
 
@@ -74,12 +75,13 @@ export function IdentityPanel({ onClose, onOpenNip05 }: Props) {
     setPkBusy(true)
     setPkMsg(null)
     try {
-      // La privkey non lascia il cryptoWorker: enrollPasskey la fa cifrare in-worker (#9).
-      await enrollPasskey(publicKey, loginMethod)
+      const suppliedKey = importFromNsec(enrollmentNsec.trim())
+      await enrollPasskey(publicKey, loginMethod, suppliedKey)
       setPasskeyOn(true)
     } catch (e: unknown) {
       setPkMsg(daErrore(e, 'auth.identity.passkey.enableFailed'))
     } finally {
+      setEnrollmentNsec('')
       setPkBusy(false)
     }
   }
@@ -159,8 +161,9 @@ export function IdentityPanel({ onClose, onOpenNip05 }: Props) {
         return
       }
       try {
-        const { privkeyHex } = await unlockWithPasskeyFor(publicKey)
-        setNsec(exportToNsec(privkeyHex))
+        // L'unico punto che deve davvero vedere la nsec: l'utente ha chiesto di
+        // mostrarla. Il login passa da `unlockWithPasskey*`, che non la espone.
+        setNsec(exportToNsec(await revealPrivkeyWithPasskey(publicKey)))
       } catch {
         setPkMsg({ chiave: 'auth.identity.passkey.revealCancelled' })
         return
@@ -230,7 +233,7 @@ export function IdentityPanel({ onClose, onOpenNip05 }: Props) {
             </div>
             <button
               onClick={downloadQr}
-              className="inline-flex items-center gap-1.5 text-xs text-gray-400 dark:text-gray-500 hover:text-purple-600 dark:hover:text-purple-400 transition-colors"
+              className="inline-flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400 hover:text-purple-600 dark:hover:text-purple-400 transition-colors"
             >
               <Icon name="download" className="w-3.5 h-3.5" />
               {t('auth.identity.qrDownload')}
@@ -269,7 +272,7 @@ export function IdentityPanel({ onClose, onOpenNip05 }: Props) {
               </div>
               <button
                 onClick={goToNip05}
-                className="w-full py-2 text-xs text-purple-600 dark:text-purple-400 border border-purple-200 dark:border-purple-800 rounded-xl hover:bg-purple-50 dark:hover:bg-purple-950/30 transition-colors"
+                className="w-full py-2 touch:min-h-11 text-xs text-purple-600 dark:text-purple-400 border border-purple-200 dark:border-purple-800 rounded-xl hover:bg-purple-50 dark:hover:bg-purple-950/30 transition-colors"
               >
                 {t('auth.identity.nip05.manage')}
               </button>
@@ -339,13 +342,20 @@ export function IdentityPanel({ onClose, onOpenNip05 }: Props) {
                 </button>
               </div>
             ) : (
+              <>
+              <label htmlFor="passkey-enrollment-nsec" className="block text-xs text-gray-600 dark:text-gray-400">{t('auth.identity.passkey.secretLabel')}</label>
+              <input id="passkey-enrollment-nsec" type="password" autoComplete="off" autoCapitalize="none" spellCheck={false}
+                value={enrollmentNsec} onChange={(event) => setEnrollmentNsec(event.target.value)} disabled={pkBusy}
+                placeholder="nsec1…" className="w-full rounded-lg border border-gray-200 dark:border-amoled-border bg-transparent px-3 py-2 text-sm" />
+              <p className="text-xs text-gray-500 dark:text-gray-400">{t('auth.identity.passkey.secretHint')}</p>
               <button
                 onClick={enablePasskey}
-                disabled={pkBusy}
+                disabled={pkBusy || !enrollmentNsec.trim()}
                 className="w-full inline-flex items-center justify-center gap-1.5 py-2.5 bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg rounded-xl text-sm font-medium hover:brightness-110 transition disabled:opacity-60"
               >
                 {pkBusy ? t('auth.identity.passkey.activating') : <><Icon name="fingerprint" className="w-4 h-4" /> {t('auth.identity.passkey.enable')}</>}
               </button>
+              </>
             )}
             <p className="text-xs text-gray-500 dark:text-gray-400">
               {t('auth.identity.passkey.body')}
@@ -409,7 +419,7 @@ export function IdentityPanel({ onClose, onOpenNip05 }: Props) {
         ) : (
           <button
             onClick={() => setConfirmLogout(true)}
-            className="w-full py-2.5 border border-gray-200 dark:border-amoled-border rounded-xl text-sm text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-amoled-elevated transition-colors"
+            className="w-full py-2.5 touch:min-h-11 border border-gray-200 dark:border-amoled-border rounded-xl text-sm text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-amoled-elevated transition-colors"
           >
             {t('auth.identity.logout.open')}
           </button>

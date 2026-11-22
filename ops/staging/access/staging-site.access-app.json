@@ -1,0 +1,15 @@
+{
+  "name": "flectos-staging — sito",
+  "domain": "flectos-staging.pages.dev",
+  "type": "self_hosted",
+  "session_duration": "8h",
+  "app_launcher_visible": false,
+  "auto_redirect_to_identity": true,
+  "allowed_idps": ["__IDP_ID__"],
+  "destinations": [
+    { "type": "public", "uri": "flectos-staging.pages.dev" }
+  ],
+  "policies": [
+    { "id": "__POLICY_ID__", "precedence": 1 }
+  ]
+}

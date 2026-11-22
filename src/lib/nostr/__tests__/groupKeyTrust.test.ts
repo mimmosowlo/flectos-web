@@ -20,6 +20,8 @@ const payload = (over: Partial<{ groupId: string; keyHex: string; keyVersion: nu
 
 const knownGroup = (over: Partial<GroupKeyLocalState> = {}): GroupKeyLocalState => ({
   groupExists: true,
+  groupType: 'large',
+  groupConfirmed: true,
   senderIsAdmin: true,
   knownKeyVersions: [1, 2],
   myPubkey: ME,
@@ -45,6 +47,18 @@ describe('groupKeyTrust, gruppo esistente in locale', () => {
   it('rifiuta una chiave da un mittente che non è admin nella member list locale', () => {
     const v = evaluateIncomingGroupKey(payload({ keyVersion: 3 }), STRANGER, knownGroup({ senderIsAdmin: false }))
     expect(v).toEqual({ outcome: 'reject', reason: 'not-admin' })
+  })
+
+  it('non attribuisce autorità ai ruoli di un gruppo non confermato', () => {
+    expect(evaluateIncomingGroupKey(payload({ keyVersion: 3 }), ADMIN,
+      knownGroup({ groupConfirmed: false })))
+      .toEqual({ outcome: 'reject', reason: 'group-unconfirmed' })
+  })
+
+  it('il percorso delle chiavi Tipo B non può essere usato in un gruppo Tipo A', () => {
+    expect(evaluateIncomingGroupKey(payload({ keyVersion: 3 }), ADMIN,
+      knownGroup({ groupType: 'small', groupConfirmed: true })))
+      .toEqual({ outcome: 'reject', reason: 'wrong-group-type' })
   })
 
   it('rifiuta la sovrascrittura di una versione esistente, anche da admin', () => {
@@ -82,6 +96,8 @@ describe('groupKeyTrust, gruppo esistente in locale', () => {
 describe('groupKeyTrust, gruppo sconosciuto in locale', () => {
   const unknownGroup = (over: Partial<GroupKeyLocalState> = {}): GroupKeyLocalState => ({
     groupExists: false,
+    groupType: undefined,
+    groupConfirmed: false,
     senderIsAdmin: false,
     knownKeyVersions: [],
     myPubkey: ME,

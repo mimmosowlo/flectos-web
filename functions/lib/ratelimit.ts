@@ -22,9 +22,13 @@ export interface RateLimit {
 }
 
 /**
- * Conta gli eventi del soggetto nella finestra; se è sotto il limite registra
- * questo e consente. Pota le righe scadute dello stesso soggetto nella stessa
- * query, così la tabella non cresce senza fine.
+ * Registra un evento del soggetto nella finestra SE è sotto il limite, e dice se
+ * l'ha fatto. Pota le righe scadute dello stesso soggetto, così la tabella non
+ * cresce senza fine.
+ *
+ * La decisione e la registrazione sono UNA istruzione (FL-16): vedi il commento
+ * nel corpo per il perché — in breve, con due istruzioni separate il tetto si
+ * aggira con la concorrenza.
  *
  * Fail-OPEN se il DB non è raggiungibile: questo è un freno anti-abuso, non un
  * controllo di autorizzazione. Far cadere le chiamate di tutti perché D1 ha un
@@ -38,16 +42,29 @@ export async function checkAndRecordRate(db: D1Database, limit: RateLimit, now: 
       .prepare('DELETE FROM rate_limit_log WHERE bucket = ? AND subject = ? AND ts < ?')
       .bind(limit.bucket, limit.subject, since)
       .run()
-    const row = await db
-      .prepare('SELECT COUNT(*) AS n FROM rate_limit_log WHERE bucket = ? AND subject = ? AND ts >= ?')
-      .bind(limit.bucket, limit.subject, since)
-      .first<{ n: number }>()
-    if ((row?.n ?? 0) >= limit.max) return false
-    await db
-      .prepare('INSERT INTO rate_limit_log (bucket, subject, ts) VALUES (?, ?, ?)')
-      .bind(limit.bucket, limit.subject, now)
+
+    // LA DECISIONE È UNA SOLA ISTRUZIONE (FL-16). Prima erano tre: `DELETE`,
+    // `SELECT COUNT(*)` e `INSERT`, con il conteggio letto in una e la scrittura
+    // in un'altra. Fra le due c'è una finestra in cui N richieste concorrenti
+    // leggono lo stesso conteggio — tutte sotto il limite — e inseriscono tutte:
+    // il tetto si aggira con la concorrenza, che è esattamente il modo in cui
+    // arriva un attacco a un endpoint a consumo.
+    //
+    // Qui il conteggio e l'inserimento stanno nella stessa frase, quindi SQLite
+    // (che serializza gli scrittori) non può interporre niente: o la riga entra
+    // — e `changes` vale 1, quindi si consente — o il `WHERE` è falso e non entra
+    // niente. Il parametro `bucket`/`subject` compare due volte perché si usano i
+    // segnaposto posizionali semplici: i numerati (`?1`) dipenderebbero dal
+    // dialetto, e qui la query deve restare leggibile da chi la legge in D1.
+    const esito = await db
+      .prepare(
+        `INSERT INTO rate_limit_log (bucket, subject, ts)
+         SELECT ?, ?, ?
+         WHERE (SELECT COUNT(*) FROM rate_limit_log WHERE bucket = ? AND subject = ? AND ts >= ?) < ?`,
+      )
+      .bind(limit.bucket, limit.subject, now, limit.bucket, limit.subject, since, limit.max)
       .run()
-    return true
+    return (esito.meta?.changes ?? 0) > 0
   } catch {
     return true
   }

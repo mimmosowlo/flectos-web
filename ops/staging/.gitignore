@@ -1,0 +1,8 @@
+# Artefatti locali creati dal runbook; nessuna configurazione remota.
+/.wrangler/
+/wrangler.toml
+/functions
+/shared
+
+# Identità reali ammesse allo staging: dati personali, restano locali.
+/access/identities.json

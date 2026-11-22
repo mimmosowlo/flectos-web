@@ -35,6 +35,10 @@ const NOME = 'flectos-blocked-users'
 
 async function storeFresco() {
   vi.resetModules()
+  // Legacy metadata is read only after an identity is selected. Logged-out
+  // hydration must not restore a former identity's unscoped graph.
+  const { useAuthStore } = await import('../authStore')
+  useAuthStore.setState({ publicKey: 'a'.repeat(64), loginMethod: 'nip07' })
   const { useBlockStore } = await import('../blockStore')
   await useBlockStore.persist.rehydrate()
   return useBlockStore

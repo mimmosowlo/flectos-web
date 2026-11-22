@@ -73,7 +73,7 @@ function OrbitBackdrop() {
 function HelpDisclosure({ summary, children }: { summary: string; children: React.ReactNode }) {
   return (
     <details className="group rounded-xl bg-[#f3eeff] dark:bg-purple-500/[0.06] px-3 py-2">
-      <summary className="flex items-center gap-1.5 cursor-pointer list-none text-xs font-medium text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200">
+      <summary className="flex items-center gap-1.5 cursor-pointer list-none text-xs font-medium text-gray-600 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200">
         <span className="transition-transform group-open:rotate-90" aria-hidden="true">›</span>
         {summary}
       </summary>
@@ -129,7 +129,7 @@ function BackupScreen({ publicKey, privateKey, onConfirm, onBack }: BackupScreen
       <div className="flex items-center gap-3">
         <button
           onClick={onBack}
-          className="p-1.5 -ml-1.5 rounded-lg text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors"
+          className="p-1.5 -ml-1.5 touch:p-3 touch:-ml-3 rounded-lg text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors"
           aria-label={t('auth.backup.back')}
         >
           <Icon name="back" className="w-5 h-5" />
@@ -220,7 +220,7 @@ function BackupScreen({ publicKey, privateKey, onConfirm, onBack }: BackupScreen
           <button
             onClick={onConfirm}
             disabled={!confirmed || enrolling}
-            className="w-full py-2 text-sm text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+            className="w-full py-2 touch:min-h-11 text-sm text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
           >
             {t('auth.backup.skip')}
           </button>
@@ -263,8 +263,9 @@ export function LoginScreen() {
     setError(null)
     setBiometricLoading(true)
     try {
-      const { pubkey, privkeyHex, loginMethod } = await unlockWithPasskey()
-      await setAuth({ publicKey: pubkey, privateKey: privkeyHex, loginMethod })
+      // FL-07: la privkey non torna qui — l'ha decifrata e custodita il worker.
+      const { pubkey, loginMethod } = await unlockWithPasskey()
+      await setAuth({ publicKey: pubkey, loginMethod, keyInWorker: true })
     } catch (e: unknown) {
       setError(daErrore(e, 'auth.biometric.failed'))
     } finally {
@@ -382,7 +383,7 @@ export function LoginScreen() {
     // wrapper i contenuti alti (pannello QR nostrconnect) venivano tagliati e
     // non scrollabili su iOS. overflow-y-auto + min-h-full centra i contenuti
     // corti e fa scrollare quelli alti.
-    <div
+    <main
       className="hero-glow h-full overflow-y-auto relative"
       // Safe-area iOS (PWA): non far scorrere il contenuto sotto lo status bar.
       style={{ paddingTop: 'env(safe-area-inset-top)', paddingLeft: 'env(safe-area-inset-left)', paddingRight: 'env(safe-area-inset-right)' }}
@@ -442,7 +443,7 @@ export function LoginScreen() {
           <div className="text-center mb-8">
             <img src={logoSvg} alt="" aria-hidden="true" className="w-16 h-16 mx-auto mb-3 rounded-2xl" />
             <h1 className="text-2xl font-bold tracking-wide text-gray-900 dark:text-gray-100">FLECTOS</h1>
-            <p className="text-gray-500 dark:text-gray-500 text-sm mt-1">{t('auth.subtitle')}</p>
+            <p className="text-gray-500 dark:text-gray-400 text-sm mt-1">{t('auth.subtitle')}</p>
           </div>
 
           {/* Onboarding: spiega il modello d'identità a chi non conosce Nostr */}
@@ -477,7 +478,7 @@ export function LoginScreen() {
                   </>
                 )}
               </button>
-              <div className="flex items-center gap-3 text-xs text-gray-400 dark:text-gray-600">
+              <div className="flex items-center gap-3 text-xs text-gray-500 dark:text-gray-400">
                 <span className="flex-1 h-px bg-[#ece4fb] dark:bg-amoled-border" />
                 {t('auth.biometric.orOther')}
                 <span className="flex-1 h-px bg-[#ece4fb] dark:bg-amoled-border" />
@@ -491,10 +492,10 @@ export function LoginScreen() {
               <button
                 key={id}
                 onClick={() => { setTab(id); setError(null); setIsLoading(false) }}
-                className={`flex-1 py-1.5 px-1 rounded-lg transition-all ${
+                className={`flex-1 py-1.5 px-1 touch:min-h-11 rounded-lg transition-all ${
                   tab === id
                     ? 'bg-white dark:bg-amoled-surface shadow text-primary dark:text-purple-400'
-                    : 'text-gray-500 dark:text-gray-500 hover:text-gray-700 dark:hover:text-gray-300'
+                    : 'text-gray-600 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-300'
                 }`}
               >
                 {id === 'new' ? t('auth.tab.new') : id === 'import' ? t('auth.tab.import') : id === 'extension' ? t('auth.tab.extension') : t('auth.tab.remote')}
@@ -632,7 +633,7 @@ export function LoginScreen() {
                 </button>
               </div>
 
-              <div className="flex items-center gap-3 text-xs text-gray-400 dark:text-gray-600">
+              <div className="flex items-center gap-3 text-xs text-gray-500 dark:text-gray-400">
                 <span className="flex-1 h-px bg-[#ece4fb] dark:bg-amoled-border" />
                 {t('auth.remote.or')}
                 <span className="flex-1 h-px bg-[#ece4fb] dark:bg-amoled-border" />
@@ -692,6 +693,6 @@ export function LoginScreen() {
         </div>
       )}
       </div>
-    </div>
+    </main>
   )
 }

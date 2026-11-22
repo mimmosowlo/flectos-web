@@ -7,7 +7,7 @@
 // Spec: design interno Fase 1 (Blossom server) §4, §7.
 
 import { nowSec, type Env } from '../../lib/db'
-import { HEX64, corsResponse, preflight } from '../../lib/blossom/http'
+import { HEX64, corsResponse, preflight, serverHostOf } from '../../lib/blossom/http'
 import { verifyBlossomAuth } from '../../lib/blossom/auth'
 import { listBlobs } from '../../lib/blossom/blobs'
 import { corpoErrore } from '../../lib/errore'
@@ -24,7 +24,7 @@ export const onRequest: PagesFunction<Env> = async ({ request, params, env }) =>
   if (!HEX64.test(pubkey)) return json({ error: 'bad_pubkey' }, 400)
 
   const now = nowSec()
-  const auth = verifyBlossomAuth(request.headers.get('Authorization'), { verb: 'list', now })
+  const auth = verifyBlossomAuth(request.headers.get('Authorization'), { verb: 'list', now, serverHost: serverHostOf(request) })
   if (!auth.ok) return json(corpoErrore(auth.code, auth.dettaglio), 401)
   // Owner-only: si elencano solo i propri blob.
   if (auth.pubkey !== pubkey) return json({ error: 'forbidden' }, 403)

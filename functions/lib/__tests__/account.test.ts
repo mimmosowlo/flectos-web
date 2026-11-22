@@ -1,75 +1,42 @@
-// Export e cancellazione account (F-13). La cancellazione è irreversibile e
-// tocca sei tabelle più R2: è esattamente il tipo di codice che non si prova in
-// produzione.
-//
-// Il fake di D1 qui sotto non è un motore SQL: riconosce le query che questo
-// modulo emette e tiene il conto di cosa è stato letto, scritto e cancellato.
-// Basta a bloccare le invarianti che contano, che non sono "la SQL è giusta" ma
-// "non cancella l'oggetto di qualcun altro" e "non dimentica una tabella".
-
-import { describe, it, expect } from 'vitest'
+import { afterEach, describe, it, expect } from 'vitest'
+import { readdirSync, readFileSync } from 'node:fs'
+import { sqliteD1 } from './sqliteDb'
+import { runBlobGc } from '../blossom/objects'
+import {blobGcHealth} from '../blossom/gcHealth'
 import { esportaAccount, cancellaAccount } from '../account'
 import { CODICI } from '../codici'
 
 const PUBKEY = 'a'.repeat(64)
 const ALTRA = 'b'.repeat(64)
 
-interface Riga { [k: string]: unknown }
+const databases: ReturnType<typeof sqliteD1>[] = []
+afterEach(() => { for (const h of databases.splice(0)) h.sqlite.close() })
 
-/** Fake minimale di D1: abbastanza per le query di account.ts. */
+/** Real schema/triggers; capture statements only for export/delete alignment. */
 function fakeDb(dati: {
   blobs?: { sha256: string; pubkey_hex: string }[]
   blob_billing?: { sha256: string; is_free: number; size: number }[]
 }) {
-  const blobs = [...(dati.blobs ?? [])]
-  const billing = [...(dati.blob_billing ?? [])]
-  const eseguite: string[] = []
-
-  function esegui(sql: string, args: unknown[]) {
-    const norm = sql.replace(/\s+/g, ' ').trim()
-    eseguite.push(norm)
-
-    if (norm.startsWith('SELECT sha256 FROM blobs WHERE pubkey_hex')) {
-      return { results: blobs.filter(b => b.pubkey_hex === args[0]).map(b => ({ sha256: b.sha256 })) }
+  const h = sqliteD1(); databases.push(h)
+  const directory = new URL('../../../migrations/', import.meta.url)
+  for (const file of readdirSync(directory).filter(f => f.endsWith('.sql')).sort()) {
+    if (file.startsWith('0023')) {
+      for (const row of dati.blobs ?? []) h.sqlite.prepare(
+        "INSERT INTO blobs(sha256,pubkey_hex,size,type,created_at) VALUES(?,?,100,'application/octet-stream',0)",
+      ).run(row.sha256,row.pubkey_hex)
+      for (const row of dati.blob_billing ?? []) h.sqlite.prepare(
+        'INSERT INTO blob_billing(sha256,is_free,size) VALUES(?,?,?)',
+      ).run(row.sha256,row.is_free,row.size)
     }
-    if (norm.startsWith('SELECT COUNT(*) AS n FROM blobs WHERE sha256')) {
-      return { first: { n: blobs.filter(b => b.sha256 === args[0]).length } }
-    }
-    if (norm.startsWith('SELECT is_free, size FROM blob_billing')) {
-      return { first: billing.find(b => b.sha256 === args[0]) ?? null }
-    }
-    if (norm.startsWith('DELETE FROM blobs WHERE pubkey_hex')) {
-      const prima = blobs.length
-      for (let i = blobs.length - 1; i >= 0; i--) if (blobs[i].pubkey_hex === args[0]) blobs.splice(i, 1)
-      return { changes: prima - blobs.length }
-    }
-    if (norm.startsWith('DELETE FROM blob_billing')) {
-      const prima = billing.length
-      for (let i = billing.length - 1; i >= 0; i--) if (billing[i].sha256 === args[0]) billing.splice(i, 1)
-      return { changes: prima - billing.length }
-    }
-    // Le altre SELECT dell'export tornano vuote, le altre DELETE/UPDATE 1 riga:
-    // qui interessa CHE vengano emesse, non su quali dati.
-    if (norm.startsWith('SELECT')) return { results: [] }
-    return { changes: 1 }
+    h.sqlite.exec(readFileSync(new URL(file,directory),'utf8'))
   }
-
-  const db = {
-    prepare(sql: string) {
-      return {
-        bind(...args: unknown[]) {
-          const r = esegui(sql, args)
-          return {
-            all: async () => ({ results: (r as { results?: Riga[] }).results ?? [] }),
-            first: async () => (r as { first?: unknown }).first ?? null,
-            run: async () => ({ meta: { changes: (r as { changes?: number }).changes ?? 0 } }),
-          }
-        },
-      }
-    },
-  } as unknown as D1Database
-
-  return { db, eseguite, blobs, billing }
+  const eseguite: string[] = []
+  const original = h.db.prepare.bind(h.db)
+  h.db.prepare = ((sql: string) => { eseguite.push(sql.replace(/\s+/g,' ').trim()); return original(sql) }) as typeof h.db.prepare
+  return { db:h.db, sqlite:h.sqlite, eseguite,
+    get blobs() { return h.sqlite.prepare('SELECT * FROM blobs').all() },
+    get billing() { return h.sqlite.prepare('SELECT * FROM blob_billing').all() },
+  }
 }
 
 function fakeBucket() {
@@ -143,28 +110,56 @@ describe('cancellaAccount', () => {
     })
     const { bucket, cancellati } = fakeBucket()
     const esito = await cancellaAccount(db, bucket, PUBKEY, 1000)
+    expect(cancellati).toEqual([])
+    await runBlobGc(db, bucket, 1000, { scanKeys: 0, stagingLimit: 0 })
 
     expect(cancellati).toEqual(['c'.repeat(64)])
     expect(cancellati).not.toContain('d'.repeat(64))
     expect(esito.blob_rimossi).toBe(2) // due proprietà tolte
-    expect(esito.oggetti_cancellati).toBe(1) // un solo oggetto orfano
+    expect(esito.oggetti_cancellati).toBe(0) // GC durable eseguita separatamente
+    expect(esito.pulizia_fisica).toBe('pending')
+    expect(esito.pulizia_fisica_bloccata).toBe(false)
   })
 
   it('non tocca R2 quando il bucket non è configurato', async () => {
     const { db } = fakeDb({ blobs: [{ sha256: 'c'.repeat(64), pubkey_hex: PUBKEY }] })
     const esito = await cancellaAccount(db, undefined, PUBKEY, 1000)
-    expect(esito.oggetti_cancellati).toBe(1) // contato comunque: il billing va liberato
+    expect(esito.oggetti_cancellati).toBe(0) // senza bucket resta una cancellazione pendente
+    expect(esito.pulizia_fisica).toBe('pending')
+    expect(esito.pulizia_fisica_bloccata).toBe(true)
+    expect((await blobGcHealth(db,false,1000))).toMatchObject({pending_objects:1,due_objects:1,blocked_by_missing_bucket:true})
   })
 
   it('libera il billing dei blob orfani', async () => {
-    const { db, eseguite, billing } = fakeDb({
+    const h = fakeDb({
       blobs: [{ sha256: 'c'.repeat(64), pubkey_hex: PUBKEY }],
       blob_billing: [{ sha256: 'c'.repeat(64), is_free: 1, size: 100 }],
     })
     const { bucket } = fakeBucket()
-    await cancellaAccount(db, bucket, PUBKEY, 1000)
-    expect(eseguite.some(s => s.includes('blossom_meta') && s.includes('free_bytes'))).toBe(true)
-    expect(billing).toHaveLength(0)
+    await cancellaAccount(h.db, bucket, PUBKEY, 1000)
+    expect(h.billing).toHaveLength(1)
+    await runBlobGc(h.db, bucket, 1000, { scanKeys: 0, stagingLimit: 0 })
+    expect(h.sqlite.prepare("SELECT v FROM blossom_meta WHERE k='free_bytes'").get()!.v).toBe(0)
+    expect(h.billing).toHaveLength(0)
+  })
+  it('preserves a failed physical deletion as observable durable work and retries after backoff',async()=>{
+    const key='c'.repeat(64),h=fakeDb({blobs:[{sha256:key,pubkey_hex:PUBKEY}],blob_billing:[{sha256:key,is_free:1,size:100}]})
+    const {bucket}=fakeBucket();bucket.delete=async()=>{throw new Error('R2 temporarily unavailable')}
+    const result=await cancellaAccount(h.db,bucket,PUBKEY,1000)
+    expect(result.pulizia_fisica).toBe('pending')
+    expect((await runBlobGc(h.db,bucket,1000,{scanKeys:0,stagingLimit:0})).gc_failed).toBe(1)
+    expect(await blobGcHealth(h.db,true,1000)).toMatchObject({pending_objects:1,retried_objects:1,due_objects:0})
+    expect(h.billing).toHaveLength(1)
+    const deleted:string[]=[];bucket.delete=async k=>{deleted.push(k as string)}
+    await runBlobGc(h.db,bucket,1031,{scanKeys:0,stagingLimit:0})
+    expect(deleted).toEqual([key]);expect(h.billing).toHaveLength(0)
+    expect((await blobGcHealth(h.db,true,1031)).pending_objects).toBe(0)
+  })
+  it('does not claim physical deletion for a shared generation still owned by another account',async()=>{
+    const h=fakeDb({blobs:[{sha256:'d'.repeat(64),pubkey_hex:PUBKEY},{sha256:'d'.repeat(64),pubkey_hex:ALTRA}]})
+    const result=await cancellaAccount(h.db,undefined,PUBKEY,1000)
+    expect(result.pulizia_fisica).toBe('not_needed');expect(result.pulizia_fisica_bloccata).toBe(false)
+    expect((await blobGcHealth(h.db,false,1000)).pending_objects).toBe(0)
   })
 })
 

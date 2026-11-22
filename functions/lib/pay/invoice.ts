@@ -14,6 +14,7 @@ export interface EntitlementInvoiceArgs {
   tier: string        // id tier del registry
   webhookUrl: string  // dove phoenixd notifica il pagamento
   expirySeconds: number
+  terms?: { amountSat: number; durationSec: number | null; tier: string }
 }
 
 /**
@@ -22,7 +23,7 @@ export interface EntitlementInvoiceArgs {
  * concede direttamente l'endpoint senza passare da Lightning.
  */
 export async function createEntitlementInvoice(args: EntitlementInvoiceArgs): Promise<CreatedInvoice | null> {
-  const amountSat = priceForTier(args.service, args.tier)
+  const amountSat = args.terms?.amountSat ?? priceForTier(args.service, args.tier)
   if (amountSat == null || amountSat <= 0) return null
 
   const externalId = buildExternalId({ service: args.service, pubkey: args.pubkey, tier: args.tier })

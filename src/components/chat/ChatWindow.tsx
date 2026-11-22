@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { MessageDateSeparator } from './MessageDateSeparator'
+import { useEffect, useLayoutEffect, useRef, useState, isValidElement } from 'react'
 import { useChatStore } from '../../store/chatStore'
 import { useGroupStore } from '../../store/groupStore'
 import { resolveDisplayName } from '../../lib/displayName'
@@ -9,6 +10,7 @@ import { useContactsStore } from '../../store/contactsStore'
 import { pushContactList } from '../../lib/nostr/nip51Contacts'
 import { pushNicknames } from '../../lib/nostr/nip51Nicknames'
 import { useReactionStore } from '../../store/reactionStore'
+import { contestoDm, reazioniNelContesto } from '../../lib/chat/contestoReazione'
 import { useEphemeralTimerStore } from '../../store/ephemeralTimerStore'
 import { useDeletedMessagesStore } from '../../store/deletedMessagesStore'
 import { useHiddenMessagesStore } from '../../store/hiddenMessagesStore'
@@ -22,8 +24,11 @@ import { getCallsByConversation } from '../../lib/db/database'
 import type { CallRecord } from '../../lib/calls/callHistory'
 import { MessageInput } from './MessageInput'
 import type { FileMeta } from '../../lib/nostr/nip17'
-import { getMessagesByConversation, saveMessage, deleteMessageById, getCurrentGroupKey, getMembersForGroup } from '../../lib/db/database'
-import { firstUnreadFromLastSent } from '../../lib/chat/unread'
+import { getFailedMessagePage, saveMessage, deleteMessageById, getCurrentGroupKey, getMembersForGroup } from '../../lib/db/database'
+import { useMessageHistory } from '../../hooks/useMessageHistory'
+import { HistoryPager } from './HistoryPager'
+import { VirtualHistory } from './VirtualHistory'
+import { messageTime } from '../../lib/db/messageHistory'
 import { createGiftWrapsAny, createControlGiftWrapsAny } from '../../lib/nostr/nip17'
 import { createGroupGiftWraps, buildAndPublishGroupEvent } from '../../lib/nostr/nip17Group'
 import { isRemoteLogin } from '../../lib/nostr/remoteSigner'
@@ -37,8 +42,7 @@ import { Icon } from '../ui/Icon'
 import { ProfileModal } from './ProfileModal'
 import { useIdentityChangeStore } from '../../store/identityChangeStore'
 import { Modal } from '../ui/Modal'
-import { format, isSameDay } from 'date-fns'
-import { it } from 'date-fns/locale'
+import { format } from 'date-fns'
 import type { NostrClient } from '../../lib/nostr/client'
 import type { DecryptedMessage } from '../../types/nostr'
 
@@ -78,31 +82,14 @@ function Forte({ children }: { children: React.ReactNode }) {
 // torni) apre in fondo, sull'ultimo messaggio. Si azzera al reload della pagina.
 const openedConversations = new Set<string>()
 
-function DateSeparator({ timestamp }: { timestamp: number }) {
-  const date = new Date(timestamp * 1000)
-  const today = new Date()
-  const yesterday = new Date()
-  yesterday.setDate(today.getDate() - 1)
-
-  let label: string
-  if (isSameDay(date, today)) label = 'Oggi'
-  else if (isSameDay(date, yesterday)) label = 'Ieri'
-  else label = format(date, 'EEEE d MMMM yyyy', { locale: it })
-
-  return (
-    <div className="flex items-center gap-3 my-3">
-      <div className="flex-1 h-px bg-gray-200 dark:bg-amoled-border" />
-      <span className="text-xs font-medium text-gray-400 dark:text-gray-600 capitalize">{label}</span>
-      <div className="flex-1 h-px bg-gray-200 dark:bg-amoled-border" />
-    </div>
-  )
-}
-
 export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCount = 0, scrollToMessageId, onScrollHandled }: Props) {
   const { t } = useTranslation()
   const { publicKey, hasKey, loginMethod } = useAuthStore()
   const nip46AuthPending = useDebugStore((s) => s.nip46AuthPending)
-  const { messages, addMessage, upsertConversation, removeMessage, conversations } = useChatStore()
+  const addMessage=useChatStore(s=>s.addMessage)
+  const upsertConversation=useChatStore(s=>s.upsertConversation)
+  const removeMessage=useChatStore(s=>s.removeMessage)
+  const conversations=useChatStore(s=>s.conversations)
   const { groups, addGroupMessage, upsertGroupConversation } = useGroupStore()
   const { getProfile } = useProfileStore()
   const { getNickname, setNickname } = useNicknameStore()
@@ -112,7 +99,6 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
   const reactionsByRumor = useReactionStore((s) => s.byRumor)
   const ephemeralSeconds = useEphemeralTimerStore((s) => (publicKey ? s.timers[publicKey]?.[contactPubkey]?.seconds ?? 0 : 0))
   const setEphemeralTimer = useEphemeralTimerStore((s) => s.setTimer)
-  const [loading, setLoading] = useState(true)
   const [sendError, setSendError] = useMessaggio()
   const [optimisticText, setOptimisticText] = useState<string | null>(null)
   // rumorId del messaggio in invio: appena compare in convMessages (da echo relay
@@ -164,7 +150,10 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
 
   const profile = useProfile(contactPubkey, nostrClient)
 
-  const convMessages = messages[contactPubkey] ?? []
+  const history=useMessageHistory(contactPubkey,publicKey,initialUnreadCount,!openedConversations.has(publicKey+':'+contactPubkey),scrollToMessageId)
+  const {loading}=history
+  const convMessages=history.page.messages
+  const scrollRef=useRef<HTMLDivElement>(null)
   const npub = nip19.npubEncode(contactPubkey)
   const cambioIdentita = useIdentityChangeStore((st) => st.pending[contactPubkey]) ?? null
   const nickname = getNickname(contactPubkey)
@@ -179,29 +168,10 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
     setSendError(null)
     setIsAtBottom(true)
     setUnreadBelow(initialUnreadCount)
-    primaAperturaRef.current = !openedConversations.has(contactPubkey)
-    openedConversations.add(contactPubkey)
+    primaAperturaRef.current = !openedConversations.has(publicKey+':'+contactPubkey)
+    openedConversations.add(publicKey+':'+contactPubkey)
     utenteHaScorsoRef.current = false
     landedRef.current = false
-  }, [contactPubkey]) // eslint-disable-line
-
-  useEffect(() => {
-    // Carica SEMPRE la cronologia dal DB e la fonde nello store (addMessage fa
-    // dedup per id). Il vecchio guard "salta il DB se lo store ha già qualcosa"
-    // lasciava la chat congelata quando lo store era stato seminato solo
-    // PARZIALMENTE dal backfill live dei relay (eventi storici arrivati a pezzi):
-    // la lista, letta dal DB, mostrava il messaggio recente mentre la chat no.
-    // Lo spinner appare solo se non c'è ancora nulla in memoria (niente flash
-    // per le chat già caricate); il merge col DB avviene comunque in background.
-    const hasInStore = (messages[contactPubkey]?.length ?? 0) > 0
-    setLoading(!hasInStore)
-    let cancelled = false
-    getMessagesByConversation(contactPubkey).then(msgs => {
-      if (cancelled) return
-      msgs.forEach(m => addMessage(m))
-      setLoading(false)
-    })
-    return () => { cancelled = true }
   }, [contactPubkey]) // eslint-disable-line
 
   // Reset highlight al cambio di conversazione
@@ -275,10 +245,10 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
   // Anche questo è programmatic: usa lo stesso wrapper.
   useEffect(() => {
     if (loading) return
-    if (optimisticText || isAtBottom) {
+    if (!history.page.hasNewer && (optimisticText || isAtBottom)) {
       if (bottomRef.current) performProgrammaticScroll(bottomRef.current, { behavior: 'smooth' })
     }
-  }, [convMessages.length, optimisticText]) // eslint-disable-line
+  }, [convMessages[convMessages.length-1]?.id, optimisticText]) // eslint-disable-line
 
   const handleScroll = (e: React.UIEvent<HTMLDivElement>) => {
     // Solo gli scroll EFFETTIVAMENTE dell'utente devono segnare "congelato".
@@ -292,6 +262,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
     const el = e.currentTarget
     const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80
     setIsAtBottom(atBottom)
+    history.setFollowing(atBottom)
     if (atBottom) setUnreadBelow(0)
   }
 
@@ -423,13 +394,22 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
   // consegnato → il retry non duplica. Per i fallimenti transitori a rete
   // presente resta il tap "Riprova" sulla bolla.
   useEffect(() => {
-    const onOnline = () => {
-      const failed = (useChatStore.getState().messages[contactPubkey] ?? [])
-        .filter(m => m.isOwn && m.sendState === 'failed')
-      for (const m of failed) void retrySend(m)
+    let cancelled=false
+    const onOnline=async()=> {
+      let after: string|undefined
+      do {
+        const failed=await getFailedMessagePage(contactPubkey,after)
+        if (cancelled || useAuthStore.getState().publicKey!==publicKey) return
+        for (const message of failed) {
+          if (cancelled || useAuthStore.getState().publicKey!==publicKey) return
+          await retrySend(message)
+        }
+        if (failed.length<100) return
+        after=failed[failed.length-1].id
+      } while (!cancelled)
     }
     window.addEventListener('online', onOnline)
-    return () => window.removeEventListener('online', onOnline)
+    return () => {cancelled=true;window.removeEventListener('online', onOnline)}
   }, [contactPubkey]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleSendMedia = async (
@@ -551,7 +531,8 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
         recipientPubkeyHex: contactPubkey,
         loginMethod: loginMethod ?? 'generated',
       })
-      useReactionStore.getState().setReaction(message.rumorId, publicKey, emoji, Math.floor(Date.now() / 1000))
+      // FL-23: reazione locale, contesto = questa conversazione (l'altra persona).
+      useReactionStore.getState().setReaction(message.rumorId, publicKey, emoji, Math.floor(Date.now() / 1000), contestoDm(contactPubkey))
       await nostrClient.publishDmPair(toRecipient, toSelf, contactPubkey)
     } catch (e) {
       console.error('Reazione fallita:', e)
@@ -618,7 +599,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
   const handleSendForwardToGroup = async (targetGroupId: string) => {
     if (!forwardContent || !nostrClient || !publicKey) return
     const target = groups.find(g => g.groupId === targetGroupId)
-    if (!target) return
+    if (!target || target.unconfirmed || target.removed) return
     try {
       if (target.groupType === 'small') {
         const members = await getMembersForGroup(targetGroupId)
@@ -708,8 +689,9 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
   }
 
   // Confine "non letti": subito dopo il tuo ultimo messaggio inviato (vedi helper).
-  const firstUnreadIndex = firstUnreadFromLastSent(convMessages, initialUnreadCount)
-  const unreadShown = firstUnreadIndex >= 0 ? convMessages.length - firstUnreadIndex : 0
+  const firstUnreadIndex=history.boundary?.lastOwnId || initialUnreadCount>0
+    ? convMessages.findIndex(m=>m.id===history.boundary?.firstUnreadId) : -1
+  const unreadShown=history.boundary?.unreadCount ?? initialUnreadCount
 
   // Purge dei messaggi effimeri scaduti (NIP-40) da DB e store. Gira al mount, ad
   // ogni cambio di convMessages e ogni 30s (per le scadenze che maturano a chat aperta).
@@ -775,11 +757,11 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
     // Messaggi effimeri (NIP-40) già scaduti: non renderizzarli (il purge in DB
     // avviene nell'effetto dedicato).
     if (msg.expiresAt && msg.expiresAt <= nowSec) continue
-    const dateKey = format(msg.createdAt * 1000, 'yyyy-MM-dd')
+    const dateKey = format(messageTime(msg) * 1000, 'yyyy-MM-dd')
     if (dateKey !== lastDateKey) {
       lastDateKey = dateKey
       brokeGroup = true
-      messageNodes.push(<DateSeparator key={`date-${dateKey}`} timestamp={msg.createdAt} />)
+      messageNodes.push(<MessageDateSeparator key={`date-${dateKey}`} timestamp={msg.createdAt} />)
     }
     if (i === firstUnreadIndex) {
       brokeGroup = true
@@ -825,10 +807,12 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
               ? (msg.replyToIsOwn ? 'Tu' : effectiveName)
               : undefined
           }
-          reactions={msg.rumorId ? emojiMap(reactionsByRumor[msg.rumorId]) : undefined}
+          // FL-23: si mostrano solo le reazioni di QUESTA conversazione.
+          reactions={msg.rumorId ? emojiMap(reazioniNelContesto(reactionsByRumor[msg.rumorId], contestoDm(contactPubkey))) : undefined}
           myPubkey={publicKey ?? undefined}
           onForward={handleForward}
           onDelete={handleDeleteMessage}
+          onOpenReply={msg.replyToId ? ()=>history.jump(msg.replyToId!) : undefined}
           onReply={handleSetReplyTo}
           onReact={msg.rumorId ? (emoji) => handleReact(msg, emoji) : undefined}
           onDeleteForEveryone={msg.isOwn && msg.rumorId ? () => handleDeleteForEveryone(msg) : undefined}
@@ -911,7 +895,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
                   profile.nip05Verified === true
                     ? 'text-emerald-600 dark:text-emerald-400'
                     : profile.nip05Verified === false
-                    ? 'text-gray-400 dark:text-gray-600 line-through'
+                    ? 'text-gray-500 dark:text-gray-400 line-through'
                     : 'text-gray-500 dark:text-gray-400'
                 }
                 title={
@@ -930,14 +914,14 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
                 </span>
               )}
               {profile.nip05Verified === false && (
-                <span className="text-gray-400 dark:text-gray-600" aria-label={t('chat.nip05.notVerifiedShort')}>·</span>
+                <span className="text-gray-500 dark:text-gray-400" aria-label={t('chat.nip05.notVerifiedShort')}>·</span>
               )}
               {profile.nip05Verified !== true && profile.nip05Verified !== false && (
-                <span className="text-gray-400 dark:text-gray-600 animate-pulse" aria-label={t('chat.nip05.checkingShort')}>…</span>
+                <span className="text-gray-500 dark:text-gray-400 animate-pulse" aria-label={t('chat.nip05.checkingShort')}>…</span>
               )}
             </p>
           ) : (
-            <p className="text-xs text-gray-400 dark:text-gray-600 truncate font-mono">{npub.slice(0, 20)}…</p>
+            <p className="text-xs text-gray-500 dark:text-gray-400 truncate font-mono">{npub.slice(0, 20)}…</p>
           )}
         </div>
         {/* Nell'header restano le azioni FREQUENTI: chiamare e videochiamare.
@@ -1001,7 +985,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
                 {t('chat.nickname.set')}
               </button>
 
-              <p className="px-3 pt-2 pb-1 text-xs text-gray-400 dark:text-gray-600 border-t border-gray-100 dark:border-amoled-border mt-1">
+              <p className="px-3 pt-2 pb-1 text-xs text-gray-500 dark:text-gray-400 border-t border-gray-100 dark:border-amoled-border mt-1">
                 {t('chat.timer.title')}
               </p>
               {EPHEMERAL_OPTIONS.map(opt => (
@@ -1025,9 +1009,11 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
         </div>
       </div>
 
+      <HistoryPager page={history.page} loading={loading} error={history.error} onNavigate={history.navigate} onRetry={history.retry} />
       {/* Area messaggi, wrapper relativo per posizionare il bottone scroll-in-fondo */}
       <div className="relative flex-1 min-h-0">
         <div
+          ref={scrollRef}
           onScroll={handleScroll}
           className="absolute inset-0 overflow-y-auto overflow-x-hidden overscroll-x-none px-4 py-4 bg-gray-50 dark:bg-amoled-bg"
           // PERF: scope del reflow. Senza `contain: layout`, l'autosize del
@@ -1042,10 +1028,10 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
           // marginale per il container esterno (sidebar già piccola) ma conta
           // molto per il subtree del container stesso se combinato con
           // `content-visibility: auto` sulle bolle (vedi MessageBubble).
-          style={{ contain: 'layout' }}
+          style={{ contain: 'layout', overflowAnchor:'none' }}
         >
           {loading ? (
-            <div className="flex flex-col items-center justify-center h-full gap-3 text-gray-400 dark:text-gray-600">
+            <div className="flex flex-col items-center justify-center h-full gap-3 text-gray-500 dark:text-gray-400">
               <div className="w-8 h-8 border-2 border-purple-300 dark:border-purple-800 border-t-purple-600 dark:border-t-purple-400 rounded-full animate-spin" />
               <p className="text-sm">{t('chat.loadingMessages')}</p>
             </div>
@@ -1059,12 +1045,12 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
                 <br />
                 {t('chat.empty.startConversation')}
               </p>
-              <p className="text-xs text-center inline-flex items-center gap-1.5 text-gray-500 dark:text-gray-500">
+              <p className="text-xs text-center inline-flex items-center gap-1.5 text-gray-500 dark:text-gray-400">
                 <Icon name="lock" className="w-3.5 h-3.5" /> {t('chat.empty.e2e')}
               </p>
             </div>
           ) : (
-            messageNodes
+            <VirtualHistory scrollRef={scrollRef} focus={history.focus} items={messageNodes.map((node,index)=>({key:isValidElement(node)?String(node.key ?? index):String(index),node}))} />
           )}
           {/* Bolla ottimistica: nascosta appena convMessages contiene il rumorId
               atteso, sia che arrivi via echo relay sia via persistAndDispatch. */}
@@ -1085,7 +1071,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
         {/* Bottone scroll-in-fondo, assoluto sopra l'area scrollabile */}
         {!isAtBottom && (
           <button
-            onClick={() => bottomRef.current?.scrollIntoView({ behavior: 'smooth' })}
+            onClick={() => {if (history.page.hasNewer) history.navigate('latest');else bottomRef.current?.scrollIntoView({ behavior: 'smooth' })}}
             className="absolute bottom-4 right-4 z-10 w-9 h-9 rounded-full bg-white dark:bg-amoled-elevated shadow-md border border-gray-200 dark:border-amoled-border flex items-center justify-center text-gray-500 dark:text-gray-400 hover:text-purple-600 dark:hover:text-purple-400 transition-colors"
             title={
               unreadBelow > 0
@@ -1172,18 +1158,18 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
         <Modal onClose={() => setForwardContent(null)} title={t('chat.forward.title')}>
           <div>
             {conversations.filter(c => c.contactPubkey !== contactPubkey).length === 0 &&
-              groups.filter(g => !g.removed).length === 0 && (
-              <p className="text-sm text-gray-400 text-center py-8">
+              groups.filter(g => !g.removed && !g.unconfirmed).length === 0 && (
+              <p className="text-sm text-gray-500 dark:text-gray-400 text-center py-8">
                 {t('chat.forward.empty')}
               </p>
             )}
 
-            {groups.filter(g => !g.removed).length > 0 && (
-              <p className="px-4 pt-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-gray-400 dark:text-gray-600">
+            {groups.filter(g => !g.removed && !g.unconfirmed).length > 0 && (
+              <p className="px-4 pt-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">
                 {t('chat.section.groups')}
               </p>
             )}
-            {groups.filter(g => !g.removed).map(g => (
+            {groups.filter(g => !g.removed && !g.unconfirmed).map(g => (
               <button
                 key={g.groupId}
                 onClick={() => handleSendForwardToGroup(g.groupId)}
@@ -1197,7 +1183,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
             ))}
 
             {conversations.filter(c => c.contactPubkey !== contactPubkey).length > 0 && (
-              <p className="px-4 pt-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-gray-400 dark:text-gray-600">
+              <p className="px-4 pt-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">
                 {t('chat.contacts.title')}
               </p>
             )}

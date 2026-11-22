@@ -147,6 +147,23 @@ export const it: Record<TranslationKey, TranslationValue> = {
     'Chi guarda lo schermo legge l’ultimo messaggio senza aprire la chat.',
   'settings.privacy.preview.off': 'L’ultimo messaggio appare come •••',
 
+  // FL-06: cifratura at-rest accesa ma NON sbloccata. Il testo deve dire tre cose:
+  // che i dati non stanno andando in chiaro, che c'e' una coda, e che si puo'
+  // ritentare. Il chiaro resta possibile, ma come scelta esplicita.
+  'settings.privacy.atRestDegraded.title': 'Cifratura accesa ma bloccata',
+  'settings.privacy.atRestDegraded.body':
+    'Questo dispositivo non riesce a sbloccare la chiave at-rest adesso. Messaggi e chiavi di gruppo restano in attesa: NON vengono scritti qui in chiaro. La coda è solo in memoria e si perde ricaricando, chiudendo o uscendo dall’app.',
+  'settings.privacy.atRestDegraded.queued': {
+    zero: 'Niente in attesa',
+    one: '{count} scrittura in attesa',
+    other: '{count} scritture in attesa',
+  },
+  'settings.privacy.atRestDegraded.reason': 'Motivo: {reason}',
+  'settings.privacy.atRestDegraded.retry': 'Riprova',
+  'settings.privacy.atRestDegraded.retrying': 'Tentativo…',
+  'settings.privacy.atRestDegraded.plaintext': 'Salva in chiaro',
+  'settings.privacy.atRestDegraded.plaintextWhy':
+    'Usalo solo se il signer continua a fallire: abbassa la protezione per questa sessione.',
   'settings.privacy.encryptRemote.title': 'Cifra i dati anche con signer esterno',
   'settings.privacy.encryptRemote.on':
     'Attivo. Richiede una conferma del signer all’avvio.',
@@ -184,8 +201,10 @@ export const it: Record<TranslationKey, TranslationValue> = {
   'settings.privacy.accountDelete.confirm':
     'Eliminare tutto ciò che i server di Flectos conservano su di te?\n\nI nomi NIP-05 vengono REVOCATI e gli abbonamenti attivi rimossi, senza rimborso. L’operazione è irreversibile.\n\nTi verrà scaricata una copia finale dei dati.',
   'settings.privacy.accountDelete.done':
-    'Fatto: {names} nomi revocati, {subs} abbonamenti, {files} file, {devices} dispositivi. Copia finale scaricata.',
+    'Dati dell’account rimossi: {names} nomi revocati, {subs} abbonamenti, {files} proprietà di file, {devices} dispositivi. Copia finale scaricata.',
   'settings.privacy.accountDelete.failed': 'Eliminazione fallita.',
+  'settings.privacy.accountDelete.cleanupPending': 'Dati dell’account rimossi: {names} nomi revocati, {subs} abbonamenti, {files} proprietà di file, {devices} dispositivi. La rimozione fisica dei file non condivisi è accodata e non è ancora confermata. Copia finale scaricata.',
+  'settings.privacy.accountDelete.cleanupBlocked': 'Dati dell’account rimossi: {names} nomi revocati, {subs} abbonamenti, {files} proprietà di file, {devices} dispositivi. La rimozione fisica dei file è accodata, ma il servizio di pulizia non è configurato. Contatta l’assistenza. Copia finale scaricata.',
 
   // ── Media (tab Spazio) ────────────────────────────────────────────────────
   'settings.media.title': 'Media',
@@ -314,6 +333,19 @@ export const it: Record<TranslationKey, TranslationValue> = {
   'settings.inbox.receive.note':
     'Spegnendolo, i messaggi tornano a passare solo dai tuoi relay: non perdi il piano, ma perdi la retention garantita e i messaggi inviati mentre sei offline possono andare persi.',
   'settings.inbox.receive.aria': 'Ricevi sull’inbox relay',
+  // FL-01: budget dei messaggi da SCONOSCIUTI. Quando lo spazio finisce il relay
+  // elimina i piu' vecchi invece di rifiutare i nuovi: il limite e' visibile e c'e'
+  // un'azione di recupero. Testi brevi: stanno in una riga di stato.
+  'settings.inbox.storage.title': "Spazio messaggi cifrati",
+  'settings.inbox.storage.usage': '{used} MB di {budget} MB',
+  'settings.inbox.storage.checking': 'Controllo…',
+  'settings.inbox.storage.evicted': {"one": "Rimosso automaticamente in passato: {count} messaggio", "other": "Rimossi automaticamente in passato: {count} messaggi"},
+  'settings.inbox.storage.note': "Quando lo spazio è pieno, i nuovi messaggi vengono rifiutati e lo storico è conservato. La pulizia elimina soltanto messaggi che questo dispositivo decifra come provenienti da persone fuori rubrica. Le proprie copie, i gruppi e i contenuti non classificabili restano.",
+  'settings.inbox.storage.action': 'Svuota i messaggi da sconosciuti',
+  'settings.inbox.storage.confirm': "Eliminare da questo relay i messaggi decifrati da persone non presenti nella rubrica di questo dispositivo?",
+  'settings.inbox.storage.purging': 'Svuotamento…',
+  'settings.inbox.storage.done': 'Eliminati {count} messaggi',
+  'settings.inbox.storage.failed': 'Non è stato possibile svuotare la casella. Riprova.',
   'settings.inbox.url.note':
     'URL del tuo relay (usabile in altri client Nostr con NIP-42):',
   'settings.inbox.changePlan': 'Cambia piano / rinnova',
@@ -517,6 +549,9 @@ export const it: Record<TranslationKey, TranslationValue> = {
     'Sblocco biometrico non disponibile qui: la passkey non è presente/sincronizzata su questo dispositivo (e non viaggia via QR/«usa un altro dispositivo»). Accedi con la nsec e attiva la passkey da Impostazioni su QUESTO dispositivo, oppure usa un device dove la passkey è già sincronizzata (stesso account iCloud/Google).',
   'auth.error.passkeyMismatch': 'La passkey non corrisponde all’account selezionato',
   'auth.error.keyInconsistent': 'Chiave decifrata incoerente',
+  // FL-31: il signer NIP-46 ha risposto con un evento che non è quello richiesto.
+  // Il campo dice QUALE controllo ha fallito, per un bug report.
+  'auth.error.nip46ResponseMismatch': 'Il signer ha restituito un evento diverso da quello richiesto ({campo}). Firma annullata.',
   'auth.error.passkeyIdentityUnknown': 'Impossibile determinare l’identità della passkey',
   'auth.error.keyBackupMissing': 'Backup della chiave non trovato, registra di nuovo la passkey',
   'auth.error.dbKeyInvalid': 'DB key non valida (attesi 32 byte hex)',
@@ -840,6 +875,34 @@ export const it: Record<TranslationKey, TranslationValue> = {
     '[[Servizi push del produttore del browser]] (Google, Mozilla, Apple), consegnano il segnale di notifica. Il contenuto è vuoto, vedono solo che il tuo browser ha ricevuto una sveglia da noi.',
   'privacy.processors.relays':
     '[[Gestori dei relay Nostr]], non sono nostri responsabili: sono terzi indipendenti, ognuno con la propria informativa.',
+  // FL-14, FL-39, FL-55, FL-57, FL-58, FL-71, FL-72, FL-74: i limiti che
+  // conosciamo e che riguardano l'utente. Sono dichiarazioni CONSERVATIVE — dicono
+  // cosa non è protetto — e ognuna dice cosa l'utente può fare, dove può farlo.
+  // Se un giorno un fix toglie il limite, questa voce va aggiornata CON il fix,
+  // non dopo: `privacy.limits.cache` è già stata riscritta una volta così.
+  'privacy.limits.title': 'Cosa proteggiamo, e cosa no',
+  'privacy.limits.lead':
+    'Questa sezione elenca i limiti che conosciamo e che riguardano te. Non sono difetti da correggere in silenzio: sono cose che conviene sapere per decidere cosa scrivere e quanto proteggere la tua chiave. Dove c’è qualcosa che puoi fare, è scritto.',
+  'privacy.limits.fs':
+    'La cifratura dei messaggi (NIP-44) protegge il contenuto mentre viaggia e mentre è conservato, ma [[non ha forward secrecy]]: la chiave che decifra un messaggio è quella della tua identità, e resta la stessa. Se un giorno la tua chiave privata viene compromessa, chi la ottiene può decifrare [[anche i messaggi vecchi]], se ne conserva una copia. È una proprietà del protocollo, non una scelta di Flectos: la conoscono tutti i client NIP-17.',
+  'privacy.limits.stun':
+    'Per stabilire una chiamata, i due dispositivi devono scoprire come raggiungersi. Nella configurazione predefinita questo passa anche da un servizio [[di terzi]] (stun.cloudflare.com), che quindi vede gli indirizzi IP dei due capi. Puoi cambiare o rimuovere i server nella configurazione delle chiamate: con meno server qualcuna potrebbe non agganciarsi al primo tentativo.',
+  'privacy.limits.notifiche':
+    'Il titolo della notifica contiene il [[nome risolto del mittente]], quindi è visibile nella schermata di blocco. Se questo ti riguarda, disattiva le notifiche di Flectos dalle impostazioni di sistema: l’app continua a funzionare, semplicemente non ti avvisa.',
+  'privacy.limits.grafo':
+    'Il database locale è cifrato, ma [[al suo interno]] le colonne che identificano con chi parli sono in chiaro: chi riesce ad aprire il database vede il grafo delle conversazioni, non solo i singoli messaggi. Lo diciamo perché «database cifrato» e «grafo cifrato» non sono la stessa cosa.',
+  'privacy.limits.cache':
+    'Quando apri o vedi in anteprima un file (media delle chat, anteprime del Drive), Flectos lo decifra: [[per mostrarlo deve esistere in chiaro da qualche parte]]. Sul sito quel «qualche parte» è la memoria della pagina: non scriviamo copie decifrate su disco, e spariscono chiudendo la scheda o uscendo (un file che scarichi tu, invece, resta dove lo salvi). Su Android sono file veri, in una cache dell’app: si svuotano al [[blocco dell’app]], al logout e con «cancella tutti i dati locali», ma mentre l’app è sbloccata esistono in chiaro sul dispositivo.',
+  'privacy.limits.push':
+    'Se attivi le notifiche push, il server conserva l’endpoint del servizio di notifica e le due chiavi che servono a cifrare il contenuto del push. Sono dati [[in chiaro]] nel nostro database: chi ottenesse accesso al server potrebbe usarli per inviare notifiche a quel dispositivo. Il contenuto del messaggio non passa da lì (il push è vuoto: serve solo a svegliare l’app), e disattivando le notifiche la registrazione viene rimossa.',
+  'privacy.limits.inbox':
+    'Per leggere i messaggi conservati mentre eri offline, il client chiede il tuo inbox a un indirizzo che [[contiene la tua pubkey]] (…/<pubkey>). Il gestore di quel relay impara quindi quale identità sta leggendo, oltre a quando. È il costo di un inbox che funziona senza consegnare la chiave al server; se preferisci, puoi disattivare l’inbox e ricevere i messaggi solo dai relay che scegli.',
+  'privacy.limits.esterni':
+    'Le immagini di profilo e dei gruppi hanno un indirizzo scelto da chi le pubblica, e caricarle direbbe a quel server il tuo IP. Per questo l’app, [[per impostazione predefinita]], non le carica da host esterni e ti chiede un consenso esplicito quando apri un link di condivisione che punta altrove. Le connessioni di rete sono ristrette agli host che l’app deve contattare per funzionare, non a un elenco chiuso di domini: la difesa è il consenso, non l’allowlist.',
+  'privacy.limits.atrest':
+    'Sull’app Android il database è cifrato, ma la chiave che lo apre sta nel portachiavi del dispositivo e [[non è legata a un gesto tuo]]: non chiede un’impronta, un volto o un PIN, ed è per questo che l’app può leggere e scrivere anche in secondo piano. La cifratura difende il [[file]] (telefono spento, copia dei dati, backup), non l’app in esecuzione: chi esegue codice con i permessi dell’app, o chi prende il telefono sbloccato con l’app aperta, vede quello che vede l’app. Il blocco dell’app chiude la schermata e cancella le copie decifrate, ma [[non fa sparire la chiave]] dal dispositivo: per quello serve il logout, che la cancella.',
+  'privacy.limits.scoperta':
+    'Per cercare i profili di chi non è ancora un contatto, il client tiene alcuni relay di scoperta che non hai scelto tu e che non puoi rimuovere. A quei relay l’app non manda più le sottoscrizioni dei tuoi messaggi privati né le tue liste cifrate, ma manda ancora i [[messaggi di gruppo]] e la [[segnalazione delle chiamate]]: sono le due cose che fra persone su relay diversi si incontrano solo lì. Il sito, per ricevere i messaggi inviati da client di terzi, manda loro anche la sottoscrizione dei messaggi cifrati.',
   'privacy.rights.title': 'I tuoi diritti (GDPR)',
   'privacy.rights.body':
     'Dalla schermata delle impostazioni puoi [[esportare]] tutti i dati che deteniamo sulla tua chiave pubblica (art. 15 e 20) e [[cancellare il tuo account]] (art. 17): nomi revocati, abbonamenti, blob, notifiche, log rimossi, e ti viene restituita una copia finale di ciò che è stato eliminato. La richiesta è firmata con la tua chiave, quindi serve solo l’accesso all’app: nessuna email di verifica.',
@@ -1011,6 +1074,8 @@ export const it: Record<TranslationKey, TranslationValue> = {
   'nip05.pay.qrAlt': 'QR dell’invoice Lightning',
   'nip05.pay.copied': 'Invoice copiata',
   'nip05.pay.copy': '(copia)',
+  'nip05.pay.ownershipMissing': 'Il nome è attivo, ma non risulta tra i tuoi nomi. Non è una conferma di acquisto: puoi tornare alla lista per verificarlo. Continueremo a controllare fino alla scadenza della fattura.',
+  'nip05.pay.expired': 'La fattura è scaduta. Torna ai tuoi nomi per verificarne lo stato prima di riprovare.',
   'nip05.pay.waiting': 'In attesa del pagamento… (~{minutes} min)',
   'nip05.pay.pendingRenew': 'Rinnovo valido ancora [[~{minutes} min]].',
   'nip05.pay.pendingReserve': 'Prenotazione valida ancora [[~{minutes} min]].',
@@ -1076,6 +1141,7 @@ export const it: Record<TranslationKey, TranslationValue> = {
   'nip05.error.revoke': 'Revoca non riuscita.',
   'nip05.error.restore': 'Ripristino non riuscito.',
   'nip05.error.setNip05': 'Impostazione del NIP-05 non riuscita.',
+  'nip05.notice.renewed': 'Il pagamento precedente per [[{name}@{domain}]] è stato accreditato. Nessuna nuova fattura creata.',
   'nip05.notice.restored': '[[{name}@{domain}]] ripristinato.',
   'nip05.notice.set': '[[{name}@{domain}]] è ora il tuo NIP-05.',
 
@@ -1102,6 +1168,13 @@ export const it: Record<TranslationKey, TranslationValue> = {
   'share.title': 'File condiviso · cifrato E2EE',
   'share.error.incomplete': 'Link di condivisione incompleto.',
   'share.error.invalid': 'Link di condivisione non valido.',
+  // FL-33: il link porta un host scelto da chi l'ha mandato, e contattarlo
+  // rivela al suo gestore l'IP di chi apre. Si chiede prima.
+  'share.consent.title': 'Questo link scarica da un altro server',
+  'share.consent.body': 'Per aprirlo, il browser deve contattare {host}. Chi gestisce quel server vede il tuo indirizzo IP e che hai aperto questo link.',
+  'share.consent.confirm': 'Apri comunque',
+  'share.consent.cancel': 'Annulla',
+  'share.error.consentDenied': 'Apertura annullata: non è stata contattata nessuna rete esterna.',
   'share.error.open': 'Impossibile aprire la condivisione.',
   'share.error.download': 'Download non riuscito.',
   'share.error.preview': 'Anteprima non riuscita.',
@@ -1450,6 +1523,9 @@ export const it: Record<TranslationKey, TranslationValue> = {
     'Apri [[nsec.app]] sul tuo dispositivo e autorizza l’operazione, poi riprova.',
   // ── Chat: guscio, menu account e notifiche ────────────────────────────────
   'chat.accountMenu': 'Menu account',
+  'chat.landmark.title': 'Chat di Flectos',
+  'chat.landmark.list': 'Conversazioni',
+  'chat.landmark.chat': 'Conversazione aperta',
   'chat.backToList': 'Torna alla lista',
   'chat.moreActions': 'Altre azioni',
   'chat.nip05.verifiedShort': 'verificato',
@@ -1479,6 +1555,9 @@ export const it: Record<TranslationKey, TranslationValue> = {
   'chat.voice.record': 'Tocca per registrare',
   'chat.voice.stop': 'Tocca per fermare',
   'search.placeholder': 'Cerca nei messaggi…',
+  'search.error': 'Ricerca non riuscita. Prova a modificare il testo cercato.',
+  'search.more': 'Mostra altri risultati',
+  'search.unknownDate': 'Data non disponibile',
   'search.cancel': 'Annulla',
   'search.hint': 'Digita almeno un carattere per cercare tra i tuoi messaggi locali.',
   'search.noResults': 'Nessun risultato',
@@ -1549,6 +1628,19 @@ export const it: Record<TranslationKey, TranslationValue> = {
     'Incolla l’[[npub]], la pubkey hex o l’identificativo [[NIP-05]] (es. [[m]]nome@dominio.it[[/m]]) del destinatario.',
   'chat.newChatModal.placeholder': 'npub1… oppure hex oppure nome@dominio.it',
   'chat.newChatModal.start': 'Inizia chat',
+  'chat.newChatModal.inputLabel': 'Contatto: npub, hex o indirizzo NIP-05',
+  'chat.qrScan.open': 'Scansiona un QR',
+  'chat.qrScan.title': 'Scansiona un QR',
+  'chat.qrScan.starting': 'Avvio della fotocamera…',
+  'chat.qrScan.aim': 'Inquadra il QR del contatto nel riquadro',
+  'chat.qrScan.notContact': 'Questo QR non è un contatto Nostr né un invito Flectos',
+  'chat.qrScan.noQrInPhoto': 'Nessun QR leggibile in questa immagine',
+  'chat.qrScan.denied': 'Accesso alla fotocamera negato. Puoi consentirlo dalle impostazioni del browser, oppure scegliere una foto del QR.',
+  'chat.qrScan.noCamera': 'Nessuna fotocamera disponibile. Scegli una foto o uno screenshot del QR.',
+  'chat.qrScan.cameraError': 'La fotocamera non si è avviata. Riprova o scegli una foto del QR.',
+  'chat.qrScan.fromPhoto': 'Scegli una foto',
+  'chat.qrScan.readingPhoto': 'Lettura della foto…',
+  'chat.qrScan.privacy': 'Il QR viene letto sul tuo dispositivo: le immagini non vengono inviate a nessuno.',
   // ── Chat: modulo del gruppo (nuovo gruppo e info gruppo) ─────────────────
   'chat.groupForm.namePlaceholder': 'Nome del gruppo',
   'chat.groupForm.memberPlaceholder': 'npub1…, pubkey hex o nome@dominio.it',
@@ -1629,9 +1721,16 @@ export const it: Record<TranslationKey, TranslationValue> = {
   'chat.group.encrypted': 'I messaggi del gruppo sono cifrati',
   'chat.group.removed':
     'Non fai più parte di questo gruppo. Puoi ancora leggere i messaggi.',
+  // FL-03: stesso blocco dell'inglese. I messaggi arrivano lo stesso: il testo
+  // non deve far credere che la chat sia rotta, sta chiedendo se dare autorità.
+  'chat.group.unconfirmed.title': 'Gruppo non verificato',
+  'chat.group.unconfirmed.body': "Ti ha aggiunto una persona che non è nei tuoi contatti. Prima di inviare messaggi o autorizzare modifiche ai membri, conferma il gruppo.",
+  'chat.group.unconfirmed.confirm': 'Conferma gruppo',
+  'chat.group.unconfirmed.reject': 'Esci dal gruppo',
   'chat.forward.failed': 'Inoltro fallito',
   'chat.error.relayFailed': 'Invio ai relay non riuscito, riprova',
   'chat.error.sendFailed': 'Invio fallito',
+  'chat.group.error.signerTimestamp': 'Aggiornamento del gruppo non pubblicato: il signer ha modificato il timestamp richiesto. Per modificare questo gruppo usa un signer che lo rispetti.',
   'chat.error.mediaNotEncrypted': 'Media non cifrato',
   'chat.error.mediaSendFailed': 'Invio media fallito',
   'chat.groupInfo.approve': 'Approva',
@@ -1724,6 +1823,7 @@ export const it: Record<TranslationKey, TranslationValue> = {
   'upgrade.openWalletAria': 'Apri nel wallet Lightning',
   'upgrade.qrAlt': 'QR invoice Lightning',
   'upgrade.waiting': 'In attesa del pagamento…',
+  'upgrade.invoiceExpired': 'Questa prenotazione è scaduta. Chiudi e riapri la finestra per verificarne lo stato.',
   'upgrade.waitingShort': 'Attendere…',
   'upgrade.errStub': 'Lightning non configurato su questo ambiente (risposta stub).',
   'upgrade.errStubLong':
@@ -1776,6 +1876,7 @@ export const it: Record<TranslationKey, TranslationValue> = {
   'upgrade.space.loadErr': 'Acquisto spazio non disponibile al momento.',
   'upgrade.space.pitch':
     'Spazio cifrato per i tuoi blob (allegati e backup). Paghi in Lightning, senza account.',
+  'upgrade.space.trialName': 'Prova',
   'upgrade.space.trial': 'Prova · {mb} MB',
   'upgrade.space.trialPrice': '{price} / mese',
   'upgrade.space.trialBody': 'Per provare gli allegati, 1 mese. Oppure scegli i GB sotto.',
@@ -2074,8 +2175,10 @@ export const it: Record<TranslationKey, TranslationValue> = {
   'api.ENTITLEMENT_NOT_RENEWABLE_FREE': 'Un tier gratuito non si rinnova a pagamento.',
   'api.ENTITLEMENT_STATUS_NOT_RENEWABLE': 'Stato "{stato}" non rinnovabile.',
   'api.ENTITLEMENT_ALREADY_ACTIVE': 'Servizio già attivo: usa /api/entitlement/renew.',
+  'api.ENTITLEMENT_RESERVE_RATE_LIMITED': 'Troppe prenotazioni, riprova più tardi.',
   'api.PAY_UNAVAILABLE': 'Pagamento momentaneamente non disponibile, riprova tra poco.',
   'api.PAY_TIER_NOT_PURCHASABLE': 'Tier non acquistabile.',
+  'api.INVOICE_CREATION_PAUSED': 'Le nuove fatture sono temporaneamente sospese per manutenzione. Riprova tra poco.',
   'api.TURN_CREDENTIALS_RATE_LIMITED': 'Troppe richieste di credenziali, riprova più tardi.',
   'api.BLOSSOM_UPLOAD_RATE_LIMITED': 'Troppi upload, riprova più tardi.',
   'api.BLOSSOM_FREE_TIER_FULL': 'Spazio free esaurito: passa al trial.',
@@ -2089,7 +2192,23 @@ export const it: Record<TranslationKey, TranslationValue> = {
   'api.BLOSSOM_AUTH_EXPIRATION_TOO_FAR': 'Expiration troppo lontana nel futuro.',
   'api.BLOSSOM_AUTH_VERB_MISMATCH': 'Il tag "t" non è "{verb}".',
   'api.BLOSSOM_AUTH_BLOB_MISMATCH': 'Il tag "x" non corrisponde all’hash del blob.',
+  'api.BLOSSOM_AUTH_SERVER_MISMATCH': 'Questo token è stato emesso per un altro server.',
   'api.PUSH_SUBSCRIPTION_INVALID': 'Subscription Web Push non valida.',
+  'auth.identity.passkey.secretLabel': "Reinserisci la tua nsec per aggiungere una passkey",
+  'auth.identity.passkey.secretHint': "Durante il normale utilizzo la chiave resta nel worker di firma. Per aggiungere una passkey serve la nsec che hai salvato creando questa identità.",
+  'upgrade.resumePending': "Riprendi il piano precedente",
+  'api.ENTITLEMENT_PENDING_TIER_CONFLICT': "Esiste già una fattura non pagata per un altro piano. Riprendi quel piano oppure attendi la scadenza della fattura prima di sceglierne uno diverso.",
+  'settings.inbox.storage.full': "Inbox piena: i nuovi messaggi vengono rifiutati. Libera spazio nelle impostazioni; lo storico è conservato.",
+  'nip05.policy.fallback': 'Policy nomi salvata {version}. Prezzi e disponibilità saranno confermati dal server quando richiedi una fattura.',
+  'chat.history.today': 'Oggi',
+  'chat.history.yesterday': 'Ieri',
+  'chat.history.openReply': 'Apri messaggio citato',
+  'chat.history.missing': 'Messaggio non più disponibile',
+  'ui.loading': 'Caricamento…',
+  'chat.history.older': 'Messaggi precedenti',
+  'chat.history.newer': 'Messaggi successivi',
+  'chat.history.retry': 'Impossibile caricare i messaggi. Riprova',
+  'nip05.policy.refresh': 'Aggiorna policy nomi',
 }
 
 /**

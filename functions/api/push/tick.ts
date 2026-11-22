@@ -9,6 +9,8 @@
 
 import { nowSec, type Env } from '../../lib/db'
 import { runPushTick } from '../../lib/push/tick'
+import { logMetrica } from '../../lib/metriche'
+import { timingSafeEqual } from '../../lib/timing'
 
 function json(body: unknown, status: number): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -17,12 +19,22 @@ function json(body: unknown, status: number): Response {
 export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   const secret = env.PUSH_NOTIFY_SECRET
   if (!secret) return json({ error: 'not_configured' }, 503)
-  // Auth: Bearer col secret condiviso. Confronto su lunghezza uguale (il timing non
-  // rivela nulla di utile con un secret ad alta entropia).
+  // Auth: Bearer col secret condiviso, confrontato a tempo costante come in
+  // push/notify e cron: `!==` si ferma al primo carattere diverso.
   const header = request.headers.get('Authorization') ?? ''
   const token = header.startsWith('Bearer ') ? header.slice(7) : ''
-  if (token.length !== secret.length || token !== secret) return json({ error: 'unauthorized' }, 401)
+  if (!timingSafeEqual(token, secret)) return json({ error: 'unauthorized' }, 401)
 
   const r = await runPushTick(env.DB, env, nowSec())
+  // §5, metrica 4: il riepilogo del tick finiva solo nel corpo della risposta, e
+  // chi lo chiama lo scarta (il Cron Trigger del worker inbox, e la GitHub Action
+  // che non stampa il corpo). Senza questa riga «quanti push sono partiti» non si
+  // poteva sapere da nessuna parte. Tre contatori, una riga per tick (ogni 5
+  // minuti): nessun identificatore, nessun destinatario.
+  logMetrica('push_tick', {
+    pubkeys: r.push_pubkeys,
+    sent: r.push_sent,
+    pruned: r.push_pruned,
+  })
   return json({ ok: true, ...r }, 200)
 }

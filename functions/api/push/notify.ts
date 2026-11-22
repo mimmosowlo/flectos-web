@@ -7,6 +7,8 @@
 
 import { nowSec, type Env } from '../../lib/db'
 import { getVapidConfig, loadDevicesForPubkey, pushToDevices } from '../../lib/push/tick'
+import { timingSafeEqual } from '../../lib/timing'
+import { logMetrica } from '../../lib/metriche'
 
 const HEX64 = /^[0-9a-f]{64}$/i
 
@@ -17,11 +19,13 @@ function json(body: unknown, status: number): Response {
 export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   const secret = env.PUSH_NOTIFY_SECRET
   if (!secret) return json({ error: 'not_configured' }, 503)
-  // Auth: Bearer col secret condiviso Worker↔Pages. HTTPS + confronto su lunghezza
-  // uguale (il timing non rivela nulla di utile con un secret ad alta entropia).
+  // Auth: Bearer col secret condiviso Worker↔Pages. FL-66: confronto a tempo
+  // costante, la stessa funzione del cron. Questo è l'endpoint più esposto dei
+  // due (lo chiama il Durable Object, ma è pubblico), quindi non è il posto dove
+  // tenere la versione debole dello stesso controllo.
   const header = request.headers.get('Authorization') ?? ''
   const token = header.startsWith('Bearer ') ? header.slice(7) : ''
-  if (token.length !== secret.length || token !== secret) return json({ error: 'unauthorized' }, 401)
+  if (!timingSafeEqual(token, secret)) return json({ error: 'unauthorized' }, 401)
 
   const vapid = getVapidConfig(env)
   if (!vapid) return json({ error: 'push_not_configured' }, 503)
@@ -39,7 +43,10 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
     : []
   if (ids.length === 0) return json({ error: 'no_ids' }, 400)
 
-  const devices = await loadDevicesForPubkey(env.DB, pubkey)
+  // The Inbox retries 503 through its durable alarm queue. Select only devices
+  // still missing one of these IDs, so retries progress beyond the first batch.
+  const deadlineMs=Date.now()+7_000
+  const devices = await loadDevicesForPubkey(env.DB, pubkey,ids,201)
   if (devices.length === 0) return json({ ok: true, sent: 0, pruned: 0 }, 200)
   // Chiamata in arrivo: TTL corto e Topic separato. Una notifica di chiamata
   // consegnata dieci minuti dopo è spazzatura, peggio, fa richiamare qualcuno
@@ -49,10 +56,17 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   const r = await pushToDevices(
     env.DB,
     vapid,
-    devices,
+    devices.slice(0,200),
     ids,
     nowSec(),
-    isCall ? { ttlSec: 45, topic: 'flectos-call' } : {},
+    { deadlineMs,...(isCall ? { ttlSec: 45, topic: 'flectos-call' } : {}) },
   )
-  return json({ ok: true, sent: r.sent, pruned: r.pruned }, 200)
+  // §5, metrica 4: il momento in cui il push parte davvero, che è l'unico istante
+  // che il server conosce di questa catena (quello di ricezione sul device non
+  // esiste: il service worker non registra un timestamp). Si logga solo se
+  // qualcosa è partito: una riga per messaggio ricevuto sarebbe rumore proporzionale
+  // al traffico invece che ai push.
+  if (r.sent > 0) logMetrica('push_notify', { sent: r.sent, pruned: r.pruned, call: isCall })
+  const deferred=devices.length>200 || r.failed>0
+  return json({ ok: !deferred, sent: r.sent, pruned: r.pruned, deferred }, deferred ? 503 : 200)
 }

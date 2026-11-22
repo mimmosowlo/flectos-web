@@ -6,15 +6,14 @@
 // password limited-access (può creare invoice e leggere, NON inviare fondi).
 
 import type { Tier } from './db'
+import { NIP05_POLICY } from '../../shared/nip05Policy'
 
 // Prezzi dei tier in sats (anti-spam, non monetizzazione, §2/§12). Posture
 // "moderato": 1y accessibile, 5y ~4× (sconto impegno), lifetime ~12× (deterrente
 // squatting). Sopra il dust per le fee inbound di phoenixd. Modificabili a piacere.
-export const TIER_PRICES_SAT: Record<Tier, number> = {
-  '1y': 2500,
-  '5y': 10000,
-  lifetime: 30000,
-}
+export const TIER_PRICES_SAT: Record<Tier, number> = Object.fromEntries(
+  NIP05_POLICY.tiers.map(tier => [tier.id, tier.priceSat]),
+) as Record<Tier, number>
 
 export function priceForTier(tier: Tier): number {
   return TIER_PRICES_SAT[tier]
@@ -54,7 +53,7 @@ export interface LightningProvider {
     webhookUrl: string
     expirySeconds: number
   }): Promise<CreatedInvoice>
-  getIncomingPayment(paymentHash: string): Promise<IncomingPayment | null>
+  getIncomingPayment(paymentHash: string, signal?: AbortSignal): Promise<IncomingPayment | null>
 }
 
 export interface PhoenixdConfig {
@@ -100,6 +99,7 @@ export function phoenixd(cfg: PhoenixdConfig): LightningProvider {
           'Content-Type': 'application/x-www-form-urlencoded',
         },
         body,
+        signal: AbortSignal.timeout(10_000),
       })
       if (!res.ok) {
         throw new Error(`phoenixd createinvoice ${res.status}: ${(await res.text()).slice(0, 200)}`)
@@ -108,9 +108,10 @@ export function phoenixd(cfg: PhoenixdConfig): LightningProvider {
       return { paymentHash: j.paymentHash, bolt11: j.serialized, amountSat: j.amountSat }
     },
 
-    async getIncomingPayment(paymentHash) {
+    async getIncomingPayment(paymentHash, signal) {
       const res = await fetch(`${cfg.url}/payments/incoming/${encodeURIComponent(paymentHash)}`, {
         headers: { Authorization: authHeader(cfg.password) },
+        signal: signal ?? AbortSignal.timeout(10_000),
       })
       if (res.status === 404) return null
       if (!res.ok) {

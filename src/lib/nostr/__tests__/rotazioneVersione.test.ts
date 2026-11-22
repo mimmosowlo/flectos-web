@@ -26,7 +26,7 @@ const ADMIN = 'a'.repeat(64)
 const CHIAVE = 'b'.repeat(64)
 
 function statoLocale(versioniNote: number[]) {
-  return { groupExists: true, senderIsAdmin: true, knownKeyVersions: versioniNote }
+  return { groupExists: true, groupType: 'large' as const, groupConfirmed: true, senderIsAdmin: true, knownKeyVersions: versioniNote }
 }
 
 describe('versione della chiave ruotata', () => {

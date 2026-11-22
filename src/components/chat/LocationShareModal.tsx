@@ -125,7 +125,7 @@ export function LocationShareModal({ onClose, onConfirm }: Props) {
                   </button>
                 ))}
               </div>
-              <p className="text-xs text-gray-400 dark:text-gray-500 mt-2">
+              <p className="text-xs text-gray-500 dark:text-gray-400 mt-2">
                 <Trans
                   k={
                     precision === 'exact'
@@ -152,7 +152,7 @@ export function LocationShareModal({ onClose, onConfirm }: Props) {
               />
             </div>
 
-            <p className="text-xs text-gray-400 dark:text-gray-500">
+            <p className="text-xs text-gray-500 dark:text-gray-400">
               geohash len {PRECISION_LEN[precision]} · {preview.lat.toFixed(4)}, {preview.lon.toFixed(4)}
             </p>
           </>

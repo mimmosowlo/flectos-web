@@ -110,11 +110,14 @@ export function clampRumorCreatedAt(ts: number, nowSec: number = Math.floor(Date
 }
 
 // Costruisce un rumor di kind arbitrario con id calcolato.
-function buildRumorRaw(kind: number, content: string, senderPubkey: string, tags: string[][]) {
+function buildRumorRaw(
+  kind: number, content: string, senderPubkey: string, tags: string[][],
+  createdAt = Math.floor(Date.now() / 1000),
+) {
   const rumorBase = {
     kind,
     content,
-    created_at: Math.floor(Date.now() / 1000),
+    created_at: clampRumorCreatedAt(createdAt),
     tags,
     pubkey: senderPubkey,
   }
@@ -127,7 +130,8 @@ function buildRumor(
   senderPubkey: string,
   recipientPubkeyHex: string,
   replyToId?: string,
-  file?: FileMeta
+  file?: FileMeta,
+  createdAt?: number,
 ) {
   const tags: string[][] = [['p', recipientPubkeyHex]]
   if (replyToId) {
@@ -135,7 +139,7 @@ function buildRumor(
     tags.push(['e', replyToId, '', 'reply'])
   }
   if (file) tags.push(...fileMetaToTags(file))
-  return buildRumorRaw(file ? 15 : 14, content, senderPubkey, tags)
+  return buildRumorRaw(file ? 15 : 14, content, senderPubkey, tags, createdAt)
 }
 
 // Tag NIP-40 da apporre sui gift wrap esterni per i messaggi effimeri (undefined
@@ -189,9 +193,10 @@ export async function createGiftWraps(
   recipientPubkeyHex: string,
   replyToId?: string,
   file?: FileMeta,
-  expiration?: number
+  expiration?: number,
+  rumorCreatedAt?: number,
 ): Promise<{ toRecipient: Event; toSelf: Event; rumorId: string }> {
-  const rumor = buildRumor(content, senderPubkey, recipientPubkeyHex, replyToId, file)
+  const rumor = buildRumor(content, senderPubkey, recipientPubkeyHex, replyToId, file, rumorCreatedAt)
   const rumorJson = JSON.stringify(rumor)
   const wrapTags = expirationWrapTags(expiration)
 
@@ -321,9 +326,10 @@ export async function createGiftWrapsNip07(
   signer: NostrSigner,
   replyToId?: string,
   file?: FileMeta,
-  expiration?: number
+  expiration?: number,
+  rumorCreatedAt?: number,
 ): Promise<{ toRecipient: Event; toSelf: Event; rumorId: string }> {
-  const rumor = buildRumor(content, senderPubkey, recipientPubkeyHex, replyToId, file)
+  const rumor = buildRumor(content, senderPubkey, recipientPubkeyHex, replyToId, file, rumorCreatedAt)
   const rumorJson = JSON.stringify(rumor)
   const wrapTags = expirationWrapTags(expiration)
 
@@ -348,9 +354,10 @@ async function createGiftWrapsNip46(
   signer: NostrSigner,
   replyToId?: string,
   file?: FileMeta,
-  expiration?: number
+  expiration?: number,
+  rumorCreatedAt?: number,
 ): Promise<{ toRecipient: Event; toSelf: Event; rumorId: string }> {
-  const rumor = buildRumor(content, senderPubkey, recipientPubkeyHex, replyToId, file)
+  const rumor = buildRumor(content, senderPubkey, recipientPubkeyHex, replyToId, file, rumorCreatedAt)
   const rumorJson = JSON.stringify(rumor)
   const wrapTags = expirationWrapTags(expiration)
 
@@ -369,15 +376,16 @@ export async function createGiftWrapsAny(
   loginMethod: LoginMethod,
   replyToId?: string,
   file?: FileMeta,
-  expiration?: number
+  expiration?: number,
+  rumorCreatedAt?: number,
 ): Promise<{ toRecipient: Event; toSelf: Event; rumorId: string }> {
   if (isRemoteLogin(loginMethod)) {
     if (loginMethod === 'nip46') {
-      return createGiftWrapsNip46(content, senderPubkey, recipientPubkeyHex, await getFreshNip46Signer(), replyToId, file, expiration)
+      return createGiftWrapsNip46(content, senderPubkey, recipientPubkeyHex, await getFreshNip46Signer(), replyToId, file, expiration, rumorCreatedAt)
     }
-    return createGiftWrapsNip07(content, senderPubkey, recipientPubkeyHex, getSigner(loginMethod), replyToId, file, expiration)
+    return createGiftWrapsNip07(content, senderPubkey, recipientPubkeyHex, getSigner(loginMethod), replyToId, file, expiration, rumorCreatedAt)
   }
-  return createGiftWraps(content, senderPubkey, recipientPubkeyHex, replyToId, file, expiration)
+  return createGiftWraps(content, senderPubkey, recipientPubkeyHex, replyToId, file, expiration, rumorCreatedAt)
 }
 
 // Entry point per i rumor di CONTROLLO (kind:7 reazione, kind:5 delete). Costruisce

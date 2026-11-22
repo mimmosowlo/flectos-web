@@ -178,3 +178,55 @@ describe('gift wrap, allegati (kind:15)', () => {
     expect(toRecipient.content).not.toContain(file.decryptionKey)
   })
 })
+
+
+// FL-17 (audit 2026-09-21): «il seal è verificato contro l'id DICHIARATO, l'hash
+// non viene ricalcolato».
+//
+// È vero, ed è deliberato: ricalcolare romperebbe i client che serializzano in
+// modo diverso (è il motivo scritto in `nip17.ts`), e l'argomento per cui si può
+// non ricalcolare è che il contenuto del seal è ciphertext AEAD che solo la
+// chiave del firmatario può produrre. **Questi test mettono alla prova proprio
+// quell'argomento**, invece di ripeterlo: con id e firma validi ma il contenuto
+// sostituito, l'attribuzione regge e la decifratura fallisce — il residuo è un
+// DoS (il messaggio non si legge), non un messaggio scelto da un altro.
+//
+// Non sono test di un rimedio: passano anche sul codice pre-fix, perché il codice
+// non è cambiato. Sono la ragione per cui il finding è chiuso come premessa
+// corretta con residuo dichiarato.
+describe('FL-17: id non ricalcolato, e l\'AEAD che regge al posto suo', () => {
+  it('con il content del seal sostituito, l\'attribuzione resta e la decifratura FALLISCE', async () => {
+    // L'attacco: si prende un seal valido di A verso B e se ne cambia il
+    // contenuto tenendo id e firma (che restano validi sull'id dichiarato). Il
+    // rumor dentro non si può forgiare: serve la conversation key A-B.
+    const wrap = sigillaEIncarta(rumorDi(pkA), skA, pkB)
+    const seal = JSON.parse(decrypt(wrap.content, getConversationKey(skB, wrap.pubkey))) as Event
+    const altroRumor = rumorDi(pkA, { content: 'messaggio scelto da un altro' })
+    // Cifrato con una chiave che B non ha: il sostituto non è decifrabile da B.
+    const skE = generateSecretKey()
+    seal.content = encrypt(JSON.stringify(altroRumor), getConversationKey(skE, pkB))
+
+    // Il seal passa la verifica (id e firma sono quelli di A): è la premessa del
+    // finding, riprodotta qui.
+    await expect(unwrapGiftWrapNip07(incarta(seal, pkB), B)).rejects.toThrow()
+  })
+
+  it('e il rumor NON si può leggere: nessun contenuto iniettato al posto di quello vero', async () => {
+    // Lo stesso attacco, ma verificato dal lato che conta: ciò che il client
+    // riceve è un errore, non un messaggio. Se un giorno il transport smettesse
+    // di autenticare, questo test diventerebbe rosso — ed è il suo scopo.
+    const wrap = sigillaEIncarta(rumorDi(pkA, { content: 'originale' }), skA, pkB)
+    const ok = await unwrapGiftWrapNip07(wrap, B)
+    expect(ok.content).toBe('originale')
+
+    const seal = JSON.parse(decrypt(wrap.content, getConversationKey(skB, wrap.pubkey))) as Event
+    // Sostituto cifrato da A verso B: decifrabile, quindi il messaggio ARRIVA —
+    // ma è A a poterlo produrre. È il controllo positivo del test precedente:
+    // la differenza fra "un terzo sostituisce i byte" (fallisce) e "il mittente
+    // cambia il proprio messaggio" (passa, ed è il mittente a risponderne).
+    seal.content = encrypt(JSON.stringify(rumorDi(pkA, { content: 'iniettato' })), getConversationKey(skA, pkB))
+    const riaperto = await unwrapGiftWrapNip07(incarta(seal, pkB), B)
+    expect(riaperto.senderPubkey).toBe(pkA)
+    expect(riaperto.content).toBe('iniettato')
+  })
+})

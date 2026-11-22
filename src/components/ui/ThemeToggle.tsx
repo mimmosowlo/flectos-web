@@ -9,7 +9,7 @@ export function ThemeToggle({ className = '' }: { className?: string }) {
   return (
     <button
       onClick={toggleTheme}
-      className={`p-2 rounded-lg transition-colors
+      className={`p-2 touch:p-3 rounded-lg transition-colors
         hover:bg-gray-100 dark:hover:bg-amoled-elevated
         text-gray-600 dark:text-gray-400
         ${className}`}

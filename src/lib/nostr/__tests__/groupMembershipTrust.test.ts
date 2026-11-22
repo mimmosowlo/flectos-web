@@ -5,6 +5,8 @@ import {
   evaluateGroupSender,
   initialMembersForInvite,
   planMemberListReplace,
+  planInviteBootstrap,
+  canApplyRosterUpdate,
 } from '../groupMembershipTrust'
 import { shouldApplyReplaceable, groupReplaceableKey } from '../../../store/replaceableSyncStore'
 import type { GroupMember } from '../../../types/nostr'
@@ -257,5 +259,151 @@ describe('gate kind:39101, stato risultante (anti-rollback + replace-style)', ()
     })
     expect(state.members.find(m => m.pubkey === ME)?.addedAt).toBe(30)
     expect(state.members.find(m => m.pubkey === N)?.addedAt).toBe(999)
+  })
+})
+
+// ─────────────────────────────────────────────────────────────────────────────
+// FL-03 e FL-12, audit 2026-09-21.
+//
+// Il buco: il ramo `group_invite` (Tipo A) accetta la lista dichiarata dallo
+// sconosciuto INTERA e, poiché il bootstrap rende admin chi è elencato come tale,
+// l'attaccante ottiene autorità durevole su un gruppo iniettato con un solo DM;
+// il ramo di aggiornamento poi accettava qualsiasi lista da un admin noto SENZA
+// confronto di recency, quindi un vecchio invito replicato riammette un membro
+// rimosso e il client ricomincia a incapsulare verso di lui.
+//
+// Il fix NON tronca la lista (lezione di F3: rompeva la consegna). Separa
+// l'IDENTITÀ (la lista serve per far arrivare i messaggi) dall'AUTORITÀ (nessun
+// admin dichiarato conta finché il titolare non conferma), e mette il roster su
+// una sola timeline monotona.
+describe('planInviteBootstrap (FL-03: identità ≠ autorità)', () => {
+  const declared = [member(STRANGER, 'admin'), member(MEMBER), member(ME)]
+
+  it('invito da SCONOSCIUTO: lista dichiarata intera ma gruppo NON confermato', () => {
+    const plan = planInviteBootstrap({
+      declared, inviterPubkey: STRANGER, myPubkey: ME, inviterIsKnownContact: false,
+    })
+    // Anti-F3: nessun troncamento, la consegna dei messaggi resta intatta.
+    expect(plan.members).toEqual(declared)
+    // Anti-FL-03: ma nessun ruolo dichiarato è una nomina finché non confermiamo.
+    expect(plan.confirmed).toBe(false)
+    expect(plan.membersProvisional).toBe(false)
+  })
+
+  it('invito da un CONTATTO noto: confermato, zero frizione per l utente', () => {
+    const plan = planInviteBootstrap({
+      declared, inviterPubkey: ADMIN, myPubkey: ME, inviterIsKnownContact: true,
+    })
+    expect(plan.confirmed).toBe(true)
+    expect(plan.members).toEqual(declared)
+  })
+
+  it('self-invite (nostro altro dispositivo): confermato per costruzione', () => {
+    const plan = planInviteBootstrap({
+      declared, inviterPubkey: ME, myPubkey: ME, inviterIsKnownContact: false,
+    })
+    expect(plan.confirmed).toBe(true)
+  })
+
+  it('invito senza lista (formato vecchio): bootstrap {invitante, sé} e lista provvisoria', () => {
+    const plan = planInviteBootstrap({
+      declared: null, inviterPubkey: ADMIN, myPubkey: ME, inviterIsKnownContact: true,
+    })
+    expect(plan.members).toEqual([member(ADMIN, 'admin'), member(ME)])
+    expect(plan.membersProvisional).toBe(true)
+    expect(plan.confirmed).toBe(true)
+  })
+})
+
+describe('canApplyRosterUpdate (FL-03 autorità + FL-12 anti-replay)', () => {
+  const declared = [member(STRANGER, 'admin'), member(ME)]
+  const base = {
+    senderPubkey: STRANGER,
+    members: declared,
+    incomingCreatedAt: 100,
+    lastAppliedCreatedAt: undefined as number | undefined,
+    payloadDeclaresVersion: true,
+  }
+
+  it('FL-03: in un gruppo non confermato un admin DICHIARATO non riscrive il roster', () => {
+    expect(canApplyRosterUpdate({ ...base, groupConfirmed: false }))
+      .toEqual({ apply: false, reason: 'group-unconfirmed' })
+  })
+
+  it('gruppo confermato + mittente admin → si applica', () => {
+    expect(canApplyRosterUpdate({ ...base, groupConfirmed: true })).toEqual({ apply: true })
+  })
+
+  it('gruppo confermato + mittente non admin → anti-spoofing come prima del fix', () => {
+    expect(canApplyRosterUpdate({ ...base, senderPubkey: MEMBER, groupConfirmed: true }))
+      .toEqual({ apply: false, reason: 'not-admin' })
+  })
+
+  it('FL-12: replay di un payload non più nuovo → rifiutato (uguale e più vecchio)', () => {
+    expect(canApplyRosterUpdate({ ...base, groupConfirmed: true, incomingCreatedAt: 100, lastAppliedCreatedAt: 100 }))
+      .toEqual({ apply: false, reason: 'stale-roster' })
+    expect(canApplyRosterUpdate({ ...base, groupConfirmed: true, incomingCreatedAt: 99, lastAppliedCreatedAt: 100 }))
+      .toEqual({ apply: false, reason: 'stale-roster' })
+  })
+
+  it('FL-12: update legittimo più recente → applicato (timeline non congelata)', () => {
+    expect(canApplyRosterUpdate({ ...base, groupConfirmed: true, incomingCreatedAt: 101, lastAppliedCreatedAt: 100 }))
+      .toEqual({ apply: true })
+  })
+
+  it('finestra di migrazione: payload senza versione si applica (client non aggiornati)', () => {
+    expect(canApplyRosterUpdate({
+      ...base, groupConfirmed: true, payloadDeclaresVersion: false, requireVersion: false,
+    })).toEqual({ apply: true })
+  })
+
+
+  it('anche un invito legacy è rifiutato se non supera la baseline', () => {
+    for (const incomingCreatedAt of [99, 100]) {
+      expect(canApplyRosterUpdate({
+        ...base, groupConfirmed: true, payloadDeclaresVersion: false,
+        incomingCreatedAt, lastAppliedCreatedAt: 100,
+      })).toEqual({ apply: false, reason: 'stale-roster' })
+    }
+    expect(canApplyRosterUpdate({
+      ...base, groupConfirmed: true, payloadDeclaresVersion: false,
+      incomingCreatedAt: 101, lastAppliedCreatedAt: 100,
+    })).toEqual({ apply: true })
+  })
+
+  it('post-migrazione: payload senza versione rifiutato', () => {
+    expect(canApplyRosterUpdate({
+      ...base, groupConfirmed: true, payloadDeclaresVersion: false, requireVersion: true,
+    })).toEqual({ apply: false, reason: 'unversioned-roster' })
+  })
+
+  it('scenario completo: il gruppo iniettato non diventa base d appoggio per consolidarsi', () => {
+    // Lo sconosciuto si dichiara admin nell'invito e prova SUBITO DOPO a
+    // riscrivere il roster (il "secondo group_invite" che rendeva inutile il fix
+    // F3). Prima di questo fix passava; ora il gruppo è non confermato e nessuno
+    // ha autorità.
+    const plan = planInviteBootstrap({
+      declared: [member(STRANGER, 'admin'), member(ME)],
+      inviterPubkey: STRANGER, myPubkey: ME, inviterIsKnownContact: false,
+    })
+    expect(canApplyRosterUpdate({
+      senderPubkey: STRANGER,
+      members: plan.members,
+      groupConfirmed: plan.confirmed,
+      incomingCreatedAt: 200,
+      lastAppliedCreatedAt: undefined,
+      payloadDeclaresVersion: true,
+    })).toEqual({ apply: false, reason: 'group-unconfirmed' })
+
+    // Dopo la conferma ESPLICITA dell'utente (o se l'invitante era un contatto),
+    // l'admin vero torna a poter aggiornare: il fix non blocca il caso legittimo.
+    expect(canApplyRosterUpdate({
+      senderPubkey: STRANGER,
+      members: plan.members,
+      groupConfirmed: true,
+      incomingCreatedAt: 200,
+      lastAppliedCreatedAt: undefined,
+      payloadDeclaresVersion: true,
+    })).toEqual({ apply: true })
   })
 })

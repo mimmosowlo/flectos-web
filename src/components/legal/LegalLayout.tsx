@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import { ThemeToggle } from '../ui/ThemeToggle'
 import { LocaleSwitcher } from '../ui/LocaleSwitcher'
 import { useTranslation } from '../../i18n'
@@ -39,7 +39,7 @@ export function LegalLayout({ title, lastUpdated, children }: {
 
       <header className="sticky top-0 z-30 backdrop-blur bg-surface/80 dark:bg-amoled-bg/80 border-b border-gray-200 dark:border-amoled-border">
         <nav className="max-w-3xl mx-auto px-5 h-16 flex items-center justify-between" aria-label={t('legal.nav.main')}>
-          <Link to="/" className="flex items-center gap-2 font-semibold text-lg">
+          <Link to="/" className="flex items-center gap-2 touch:min-h-11 font-semibold text-lg">
             <img src={logoSvg} alt="" aria-hidden="true" className="w-8 h-8 rounded-lg" />
             FLECTOS
           </Link>
@@ -55,7 +55,7 @@ export function LegalLayout({ title, lastUpdated, children }: {
 
       <main id="contenuto" className="max-w-3xl mx-auto px-5 py-12">
         <h1 className="text-3xl font-bold mb-2">{title}</h1>
-        <p className="text-sm text-gray-500 dark:text-gray-500 mb-8">{t('legal.lastUpdated', { date: data })}</p>
+        <p className="text-sm text-gray-500 dark:text-gray-400 mb-8">{t('legal.lastUpdated', { date: data })}</p>
         {/* L'avviso di bozza sta in TESTA e non in fondo: una pagina legale si
             legge fino a dove serve, non fino in fondo, e chi si ferma a meta'
             deve aver gia' visto che il testo non e' stato rivisto da un legale.
@@ -85,7 +85,7 @@ export function LegalLayout({ title, lastUpdated, children }: {
         </div>
 
         <div className="mt-12 pt-6 border-t border-gray-200 dark:border-amoled-border">
-          <Link to="/" className="text-sm text-primary dark:text-purple-400 hover:underline">{t('legal.backHome')}</Link>
+          <Link to="/" className="inline-flex items-center touch:min-h-11 text-sm text-primary dark:text-purple-400 hover:underline">{t('legal.backHome')}</Link>
         </div>
       </main>
     </div>

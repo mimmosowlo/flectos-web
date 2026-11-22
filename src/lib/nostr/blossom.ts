@@ -22,12 +22,42 @@ function toBase64(obj: object): string {
   return btoa(JSON.stringify(obj))
 }
 
-// Evento di autorizzazione Blossom (BUD-01/02): kind:24242 con verb (tag "t"), il
+/**
+ * Il dominio nudo del server Blossom, per il tag `server` di BUD-11.
+ *
+ * BUD-11 vuole un "lowercase domain name only (e.g. `cdn.example.com`), not a
+ * full URL": `URL.host` è esattamente questo (porta inclusa quando c'è, così in
+ * sviluppo `localhost:8788` combacia con quello che vede il server).
+ *
+ * `null` quando l'URL non è interpretabile. Non è un caso che capita — il valore
+ * arriva dalle impostazioni, che accettano solo `https://`, e il default è
+ * `location.origin` — ma se succede il `fetch` verso quell'URL fallisce comunque
+ * e il token non parte: meglio nessun token che un token senza binding.
+ */
+function hostDelServer(server: string): string | null {
+  try {
+    return new URL(server).host.toLowerCase()
+  } catch {
+    return null
+  }
+}
+
+// Evento di autorizzazione Blossom (BUD-01/11): kind:24242 con verb (tag "t"), il
 // tag "x" = SHA-256 del blob (lega il token al file) e una scadenza breve.
-async function buildAuthHeader(verb: 'upload' | 'delete' | 'list', xHash: string | null, loginMethod: LoginMethod): Promise<string> {
+//
+// Il tag `server` (BUD-11) lega il token al dominio che lo riceve. Senza, BUD-11
+// è esplicito: "a token that does not include a `server` tag is valid on any
+// Blossom server that accepts it… an unscoped `delete` token intercepted from
+// one server can be reused to delete the same blob from any other server". Il
+// binding non difende dall'uso del token contro il server per cui è stato
+// emesso — quello lo fanno il verbo, il tag `x` e la scadenza breve — toglie di
+// valore al token OVUNQUE ALTRO.
+async function buildAuthHeader(verb: 'upload' | 'delete' | 'list', xHash: string | null, loginMethod: LoginMethod, server: string): Promise<string> {
   const content = verb === 'delete' ? t('blossom.auth.delete') : verb === 'list' ? t('blossom.auth.list') : t('blossom.auth.upload')
   const tags: string[][] = [['t', verb]]
   if (xHash) tags.push(['x', xHash]) // `list` non è legato a un blob specifico
+  const host = hostDelServer(server)
+  if (host) tags.push(['server', host])
   tags.push(['expiration', String(Math.floor(Date.now() / 1000) + 3600)])
   const template = { kind: 24242, content, created_at: Math.floor(Date.now() / 1000), tags }
   const event = isRemoteLogin(loginMethod)
@@ -127,7 +157,7 @@ export async function uploadBlobBlossom(
   loginMethod: LoginMethod
 ): Promise<string> {
   const xHash = await sha256Hex(file)
-  const authHeader = await buildAuthHeader('upload', xHash, loginMethod)
+  const authHeader = await buildAuthHeader('upload', xHash, loginMethod, server)
   const endpoint = server.replace(/\/+$/, '') + '/upload'
 
   let res: Response
@@ -174,7 +204,7 @@ export async function deleteBlobBlossom(
   server: string,
   loginMethod: LoginMethod
 ): Promise<void> {
-  const authHeader = await buildAuthHeader('delete', sha256, loginMethod)
+  const authHeader = await buildAuthHeader('delete', sha256, loginMethod, server)
   const endpoint = server.replace(/\/+$/, '') + '/' + sha256
   const res = await fetch(endpoint, { method: 'DELETE', headers: { Authorization: authHeader } })
   if (!res.ok && res.status !== 404) {
@@ -192,7 +222,7 @@ export interface BlossomBlob {
 
 /** Elenca i blob posseduti dalla pubkey (owner-only, verb "list"). Per "Libera spazio". */
 export async function listBlobsBlossom(server: string, pubkey: string, loginMethod: LoginMethod): Promise<BlossomBlob[]> {
-  const authHeader = await buildAuthHeader('list', null, loginMethod)
+  const authHeader = await buildAuthHeader('list', null, loginMethod, server)
   const endpoint = server.replace(/\/+$/, '') + '/list/' + pubkey
   const res = await fetch(endpoint, { headers: { Authorization: authHeader } })
   if (!res.ok) {

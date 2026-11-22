@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router'
 import { useAuthStore } from '../../store/authStore'
 import { useLeftGroupsStore } from '../../store/leftGroupsStore'
 import { useRelayStore } from '../../store/relayStore'
@@ -121,7 +121,7 @@ export function GroupJoinPage() {
           )
           const client = new NostrClient(relays)
           if (hasKey) client.setWorkerAuth()
-          else if (isRemoteLogin(loginMethod ?? 'generated')) client.enableRemoteAuth(getSigner(loginMethod ?? 'generated'), loginMethod === 'nip46' ? 'nip46' : 'nip07')
+          else if (isRemoteLogin(loginMethod ?? 'generated')) client.enableRemoteAuth(getSigner(loginMethod ?? 'generated'))
           await client.publish(toRecipient)
           client.close()
           setPhase('done')
@@ -161,7 +161,7 @@ export function GroupJoinPage() {
         </p>
         <button
           onClick={() => navigate(isAuthenticated ? '/' : '/login', { replace: true })}
-          className="w-full py-2 bg-gray-100 dark:bg-amoled-elevated text-gray-700 dark:text-gray-300 rounded-xl text-sm hover:bg-gray-200 dark:hover:bg-amoled-muted transition-colors"
+          className="w-full py-2 touch:min-h-11 bg-gray-100 dark:bg-amoled-elevated text-gray-700 dark:text-gray-300 rounded-xl text-sm hover:bg-gray-200 dark:hover:bg-amoled-muted transition-colors"
         >
           {isAuthenticated ? t('groupJoin.backToApp') : t('groupJoin.signInShort')}
         </button>
@@ -184,7 +184,7 @@ export function GroupJoinPage() {
         </p>
         <button
           onClick={() => navigate('/login')}
-          className="w-full py-2.5 bg-purple-600 text-white rounded-xl text-sm font-medium hover:bg-purple-700 transition-colors"
+          className="w-full py-2.5 touch:min-h-11 bg-purple-600 text-white rounded-xl text-sm font-medium hover:bg-purple-700 transition-colors"
         >
           {t('groupJoin.signIn')}
         </button>
@@ -201,7 +201,7 @@ export function GroupJoinPage() {
         <p className="text-sm text-gray-700 dark:text-gray-300">{messaggio}</p>
         <button
           onClick={() => navigate('/', { replace: true })}
-          className="w-full py-2 bg-purple-600 text-white rounded-xl text-sm font-medium hover:bg-purple-700 transition-colors"
+          className="w-full py-2 touch:min-h-11 bg-purple-600 text-white rounded-xl text-sm font-medium hover:bg-purple-700 transition-colors"
         >
           {t('groupJoin.open')}
         </button>

@@ -11,7 +11,65 @@ export const DEFAULT_BLOSSOM_SERVER =
 
 // Host del relay inbox (Fase 4). Indirizzamento per-pubkey: <host>/<pubkey>.
 // Cambiabile in Impostazioni (self-host). Vuoto = inbox non usato.
-export const DEFAULT_INBOX_HOST = 'wss://inbox.flectos.com'
+//
+// Isolamento staging (P2): con `npm run build:staging` (vite --mode staging) il
+// flag di compilazione `__FLECTOS_STAGING__` è true e il default è VUOTO.
+// I binding D1/R2 separati non fermano il browser: senza questo, un client
+// servito da staging contatta l'inbox di PRODUZIONE (wss://inbox.flectos.com)
+// in percorsi come la cancellazione account. In produzione il default resta
+// identico. Il flag non è un file .env: `.env.*` è ignorato da Git e un checkout
+// pulito avrebbe prodotto una build staging col default di produzione.
+declare const __FLECTOS_STAGING__: boolean
+export const PRODUCTION_INBOX_HOST = 'wss://inbox.flectos.com'
+export const IS_STAGING_BUILD = __FLECTOS_STAGING__
+
+/** Default dell'inbox: vuoto in staging, host di produzione altrove. */
+export function defaultInboxHost(staging: boolean): string {
+  return staging ? '' : PRODUCTION_INBOX_HOST
+}
+
+/**
+ * Un host inbox è accettabile? In staging rifiuta gli host di produzione, così
+ * né il default né un valore impostato a mano possono puntare a flectos.com.
+ */
+export function inboxHostAmmesso(url: string, staging: boolean): boolean {
+  if (!/^wss:\/\//i.test(url)) return false
+  if (!staging) return true
+  try {
+    const host = new URL(url).hostname.toLowerCase()
+    return host !== 'flectos.com' && !host.endsWith('.flectos.com')
+  } catch {
+    return false
+  }
+}
+
+// Ternaria diretta sul flag (non la funzione): in `--mode staging` il
+// minificatore la riduce a `inboxHost:""`, forma verificabile nel bundle dal
+// preflight. Il test `settingsStaging` controlla che le due forme concordino.
+export const DEFAULT_INBOX_HOST = IS_STAGING_BUILD ? '' : PRODUCTION_INBOX_HOST
+
+/**
+ * Merge usato dalla reidratazione di zustand persist.
+ *
+ * Perché non basta `setInboxHost`: persist ricostruisce lo stato leggendo
+ * `localStorage` e applica il valore salvato direttamente, senza passare dai
+ * setter. In staging un `inboxHost` salvato (da una build precedente o inserito
+ * a mano) ripristinerebbe l'inbox di produzione scavalcando la guardia.
+ * Qui il valore reidratato viene filtrato con la stessa regola.
+ */
+export function creaMerge(staging: boolean) {
+  return <S extends { inboxHost: string }>(persisted: unknown, corrente: S): S => {
+    const salvato = (persisted ?? {}) as Partial<S>
+    const unito = { ...corrente, ...salvato }
+    const v = salvato.inboxHost
+    // Solo staging riscrive: in produzione ogni wss valido resta com'era.
+    // Stringa vuota = "inbox non usata", scelta legittima: non la tocchiamo.
+    if (staging && typeof v === 'string' && v !== '' && !inboxHostAmmesso(v, true)) {
+      unito.inboxHost = '' as S['inboxHost']
+    }
+    return unito
+  }
+}
 
 // Retention degli allegati chat nel Drive (cartella /allegati): dopo N giorni dal
 // messaggio l'allegato viene eliminato (dal Drive e, best-effort, da Blossom).
@@ -168,7 +226,7 @@ export const useSettingsStore = create<SettingsState>()(
       resetUploadServer: () => set({ uploadServer: DEFAULT_UPLOAD_SERVER }),
       setBlossomServer: (blossomServer) => set(/^https:\/\//i.test(blossomServer) ? { blossomServer } : {}),
       resetBlossomServer: () => set({ blossomServer: DEFAULT_BLOSSOM_SERVER }),
-      setInboxHost: (inboxHost) => set(/^wss:\/\//i.test(inboxHost) ? { inboxHost } : {}),
+      setInboxHost: (inboxHost) => set(inboxHostAmmesso(inboxHost, IS_STAGING_BUILD) ? { inboxHost } : {}),
       addDmRelayExtra: (url) => set((s) => ({ dmRelayExtras: [...new Set([...s.dmRelayExtras, url])] })),
       removeDmRelayExtra: (url) => set((s) => ({ dmRelayExtras: s.dmRelayExtras.filter((u) => u !== url) })),
       setInboxOptOut: (pubkey, optOut) =>
@@ -194,6 +252,10 @@ export const useSettingsStore = create<SettingsState>()(
       setCallsForceRelay: (callsForceRelay) =>
         set(callsForceRelay ? { callsForceRelay, callsRelayStrangers: true } : { callsForceRelay }),
     }),
-    { name: 'nostr-settings' }
+    {
+      name: 'nostr-settings',
+      // Filtra l'inbox reidratata: senza, un valore salvato scavalca il setter.
+      merge: creaMerge(IS_STAGING_BUILD),
+    }
   )
 )

@@ -4,6 +4,7 @@
 
 import { consumeAuthEvent, nowSec, type Env } from '../../lib/db'
 import { verifyNip98 } from '../../lib/nip98'
+import { parsePushRelays } from '../../lib/push/relays'
 import { parsePushSubscription } from '../../lib/push/subscription'
 import { CODICI, type CodiceApi } from '../../lib/codici'
 import { corpoErrore } from '../../lib/errore'
@@ -26,11 +27,47 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   const sub = parsePushSubscription(parsed)
   if (!sub) return err(CODICI.PUSH_SUBSCRIPTION_INVALID, 422)
 
+  const declared = (parsed as { relays?: unknown }).relays
+  // I client precedenti possono ancora registrare Web Push, ma non autorizzano
+  // alcun polling esterno. Solo uno snapshot esplicito abilita quel percorso.
+  const relays = declared === undefined ? null : parsePushRelays(declared)
+  if (declared !== undefined && !relays) return err(CODICI.PUSH_SUBSCRIPTION_INVALID, 422)
+
   const now = nowSec()
   const auth = await verifyNip98(request.headers.get('Authorization'), request.url, 'POST', rawBody, now)
   if (!auth.ok) return err(auth.code, 401, auth.dettaglio)
   const fresh = await consumeAuthEvent(env.DB, auth.event.id, now)
   if (!fresh) return err(CODICI.AUTH_REPLAY, 401)
+
+  // `exclusive` (default true): questo endpoint notifica SOLO l'identità che si è
+  // appena registrata. È il default perché un endpoint è un dispositivo: legarlo a
+  // più pubkey direbbe al gateway che quelle identità sono la stessa persona,
+  // proprio la correlazione che il multi-account serve a evitare. Chi la accetta in
+  // cambio della comodità passa exclusive:false (impostazione esplicita nell'app,
+  // con l'avviso).
+  //
+  // FL-50 (audit 2026-09-21): la pulizia delle associazioni precedenti NON è più
+  // una DELETE di righe altrui. Qui c'era
+  //   DELETE FROM push_subs WHERE endpoint = ? AND pubkey_hex != ?
+  // e la giustificazione era che l'endpoint è una URL capability, quindi conoscerlo
+  // implica possedere quella subscription. Il punto debole è che la decisione si
+  // basava su un valore fornito dal RICHIEDENTE, non su una prova di proprietà
+  // legata alla firma: chi conosceva, indovinava o intercettava un endpoint poteva
+  // cancellare la subscription altrui senza possederne la chiave.
+  //
+  // Ora la DELETE tocca SOLO righe della pubkey firmata. Il vincolo "un endpoint =
+  // una identità" resta raggiungibile, ma è un'azione ESPLICITA del client: quando
+  // l'utente disattiva le notifiche o esce dall'identità, il client chiama la
+  // deregistrazione (DELETE firmato, vedi unsubscribeFromPush/deregisterPushFromGateway
+  // nel client web) mentre la chiave di quell'identità è ancora disponibile.
+  // `exclusive` resta nel payload e nella risposta, con la forma invariata, solo
+  // come intenzione dichiarata dal client: il server non tocca più registrazioni
+  // che non siano della pubkey che ha firmato.
+  //
+  // L'upsert conserva seen_ids: aggiornare le chiavi o lo snapshot dei relay
+  // non deve rendere nuovi messaggi già notificati. Non occorre cancellare e
+  // ricreare la stessa coppia (pubkey, endpoint).
+  const exclusive = (parsed as { exclusive?: unknown }).exclusive !== false
 
   await env.DB.prepare(
     'INSERT INTO push_subs (pubkey_hex, endpoint, p256dh, auth, created_at) VALUES (?, ?, ?, ?, ?) ' +
@@ -39,24 +76,12 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
     .bind(auth.pubkey, sub.endpoint, sub.p256dh, sub.auth, now)
     .run()
 
-  // `exclusive` (default true): questo endpoint notifica SOLO l'identità che si è
-  // appena registrata, e le associazioni precedenti vengono rimosse.
-  //
-  // È il default perché un endpoint è un dispositivo: legarlo a più pubkey direbbe al
-  // gateway che quelle identità sono la stessa persona, proprio la correlazione che
-  // il multi-account serve a evitare. Chi la accetta in cambio della comodità passa
-  // exclusive:false (impostazione esplicita nell'app, con l'avviso).
-  //
-  // Rimuovere associazioni altrui è legittimo qui e solo qui: l'endpoint è una URL
-  // capability: conoscerla implica possedere quella subscription, cioè quel browser.
-  // Il vincolo su endpoint nella WHERE è ciò che impedisce di toccare altri device.
-  const exclusive = (parsed as { exclusive?: unknown }).exclusive !== false
-  if (exclusive) {
-    await env.DB.prepare('DELETE FROM push_subs WHERE endpoint = ? AND pubkey_hex != ?')
-      .bind(sub.endpoint, auth.pubkey)
-      .run()
+  if (relays) {
+    await env.DB.prepare(
+      'INSERT INTO push_relay_snapshots (pubkey_hex, relays_json, updated_at) VALUES (?, ?, ?) ' +
+      'ON CONFLICT(pubkey_hex) DO UPDATE SET relays_json=excluded.relays_json, updated_at=excluded.updated_at',
+    ).bind(auth.pubkey, JSON.stringify(relays), now).run()
   }
-
   return json({ ok: true, exclusive }, 201)
 }
 
@@ -73,6 +98,13 @@ export const onRequestDelete: PagesFunction<Env> = async ({ request, env }) => {
   const now = nowSec()
   const auth = await verifyNip98(request.headers.get('Authorization'), request.url, 'DELETE', rawBody, now)
   if (!auth.ok) return err(auth.code, 401, auth.dettaglio)
+  // Monouso anche qui (FL-24): il POST lo era, il DELETE no, e la disiscrizione
+  // non è meno definitiva di una revoca di nome — un header catturato poteva
+  // spegnere le notifiche di un altro dispositivo entro i 60s di freschezza.
+  // La guardia `authMonouso.test.ts` verifica che TUTTI gli handler firmati
+  // consumino l'evento, così il prossimo endpoint non nasce fail-open.
+  const fresh = await consumeAuthEvent(env.DB, auth.event.id, now)
+  if (!fresh) return err(CODICI.AUTH_REPLAY, 401)
 
   await env.DB.prepare('DELETE FROM push_subs WHERE pubkey_hex = ? AND endpoint = ?')
     .bind(auth.pubkey, parsed.endpoint)

@@ -129,36 +129,5 @@ export async function getFreeBytesTotal(db: D1Database): Promise<number> {
   return row?.v ?? 0
 }
 
-// Registra un blob DISTINTO appena memorizzato (chiamare SOLO quando era nuovo:
-// countOwners == 0 prima dell'insert). Idempotente per sha256. Se il blob è del
-// pool free, incrementa il contatore globale.
-export async function recordBlobBilling(
-  db: D1Database,
-  sha256: string,
-  size: number,
-  isFree: boolean,
-): Promise<void> {
-  const existing = await db.prepare('SELECT 1 AS x FROM blob_billing WHERE sha256 = ?').bind(sha256).first()
-  if (existing) return // già contato (race di due primi-upload): non ricontare
-  await db
-    .prepare('INSERT OR IGNORE INTO blob_billing (sha256, is_free, size) VALUES (?, ?, ?)')
-    .bind(sha256, isFree ? 1 : 0, size)
-    .run()
-  if (isFree) {
-    await db.prepare("UPDATE blossom_meta SET v = v + ? WHERE k = 'free_bytes'").bind(size).run()
-  }
-}
-
-// Al GC (ultimo owner rimosso): se il blob era del pool free, decrementa il
-// contatore; rimuove la riga di billing. No-op se non tracciato.
-export async function releaseBlobBilling(db: D1Database, sha256: string): Promise<void> {
-  const row = await db
-    .prepare('SELECT is_free, size FROM blob_billing WHERE sha256 = ?')
-    .bind(sha256)
-    .first<{ is_free: number; size: number }>()
-  if (!row) return
-  if (row.is_free) {
-    await db.prepare("UPDATE blossom_meta SET v = MAX(0, v - ?) WHERE k = 'free_bytes'").bind(row.size).run()
-  }
-  await db.prepare('DELETE FROM blob_billing WHERE sha256 = ?').bind(sha256).run()
-}
+// Billing is written atomically with generation publication and released by
+// durable GC in objects.ts; migration 0023 maintains the aggregate via triggers.

@@ -1,7 +1,7 @@
 // planPush decide se svegliare un device e come aggiorna il set "già visto":
 // un errore = push mancati (utente non avvisato) o duplicati (buzz ripetuti).
 import { describe, it, expect } from 'vitest'
-import { planPush, rotatedRelays } from '../tick'
+import { planPush, relaysForUser } from '../tick'
 
 describe('planPush', () => {
   it('nessun id recente -> no push', () => {
@@ -28,28 +28,38 @@ describe('planPush', () => {
   })
 })
 
-// Rotazione relay (#22): sottoinsieme deterministico sul seed, solo relay validi.
-describe('rotatedRelays', () => {
-  const relays = ['wss://a', 'wss://b', 'wss://c', 'wss://d']
-
-  it('ritorna un sottoinsieme di dimensione ceil(N/2)', () => {
-    expect(rotatedRelays(relays, 123).length).toBe(2)
-    expect(rotatedRelays(['wss://a', 'wss://b', 'wss://c'], 1).length).toBe(2)
-    expect(rotatedRelays(['wss://a'], 1).length).toBe(1)
-    expect(rotatedRelays([], 1)).toEqual([])
+// FL-85 (audit 2026-09-21): il cron-push non deve interrogare i NOSTRI relay di
+// default per ogni utente registrato: l'operatore di quei relay imparerebbe chi
+// usa Flectos e quando. I relay da usare sono quelli che l'utente ha dichiarato.
+describe('relaysForUser', () => {
+  it('usa i relay DICHIARATI dall utente, non i default', () => {
+    const dichiarati = JSON.stringify(['wss://mio-relay.example', 'wss://altro.example'])
+    expect(relaysForUser(dichiarati, 1000)).toEqual(['wss://mio-relay.example', 'wss://altro.example'])
   })
 
-  it('deterministico sullo stesso seed', () => {
-    expect(rotatedRelays(relays, 42)).toEqual(rotatedRelays(relays, 42))
+  it('li usa TUTTI: con due relay dichiarati non se ne interroga uno per volta', () => {
+    // Il sottoinsieme ruotato serve a non martellare i default condivisi da tutti;
+    // sul singolo utente un wrap puo' stare su uno solo dei suoi relay, quindi
+    // interrogare a meta' ritarderebbe la notifica fino al tick successivo.
+    const tre = JSON.stringify(['wss://a.example', 'wss://b.example', 'wss://c.example'])
+    expect(relaysForUser(tre, 1000)).toHaveLength(3)
   })
 
-  it('contiene solo relay dell\'input', () => {
-    for (const r of rotatedRelays(relays, 7)) expect(relays).toContain(r)
+  it('tetto a 8 relay dichiarati (oltre non e piu una dichiarazione)', () => {
+    const molti = JSON.stringify(Array.from({ length: 12 }, (_, i) => `wss://r${i}.example`))
+    expect(relaysForUser(molti, 1000)).toEqual([])
   })
 
-  it('seed diversi danno (di norma) selezioni diverse', () => {
-    const seen = new Set<string>()
-    for (let s = 1; s <= 20; s++) seen.add(rotatedRelays(relays, s).join(','))
-    expect(seen.size).toBeGreaterThan(1)
+  it('senza snapshot non interroga relay di default', () => {
+    // Il gateway non sceglie relay al posto di chi non ha inviato uno snapshot.
+    const vuoto = relaysForUser(null, 1000)
+    expect(vuoto).toEqual([])
+    expect(vuoto.every(r => r.startsWith('wss://'))).toBe(true)
+  })
+
+  it('lista corrotta o non-ws: nessun traffico in uscita', () => {
+    expect(relaysForUser('{non json', 1000)).toEqual([])
+    expect(relaysForUser(JSON.stringify(['http://non-ws']), 1000)).toEqual([])
+    expect(relaysForUser(JSON.stringify([]), 1000)).toEqual([])
   })
 })

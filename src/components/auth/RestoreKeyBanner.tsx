@@ -2,10 +2,11 @@ import { useState, useRef, useEffect } from 'react'
 import { useAuthStore } from '../../store/authStore'
 import { nip19, getPublicKey } from 'nostr-tools'
 import { hexToBytes, bytesToHex } from '@noble/hashes/utils.js'
-import { hasPasskey, isPasskeySupported, unlockWithPasskey } from '../../lib/auth/passkey'
+import { hasPasskey, isPasskeySupported, unlockWithPasskeyFor } from '../../lib/auth/passkey'
 import { Icon } from '../ui/Icon'
 import { useTranslation } from '../../i18n'
 import { useMessaggio, daErrore } from '../../i18n/messaggio'
+import { useDialogFocus } from '../ui/useDialogFocus'
 
 function derivePublicKey(privkeyHex: string): string {
   return getPublicKey(hexToBytes(privkeyHex))
@@ -13,7 +14,7 @@ function derivePublicKey(privkeyHex: string): string {
 
 export function RestoreKeyBanner() {
   const { t } = useTranslation()
-  const { publicKey, loginMethod, restorePrivateKey, logout } = useAuthStore()
+  const { publicKey, loginMethod, restorePrivateKey, restoreKeyFromWorker, logout } = useAuthStore()
   const [input, setInput] = useState('')
   const [error, setError] = useMessaggio()
   const [unlocking, setUnlocking] = useState(false)
@@ -24,6 +25,14 @@ export function RestoreKeyBanner() {
   const biometricBtnRef = useRef<HTMLButtonElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
 
+  // Dialog accessibile (useDialogFocus): il focus resta intrappolato dentro la
+  // modale (Tab/Shift+Tab ciclano sugli elementi interni, niente fuga dietro al
+  // backdrop per tastiera e screen reader). Escape NON chiude: la chiave è
+  // necessaria per usare l'app; la via d'uscita esplicita è il bottone "Esci e
+  // cambia identità". Dichiarato PRIMA del focus iniziale qui sotto, così
+  // ricorda dov'era il focus prima dell'apertura e ce lo riporta alla chiusura.
+  useDialogFocus(dialogRef)
+
   // Focus iniziale: biometria se disponibile (più sicura e rapida su mobile),
   // altrimenti il campo chiave.
   useEffect(() => {
@@ -31,36 +40,14 @@ export function RestoreKeyBanner() {
     else inputRef.current?.focus()
   }, [canBiometric])
 
-  // Dialog accessibile: il focus resta intrappolato dentro la modale (Tab/Shift+Tab
-  // ciclano sugli elementi interni, niente fuga dietro al backdrop per tastiera e
-  // screen reader). Escape NON chiude: la chiave è necessaria per usare l'app;
-  // la via d'uscita esplicita è il bottone "Esci e cambia identità".
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    if (e.key !== 'Tab') return
-    const root = dialogRef.current
-    if (!root) return
-    const focusable = root.querySelectorAll<HTMLElement>(
-      'button:not([disabled]), input:not([disabled]), [href], [tabindex]:not([tabindex="-1"])'
-    )
-    if (focusable.length === 0) return
-    const first = focusable[0]
-    const last = focusable[focusable.length - 1]
-    if (e.shiftKey && document.activeElement === first) {
-      e.preventDefault()
-      last.focus()
-    } else if (!e.shiftKey && document.activeElement === last) {
-      e.preventDefault()
-      first.focus()
-    }
-  }
-
   const handleBiometric = async () => {
     setError(null)
     setUnlocking(true)
     try {
-      const { pubkey, privkeyHex } = await unlockWithPasskey()
+      // FL-07: la chiave resta nel worker; qui serve solo sapere CHE identità è.
+      const { pubkey } = await unlockWithPasskeyFor(publicKey)
       if (pubkey !== publicKey) throw new Error(t('auth.restore.error.otherIdentity'))
-      await restorePrivateKey(privkeyHex)
+      await restoreKeyFromWorker()
     } catch (e: unknown) {
       setError(daErrore(e, 'auth.biometric.failed'))
     } finally {
@@ -108,8 +95,8 @@ export function RestoreKeyBanner() {
         aria-modal="true"
         aria-labelledby="restore-key-title"
         aria-describedby="restore-key-desc"
-        onKeyDown={handleKeyDown}
-        className="w-full max-w-sm bg-white dark:bg-amoled-surface rounded-2xl shadow-2xl p-6 space-y-4 border border-gray-200 dark:border-amoled-border"
+        tabIndex={-1}
+        className="w-full max-w-sm bg-white dark:bg-amoled-surface rounded-2xl shadow-2xl p-6 space-y-4 focus:outline-none border border-gray-200 dark:border-amoled-border"
       >
         <div className="flex items-start gap-3">
           <span className="text-primary dark:text-purple-300 shrink-0" aria-hidden="true"><Icon name="key" className="w-6 h-6" /></span>
@@ -127,7 +114,7 @@ export function RestoreKeyBanner() {
               ref={biometricBtnRef}
               onClick={handleBiometric}
               disabled={unlocking}
-              className="w-full py-2.5 bg-gradient-to-br from-primary-light to-purple-500 hover:brightness-110 disabled:opacity-50 text-white dark:text-amoled-bg rounded-xl text-sm font-medium transition flex items-center justify-center gap-2"
+              className="w-full py-2.5 touch:min-h-11 bg-gradient-to-br from-primary-light to-purple-500 hover:brightness-110 disabled:opacity-50 text-white dark:text-amoled-bg rounded-xl text-sm font-medium transition flex items-center justify-center gap-2"
             >
               {unlocking ? (
                 <>
@@ -138,7 +125,7 @@ export function RestoreKeyBanner() {
                 <><Icon name="fingerprint" className="w-4 h-4" /> {t('auth.restore.biometric')}</>
               )}
             </button>
-            <div className="text-center text-xs text-gray-400 dark:text-gray-600">{t('auth.restore.orKey')}</div>
+            <div className="text-center text-xs text-gray-500 dark:text-gray-400">{t('auth.restore.orKey')}</div>
           </div>
         )}
 
@@ -166,14 +153,14 @@ export function RestoreKeyBanner() {
         <button
           onClick={handleRestore}
           disabled={!input.trim()}
-          className="w-full py-2.5 bg-purple-600 hover:bg-purple-700 disabled:opacity-40 disabled:cursor-not-allowed text-white rounded-xl text-sm font-medium transition-colors"
+          className="w-full py-2.5 touch:min-h-11 bg-purple-600 hover:bg-purple-700 disabled:opacity-40 disabled:cursor-not-allowed text-white rounded-xl text-sm font-medium transition-colors"
         >
           {t('auth.restore.submit')}
         </button>
 
         <button
           onClick={logout}
-          className="w-full py-2 text-gray-400 dark:text-gray-500 text-sm hover:text-red-500 transition-colors"
+          className="w-full py-2 touch:min-h-11 text-gray-500 dark:text-gray-400 text-sm hover:text-red-500 transition-colors"
         >
           {t('auth.restore.logout')}
         </button>

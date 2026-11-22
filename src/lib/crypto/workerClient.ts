@@ -1,5 +1,4 @@
 import type { Event, EventTemplate } from 'nostr-tools'
-import { bytesToHex } from '@noble/hashes/utils.js'
 import { t, type TranslationKey } from '../../i18n'
 
 type Pending = { resolve: (v: unknown) => void; reject: (e: Error) => void }
@@ -13,6 +12,11 @@ type Pending = { resolve: (v: unknown) => void; reject: (e: Error) => void }
  */
 const MESSAGGI_WORKER: Record<string, TranslationKey> = {
   CRYPTO_NO_KEY: 'crypto.noKeyInMemory',
+  // FL-07: i due modi in cui lo sblocco della passkey può fallire, con la frase
+  // che il chiamante già usava come ripiego. Prima arrivavano come DOMException
+  // grezze ("OperationError: …"): in inglese, e senza dire cosa fare.
+  CRYPTO_UNWRAP_FAILED: 'auth.biometric.failed',
+  CRYPTO_KEY_MISMATCH: 'auth.error.keyInconsistent',
 }
 
 /**
@@ -85,10 +89,28 @@ class CryptoWorkerClient {
     return this.send<string>('GET_PUBKEY')
   }
 
-  // Cifra la privkey (in-worker) con una AES key derivata dal PRF passkey.
-  // Ritorna solo il ciphertext: la master key non lascia il worker (fix #9).
-  wrapPrivkey(aesKey: CryptoKey): Promise<{ iv: ArrayBuffer; ct: ArrayBuffer }> {
-    return this.send<{ iv: ArrayBuffer; ct: ArrayBuffer }>('WRAP_PRIVKEY', { aesKey })
+  /**
+   * Sblocca la privkey dal blob della passkey DENTRO il worker (FL-07).
+   *
+   * Entra il segreto PRF, escono la pubkey confermata e nient'altro: la chiave
+   * resta nel worker. Prima questo lavoro lo faceva il main thread, che poi
+   * consegnava l'hex con `storeKey`: su ogni sblocco biometrico la nsec passava
+   * da JS in chiaro.
+   *
+   * `expectedPubkey` fa parte del contratto: la coerenza fra chiave decifrata e
+   * identità attesa si verifica PRIMA che la chiave sia usata per firmare
+   * qualsiasi cosa. Il percorso che la nsec deve davvero MOSTRARLA (rivelazione
+   * su richiesta dell'utente) usa un'altra strada, in `lib/auth/passkey.ts`.
+   */
+  unwrapPrivkeyWithPrf(
+    prfOutput: ArrayBuffer,
+    iv: Uint8Array,
+    ct: Uint8Array,
+    expectedPubkey: string,
+    kdfSalt?: Uint8Array,
+    migrate = false,
+  ): Promise<{ pubkey: string; rewrapped?: { iv: ArrayBuffer; ct: ArrayBuffer; kdfSalt: Uint8Array } }> {
+    return this.send('UNWRAP_PRIVKEY_PRF', { prfOutput, iv, ct, expectedPubkey, kdfSalt, migrate })
   }
 
   signEvent(event: EventTemplate): Promise<Event> {
@@ -103,20 +125,28 @@ class CryptoWorkerClient {
     return this.send<string>('NIP44_DECRYPT', { ciphertext, senderPubkey })
   }
 
-  async deriveDbKey(): Promise<CryptoKey> {
-    const raw = await this.send<ArrayBuffer>('DERIVE_DB_KEY')
-    return crypto.subtle.importKey(
-      'raw', raw, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']
-    )
+  deriveDbKey(expectedPubkey?: string): Promise<CryptoKey> {
+    return this.send<CryptoKey>('DERIVE_DB_KEY', { expectedPubkey })
   }
 
-  // Gli stessi 32 byte HKDF di deriveDbKey, come hex. Serve alla convergenza del
-  // Drive (seed dell'escrow NIP-78 col valore HKDF per i login locali): ogni login
-  // deve poter pubblicare la DB-key cifrata-verso-sé, e per farlo serve il valore.
-  // Solo login locali (privkey nel worker); per i remoti lancia.
-  async getDbKeyHex(): Promise<string> {
-    const raw = await this.send<ArrayBuffer>('DERIVE_DB_KEY')
-    return bytesToHex(new Uint8Array(raw))
+  // Gli stessi 32 byte HKDF di deriveDbKey, come hex, NON esistono più come API
+  // (FL-07). Servivano alla convergenza del Drive, che per pubblicare l'escrow
+  // NIP-78 aveva bisogno del valore grezzo: ora quel ciphertext lo costruisce il
+  // worker (`dbKeyEscrowCiphertext`) e il valore della chiave non attraversa il
+  // confine. Se un domani servisse di nuovo l'hex qui, la domanda giusta non è
+  // "come lo esporto" ma "perché il main thread non può farlo fare al worker".
+  //
+  // `deriveDbKey()` invece resta: la chiave del Drive serve al main thread per
+  // cifrare manifest e chunk, che vivono lì.
+  /**
+   * L'escrow NIP-78 della DB-key (la chiave in hex, NIP-44 verso sé), costruito
+   * DENTRO il worker.
+   *
+   * Vale per i login locali (la privkey è nel worker); per i remoti il chiamante
+   * ripiega sul signer, che è l'unico che ha la chiave.
+   */
+  dbKeyEscrowCiphertext(selfPubkey: string): Promise<string> {
+    return this.send<string>('DB_KEY_ESCROW_CT', { selfPubkey })
   }
 
   zeroize(): Promise<void> {

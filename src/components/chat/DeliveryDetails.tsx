@@ -130,7 +130,7 @@ export function DeliveryDetails({ messageId, isOwn, onClose }: Props) {
           )}
         </section>
 
-        <p className="mt-5 text-xs text-gray-400 dark:text-gray-500">
+        <p className="mt-5 text-xs text-gray-500 dark:text-gray-400">
           {t('chat.delivery.tracesInMemory')}
         </p>
       </div>

@@ -3,6 +3,8 @@
 import { PrecacheController } from 'workbox-precaching'
 import { NavigationRoute, registerRoute } from 'workbox-routing'
 import { NetworkOnly } from 'workbox-strategies'
+import { testoNotificaPush, linguaSupportata, mittenteDellaStessaOrigine } from './lib/notifications/swPolicy'
+import { NAVIGATION_DENYLIST, shouldHandleStatic } from './lib/sw/routing'
 
 declare const self: ServiceWorkerGlobalScope & {
   __WB_MANIFEST: Array<{ url: string; revision: string | null }>
@@ -28,7 +30,12 @@ self.addEventListener('install', event => {
 // when updateSW(true) is called from the update prompt (#15). Until then the
 // new SW waits and the old one keeps serving (old chunks stay cached).
 self.addEventListener('message', event => {
-  if (event.data && event.data.type === 'SKIP_WAITING') self.skipWaiting()
+  if (!event.data || event.data.type !== 'SKIP_WAITING') return
+  // FL-27: un aggiornamento del service worker è una decisione della PAGINA, e la
+  // pagina dev'essere nostra.
+  const mittente = (event as ExtendableMessageEvent).source as Client | null
+  if (!mittenteDellaStessaOrigine(mittente?.url, self.location.origin)) return
+  self.skipWaiting()
 })
 
 self.addEventListener('activate', event => {
@@ -100,18 +107,20 @@ registerRoute(
 
 // Navigation fallback: serve /index.html for all SPA navigations.
 // createHandlerBoundToURL uses our controller (not the default singleton).
+// La denylist include /cdn-cgi/: login e callback di Access devono arrivare a
+// Cloudflare, non essere serviti con l'HTML dell'app (vedi lib/sw/routing.ts).
 const indexHandler = controller.createHandlerBoundToURL('/index.html')
 registerRoute(
   new NavigationRoute(indexHandler, {
-    denylist: [/^\/__.*$/, /\/api\//, /\.\w{2,6}$/],
+    denylist: NAVIGATION_DENYLIST,
   })
 )
 
 // Same-origin non-asset requests (icons, favicon, manifest.json, etc.):
 // serve from current precache with network fallback.
 registerRoute(
-  ({ sameOrigin, request }: { sameOrigin: boolean; request: Request }) =>
-    sameOrigin && request.mode !== 'navigate',
+  ({ sameOrigin, request, url }: { sameOrigin: boolean; request: Request; url: URL }) =>
+    shouldHandleStatic({ sameOrigin, mode: request.mode, pathname: url.pathname }),
   controller.strategy
 )
 
@@ -201,6 +210,12 @@ self.addEventListener('message', (event) => {
     | { tipo?: string; valore?: unknown }
     | undefined
   if (dati?.tipo !== 'lingua' || typeof dati.valore !== 'string') return
+  // FL-27: il comando deve arrivare da una pagina della nostra origine.
+  const mittente = (event as ExtendableMessageEvent).source as Client | null
+  if (!mittenteDellaStessaOrigine(mittente?.url, self.location.origin)) return
+  // FL-65: si salva solo una lingua che ha davvero un testo. Una sconosciuta
+  // ripiegherebbe comunque sull'inglese, e non entra nello storage del worker.
+  if (!linguaSupportata(dati.valore, MESSAGGI_PUSH)) return
   linguaInMemoria = dati.valore
   void apriDb()
     .then((db) => {
@@ -219,7 +234,8 @@ self.addEventListener('push', (event: PushEvent) => {
   event.waitUntil(
     leggiLingua().then((lingua) =>
       self.registration.showNotification('Flectos', {
-        body: MESSAGGI_PUSH[lingua] ?? MESSAGGI_PUSH[LINGUA_PREDEFINITA],
+        // FL-65: `MESSAGGI_PUSH[lingua]` da solo poteva leggere il prototipo.
+        body: testoNotificaPush(lingua, MESSAGGI_PUSH, LINGUA_PREDEFINITA),
         icon: '/icons/icon-192.png',
         badge: '/icons/icon-192.png',
         tag: 'flectos-push', // raggruppa i wake ravvicinati
@@ -241,6 +257,8 @@ self.addEventListener('message', (event: ExtendableMessageEvent) => {
   const data = event.data as { type?: string } | undefined
   if (data?.type !== 'pending-conversation') return
   const richiedente = event.source as Client | null
+  // FL-27: si risponde solo a una pagina nostra.
+  if (!mittenteDellaStessaOrigine(richiedente?.url, self.location.origin)) return
   if (conversazionePendente && richiedente && 'postMessage' in richiedente) {
     richiedente.postMessage({ type: 'open-conversation', conversationId: conversazionePendente })
     conversazionePendente = null

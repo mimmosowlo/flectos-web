@@ -5,6 +5,7 @@ import { resolvePubkeyInput } from '../../lib/nostr/nip05'
 import { useAuthStore } from '../../store/authStore'
 import { useGroupStore } from '../../store/groupStore'
 import { createGroup } from '../../lib/nostr/groupService'
+import { isGroupSignerTimestampError } from '../../lib/nostr/groupSigning'
 import { GroupPicturePicker } from '../ui/GroupPicturePicker'
 import type { NostrClient } from '../../lib/nostr/client'
 import { useTranslation } from '../../i18n'
@@ -79,7 +80,9 @@ export function NewGroupModal({ onClose, onCreated, nostrClient, onBack }: Props
       if (groupKey) setGroupKey(groupKey)
       onCreated(group.groupId)
     } catch (e) {
-      setCreateError(daErrore(e, 'chat.newGroup.createFailed'))
+      setCreateError(isGroupSignerTimestampError(e)
+        ? { chiave: 'chat.group.error.signerTimestamp' }
+        : daErrore(e, 'chat.newGroup.createFailed'))
     } finally {
       setCreating(false)
     }
@@ -216,7 +219,7 @@ export function NewGroupModal({ onClose, onCreated, nostrClient, onBack }: Props
           )}
         </div>
 
-        {createError && <p className="text-xs text-red-500">{createError}</p>}
+        {createError && <p role="alert" className="text-xs text-red-500">{createError}</p>}
       </div>
     </Modal>
   )

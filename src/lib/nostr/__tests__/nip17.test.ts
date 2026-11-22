@@ -28,3 +28,31 @@ describe('clampRumorCreatedAt (#17)', () => {
     expect(clampRumorCreatedAt(Infinity, NOW)).toBe(NOW)
   })
 })
+
+import { generateSecretKey, getPublicKey, finalizeEvent } from 'nostr-tools'
+import { encrypt, decrypt, getConversationKey } from 'nostr-tools/nip44'
+import { createGiftWrapsNip07, unwrapGiftWrapNip07 } from '../nip17'
+import type { NostrSigner } from '../remoteSigner'
+
+function localSigner(key: Uint8Array): NostrSigner {
+  return {
+    getPublicKey: async () => getPublicKey(key),
+    signEvent: async event => finalizeEvent(event, key),
+    nip44: {
+      encrypt: async (pubkey, plaintext) => encrypt(plaintext, getConversationKey(key, pubkey)),
+      decrypt: async (pubkey, ciphertext) => decrypt(ciphertext, getConversationKey(key, pubkey)),
+    },
+  }
+}
+
+it('preserva il created_at esplicito del roster nel rumor destinatario e nella self-copy', async () => {
+  const senderKey = generateSecretKey()
+  const recipientKey = generateSecretKey()
+  const sender = localSigner(senderKey)
+  const recipient = localSigner(recipientKey)
+  const timestamp = Math.floor(Date.now() / 1000) + 1
+  const pair = await createGiftWrapsNip07('roster update', getPublicKey(senderKey), getPublicKey(recipientKey),
+    sender, undefined, undefined, undefined, timestamp)
+  expect((await unwrapGiftWrapNip07(pair.toRecipient, recipient)).createdAt).toBe(timestamp)
+  expect((await unwrapGiftWrapNip07(pair.toSelf, sender)).createdAt).toBe(timestamp)
+})

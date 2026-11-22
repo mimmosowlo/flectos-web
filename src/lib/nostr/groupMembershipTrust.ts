@@ -13,6 +13,9 @@
 // lo stato lo raccoglie il chiamante, così la logica resta testabile.
 
 import type { GroupMember } from '../../types/nostr'
+// Anti-rollback: UNA sola implementazione della regola "strettamente più nuovo"
+// in tutto il progetto (fix F4, riusata qui dal ramo group_invite per FL-12).
+import { shouldApplyReplaceable } from '../../store/replaceableSyncStore'
 
 export type MembershipVerdict =
   | 'accept'  // mittente membro corrente della lista locale (o noi stessi)
@@ -98,4 +101,103 @@ export function planMemberListReplace<T extends { pubkey: string; addedAt: numbe
     return prev ? { ...m, addedAt: prev.addedAt } : m
   })
   return { stale, merged }
+}
+
+// ── FL-03 (audit 2026-09-21): identità ≠ autorità ───────────────────────────
+//
+// Il bootstrap di un gruppo Tipo A continua ad accettare la lista dichiarata
+// INTERA: troncarla rompe la consegna (lezione di F3, verificata in produzione
+// il 2026-08-27, vedi initialMembersForInvite). Quello che non si accetta più è
+// l'AUTORITÀ che quella lista si attribuisce da sola: un `role: "admin"` scritto
+// dentro il DM di uno sconosciuto non è una nomina. Finché il titolare non
+// conferma il gruppo, nessun admin dichiarato dal payload può riscrivere il
+// roster, quindi l'attaccante non può usare il gruppo iniettato come base
+// d'appoggio per riammettere sé stesso o riscrivere la lista a piacere.
+//
+// La frizione sta solo dove sta il rischio: se l'invitante è già un contatto
+// salvato (o è un nostro altro dispositivo) il gruppo nasce confermato e
+// l'utente non vede nulla di diverso da prima. Il badge con il tap di conferma
+// compare solo per i gruppi che arrivano da sconosciuti.
+export interface InviteBootstrapPlan {
+  members: GroupMember[]
+  /** false = gruppo NON verificato: badge in UI + un tap per confermarlo. */
+  confirmed: boolean
+  /**
+   * La lista locale è ancora quella minima di bootstrap ({invitante, sé}):
+   * "fuori lista" significa "non lo so ancora", non "non è membro".
+   */
+  membersProvisional: boolean
+}
+
+export function planInviteBootstrap(args: {
+  declared: GroupMember[] | null
+  inviterPubkey: string
+  myPubkey: string
+  /** true se l'invitante è già in rubrica su questo account. */
+  inviterIsKnownContact: boolean
+}): InviteBootstrapPlan {
+  const members = initialMembersForInvite(args.declared, args.inviterPubkey, args.myPubkey)
+  const hasDeclared = !!(args.declared && args.declared.length)
+  return {
+    members,
+    // Self-invite = un nostro altro dispositivo: fidato per costruzione.
+    confirmed: args.inviterPubkey === args.myPubkey || args.inviterIsKnownContact,
+    membersProvisional: !hasDeclared,
+  }
+}
+
+// ── FL-12 (audit 2026-09-21): una sola timeline per il roster di un gruppo ──
+//
+// Il ramo di aggiornamento del Tipo A applicava qualsiasi lista arrivasse da un
+// admin noto, senza confronto di recency: un relay che ri-serve un vecchio
+// `group_invite` admin ripristina il roster precedente e RIAMMETTE un membro
+// rimosso, dopo di che il client incapsula i messaggi futuri anche verso di lui.
+// È una regressione di riservatezza, non solo di UI.
+//
+// Soluzione: la stessa già adottata per il kind:39101 (fix F4) — chiave UNICA per
+// gruppo (groupReplaceableKey) e versione strettamente crescente. Il valore è il
+// created_at del rumor, firmato dall'autore: stesso modello di fiducia del 39101,
+// dove è già in produzione.
+//
+// Anche gli inviti dei client precedenti devono rispettare la baseline locale.
+// Il marcatore rosterVersion resta compatibile, ma la sua assenza non può
+// riaprire il replay di liste firmate prima dell'aggiornamento.
+export const ROSTER_VERSION_REQUIRED = false
+
+export type RosterUpdateVerdict =
+  | { apply: true }
+  | { apply: false; reason: 'group-unconfirmed' | 'not-admin' | 'stale-roster' | 'unversioned-roster' }
+
+// Decisione pura per il ramo di aggiornamento del Tipo A (addMember, rimozione,
+// rinomina). Ordine dei controlli, dal più al meno grave:
+//  1. gruppo non confermato → nessuno ha autorità, nemmeno un admin dichiarato;
+//  2. mittente non admin → anti-spoofing, come prima del fix;
+//  3. payload senza versione → si applica solo in finestra di migrazione;
+//  4. versione non più nuova dell'ultima applicata → replay, rifiutato.
+export function canApplyRosterUpdate(args: {
+  senderPubkey: string
+  members: Array<{ pubkey: string; role: GroupMember['role'] }>
+  /** Gruppo creato da uno sconosciuto e non ancora confermato dal titolare. */
+  groupConfirmed: boolean
+  /** created_at del payload in arrivo (rumor firmato dall'autore). */
+  incomingCreatedAt: number
+  /** Ultimo created_at applicato per questo gruppo (undefined = nessuno). */
+  lastAppliedCreatedAt: number | undefined
+  /** true se il payload dichiara `rosterVersion` (client aggiornato). */
+  payloadDeclaresVersion: boolean
+  /** Override per i test / per la finestra di migrazione. */
+  requireVersion?: boolean
+}): RosterUpdateVerdict {
+  if (!args.groupConfirmed) return { apply: false, reason: 'group-unconfirmed' }
+  const isFromAdmin = args.members.some(
+    m => m.pubkey === args.senderPubkey && m.role === 'admin'
+  )
+  if (!isFromAdmin) return { apply: false, reason: 'not-admin' }
+  if (!args.payloadDeclaresVersion && (args.requireVersion ?? ROSTER_VERSION_REQUIRED)) {
+    return { apply: false, reason: 'unversioned-roster' }
+  }
+  if (!shouldApplyReplaceable(args.lastAppliedCreatedAt, args.incomingCreatedAt)) {
+    return { apply: false, reason: 'stale-roster' }
+  }
+  return { apply: true }
 }

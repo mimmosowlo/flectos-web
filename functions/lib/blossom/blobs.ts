@@ -35,20 +35,6 @@ export async function ownsBlob(db: D1Database, sha256: string, pubkey: string): 
   return row !== null
 }
 
-/** Registra la proprietà di un blob (idempotente: stesso owner+hash = no-op). */
-export async function insertBlobOwnership(
-  db: D1Database,
-  args: { sha256: string; pubkey: string; size: number; type: string | null; now: number },
-): Promise<void> {
-  await db
-    .prepare(
-      'INSERT INTO blobs (sha256, pubkey_hex, size, type, created_at) VALUES (?, ?, ?, ?, ?) ' +
-        'ON CONFLICT(sha256, pubkey_hex) DO NOTHING',
-    )
-    .bind(args.sha256, args.pubkey, args.size, args.type, args.now)
-    .run()
-}
-
 /** Lista dei blob posseduti da una pubkey (BUD-02 /list). */
 export async function listBlobs(db: D1Database, pubkey: string): Promise<BlobRow[]> {
   const res = await db

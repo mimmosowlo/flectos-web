@@ -41,6 +41,7 @@
 // messaggio per l'utente, il codice si aggiunge QUI e la voce al dizionario: due
 // righe, e il test di completezza (`codici.test.ts`) obbliga a farle entrambe.
 export const CODICI = {
+  ENTITLEMENT_PENDING_TIER_CONFLICT: 'ENTITLEMENT_PENDING_TIER_CONFLICT',
   // ── Forma della richiesta (condivisi fra più endpoint) ───────────────────
   REQUEST_BODY_INVALID: 'REQUEST_BODY_INVALID',
   REQUEST_NAME_REQUIRED: 'REQUEST_NAME_REQUIRED',
@@ -111,10 +112,13 @@ export const CODICI = {
   /** `dettaglio` = lo stato corrente dell'entitlement. */
   ENTITLEMENT_STATUS_NOT_RENEWABLE: 'ENTITLEMENT_STATUS_NOT_RENEWABLE',
   ENTITLEMENT_ALREADY_ACTIVE: 'ENTITLEMENT_ALREADY_ACTIVE',
+  ENTITLEMENT_RESERVE_RATE_LIMITED: 'ENTITLEMENT_RESERVE_RATE_LIMITED',
 
   // ── Pagamento (condiviso fra NIP-05 ed entitlement) ─────────────────────
   PAY_UNAVAILABLE: 'PAY_UNAVAILABLE',
   PAY_TIER_NOT_PURCHASABLE: 'PAY_TIER_NOT_PURCHASABLE',
+  /** Finestra di cutover: non si creano nuove invoice, il settlement continua. */
+  INVOICE_CREATION_PAUSED: 'INVOICE_CREATION_PAUSED',
 
   // ── Chiamate (credenziali TURN) ─────────────────────────────────────────
   TURN_CREDENTIALS_RATE_LIMITED: 'TURN_CREDENTIALS_RATE_LIMITED',
@@ -134,6 +138,8 @@ export const CODICI = {
   /** `dettaglio` = il verbo atteso. */
   BLOSSOM_AUTH_VERB_MISMATCH: 'BLOSSOM_AUTH_VERB_MISMATCH',
   BLOSSOM_AUTH_BLOB_MISMATCH: 'BLOSSOM_AUTH_BLOB_MISMATCH',
+  /** Il token è legato (tag `server`) a un altro dominio. */
+  BLOSSOM_AUTH_SERVER_MISMATCH: 'BLOSSOM_AUTH_SERVER_MISMATCH',
 
   // ── Notifiche push ──────────────────────────────────────────────────────
   PUSH_SUBSCRIPTION_INVALID: 'PUSH_SUBSCRIPTION_INVALID',

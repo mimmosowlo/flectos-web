@@ -93,6 +93,27 @@ describe('NIP-98, la query fa parte della firma (F-56)', () => {
   })
 })
 
+describe('NIP-98, lo schema fa parte del binding (FL-25)', () => {
+  it('un header firmato per http:// NON vale per la stessa richiesta in https://', async () => {
+    // Host, path e query identici: senza il confronto sullo schema questo header
+    // passava. Il binding deve coprire l'URL che il firmatario ha visto.
+    const inChiaro = 'http://flectos.com/api/nip05/reminders-log?name=alice'
+    const esito = await verifyNip98(await header({ url: inChiaro }), URL_ALICE, 'GET', '', NOW)
+    expect(esito.ok).toBe(false)
+  })
+
+  it('e viceversa: firmato per https, presentato su http, rifiutato', async () => {
+    const inChiaro = 'http://flectos.com/api/nip05/reminders-log?name=alice'
+    const esito = await verifyNip98(await header({ url: URL_ALICE }), inChiaro, 'GET', '', NOW)
+    expect(esito.ok).toBe(false)
+  })
+
+  it('stesso schema: continua a passare (nessuna regressione sul caso buono)', async () => {
+    const esito = await verifyNip98(await header(), URL_ALICE, 'GET', '', NOW)
+    expect(esito.ok).toBe(true)
+  })
+})
+
 describe('NIP-98, rifiuti', () => {
   it('header assente', async () => {
     expect(await verifyNip98(null, URL_ALICE, 'GET', '', NOW)).toMatchObject({ code: CODICI.AUTH_MISSING_HEADER })

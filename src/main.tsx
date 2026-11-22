@@ -25,7 +25,7 @@ import ReactDOM from 'react-dom/client'
 // HashRouter (non BrowserRouter): le rotte vivono dopo il '#', che NON viene mai inviato
 // al server → nessun host può dare 404 su deep-link/refresh (/login, /group/join). Scelto
 // dopo che il fallback SPA `_redirects` di Cloudflare è risultato non applicato.
-import { HashRouter } from 'react-router-dom'
+import { HashRouter } from 'react-router'
 import App from './App'
 import './index.css'
 
@@ -208,6 +208,8 @@ window.addEventListener('unhandledrejection', (e) => {
     /serviceUrl|before AUTH can work|no challenge was received|can't perform auth|auth timed out|auth-required|firma AUTH/i.test(message) ||
     /_onmessage|abstract-relay|vendor-nostr/i.test(stack)
   if (isRelayAuthNoise) {
+    // preventDefault: gestita qui, il browser non la segnala come non gestita.
+    e.preventDefault()
     console.warn('[unhandledrejection] ignorato errore AUTH relay (non fatale):', message)
     return
   }

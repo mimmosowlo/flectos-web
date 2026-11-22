@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
-import { useParams, useSearchParams } from 'react-router-dom'
+import { useParams, useSearchParams } from 'react-router'
 import { Icon } from '../ui/Icon'
 import { LocaleSwitcher } from '../ui/LocaleSwitcher'
 import { useTranslation, type TranslationKey } from '../../i18n'
+import { serveConsenso, hostDi } from '../../lib/drive/shareHost'
+import { useSettingsStore } from '../../store/settingsStore'
 import { resolveShare, type ShareDescriptor } from '../../lib/drive/share'
 import { downloadChunks, streamChunks } from '../../lib/drive/driveService'
 
@@ -33,6 +35,24 @@ export function SharePage() {
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [preview, setPreview] = useState<string | null>(null)
+  // FL-33: il consenso a contattare un host che l'utente non ha scelto. `pending`
+  // e' l'unico stato in cui NON e' partita nessuna richiesta. I tre valori sono
+  // in inglese perche' sono discriminanti di codice, non testo: il guardiano
+  // `stringheItaliane.test.ts` pretende che una stringa italiana in un
+  // componente non esista, e ha ragione — se assomiglia a cio' che l'utente
+  // legge, prima o poi finisce a schermo senza passare dal dizionario.
+  const [consent, setConsent] = useState<'pending' | 'granted' | 'denied'>('pending')
+
+  // L'host del link e' scelto da chi manda il link: contattarlo prima di un
+  // consenso rivela al suo gestore l'IP del destinatario e che il link e' stato
+  // aperto. Verso il proprio server (o lo stesso origin dell'app) non si chiede
+  // niente: non c'e' nessun terzo da avvisare.
+  const richiedeConsenso = serveConsenso(
+    srv,
+    useSettingsStore.getState().blossomServer,
+    typeof window !== 'undefined' ? window.location.origin : '',
+  )
+  const hostLink = hostDi(srv)
 
   /** Il messaggio d’errore nella lingua corrente, composto al render. */
   const errText = err ? ('raw' in err ? err.raw : t(err.key)) : null
@@ -50,6 +70,12 @@ export function SharePage() {
       setLoading(false)
       return
     }
+    // Il gate sta PRIMA della fetch: se serve il consenso e non e' stato dato,
+    // qui non parte niente.
+    if (richiedeConsenso && consent !== 'granted') {
+      setLoading(false)
+      return
+    }
     resolveShare(sha, k, srv)
       .then(({ desc, keyB64 }) => {
         setDesc(desc)
@@ -57,7 +83,7 @@ export function SharePage() {
       })
       .catch((e) => setErr(e instanceof Error ? { raw: e.message } : { key: 'share.error.open' }))
       .finally(() => setLoading(false))
-  }, [sha, k, srv])
+  }, [sha, k, srv, richiedeConsenso, consent])
 
   // Rilascia l'object URL dell'anteprima quando la pagina si smonta.
   useEffect(() => () => { if (preview) URL.revokeObjectURL(preview) }, [preview])
@@ -125,6 +151,27 @@ export function SharePage() {
 
         {loading ? (
           <div className="flex justify-center py-8"><div className="w-6 h-6 border-2 border-purple-500 border-t-transparent rounded-full animate-spin" /></div>
+        ) : consent === 'denied' ? (
+          <p className="text-sm text-gray-500 dark:text-gray-400 py-4">{t('share.error.consentDenied')}</p>
+        ) : richiedeConsenso && consent === 'pending' ? (
+          <div className="space-y-3 py-2">
+            <p className="text-sm font-semibold text-gray-900 dark:text-gray-100">{t('share.consent.title')}</p>
+            <p className="text-sm text-gray-500 dark:text-gray-400">{t('share.consent.body', { host: hostLink })}</p>
+            <div className="flex gap-2">
+              <button
+                onClick={() => setConsent('granted')}
+                className="flex-1 rounded-xl bg-primary dark:bg-purple-600 text-white text-sm font-medium py-2.5"
+              >
+                {t('share.consent.confirm')}
+              </button>
+              <button
+                onClick={() => setConsent('denied')}
+                className="flex-1 rounded-xl border border-gray-200 dark:border-amoled-border text-sm py-2.5"
+              >
+                {t('share.consent.cancel')}
+              </button>
+            </div>
+          </div>
         ) : errText && !desc ? (
           <p className="text-sm text-gray-500 dark:text-gray-400 py-4">{errText}</p>
         ) : desc ? (
@@ -135,13 +182,13 @@ export function SharePage() {
               </span>
               <div className="min-w-0">
                 <p className="text-sm font-medium text-gray-900 dark:text-gray-100 break-words">{desc.name}</p>
-                <p className="text-xs text-gray-400 dark:text-gray-600">{fmtBytes(desc.size)}</p>
+                <p className="text-xs text-gray-500 dark:text-gray-400">{fmtBytes(desc.size)}</p>
               </div>
             </div>
 
-            <p className="text-[11px] text-gray-400 dark:text-gray-600 flex items-center gap-1.5">
+            <p className="text-[11px] text-gray-500 dark:text-gray-400 flex items-center gap-1.5">
               <Icon name="network" className="w-3.5 h-3.5" />
-              {t('share.hostedOn')} <span className="font-mono text-gray-500 dark:text-gray-500">{(() => { try { return new URL(srv).host } catch { return srv } })()}</span>
+              {t('share.hostedOn')} <span className="font-mono text-gray-500 dark:text-gray-400">{(() => { try { return new URL(srv).host } catch { return srv } })()}</span>
             </p>
 
             {preview && (isImage ? (
@@ -164,7 +211,7 @@ export function SharePage() {
                 <Icon name="download" className="w-4 h-4" /> {busy ? t('share.wait') : t('share.download')}
               </button>
             </div>
-            <p className="text-[11px] text-gray-400 dark:text-gray-600 text-center">{t('share.keyNotice')}</p>
+            <p className="text-[11px] text-gray-500 dark:text-gray-400 text-center">{t('share.keyNotice')}</p>
           </>
         ) : null}
       </div>

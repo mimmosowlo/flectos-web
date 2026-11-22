@@ -7,8 +7,9 @@
 // pagamento, dispositivi registrati per le notifiche.
 
 import { signedPost } from './entitlementClient'
-import type { LoginMethod } from '../../store/authStore'
+import { useAuthStore, type LoginMethod } from '../../store/authStore'
 import { traduciNote } from '../api/errori'
+import { purgeInbox } from './inbox'
 
 /** Deve combaciare con CONFERMA in functions/api/account/delete.ts. */
 export const CONFERMA_ELIMINAZIONE = 'ELIMINA IL MIO ACCOUNT'
@@ -20,6 +21,7 @@ export interface AccountExport {
   entitlements: unknown[]
   blob: unknown[]
   push: unknown[]
+  push_relays: unknown[]
   reminder: unknown[]
   /** Già tradotte in prosa da `conNoteTradotte`: l'API le manda come codici. */
   note: string[]
@@ -27,11 +29,14 @@ export interface AccountExport {
 
 export interface EsitoEliminazione {
   ok: true
+  status?: 'pending_cleanup' | 'account_data_removed'
   cancellato: {
     nip05_revocati: number
     entitlements_rimossi: number
     blob_rimossi: number
     oggetti_cancellati: number
+    pulizia_fisica?: 'not_needed' | 'pending'
+    pulizia_fisica_bloccata?: boolean
     push_rimossi: number
     reminder_rimossi: number
     rate_limit_rimossi: number
@@ -70,6 +75,28 @@ export async function esportaAccount(loginMethod: LoginMethod): Promise<AccountE
  * prova chi sta chiedendo, non che abbia capito cosa comporta.
  */
 export async function eliminaAccount(loginMethod: LoginMethod): Promise<EsitoEliminazione> {
+  // FL-51 (audit 2026-09-21): la cancellazione lato server elimina le righe di D1 ma
+  // NON tocca la casella dell'inbox, che e' un Durable Object separato: i gift wrap
+  // restavano li' fino alla scadenza di retention (90 giorni di default), e la
+  // risposta lo dichiarava solo in una nota. Il purge si fa PRIMA, mentre l'accesso
+  // c'e' ancora: dopo la cancellazione l'entitlement non e' piu' attivo e l'utente
+  // non ha piu' motivo di tornare su questa schermata.
+  //
+  // Best-effort e mai bloccante: se l'inbox non risponde, la cancellazione dei dati
+  // dell'operatore deve avvenire lo stesso. Il fallimento resta visibile nel log,
+  // perche' e' un dato che sopravvive a una richiesta di cancellazione.
+  const pubkey = useAuthStore.getState().publicKey
+  if (pubkey) {
+    // Timeout corto: la cancellazione non deve restare appesa 8 secondi per un
+    // relay che non risponde. Se il purge non riesce entro 8 s si prosegue e il
+    // fallimento resta nel log (sopra).
+    const esitoPurge = await purgeInbox(pubkey, loginMethod, 8000, 'all').catch(
+      () => ({ ok: false, message: 'unreachable' }),
+    )
+    if (!esitoPurge.ok) {
+      console.warn('[account] purge dell inbox non riuscito prima della cancellazione:', esitoPurge.message)
+    }
+  }
   const esito = await signedPost<EsitoEliminazione>(
     '/api/account/delete',
     { conferma: CONFERMA_ELIMINAZIONE },

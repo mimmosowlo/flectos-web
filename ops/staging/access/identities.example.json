@@ -1,0 +1,11 @@
+{
+  "_nota": "ESEMPIO, non usato dagli script. Copiare in identities.json SOLO dopo conferma esplicita delle identità ammesse.",
+  "confirmed": false,
+  "confirmedBy": null,
+  "confirmedAt": null,
+  "idp": "onetimepin",
+  "emails": [
+    "operatore@example.com",
+    "operatore-2@example.com"
+  ]
+}

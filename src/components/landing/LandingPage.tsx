@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import { ThemeToggle } from '../ui/ThemeToggle'
 import { DonateButton } from '../donate/DonateButton'
 import { Icon } from '../ui/Icon'
@@ -380,7 +380,7 @@ export function LandingPage() {
           <Link
             to="/"
             aria-label="Flectos"
-            className="flex items-center gap-2 h-11 font-bold text-lg tracking-wide"
+            className="flex items-center gap-2 h-11 touch:min-w-11 font-bold text-lg tracking-wide"
           >
             <img src={logoSvg} alt="" aria-hidden="true" className="w-8 h-8 rounded-lg" />
             <span className="hidden min-[360px]:inline">FLECTOS</span>
@@ -485,7 +485,7 @@ export function LandingPage() {
                       {n + 1}
                     </span>
                     <h3 className="mt-3.5 text-lg font-semibold">{t(p.titolo)}</h3>
-                    <p className="mt-2 text-base leading-relaxed text-gray-400">{t(p.corpo)}</p>
+                    <p className="mt-2 text-base leading-relaxed text-gray-500 dark:text-gray-400">{t(p.corpo)}</p>
                   </li>
                 ))}
               </ol>

@@ -1,6 +1,6 @@
 import { create } from 'zustand'
-import { persist, createJSONStorage } from 'zustand/middleware'
-import { createEncryptedStorage } from '../lib/crypto/encryptedStorage'
+import { persist } from 'zustand/middleware'
+import { identityScopedPersist } from './identityScopedPersist'
 import { registerRehydrate } from '../lib/crypto/dbKeyEvents'
 
 interface NicknameStore {
@@ -30,7 +30,7 @@ export const useNicknameStore = create<NicknameStore>()(
     }),
     {
       name: 'flectos-nicknames',
-      storage: createJSONStorage(createEncryptedStorage),
+      ...identityScopedPersist<NicknameStore>('flectos-nicknames', () => ({ nicknames: {} })),
     }
   )
 )

@@ -14,8 +14,8 @@ export function NotificationBanner() {
   if (permissionStatus !== 'default' || promptDismissed) return null
 
   return (
-    <div className="mx-3 my-2 p-3 rounded-lg bg-purple-950/40 dark:bg-purple-950/60 border border-purple-800/50 text-sm">
-      <p className="text-purple-200 mb-2 leading-snug flex items-start gap-1.5">
+    <div className="mx-3 my-2 p-3 rounded-lg bg-purple-50 dark:bg-purple-950/60 border border-purple-200 dark:border-purple-800/50 text-sm">
+      <p className="text-purple-900 dark:text-purple-200 mb-2 leading-snug flex items-start gap-1.5">
         <Icon name="bell" className="w-4 h-4 shrink-0 mt-0.5" /> {t('ui.notifications.text')}
       </p>
       <div className="flex gap-2">
@@ -27,7 +27,7 @@ export function NotificationBanner() {
         </button>
         <button
           onClick={() => setPromptDismissed(true)}
-          className="px-3 py-1.5 rounded-md bg-transparent hover:bg-white/10 text-gray-400 text-xs transition-colors"
+          className="px-3 py-1.5 rounded-md bg-transparent hover:bg-purple-100 dark:hover:bg-white/10 text-gray-600 dark:text-gray-400 text-xs transition-colors"
         >
           {t('ui.notifications.later')}
         </button>

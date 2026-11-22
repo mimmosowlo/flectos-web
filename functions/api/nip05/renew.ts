@@ -11,10 +11,14 @@ import { getName, consumeAuthEvent, nowSec, type Env, type Tier } from '../../li
 import { normalizeName } from '../../lib/names'
 import { verifyNip98 } from '../../lib/nip98'
 import { tierToExpiry } from '../../lib/lifecycle'
-import { phoenixdConfigured, phoenixd, priceForTier } from '../../lib/lightning'
+import { phoenixdConfigured, phoenixd } from '../../lib/lightning'
+import { purchaseTerms, writeInvoice } from '../../lib/pay/terms'
 import { buildExternalId } from '../../lib/pay/externalId'
+import { settleByPaymentHash } from '../../lib/settle'
+import { checkAndRecordRate, clientIp, posInt } from '../../lib/ratelimit'
 import { CODICI, type CodiceApi } from '../../lib/codici'
 import { corpoErrore } from '../../lib/errore'
+import { invoiceCreationPaused, invoicePausedResponse } from '../../lib/pay/cutover'
 
 const VALID_TIERS: ReadonlySet<string> = new Set<Tier>(['1y', '5y', 'lifetime'])
 
@@ -26,6 +30,7 @@ function err(code: CodiceApi, status: number, dettaglio?: string): Response {
 }
 
 export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
+  if (invoiceCreationPaused(env)) return invoicePausedResponse()
   const rawBody = await request.text()
 
   let parsed: { name?: unknown; tier?: unknown }
@@ -78,14 +83,48 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
 
   // Invoice di rinnovo. L'estensione di expires_at la applica ln-webhook/settle
   // al pagamento confermato. phoenixd se configurato, altrimenti stub.
+  // Renewal also mints real invoices: apply the same per-owner/IP budgets as
+  // reserve before any provider call. A new renewal is never a free reload.
+  for (const limit of [
+    { bucket: 'nip05_reserve_pk', subject: auth.pubkey, max: posInt(env.NIP05_RESERVE_MAX, 10), windowSec: posInt(env.NIP05_RESERVE_WINDOW_SEC, 3600) },
+    { bucket: 'nip05_reserve_ip', subject: clientIp(request), max: posInt(env.NIP05_RESERVE_IP_MAX, 30), windowSec: posInt(env.NIP05_RESERVE_WINDOW_SEC, 3600) },
+  ]) {
+    if (!(await checkAndRecordRate(env.DB, limit, now))) return err(CODICI.NIP05_RESERVE_RATE_LIMITED, 429)
+  }
+
   const cfg = phoenixdConfigured(env)
+  const provider = cfg ? phoenixd(cfg) : null
+  if (provider && row.invoice_id && !row.invoice_id.startsWith('stub_')) {
+    try {
+      const previous = await provider.getIncomingPayment(row.invoice_id)
+      if (previous?.isPaid) {
+        // Credit the existing purchase first. Never replace a known paid
+        // invoice or silently buy a second term when the user retries.
+        await settleByPaymentHash(env.DB, provider, row.invoice_id, now)
+        const credited = await env.DB.prepare(
+          'SELECT payment_hash FROM nip05_settled_payments WHERE payment_hash = ?',
+        ).bind(row.invoice_id).first()
+        const after = await getName(env.DB, name)
+        if (!credited || !after || after.pubkey_hex !== auth.pubkey || after.status !== 'active') {
+          return err(CODICI.PAY_UNAVAILABLE, 503)
+        }
+        return json({ name, status: after.status, tier: after.tier, expires_at: after.expires_at,
+          would_expire_at: after.expires_at, settled: true }, 200)
+      }
+    } catch {
+      // Unknown provider state must not erase a possibly paid invoice.
+      return err(CODICI.PAY_UNAVAILABLE, 503)
+    }
+  }
+  const terms = purchaseTerms('nip05', tier)
+  const reservedUntil = now + 15 * 60
   let invoiceId: string
   let payment: Record<string, unknown>
-  if (cfg) {
+  if (provider) {
     try {
       const origin = new URL(request.url).origin
-      const inv = await phoenixd(cfg).createInvoice({
-        amountSat: priceForTier(tier),
+      const inv = await provider.createInvoice({
+        amountSat: terms.amountSat,
         description: `Flectos NIP-05 rinnovo ${name}@flectos.com (${tier})`,
         externalId: buildExternalId({ service: 'nip05', name, tier }),
         webhookUrl: `${origin}/api/nip05/ln-webhook`,
@@ -101,9 +140,13 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
     payment = { provider: 'stub', invoice_id: invoiceId, note: 'stub' }
   }
 
-  await env.DB.prepare('UPDATE names SET invoice_id=?, updated_at=? WHERE name=?')
-    .bind(invoiceId, now, name)
-    .run()
+  // Unpaid invoices can still be replaced (existing policy). A late payment
+  // becomes a manual orphan, never a silent loss. CAS also protects a renewal
+  // or settlement that completed while the provider was creating this invoice.
+  const written = await writeInvoice(env.DB, { hash: invoiceId, service: 'nip05', pubkey: auth.pubkey, name, now, terms }, env.DB.prepare(
+    'UPDATE names SET invoice_id=?, updated_at=? WHERE name=? AND pubkey_hex=? AND status=? AND invoice_id IS ? AND expires_at IS ?',
+  ).bind(invoiceId, now, name, auth.pubkey, row.status, row.invoice_id, row.expires_at))
+  if (written === 0) return err(CODICI.NIP05_NAME_TAKEN, 409)
 
   return json(
     {
@@ -111,6 +154,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
       status: row.status,
       tier,
       would_expire_at: wouldExpireAt,
+      reserved_until: reservedUntil,
       payment,
     },
     201,

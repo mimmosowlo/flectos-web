@@ -1,3 +1,8 @@
+import { MessageDateSeparator } from './MessageDateSeparator'
+import { useMessageHistory } from '../../hooks/useMessageHistory'
+import { HistoryPager } from './HistoryPager'
+import { VirtualHistory } from './VirtualHistory'
+import { messageTime } from '../../lib/db/messageHistory'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { randomUUID } from '../../lib/uuid'
 import { useGroupStore } from '../../store/groupStore'
@@ -13,16 +18,18 @@ import { Icon } from '../ui/Icon'
 import { ProfileModal } from './ProfileModal'
 import { GroupInfoPanel } from './GroupInfoPanel'
 import { Modal } from '../ui/Modal'
-import { format, isSameDay } from 'date-fns'
-import { it } from 'date-fns/locale'
+import { isSameDay } from 'date-fns'
 import { createGroupGiftWraps, createGroupControlGiftWraps, buildAndPublishGroupEvent, encodeGroupFileContent, encodeGroupControl } from '../../lib/nostr/nip17Group'
 import { createGiftWrapsAny } from '../../lib/nostr/nip17'
 import { useReactionStore } from '../../store/reactionStore'
+import { contestoGruppo, reazioniNelContesto } from '../../lib/chat/contestoReazione'
 import { useDeletedMessagesStore } from '../../store/deletedMessagesStore'
 import { useHiddenMessagesStore } from '../../store/hiddenMessagesStore'
 import { useEphemeralTimerStore } from '../../store/ephemeralTimerStore'
 import { fetchAndStoreProfile } from '../../lib/nostr/profile'
-import { getMessagesByConversation, saveMessage, getCurrentGroupKey, deleteMessageById, getMembersForGroup } from '../../lib/db/database'
+import { saveMessage, getCurrentGroupKey, deleteMessageById, getMembersForGroup, deleteGroup } from '../../lib/db/database'
+import { confirmUnconfirmedGroup, withGroupMutation } from '../../lib/nostr/groupConsent'
+import { useLeftGroupsStore } from '../../store/leftGroupsStore'
 import type { NostrClient } from '../../lib/nostr/client'
 import type { DecryptedMessage } from '../../types/nostr'
 import type { LoginMethod } from '../../lib/nostr/nip17Group'
@@ -36,6 +43,7 @@ interface Props {
   nostrClient: NostrClient | null
   onBack?: () => void
   loginMethod: LoginMethod
+  scrollToMessageId?: string | null
 }
 
 // Durate del timer effimero di gruppo (NIP-40). 0 = disattivato.
@@ -63,26 +71,10 @@ function emojiMap(entries?: Record<string, { emoji: string; ts: number }>): Reco
 const currentMemberPubkeys = async (groupId: string): Promise<string[]> =>
   (await getMembersForGroup(groupId)).map(m => m.pubkey)
 
-function DateSep({ timestamp }: { timestamp: number }) {
-  const date = new Date(timestamp * 1000)
-  const today = new Date()
-  const yesterday = new Date(today); yesterday.setDate(today.getDate() - 1)
-  let label = format(date, 'EEEE d MMMM yyyy', { locale: it })
-  if (isSameDay(date, today)) label = 'Oggi'
-  else if (isSameDay(date, yesterday)) label = 'Ieri'
-  return (
-    <div className="flex items-center gap-3 my-3">
-      <div className="flex-1 h-px bg-gray-200 dark:bg-amoled-border" />
-      <span className="text-xs font-medium text-gray-400 dark:text-gray-600 capitalize">{label}</span>
-      <div className="flex-1 h-px bg-gray-200 dark:bg-amoled-border" />
-    </div>
-  )
-}
-
-export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: Props) {
+export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scrollToMessageId }: Props) {
   const { t } = useTranslation()
   const { publicKey } = useAuthStore()
-  const { groups, groupMessages, setGroupMessages, addGroupMessage, upsertGroupConversation, removeGroupMessage, groupKeys } = useGroupStore()
+  const { groups, setGroupMessages, addGroupMessage, upsertGroupConversation, removeGroupMessage, groupKeys, deleteGroup: deleteGroupStore } = useGroupStore()
   const { conversations, addMessage, upsertConversation } = useChatStore()
   const { getProfile, isStale } = useProfileStore()
   const { getNickname } = useNicknameStore()
@@ -97,7 +89,9 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
   // Ordine nomi UNICO (nickname → display_name → name → nip05 verificato → npub).
   const resolveSenderName = (pubkey: string): string =>
     resolveDisplayName(getNickname(pubkey), getProfile(pubkey), pubkey)
-  const [loading, setLoading] = useState(true)
+  const history=useMessageHistory(groupId,publicKey,0,false,scrollToMessageId)
+  const {loading}=history
+  const scrollRef=useRef<HTMLDivElement>(null)
   // Risposte: solo Tipo A. Il kind:1060 del Tipo B non porta un tag "e" (vedi
   // buildGroupEventTemplate), quindi li' la citazione non viaggerebbe e mostrarla
   // in locale sarebbe una bugia: la vedrebbe solo chi l'ha scritta.
@@ -114,7 +108,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
   const [isAtBottom, setIsAtBottom] = useState(true)
 
   const group = groups.find(g => g.groupId === groupId)
-  const msgs = groupMessages[groupId] ?? []
+  const msgs=history.page.messages
   // Autore del messaggio CITATO, per rumorId. In un gruppo non si puo' dedurre
   // dall'interlocutore come nella chat 1:1: chi ha scritto il messaggio citato puo'
   // essere chiunque, e `replyToIsOwn` distingue solo noi da "un altro".
@@ -132,15 +126,6 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
     return author ? resolveSenderName(author) : t('chat.quotedMessage')
   }
   const groupKey = groupKeys[groupId]
-
-  // Carica messaggi da DB
-  useEffect(() => {
-    setLoading(true)
-    getMessagesByConversation(groupId).then(rows => {
-      setGroupMessages(groupId, rows)
-      setLoading(false)
-    })
-  }, [groupId]) // eslint-disable-line
 
   // NIP-40: purge dei messaggi di gruppo effimeri scaduti (DB + store). Al mount, ad
   // ogni cambio di msgs e ogni 30s (per le scadenze che maturano a gruppo aperto).
@@ -177,12 +162,13 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
 
   // Scroll al fondo quando arrivano nuovi messaggi
   useLayoutEffect(() => {
-    if (isAtBottom) bottomRef.current?.scrollIntoView({ behavior: 'auto' })
-  }, [msgs.length, isAtBottom])
+    if (isAtBottom && !history.page.hasNewer) bottomRef.current?.scrollIntoView({ behavior: 'auto' })
+  }, [msgs[msgs.length-1]?.id, isAtBottom])
 
   const handleScroll = (e: React.UIEvent<HTMLDivElement>) => {
     const el = e.currentTarget
-    setIsAtBottom(el.scrollHeight - el.scrollTop - el.clientHeight < 60)
+    const atBottom=el.scrollHeight - el.scrollTop - el.clientHeight < 60
+    setIsAtBottom(atBottom);history.setFollowing(atBottom)
   }
 
   // Chiave della reazione: Tipo A → rumorId; Tipo B → id del messaggio kind:1060
@@ -195,7 +181,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
   // controllo dentro un kind:1060 cifrato con la group key (ricezione via dispatch
   // 1060 di ChatLayout). Vedi docs/wire-format.md.
   const handleReact = async (message: DecryptedMessage, emoji: string) => {
-    if (!nostrClient || !publicKey || !group) return
+    if (!nostrClient || !publicKey || !group || group.unconfirmed || group.removed) return
     const target = reactionTargetId(message)
     if (!target) return
     try {
@@ -204,7 +190,8 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
         const { wraps } = await createGroupControlGiftWraps(
           7, emoji, groupId, memberPubkeys, publicKey, loginMethod, [['e', target]]
         )
-        useReactionStore.getState().setReaction(target, publicKey, emoji, Math.floor(Date.now() / 1000))
+        // FL-23: reazione locale, contesto = questo gruppo.
+        useReactionStore.getState().setReaction(target, publicKey, emoji, Math.floor(Date.now() / 1000), contestoGruppo(groupId))
         await Promise.all(wraps.map(w => nostrClient.publish(w)))
       } else {
         const key = groupKey ?? await getCurrentGroupKey(groupId)
@@ -212,7 +199,8 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
         const event = await buildAndPublishGroupEvent(
           encodeGroupControl('reaction', target, emoji), groupId, key.keyHex, loginMethod, key.keyVersion
         )
-        useReactionStore.getState().setReaction(target, publicKey, emoji, Math.floor(Date.now() / 1000))
+        // FL-23: reazione locale, contesto = questo gruppo.
+        useReactionStore.getState().setReaction(target, publicKey, emoji, Math.floor(Date.now() / 1000), contestoGruppo(groupId))
         await nostrClient.publishGroupEvent(event as any)  // eslint-disable-line @typescript-eslint/no-explicit-any
       }
     } catch (e) {
@@ -267,7 +255,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
   const handleForwardToGroup = async (targetGroupId: string) => {
     if (!forwardContent || !nostrClient || !publicKey) return
     const target = groups.find(g => g.groupId === targetGroupId)
-    if (!target) return
+    if (!target || target.unconfirmed || target.removed) return
     try {
       if (target.groupType === 'small') {
         const memberPubkeys = await currentMemberPubkeys(targetGroupId)
@@ -335,7 +323,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
   }
 
   const handleDeleteForEveryone = async (message: DecryptedMessage) => {
-    if (!nostrClient || !publicKey || !group || !message.isOwn) return
+    if (!nostrClient || !publicKey || !group || group.unconfirmed || group.removed || !message.isOwn) return
     try {
       if (group.groupType === 'small') {
         if (!message.rumorId) return
@@ -364,7 +352,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
   }
 
   const handleSend = async (content: string) => {
-    if (!publicKey || !group) return
+    if (!publicKey || !group || group.unconfirmed || group.removed) return
     setSendError(null)
     setOptimisticText(content)
 
@@ -460,7 +448,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
     mediaType: 'image' | 'audio' | 'video' | 'file',
     meta?: FileMeta
   ) => {
-    if (!publicKey || !group) return
+    if (!publicKey || !group || group.unconfirmed || group.removed) return
     setSendError(null)
     const now = Math.floor(Date.now() / 1000)
     const expiration = computeExpiration()
@@ -510,10 +498,42 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
 
   if (!group) {
     return (
-      <div className="flex-1 flex items-center justify-center text-gray-400 dark:text-gray-600">
+      <div className="flex-1 flex items-center justify-center text-gray-500 dark:text-gray-400">
         {t('chat.group.notFound')}
       </div>
     )
+  }
+
+  // FL-03 (audit 2026-09-21): conferma di un gruppo nato da un `group_invite` di
+  // uno SCONOSCIUTO. Fino a qui la lista dichiarata serviva solo a far arrivare i
+  // messaggi; dalla conferma diventa AUTOREVOLE (gli admin in essa possono
+  // aggiornare il roster e distribuire chiavi). E' l'unico tap che il fix aggiunge,
+  // e solo per i gruppi che arrivano da chi non e' in rubrica.
+  const handleConfirmGroup = async () => {
+    if (!group || !publicKey) return
+    setSendError(null)
+    try {
+      if (!await confirmUnconfirmedGroup(groupId, publicKey, () => useAuthStore.getState().publicKey === publicKey)) {
+        setSendError({ chiave: 'settings.privacy.atRestDegraded.body' })
+      }
+    } catch (e) {
+      setSendError(daErrore(e, 'chat.group.unconfirmed.body'))
+    }
+  }
+
+  // Rifiuto: stesso percorso di "esci dal gruppo" (tombstone leftGroups PRIMA della
+  // cancellazione locale), altrimenti il replay dell'invito dai relay lo
+  // ricreerebbe al reload e il badge tornerebbe.
+  const handleRejectGroup = async () => {
+    if (!publicKey) return
+    useLeftGroupsStore.getState().markLeft(publicKey, groupId)
+    await withGroupMutation(groupId, async () => {
+      if (useAuthStore.getState().publicKey !== publicKey) return
+      await deleteGroup(groupId)
+      if (useAuthStore.getState().publicKey !== publicKey) return
+      deleteGroupStore(groupId)
+      onBack?.()
+    })
   }
 
   return (
@@ -529,7 +549,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
         <GroupAvatar name={group.name} picture={group.picture} size="md" />
         <div className="flex-1 min-w-0">
           <p className="font-semibold text-gray-900 dark:text-gray-100 text-sm truncate">{group.name}</p>
-          <p className="text-xs text-gray-400 dark:text-gray-500">
+          <p className="text-xs text-gray-500 dark:text-gray-400">
             {t('chat.group.meta', {
               members: t('chat.group.members', { count: group.members.length }),
               access: group.groupType === 'small' ? t('chat.group.typeNip17') : t('chat.group.key'),
@@ -575,9 +595,12 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
         </button>
       </div>
 
+      <HistoryPager page={history.page} loading={loading} error={history.error} onNavigate={history.navigate} onRetry={history.retry} />
       {/* Messaggi */}
       <div
         className="flex-1 overflow-y-auto overflow-x-hidden overscroll-x-none px-4 py-3 space-y-0.5 min-h-0"
+        ref={scrollRef}
+        style={{overflowAnchor:'none'}}
         onScroll={handleScroll}
       >
         {loading ? (
@@ -590,23 +613,23 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
               <Icon name="chat" className="w-7 h-7" />
             </div>
             <p className="text-sm text-center text-gray-600 dark:text-gray-300">{t('chat.group.noMessages')}<br />{t('chat.group.writeFirst')}</p>
-            <p className="text-xs text-center inline-flex items-center gap-1.5 text-gray-500 dark:text-gray-500">
+            <p className="text-xs text-center inline-flex items-center gap-1.5 text-gray-500 dark:text-gray-400">
               <Icon name="lock" className="w-3.5 h-3.5" /> {t('chat.group.encrypted')}
             </p>
           </div>
         ) : (
           <>
-            {msgs.map((msg, i) => {
+            <VirtualHistory scrollRef={scrollRef} focus={history.focus} items={msgs.map((msg, i) => {
               const prev = msgs[i - 1]
-              const showDate = !prev || !isSameDay(new Date(msg.createdAt * 1000), new Date(prev.createdAt * 1000))
+              const showDate = !prev || !isSameDay(new Date(messageTime(msg) * 1000), new Date(messageTime(prev) * 1000))
               const senderProfile = msg.isOwn ? null : getProfile(msg.senderPubkey)
               const senderName = msg.isOwn ? null : resolveSenderName(msg.senderPubkey)
               // Raggruppa messaggi consecutivi dello STESSO mittente entro 5' (angolo
               // top squadrato + nome mostrato una sola volta per gruppo). Parità col 1:1.
               const grouped = !!prev && !showDate && prev.senderPubkey === msg.senderPubkey && (msg.createdAt - prev.createdAt) < 300
-              return (
-                <div key={msg.id}>
-                  {showDate && <DateSep timestamp={msg.createdAt} />}
+              return {key:msg.id,node:(
+                <div>
+                  {showDate && <MessageDateSeparator timestamp={msg.createdAt} />}
                   {/* Nome mittente per messaggi altrui, una volta per gruppo */}
                   {senderName && !grouped && (
                     <p className="text-xs text-purple-500 dark:text-purple-400 font-medium ml-12 mb-0.5 mt-1.5">
@@ -627,8 +650,10 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
                       grouped={grouped}
                       message={msg}
                       replyToSenderLabel={citedAuthorLabel(msg)}
-                      reactions={emojiMap(reactionsByRumor[reactionTargetId(msg) ?? ''])}
+                      // FL-23: si mostrano solo le reazioni di QUESTO gruppo.
+                      reactions={emojiMap(reazioniNelContesto(reactionsByRumor[reactionTargetId(msg) ?? ''], contestoGruppo(groupId)))}
                       myPubkey={publicKey ?? undefined}
+                      onOpenReply={msg.replyToId ? ()=>history.jump(msg.replyToId!) : undefined}
                       onReply={group?.groupType === 'small' ? () => setReplyTo(msg) : undefined}
                       onDelete={() => handleDeleteMessage(msg)}
                       // Inoltro non implementato nei gruppi: undefined e non una
@@ -640,8 +665,8 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
                     />
                   </div>
                 </div>
-              )
-            })}
+              )}
+            })} />
             {/* Bolla ottimistica */}
             {optimisticText && !msgs.some(m => m.rumorId === optimisticRumorId || m.id === optimisticRumorId) && (
               <div className="flex justify-end">
@@ -661,6 +686,40 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
         </div>
       )}
 
+      {group?.unconfirmed && (
+        // FL-03: il gruppo esiste, i messaggi arrivano, ma nessuno ha autorità su di
+        // esso perché è nato da un invito di uno sconosciuto. Prima del consenso
+        // non si invia verso il roster dichiarato; gli aggiornamenti restano
+        // candidati e vengono rivalutati quando si conferma.
+        <div className="px-4 py-3 bg-amber-50 dark:bg-amber-950/30 border-t border-amber-100 dark:border-amber-900/30 shrink-0">
+          <div className="flex items-start gap-2.5">
+            <Icon name="alert" className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
+            <div className="flex-1 min-w-0">
+              <p className="text-xs font-medium text-amber-700 dark:text-amber-300">
+                {t('chat.group.unconfirmed.title')}
+              </p>
+              <p className="text-xs text-amber-600/90 dark:text-amber-400/80 mt-0.5">
+                {t('chat.group.unconfirmed.body')}
+              </p>
+              <div className="flex gap-2 mt-2.5">
+                <button
+                  onClick={handleConfirmGroup}
+                  className="px-3 py-1.5 text-xs rounded-xl bg-amber-500 text-white hover:bg-amber-600 transition-colors font-medium"
+                >
+                  {t('chat.group.unconfirmed.confirm')}
+                </button>
+                <button
+                  onClick={handleRejectGroup}
+                  className="px-3 py-1.5 text-xs rounded-xl bg-gray-100 dark:bg-amoled-elevated text-gray-600 dark:text-gray-300 hover:bg-gray-200 transition-colors"
+                >
+                  {t('chat.group.unconfirmed.reject')}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {group?.removed ? (
         // Prende il POSTO dell'input invece di limitarsi a disabilitarlo: un campo
         // grigio non spiega niente, ed era proprio l'ambiguità da togliere, prima il
@@ -672,7 +731,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
             {t('chat.group.removed')}
           </p>
         </div>
-      ) : (
+      ) : group?.unconfirmed ? null : (
         <MessageInput
           onSend={handleSend}
           onSendMedia={handleSendMedia}
@@ -698,13 +757,13 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
         <Modal onClose={() => setForwardContent(null)} title={t('chat.forward.title')}>
           <div>
             {conversations.length === 0 && groups.filter(g => g.groupId !== groupId).length === 0 && (
-              <p className="text-sm text-gray-400 text-center py-8">{t('chat.forward.empty')}</p>
+              <p className="text-sm text-gray-500 dark:text-gray-400 text-center py-8">{t('chat.forward.empty')}</p>
             )}
 
-            {groups.filter(g => g.groupId !== groupId && !g.removed).length > 0 && (
-              <p className="px-4 pt-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-gray-400 dark:text-gray-600">{t('chat.section.groups')}</p>
+            {groups.filter(g => g.groupId !== groupId && !g.removed && !g.unconfirmed).length > 0 && (
+              <p className="px-4 pt-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">{t('chat.section.groups')}</p>
             )}
-            {groups.filter(g => g.groupId !== groupId && !g.removed).map(g => (
+            {groups.filter(g => g.groupId !== groupId && !g.removed && !g.unconfirmed).map(g => (
               <button
                 key={g.groupId}
                 onClick={() => handleForwardToGroup(g.groupId)}
@@ -718,7 +777,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod }: P
             ))}
 
             {conversations.length > 0 && (
-              <p className="px-4 pt-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-gray-400 dark:text-gray-600">Contatti</p>
+              <p className="px-4 pt-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">Contatti</p>
             )}
             {conversations.map(conv => {
               const p = getProfile(conv.contactPubkey)

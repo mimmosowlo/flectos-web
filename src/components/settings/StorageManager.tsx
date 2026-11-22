@@ -106,7 +106,7 @@ export function StorageManager({ onClose, onChanged }: { onClose: () => void; on
 
         {blobs && blobs.length > 0 && (
           <div className="flex items-center gap-1 text-xs">
-            <span className="text-gray-400 dark:text-gray-600 mr-1">{t('settings.storage.manager.sort')}</span>
+            <span className="text-gray-500 dark:text-gray-400 mr-1">{t('settings.storage.manager.sort')}</span>
             <button onClick={() => setSort('size')} className={`px-2 py-1 rounded-lg ${sort === 'size' ? 'bg-primary/10 dark:bg-purple-500/10 text-primary dark:text-purple-300 font-medium' : 'text-gray-500 dark:text-gray-400'}`}>{t('settings.storage.manager.sortSize')}</button>
             <button onClick={() => setSort('date')} className={`px-2 py-1 rounded-lg ${sort === 'date' ? 'bg-primary/10 dark:bg-purple-500/10 text-primary dark:text-purple-300 font-medium' : 'text-gray-500 dark:text-gray-400'}`}>{t('settings.storage.manager.sortDate')}</button>
           </div>
@@ -136,7 +136,7 @@ export function StorageManager({ onClose, onChanged }: { onClose: () => void; on
                     <p className="text-sm text-gray-800 dark:text-gray-200">
                       {typeLabel(b.type, t)} {isProt && <span className="text-[10px] text-green-600 dark:text-green-400">{t('settings.storage.manager.inUse')}</span>}
                     </p>
-                    <p className="text-[11px] text-gray-400 dark:text-gray-600 font-mono truncate">
+                    <p className="text-[11px] text-gray-500 dark:text-gray-400 font-mono truncate">
                       {b.sha256.slice(0, 10)}… · {b.uploaded ? new Date(b.uploaded * 1000).toLocaleString(locale) : '-'}
                     </p>
                   </div>
@@ -152,7 +152,7 @@ export function StorageManager({ onClose, onChanged }: { onClose: () => void; on
             <button
               onClick={del}
               disabled={sel.size === 0 || busy}
-              className="w-full py-2.5 rounded-xl bg-red-500 text-white text-sm font-medium hover:bg-red-600 disabled:opacity-50 inline-flex items-center justify-center gap-2"
+              className="w-full py-2.5 touch:min-h-11 rounded-xl bg-red-500 text-white text-sm font-medium hover:bg-red-600 disabled:opacity-50 inline-flex items-center justify-center gap-2"
             >
               <Icon name="trash" className="w-4 h-4" />
               {busy ? t('settings.storage.manager.deleting') : sel.size ? t('settings.storage.manager.deleteSelected', { count: sel.size, size: fmtBytes(selectedSize) }) : t('settings.storage.manager.selectPrompt')}
@@ -160,7 +160,7 @@ export function StorageManager({ onClose, onChanged }: { onClose: () => void; on
             <button
               onClick={delAll}
               disabled={busy}
-              className="w-full py-2 rounded-xl border border-red-300 dark:border-red-500/40 text-red-600 dark:text-red-400 text-sm font-medium hover:bg-red-500/10 disabled:opacity-50 inline-flex items-center justify-center gap-2"
+              className="w-full py-2 touch:min-h-11 rounded-xl border border-red-300 dark:border-red-500/40 text-red-600 dark:text-red-400 text-sm font-medium hover:bg-red-500/10 disabled:opacity-50 inline-flex items-center justify-center gap-2"
             >
               <Icon name="trash" className="w-4 h-4" /> {t('settings.storage.manager.deleteAll')}
             </button>

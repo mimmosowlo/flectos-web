@@ -2,9 +2,7 @@
 // Spec: "PROGETTO-NIP05-FLECTOS.md" §5, §7.6.
 
 import type { Tier } from './db'
-
-// ~365 giorni. (Niente fuso/anni bisestili: per uno scadenzario di nomi va bene.)
-const YEAR_SEC = 365 * 24 * 60 * 60
+import { NIP05_POLICY } from '../../shared/nip05Policy'
 
 // Grace period dopo la scadenza: ~30 giorni in cui solo il titolare può rinnovare.
 export const GRACE_PERIOD_SEC = 30 * 24 * 60 * 60
@@ -23,15 +21,9 @@ const AUTH_PRUNE_AGE_SEC = 60 * 60
  * Usata da reserve/renew (al pagamento) per calcolare `expires_at`.
  */
 export function tierToExpiry(tier: Tier, fromSec: number): number | null {
-  switch (tier) {
-    case 'lifetime':
-      return null
-    case '5y':
-      return fromSec + 5 * YEAR_SEC
-    case '1y':
-    default:
-      return fromSec + YEAR_SEC
-  }
+  const duration = NIP05_POLICY.tiers.find(def => def.id === tier)?.durationSec
+  if (duration === undefined) throw new Error('Unknown NIP-05 tier')
+  return duration === null ? null : fromSec + duration
 }
 
 export interface MaintenanceSummary {

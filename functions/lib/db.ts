@@ -25,6 +25,7 @@ export interface Env {
   NIP05_PENDING_MAX?: string          // nomi `pending` contemporanei per pubkey (3)
   LNURL_CALLBACK_MAX?: string         // invoice di donazione per IP nella finestra (20)
   LNURL_CALLBACK_WINDOW_SEC?: string  // ampiezza della finestra (3600)
+  LNURL_SETTLED_MAX?: string          // chiamate a /api/lnurlp/settled per IP all'ora (120)
   ACCOUNT_EXPORT_MAX?: string         // export account per pubkey nella finestra (10)
   ACCOUNT_EXPORT_WINDOW_SEC?: string  // ampiezza della finestra (3600)
   // Pubkey admin (hex lowercase, separate da virgola) che possono revocare
@@ -34,6 +35,11 @@ export interface Env {
   // ripiegano sullo stub (utile finché il tunnel non è attivo).
   PHOENIXD_URL?: string        // es. https://ln.flectos.com
   PHOENIXD_PASSWORD?: string   // http-password-limited-access (NON la full)
+  // IP del nodo phoenixd (FL-08). Opzionale e di sola esenzione: se impostato e
+  // CF-Connecting-IP combacia, i webhook ln-webhook di quel mittente non passano
+  // dal rate limit, perche' il nodo e' l'unica sorgente legittima di quei POST.
+  // Configurarlo in produzione e' la scelta consigliata (vedi wrangler.example.toml).
+  PHOENIXD_WEBHOOK_IP?: string
   // nsec dell'account di servizio Flectos per i reminder NIP-17 (hex o nsec1...).
   // Se assente, i reminder si saltano. MAI nel codice/repo: solo Secret Pages.
   // È anche la chiave che firma le zap receipt (kind:9735) delle donazioni e la
@@ -57,6 +63,9 @@ export interface Env {
   // Secret condiviso col Worker inbox per /api/push/notify (#22, push event-driven).
   // Se assente, l'endpoint notify risponde 503 (il push resta via cron-poll).
   PUSH_NOTIFY_SECRET?: string
+  // Cutover fatture: "1" blocca reserve/renew prima di creare nuove invoice.
+  // Il settlement di quelle già emesse (webhook/cron) continua.
+  INVOICE_CREATION_PAUSED?: string
 }
 
 export type NameStatus = 'pending' | 'active' | 'grace' | 'revoked'

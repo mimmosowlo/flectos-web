@@ -26,20 +26,30 @@ import { useRelayStore } from '../../store/relayStore'
 import { getCryptoWorker } from '../crypto/workerClient'
 import type { LoginMethod } from '../../store/authStore'
 import { t } from '../../i18n'
+import { derivePasskeyKey } from '../crypto/passkeyKey'
+import {
+  aBase64, blobCorrente, daRiAvvolgere, nuovoSalt, saltDi,
+  type BlobCifrato,
+} from '../crypto/passkeyBlob'
 
 // Salt FISSO passato a prf.eval.first: deve essere identico a enroll e unlock per
 // ottenere lo stesso output PRF. NON è un segreto, è un separatore di dominio.
 const PRF_SALT = new TextEncoder().encode('flectos-nostr-key-prf-v1')
-const HKDF_INFO = new TextEncoder().encode('flectos-passkey-aes-gcm-v1')
+// (il separatore di dominio della chiave della passkey vive in
+// `crypto/passkeyKey.ts`, accanto alla derivazione: una sola copia, vedi FL-07)
 const STORAGE_PREFIX = 'flectos-passkey-'
 // NIP-78: kind 30078 (dati app, replaceable) + `d` tag che identifica il backup Flectos.
 const BACKUP_KIND = 30078
 const BACKUP_DTAG = 'flectos-passkey-backup-v1'
 
-interface PasskeyBlob {
-  credentialId: string // base64
-  iv: string // base64
-  ct: string // base64, privkey hex cifrata
+/**
+ * Il blob locale: il ciphertext della privkey più i dati per aprirlo.
+ *
+ * `v` e `kdfSalt` arrivano da `crypto/passkeyBlob.ts` (FL-10) e dicono quale
+ * derivazione usare. Un blob scritto prima di FL-10 non li ha, ed è la versione 1:
+ * si apre con la derivazione storica, per sempre.
+ */
+interface PasskeyBlob extends BlobCifrato {
   loginMethod: LoginMethod
 }
 
@@ -110,17 +120,10 @@ export function clearPasskey(pubkey: string): void {
   localStorage.removeItem(blobKey(pubkey))
 }
 
-// Deriva la chiave AES-GCM dal segreto PRF (HKDF-SHA256 per separazione di dominio).
-async function deriveAesKey(prfOutput: ArrayBuffer, info: BufferSource = HKDF_INFO): Promise<CryptoKey> {
-  const ikm = await crypto.subtle.importKey('raw', prfOutput, 'HKDF', false, ['deriveKey'])
-  return crypto.subtle.deriveKey(
-    { name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(0), info },
-    ikm,
-    { name: 'AES-GCM', length: 256 },
-    false,
-    ['encrypt', 'decrypt']
-  )
-}
+// La derivazione vive in `crypto/passkeyKey.ts` perche' la usa anche il crypto
+// worker (FL-07): due copie che divergono renderebbero illeggibili i blob gia'
+// scritti, e nessun test se ne accorgerebbe.
+const deriveAesKey = derivePasskeyKey
 
 // --- segreti generici protetti dalla passkey (#5) ---
 // Stesso PRF, ma HKDF `info` DIVERSA da quella che protegge la nsec: la chiave che
@@ -180,22 +183,38 @@ function readPrf(cred: PublicKeyCredential): ArrayBuffer | undefined {
 // lingua continuerebbero a mostrare quella precedente.
 
 // Registra una passkey che protegge la privkey dell'identità `pubkey`.
-// Percorso IMPOSTAZIONI (privkeyHex omesso): il cryptoWorker cifra la propria
-// chiave in-worker → la master key non tocca il main thread (fix #9).
-// Percorso CREAZIONE (privkeyHex fornito): la chiave è appena stata generata e
-// mostrata per il backup, quindi è già nel main thread (nessuna nuova esposizione)
-// e il worker potrebbe non averla ancora (pre-login) → cifriamo/firmiamo qui.
+// La registrazione richiede la nsec esplicitamente fornita dall’utente; durante
+// la creazione iniziale è già disponibile per il backup. Il worker non esporta
+// una chiave presente nella sessione per aggiungere una passkey.
 export async function enrollPasskey(
   pubkey: string,
   loginMethod: LoginMethod,
-  privkeyHex?: string
+  privkeyHex: string
 ): Promise<void> {
+  if (!privkeyHex || getPublicKey(hexToBytes(privkeyHex)) !== pubkey) throw new Error(t('auth.error.keyInconsistent'))
   if (!isPasskeySupported()) throw new Error(t('auth.error.prfUnsupported'))
 
   const cred = (await navigator.credentials.create({
     publicKey: {
       challenge: randomBytes(32),
       rp: { name: 'FLECTOS' }, // rp.id omesso → dominio corrente
+      // FL-56 (audit 2026-09-21, claude web-I05): lo userHandle È la pubkey Nostr, e
+      // resta la pubkey Nostr. La scelta è obbligata, non pigra: non c'è un server
+      // che tenga la mappa handle→identità, quindi l'identità deve viaggiare
+      // NELL'handle. Allo sblocco discoverable (device nuovo: nessuna passkey
+      // locale, nessun blob locale) la pubkey si ricava da qui, ed è l'unico dato
+      // che nomina l'utente — serve a scaricare il blob NIP-78 giusto dai relay. Un
+      // handle opaco e casuale romperebbe quel percorso, e per renderlo opaco
+      // servirebbe un registro nostro handle→pubkey: un posto in più che sa chi sei,
+      // cioè il contrario dello scopo.
+      // Il costo, dichiarato: la pubkey vive nel portachiavi di piattaforma (iCloud
+      // Keychain / Google Password Manager) accanto alla credenziale, e sincronizza
+      // con esso — chi legge quel portachiavi vede il legame credenziale↔identità.
+      // Non aggiunge nulla a ciò che i relay già vedono (la pubkey è nel percorso
+      // dell'URL dell'inbox), e il blob sui relay è inerte senza il PRF.
+      // `src/__tests__/userHandlePasskey.test.ts` tiene insieme le due metà della
+      // decisione: chi volesse cambiare il formato dell'handle deve leggere qui, e
+      // poi cambiare anche il test.
       user: {
         id: new Uint8Array(hexToBytes(pubkey)), // 32 byte, deterministico per identità
         name: `flectos:${pubkey.slice(0, 12)}`,
@@ -226,25 +245,19 @@ export async function enrollPasskey(
   if (!prfOutput) prfOutput = (await getPrf([cred.rawId]))?.prf
   if (!prfOutput) throw new Error(t('auth.error.prfUnsupported'))
 
-  const aesKey = await deriveAesKey(prfOutput)
-  // Ciphertext della privkey: in-worker (Impostazioni) o in-thread (creazione).
-  let ivB64: string
-  let ctB64: string
-  if (privkeyHex) {
-    const iv = randomBytes(12)
-    const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, aesKey, new Uint8Array(hexToBytes(privkeyHex)))
-    ivB64 = abToB64(iv)
-    ctB64 = abToB64(ct)
-  } else {
-    const { iv, ct } = await getCryptoWorker().wrapPrivkey(aesKey)
-    ivB64 = abToB64(iv)
-    ctB64 = abToB64(ct)
-  }
+  // FL-10: un salt nuovo per questo blob. È ciò che rende la derivazione
+  // aggiornabile — il salt sta NEL blob, quindi la prossima versione non dovrà
+  // indovinare con quali parametri sono stati scritti quelli già in giro.
+  const kdfSalt = nuovoSalt()
+  const aesKey = await deriveAesKey(prfOutput, undefined, kdfSalt)
+  // Enrollment requires a secret explicitly supplied by the user. No worker export.
+  const iv = randomBytes(12)
+  const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, aesKey, new Uint8Array(hexToBytes(privkeyHex)))
+  const ivB64 = abToB64(iv)
+  const ctB64 = abToB64(ct)
 
   const blob: PasskeyBlob = {
-    credentialId: abToB64(cred.rawId),
-    iv: ivB64,
-    ct: ctB64,
+    ...blobCorrente(abToB64(cred.rawId), ivB64, ctB64, aBase64(kdfSalt)),
     loginMethod,
   }
   writeBlob(pubkey, blob)
@@ -347,7 +360,8 @@ async function fetchBackup(pubkey: string): Promise<PasskeyBlob | null> {
 }
 
 // Esegue una get() WebAuthn e ritorna il segreto PRF, quale credenziale ha risposto e lo
-// userHandle (= pubkey, impostato come user.id all'enroll). Con allowIds vuoto la get è
+// userHandle (= pubkey, impostato come user.id all'enroll; la decisione e il suo costo
+// sono scritti in `enrollPasskey`, vedi FL-56). Con allowIds vuoto la get è
 // "discoverable": l'autenticatore mostra le passkey sincronizzate anche su un device vergine.
 async function getPrf(
   allowIds: BufferSource[]
@@ -372,9 +386,12 @@ async function getPrf(
 // Sblocca una SPECIFICA identità protetta da passkey (per lo switch multi-account:
 // l'utente conferma col biometrico l'account scelto, non uno qualsiasi). Se il blob
 // locale manca ricade sullo sblocco discoverable e verifica che la pubkey combaci.
+//
+// FL-07: la chiave NON torna al chiamante. Il blob si decifra dentro il crypto
+// worker, che la custodisce e la usa per firmare: da qui escono la pubkey e il
+// metodo di login, cioè quello che serve per aprire la sessione.
 export async function unlockWithPasskeyFor(pubkey: string): Promise<{
   pubkey: string
-  privkeyHex: string
   loginMethod: LoginMethod
 }> {
   if (!isPasskeySupported()) throw new Error(t('auth.error.prfUnsupported'))
@@ -386,23 +403,18 @@ export async function unlockWithPasskeyFor(pubkey: string): Promise<{
   }
   const got = await getPrf([b64ToBytes(blob.credentialId)])
   if (!got) throw new Error(t('auth.error.prfUnsupported'))
-  const aesKey = await deriveAesKey(got.prf)
-  const plain = await crypto.subtle.decrypt(
-    { name: 'AES-GCM', iv: b64ToBytes(blob.iv) },
-    aesKey,
-    b64ToBytes(blob.ct)
-  )
-  const privkeyHex = bytesToHex(new Uint8Array(plain))
-  if (getPublicKey(hexToBytes(privkeyHex)) !== pubkey) throw new Error(t('auth.error.keyInconsistent'))
-  return { pubkey, privkeyHex, loginMethod: blob.loginMethod }
+  // Il blob viene dal disco: se lo sblocco lo ri-avvolge, la scrittura l'ha già
+  // il worker ha già migrato il blob e non c’è niente da ricopiare.
+  await sbloccaNelWorker(pubkey, blob, got.prf)
+  return { pubkey, loginMethod: blob.loginMethod }
 }
 
 // Sblocca una identità protetta da passkey (l'utente sceglie col biometrico).
 // Funziona sia sul device che l'ha creata (blob in locale) sia su un NUOVO device (blob
-// recuperato dai relay via NIP-78). Ritorna privkey + pubkey + loginMethod originale.
+// recuperato dai relay via NIP-78). Ritorna pubkey + loginMethod originali: la privkey
+// resta nel worker (FL-07).
 export async function unlockWithPasskey(): Promise<{
   pubkey: string
-  privkeyHex: string
   loginMethod: LoginMethod
 }> {
   if (!isPasskeySupported()) throw new Error(t('auth.error.prfUnsupported'))
@@ -414,6 +426,10 @@ export async function unlockWithPasskey(): Promise<{
   if (!got) throw new Error(t('auth.error.prfUnsupported'))
 
   // Identità: dallo userHandle (cross-device) o dalla credenziale locale che ha risposto.
+  // FL-56: questa riga è il motivo per cui lo userHandle resta la pubkey grezza. Su un
+  // device senza passkey locali `local` è vuoto, e l'unica identità disponibile è
+  // quella dentro l'handle; il blob si scarica DOPO, per pubkey. Un handle opaco
+  // renderebbe questa riga cieca.
   const pubkey = got.userHandle ?? local.find((p) => p.credentialId === got.credId)?.pubkey
   if (!pubkey) throw new Error(t('auth.error.passkeyIdentityUnknown'))
 
@@ -421,19 +437,67 @@ export async function unlockWithPasskey(): Promise<{
   const blob = readBlob(pubkey) ?? (await fetchBackup(pubkey))
   if (!blob) throw new Error(t('auth.error.keyBackupMissing'))
 
-  const aesKey = await deriveAesKey(got.prf)
+  const riavvolto = await sbloccaNelWorker(pubkey, blob, got.prf)
+
+  // Cache locale: i prossimi sblocchi su questo device non rifanno il fetch dai relay.
+  // Si scrive DOPO lo sblocco riuscito — un blob che non si decifra non va cachato
+  // come se fosse buono — e NON se lo sblocco ha già ri-avvolto il blob, altrimenti
+  // questa riga rimetterebbe in cache la versione vecchia appena sostituita.
+  if (!riavvolto) writeBlob(pubkey, blob)
+
+  return { pubkey, loginMethod: blob.loginMethod }
+}
+
+/**
+ * Sblocca il blob della privkey DENTRO il crypto worker (FL-07).
+ *
+ * È l'unico punto in cui la privkey protetta da passkey viene decifrata, ed è
+ * deliberatamente l'unico: la derivazione della chiave AES e la decifratura
+ * stanno nel worker, che poi la custodisce. Qui non passa mai un hex.
+ *
+ * La verifica "la chiave decifrata è quella dell'identità attesa" la fa il
+ * worker, prima di accettarla: è l'ultimo momento in cui può farla senza aver
+ * già consegnato la chiave a JS.
+ */
+async function sbloccaNelWorker(pubkey: string, blob: PasskeyBlob, prfOutput: ArrayBuffer): Promise<boolean> {
+  const result = await getCryptoWorker().unwrapPrivkeyWithPrf(
+    prfOutput, b64ToBytes(blob.iv), b64ToBytes(blob.ct), pubkey, saltDi(blob), daRiAvvolgere(blob),
+  )
+  if (!result.rewrapped) return false
+  const wrapped = result.rewrapped
+  const migrated: PasskeyBlob = {
+    ...blobCorrente(blob.credentialId, abToB64(wrapped.iv), abToB64(wrapped.ct), aBase64(wrapped.kdfSalt)),
+    loginMethod: blob.loginMethod,
+  }
+  writeBlob(pubkey, migrated)
+  await publishBackup(migrated)
+  return true
+}
+
+
+/**
+ * Rivela la privkey in chiaro di un'identità protetta da passkey.
+ *
+ * Esiste per UN solo chiamante — l'utente che preme "mostra la nsec" in
+ * `IdentityPanel` — e resta sul main thread di proposito. Nascondere la chiave
+ * al main thread mentre la si disegna a schermo sarebbe teatro: il percorso è
+ * legittimo, esplicito e voluto dall'utente, quindi la scelta giusta non è
+ * offuscarlo ma isolarlo, così che nessun ALTRO percorso possa usarlo per
+ * sbaglio. `confinePrivkeyPasskey.test.ts` verifica che resti l'unico.
+ */
+export async function revealPrivkeyWithPasskey(pubkey: string): Promise<string> {
+  if (!isPasskeySupported()) throw new Error(t('auth.error.prfUnsupported'))
+  const blob = readBlob(pubkey) ?? (await fetchBackup(pubkey))
+  if (!blob) throw new Error(t('auth.error.keyBackupMissing'))
+  const got = await getPrf([b64ToBytes(blob.credentialId)])
+  if (!got) throw new Error(t('auth.error.prfUnsupported'))
+  const aesKey = await deriveAesKey(got.prf, undefined, saltDi(blob))
   const plain = await crypto.subtle.decrypt(
     { name: 'AES-GCM', iv: b64ToBytes(blob.iv) },
     aesKey,
     b64ToBytes(blob.ct)
   )
   const privkeyHex = bytesToHex(new Uint8Array(plain))
-
-  // Coerenza: la chiave decifrata deve generare la pubkey attesa.
   if (getPublicKey(hexToBytes(privkeyHex)) !== pubkey) throw new Error(t('auth.error.keyInconsistent'))
-
-  // Cache locale: i prossimi sblocchi su questo device non rifanno il fetch dai relay.
-  writeBlob(pubkey, blob)
-
-  return { pubkey, privkeyHex, loginMethod: blob.loginMethod }
+  return privkeyHex
 }

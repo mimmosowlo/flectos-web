@@ -1,3 +1,4 @@
+import { useLocaleStore } from '../localeStore'
 // Instradamento dei segnali NIP-AC e filtri d'ingresso. È il livello dove vivono
 // le decisioni di privacy: cosa si risponde a chi non conosciamo, e soprattutto
 // cosa NON si risponde. Vedi store/callStore.ts.
@@ -836,3 +837,6 @@ describe('chiusura improvvisa (F-46)', () => {
     expect(published).toHaveLength(0)
   })
 })
+
+// Error-message assertions below intentionally exercise the Italian catalogue.
+beforeEach(() => useLocaleStore.setState({ locale: 'it' }))

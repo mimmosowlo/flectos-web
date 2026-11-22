@@ -1,6 +1,6 @@
 import { create } from 'zustand'
-import { persist, createJSONStorage } from 'zustand/middleware'
-import { createEncryptedStorage } from '../lib/crypto/encryptedStorage'
+import { persist } from 'zustand/middleware'
+import { identityScopedPersist } from './identityScopedPersist'
 import { registerRehydrate } from '../lib/crypto/dbKeyEvents'
 import type { NostrProfile } from '../types/nostr'
 
@@ -42,21 +42,22 @@ export const useProfileStore = create<ProfileStore>()(
     }),
     {
       name: 'nostr-profiles',
-      storage: createJSONStorage(createEncryptedStorage),
-      // La cache profili usa uno storage ASINCRONO (cifrato): l'idratazione si
-      // risolve DOPO che i primi fetch hanno già popolato lo store in memoria. Il
-      // merge di default di zustand sovrascriverebbe i profili freschi con quelli
-      // persistiti (vecchi/vuoti) → i nomi tornerebbero npub. Qui uniamo per pubkey
-      // tenendo la voce più recente per fetchedAt, così non si perde mai un fetch.
-      merge: (persisted, current) => {
-        const p = (persisted as Partial<ProfileStore> | undefined)?.profiles ?? {}
-        const merged: Record<string, NostrProfile> = { ...p }
-        for (const [pubkey, prof] of Object.entries(current.profiles)) {
-          const existing = merged[pubkey]
-          if (!existing || prof.fetchedAt >= existing.fetchedAt) merged[pubkey] = prof
-        }
-        return { ...current, profiles: merged }
-      },
+      ...identityScopedPersist<ProfileStore>('nostr-profiles', () => ({ profiles: {} }), {
+        // La cache profili usa uno storage ASINCRONO (cifrato): l'idratazione si
+        // risolve DOPO che i primi fetch hanno già popolato lo store in memoria. Il
+        // merge di default di zustand sovrascriverebbe i profili freschi con quelli
+        // persistiti (vecchi/vuoti) → i nomi tornerebbero npub. Qui uniamo per pubkey
+        // tenendo la voce più recente per fetchedAt, così non si perde mai un fetch.
+        merge: (persisted, current) => {
+          const p = (persisted as Partial<ProfileStore> | undefined)?.profiles ?? {}
+          const merged: Record<string, NostrProfile> = { ...p }
+          for (const [pubkey, prof] of Object.entries(current.profiles)) {
+            const existing = merged[pubkey]
+            if (!existing || prof.fetchedAt >= existing.fetchedAt) merged[pubkey] = prof
+          }
+          return { ...current, profiles: merged }
+        },
+      }),
     }
   )
 )

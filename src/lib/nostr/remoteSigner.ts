@@ -25,6 +25,7 @@ import type { LoginMethod } from '../../store/authStore'
 import { useDebugStore } from '../../store/debugStore'
 import { sealWithPasskey, openWithPasskey, type PasskeySealed } from '../auth/passkey'
 import { t } from '../../i18n'
+import { legaEventoAllaRichiesta } from './nip46Legame'
 
 // Interfaccia signer comune a NIP-07 (window.nostr) e NIP-46 (bunker remoto).
 export interface NostrSigner {
@@ -330,12 +331,39 @@ async function loadSession(): Promise<Nip46Session | null> {
   }
 }
 
+/**
+ * Firma un template e VERIFICA che l'evento restituito sia quello richiesto, per
+ * questa identità (FL-31).
+ *
+ * `BunkerSigner` garantisce che la risposta venga dal bunker giusto e che
+ * corrisponda all'`id` della richiesta: non garantisce che l'evento firmato sia
+ * QUELLO che abbiamo chiesto. Il signer è un'app di terzi scelta dall'utente, e
+ * la sua risposta non è verificabile da fuori: senza questo controllo un evento
+ * diverso — altro kind, altro content, o un'altra chiave — verrebbe pubblicato
+ * come la richiesta che credevamo di aver fatto. Vedi `nip46Legame.ts` per cosa
+ * si accetta e cosa no.
+ *
+ * Esportata per il test: è la parte che decide, e si prova con un bunker finto.
+ */
+export async function firmaLegata(b: BunkerSigner, template: EventTemplate): Promise<Event> {
+  const attesa = await b.getPublicKey()
+  const firmato = (await b.signEvent(template)) as Event
+  const esito = legaEventoAllaRichiesta(template, firmato, attesa)
+  if (!esito.ok) {
+    // Fail-closed: pubblicare un evento che non è quello richiesto è peggio che
+    // non pubblicare niente, perché nessuno se ne accorgerebbe.
+    throw new Error(t('auth.error.nip46ResponseMismatch', { campo: esito.motivo }))
+  }
+  return firmato
+}
+
 // Signer NIP-46 condiviso (un'unica istanza per invio E ricezione). Ogni operazione legge
 // il bunker corrente via currentBunker() e passa per withRecovery, così la riconnessione
 // è condivisa e nessuna operazione cattura un pool stantio.
 const remoteSigner: NostrSigner = {
   getPublicKey: () => currentBunker().getPublicKey(),
-  signEvent: (t) => withRecovery('sign_event', (b) => b.signEvent(t) as Promise<Event>),
+  // FL-31: la risposta si LEGA alla richiesta (vedi `firmaLegata`).
+  signEvent: (template) => withRecovery('sign_event', (b) => firmaLegata(b, template)),
   nip44: {
     encrypt: (pubkey, plaintext) => withRecovery('nip44_encrypt', (b) => b.nip44Encrypt(pubkey, plaintext)),
     decrypt: (pubkey, ciphertext) => withRecovery('nip44_decrypt', (b) => b.nip44Decrypt(pubkey, ciphertext)),

@@ -48,6 +48,23 @@ bucket_name = "flectos-blossom"
 # NIP05_PENDING_MAX (3 nomi pending insieme), LNURL_CALLBACK_MAX (20/h per IP),
 # LNURL_CALLBACK_WINDOW_SEC (3600), TURN_RATE_MAX (30/h), TURN_RATE_WINDOW_SEC.
 #
+# PHOENIXD_WEBHOOK_IP -> IP pubblico del nodo phoenixd (es. "203.0.113.10").
+# I webhook Lightning (/api/nip05/ln-webhook, /api/entitlement/ln-webhook) hanno
+# un tetto per IP nel codice (FL-08). Qui non c'e' un LN_WEBHOOK_SECRET, ed e'
+# voluto (vedi sopra): la difesa e' il rate limit, non un segreto. Siccome TUTTI
+# i webhook legittimi arrivano dallo STESSO IP del nodo, con questa variabile
+# impostata (consigliato in produzione) i POST da quell'IP sono esentati dal
+# freno: il tetto deve mordere solo un attaccante da un singolo IP, mai il
+# traffico reale di chi paga. L'IP e' letto da CF-Connecting-IP, che l'edge
+# imposta e il client non puo' sovrascrivere. Se assente, nessuna esenzione.
+# [vars] PHOENIXD_WEBHOOK_IP = "..."
+#
+# --- Cutover fatture (0024) ---
+# Impostare a "1" solo durante la finestra di drenaggio, poi rimuovere.
+# Blocca reserve/renew prima della creazione dell'invoice; webhook e cron
+# continuano a riconciliare le invoice già emesse.
+# [vars] INVOICE_CREATION_PAUSED = "1"
+#
 # --- Web Push gateway (Fase 3) ---
 # VAPID_PUBLIC   -> chiave pubblica VAPID (esposta al client via /api/push/vapid-public)
 # VAPID_PRIVATE  -> chiave privata VAPID (SECRET: firma il JWT VAPID). Mai nel repo.

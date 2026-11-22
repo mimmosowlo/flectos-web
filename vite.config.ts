@@ -1,9 +1,34 @@
 import { execFileSync } from 'node:child_process'
+import { writeFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+/// <reference types="vitest/config" />
 import { defineConfig, type Plugin } from 'vite'
+import { configDefaults } from 'vitest/config'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
 import { generaSitemap } from './functions/lib/sitemap'
 import { bloccoDeploy } from './src/lib/legal/titolare'
+import { newestSourceMtimeMs } from './scripts/lib/source-mtime.mjs'
+
+// Imprime nella build un `buildId` univoco (meta tag nell'HTML).
+//
+// Qui NON si scrive la marcatura: `writeBundle`/`closeBundle` possono girare
+// prima della fase finale della PWA (o anche in errore), lasciando una
+// marcatura "fresca" su un bundle incompleto. La marcatura la scrive
+// `scripts/build-staging.mjs` solo dopo che `build()` è ritornato, cioè a
+// catena intera conclusa, dopo aver verificato gli artefatti.
+function imprimeBuildId(buildId: string): Plugin {
+  return {
+    name: 'flectos:build-id',
+    apply: 'build',
+    transformIndexHtml(html) {
+      return html.replace(
+        '</head>',
+        `  <meta name="flectos-build-id" content="${buildId}" />\n</head>`,
+      )
+    },
+  }
+}
 
 // Dev-only: in `vite` (serve) il plugin React inietta script INLINE nell'HTML
 // (preamble Fast Refresh + client HMR). Il meta CSP di index.html ha
@@ -142,7 +167,7 @@ function bloccaSenzaTitolare(): Plugin {
   }
 }
 
-export default defineConfig(() => ({
+export default defineConfig(({ mode }) => ({
   // SEC-10: la soppressione di console.debug/log avviene runtime nel main.tsx
   // (monkey-patch in import.meta.env.PROD). Vite 8/oxc al momento non offre
   // un equivalente affidabile di esbuild.pure / oxc.drop per console.*.
@@ -182,6 +207,8 @@ export default defineConfig(() => ({
     relaxCspForDev(),
     bloccaSenzaTitolare(),
     generateSitemap(),
+    // Solo in `--mode staging`: scrive dist/staging-build.json a build conclusa.
+    ...(mode === 'staging' ? [imprimeBuildId(`${Date.now()}-${Math.random().toString(36).slice(2, 10)}`)] : []),
     react(),
     VitePWA({
       // 'prompt' (non 'autoUpdate', #15): a un nuovo deploy il SW resta in
@@ -246,8 +273,9 @@ export default defineConfig(() => ({
         // sopravvivono deliberatamente. Il route /assets/ le interroga con caches.match()
         // per servire chunk vecchi a pagine vecchie appena reclamate da clientsClaim().
       },
-      // Asset extra da includere nel pre-cache manifest di Workbox
-      includeAssets: ['icons/*.png', 'icons/*.svg', 'favicon.ico'],
+      // Icons/favicon are already matched by globPatterns. The static manifest
+      // is JSON, so enumerate it here once for offline access as well.
+      includeAssets: ['manifest.json'],
       // devOptions DISABILITATO: abilitare solo per test dev locali.
       devOptions: {
         enabled: false,
@@ -294,7 +322,18 @@ export default defineConfig(() => ({
       },
     },
   },
+  test: {
+    // `ops/staging/deploy-staging/` contiene link simbolici a `functions/` e
+    // `shared/` per il deploy Pages. Vitest li segue e scopre gli stessi test
+    // due volte (236 percorsi su 179 file). Si escludono SOLO le copie sotto
+    // ops/: i test originali in src/ e functions/ restano tutti scoperti.
+    exclude: [...configDefaults.exclude, '**/ops/staging/**'],
+  },
   define: {
+    // Flag di compilazione (non un file .env, che sarebbe ignorato da Git):
+    // `npm run build:staging` passa `--mode staging` e questo diventa true.
+    // In build di produzione e nei test vale false.
+    __FLECTOS_STAGING__: JSON.stringify(mode === 'staging'),
     global: 'globalThis', // richiesto da alcune dipendenze crypto
   },
 }))

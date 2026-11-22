@@ -1,5 +1,11 @@
 import type { Event, EventTemplate } from 'nostr-tools'
 import { randomUUID } from '../uuid'
+import { t } from '../../i18n'
+import { useAuthStore } from '../../store/authStore'
+import { nextGroupTimestamp } from './groupTimestamp'
+import { isGroupSignerTimestampError } from './groupSigning'
+import { withGroupMutation } from './groupConsent'
+import { groupReplaceableKey, useReplaceableSyncStore } from '../../store/replaceableSyncStore'
 import { createGiftWrapsAny } from './nip17'
 import { generateGroupKey, encryptGroupMessage, signEventTemplate } from './nip17Group'
 import {
@@ -11,6 +17,66 @@ import type { NostrClient } from './client'
 import type { Group, GroupType, GroupAccess, GroupKey, GroupMember } from '../../types/nostr'
 import type { LoginMethod } from './nip17Group'
 
+function assertCurrentOwner(owner: string): void {
+  if (useAuthStore.getState().publicKey !== owner) throw new Error('AT_REST_IDENTITY_CHANGED')
+}
+
+function markLocalVersion(groupId: string, kind: number, createdAt: number | undefined, owner: string): void {
+  assertCurrentOwner(owner)
+  if (createdAt !== undefined) useReplaceableSyncStore.getState().markApplied(groupReplaceableKey(groupId, kind), createdAt)
+}
+
+async function publishForOwner(client: NostrClient, event: Event, owner: string): Promise<void> {
+  assertCurrentOwner(owner)
+  await client.publish(event)
+}
+
+function requireConfirmedGroup(group: Group): void {
+  if (group.unconfirmed) throw new Error(t('chat.group.unconfirmed.body'))
+}
+
+// Signing can wait for an external app. Refuse a prepared control event when
+// membership, authority, metadata or keys changed during that wait. Counters
+// and message activity are intentionally excluded and preserved by callers.
+async function guardPreparedGroup(group: Group, owner: string): Promise<() => Promise<void>> {
+  const groupId = group.groupId
+  const snapshot = async () => {
+    const record = await getGroupById(groupId)
+    const members = await getMembersForGroup(groupId)
+    const keys = await getAllGroupKeys(groupId)
+    assertCurrentOwner(owner)
+    if (!record || record.groupType !== 'large' || record.unconfirmed || record.removed || record.myRole !== 'admin' ||
+        record.name !== group.name || (record.picture ?? undefined) !== (group.picture ?? undefined) || record.access !== group.access) {
+      throw new Error(t('chat.error.sendFailed'))
+    }
+    return JSON.stringify([
+      record.name, record.picture, record.groupType, record.access, record.myRole, record.keyVersion,
+      members.map(member => [member.pubkey, member.role]).sort(),
+      keys.map(key => [key.keyVersion, key.keyHex]).sort(),
+      useReplaceableSyncStore.getState().applied[groupReplaceableKey(groupId, 39100)],
+      useReplaceableSyncStore.getState().applied[groupReplaceableKey(groupId, 39101)],
+    ])
+  }
+  const expected = await snapshot()
+  return async () => {
+    if (await snapshot() !== expected) throw new Error(t('chat.error.sendFailed'))
+  }
+}
+
+/**
+ * FL-12 (audit 2026-09-21): marcatore di versione del roster dentro il payload
+ * `group_invite`.
+ *
+ * Un client che lo manda dichiara di saper gestire l'anti-replay: chi lo riceve
+ * applica il confronto di recency OBBLIGATORIO sulla timeline del gruppo (vedi
+ * canApplyRosterUpdate). Il VALORE non decide l'ordine — l'ordine lo decide il
+ * `created_at` del rumor, che è firmato dall'autore — serve solo a distinguere un
+ * client aggiornato da uno vecchio. Entrambi devono comunque superare la
+ * baseline locale del roster: l'assenza del marcatore non autorizza replay.
+ *
+ * Conseguenza voluta: un vecchio `group_invite` replicato da un relay non
+ * riammette più un membro rimosso, perché non è più nuovo dell'ultimo applicato.
+ */
 export async function createGroup(params: {
   name: string
   picture?: string
@@ -22,9 +88,12 @@ export async function createGroup(params: {
   nostrClient: NostrClient | null
 }): Promise<{ group: Group; groupKey: GroupKey | null }> {
   const { name, picture, memberPubkeys, groupType, access, publicKey, loginMethod, nostrClient } = params
+  assertCurrentOwner(publicKey)
   const groupId = randomUUID()
   const now = Math.floor(Date.now() / 1000)
   const allMemberPubkeys = [...memberPubkeys, publicKey]
+  const rosterCreatedAt = groupType === 'small' && nostrClient
+    ? nextGroupTimestamp(groupId, 39101, publicKey) : undefined
 
   const members: GroupMember[] = allMemberPubkeys.map(pk => ({
     pubkey: pk,
@@ -44,9 +113,20 @@ export async function createGroup(params: {
     unreadCount: 0
   }
 
+  // A signer timestamp mismatch is a rejected operation, not a recoverable
+  // relay error. Validate both control events before local state or key fanout.
+  const groupKey: GroupKey | null = groupType === 'large'
+    ? { groupId, keyVersion: 1, keyHex: generateGroupKey() } : null
+  const preparedMetadata = groupKey && nostrClient
+    ? await _prepareMetadata(group, groupKey, loginMethod, publicKey) : null
+  const preparedRoster = groupKey && nostrClient
+    ? await _prepareMemberList(group, groupKey, members, loginMethod, publicKey) : null
+  assertCurrentOwner(publicKey)
+
   // GroupRecord = Omit<Group, 'members'>, la tabella groupMembers è separata
   const { members: _m, ...groupRecord } = group
   await upsertGroup(groupRecord)
+  assertCurrentOwner(publicKey)
   await upsertGroupMembers(
     allMemberPubkeys.map(pk => ({
       groupId,
@@ -56,12 +136,13 @@ export async function createGroup(params: {
     }))
   )
 
-  let groupKey: GroupKey | null = null
+  markLocalVersion(groupId, 39101, rosterCreatedAt, publicKey)
 
-  if (groupType === 'large') {
-    const keyHex = generateGroupKey()
-    groupKey = { groupId, keyVersion: 1, keyHex }
+  if (groupKey) {
+    const keyHex = groupKey.keyHex
     await upsertGroupKey(groupKey)
+    if (preparedMetadata) markLocalVersion(groupId, preparedMetadata.kind, preparedMetadata.created_at, publicKey)
+    if (preparedRoster) markLocalVersion(groupId, preparedRoster.kind, preparedRoster.created_at, publicKey)
 
     if (nostrClient) {
       const keyPayload = JSON.stringify({
@@ -70,8 +151,8 @@ export async function createGroup(params: {
       try {
         for (const recipient of memberPubkeys) {
           const { toRecipient, toSelf } = await createGiftWrapsAny(keyPayload, publicKey, recipient, loginMethod)
-          await nostrClient.publish(toRecipient)
-          await nostrClient.publish(toSelf)
+          await publishForOwner(nostrClient, toRecipient, publicKey)
+          await publishForOwner(nostrClient, toSelf, publicKey)
         }
       } catch (e) {
         // Le chiavi sono l'unica cosa senza cui il gruppo non esiste per nessun
@@ -79,6 +160,7 @@ export async function createGroup(params: {
         // gia' avvenuto sopra, e lasciarlo li' produce un gruppo che compare in
         // sidebar, non si apre e non e' ricreabile - nessuno ripubblica le chiavi
         // dopo. Meglio un errore onesto e un secondo tentativo pulito.
+        assertCurrentOwner(publicKey)
         await deleteGroup(groupId)
         throw e
       }
@@ -87,10 +169,8 @@ export async function createGroup(params: {
       // rifiuta - sono kind addressable poco comuni - non deve far fallire la
       // creazione dopo che le chiavi sono gia' partite: il gruppo funzionerebbe
       // comunque, ma l'utente si ritrovava con un errore e un gruppo monco.
-      await _publishMetadata(group, groupKey, loginMethod, nostrClient)
-        .catch(e => console.warn('[createGroup] publish 39100 fallita, si riprova al prossimo aggiornamento:', e))
-      await _publishMemberList(group, groupKey, loginMethod, nostrClient)
-        .catch(e => console.warn('[createGroup] publish 39101 fallita, si riprova al prossimo aggiornamento:', e))
+      await _publishPrepared(preparedMetadata, nostrClient, groupId, publicKey)
+      await _publishPrepared(preparedRoster, nostrClient, groupId, publicKey)
     }
   } else {
     if (nostrClient) {
@@ -100,24 +180,26 @@ export async function createGroup(params: {
       // [creatore, sé] e i suoi messaggi non arrivavano agli altri.
       const invitePayload = JSON.stringify({
         type: 'group_invite', groupId, groupName: name.trim(), picture, access,
+        rosterVersion: rosterCreatedAt,
         members: members.map(m => ({ pubkey: m.pubkey, role: m.role }))
       })
       try {
         for (const recipient of memberPubkeys) {
-          const { toRecipient } = await createGiftWrapsAny(invitePayload, publicKey, recipient, loginMethod)
-          await nostrClient.publish(toRecipient)
+          const { toRecipient } = await createGiftWrapsAny(invitePayload, publicKey, recipient, loginMethod, undefined, undefined, undefined, rosterCreatedAt)
+          await publishForOwner(nostrClient, toRecipient, publicKey)
         }
       } catch (e) {
         // Come per il Tipo B: senza inviti il gruppo non esiste per nessun altro e
         // non c'e' modo di rimandarli. Si rimuove il record locale.
+        assertCurrentOwner(publicKey)
         await deleteGroup(groupId)
         throw e
       }
       // Self-invite: altri dispositivi del creatore (es. Android) scoprono il gruppo
       // processando questo gift wrap dalla propria inbox kind:1059. Best-effort: se
       // fallisce il gruppo funziona lo stesso su questo dispositivo.
-      const { toRecipient: selfWrap } = await createGiftWrapsAny(invitePayload, publicKey, publicKey, loginMethod)
-      await nostrClient.publish(selfWrap)
+      const { toRecipient: selfWrap } = await createGiftWrapsAny(invitePayload, publicKey, publicKey, loginMethod, undefined, undefined, undefined, rosterCreatedAt)
+      await publishForOwner(nostrClient, selfWrap, publicKey)
         .catch(e => console.warn('[createGroup] self-invite non pubblicato:', e))
     }
   }
@@ -134,52 +216,55 @@ export async function addMember(params: {
   currentGroupKey?: GroupKey
 }): Promise<void> {
   const { group, newPubkey, publicKey, loginMethod, nostrClient, currentGroupKey } = params
+  assertCurrentOwner(publicKey)
+  requireConfirmedGroup(group)
+  const rosterCreatedAt = group.groupType === 'small' && nostrClient
+    ? nextGroupTimestamp(group.groupId, 39101, publicKey) : undefined
+  if (group.groupType === 'large' && group.access === 'open' && nostrClient && !currentGroupKey) {
+    throw new Error(t('chat.error.sendFailed'))
+  }
   const now = Math.floor(Date.now() / 1000)
-  await upsertGroupMembers([{ groupId: group.groupId, pubkey: newPubkey, role: 'member', addedAt: now }])
+  const newMember = { groupId: group.groupId, pubkey: newPubkey, role: 'member' as const, addedAt: now }
+  // Closed groups rotate before admitting a member, preserving the history
+  // boundary. Stage the candidate roster before writing that member or key.
+  if (group.groupType === 'large' && nostrClient) {
+    assertCurrentOwner(publicKey)
+    if (group.access !== 'open') {
+      await _rotateKey({ group, publicKey, loginMethod, nostrClient,
+        candidateFromMembers: members => [...members.filter(member => member.pubkey !== newPubkey), newMember],
+        commitMembership: () => upsertGroupMembers([newMember]) })
+      return
+    }
+    if (currentGroupKey) {
+      const stillCurrent = await guardPreparedGroup(group, publicKey)
+      const activeKey = await getCurrentGroupKey(group.groupId)
+      if (activeKey?.keyVersion !== currentGroupKey.keyVersion || activeKey.keyHex !== currentGroupKey.keyHex) {
+        throw new Error(t('chat.error.sendFailed'))
+      }
+      const currentMembers = await getMembersForGroup(group.groupId)
+      const candidate = [...currentMembers.filter(member => member.pubkey !== newPubkey), newMember]
+      const prepared = await _prepareMemberList(group, currentGroupKey, candidate, loginMethod, publicKey)
+      await withGroupMutation(group.groupId, async () => {
+        await stillCurrent()
+        await upsertGroupMembers([newMember])
+        if (prepared) markLocalVersion(group.groupId, prepared.kind, prepared.created_at, publicKey)
+      })
+      const keyPayload = JSON.stringify({
+        type: 'group_key', groupId: group.groupId, keyHex: currentGroupKey.keyHex,
+        keyVersion: currentGroupKey.keyVersion, groupName: group.name, access: group.access,
+      })
+      const { toRecipient, toSelf } = await createGiftWrapsAny(keyPayload, publicKey, newPubkey, loginMethod)
+      await publishForOwner(nostrClient, toRecipient, publicKey)
+      await publishForOwner(nostrClient, toSelf, publicKey)
+      await _publishPrepared(prepared, nostrClient, group.groupId, publicKey)
+      return
+    }
+  }
+  await upsertGroupMembers([newMember])
+  markLocalVersion(group.groupId, 39101, rosterCreatedAt, publicKey)
   if (!nostrClient) return
 
-  // F-14, confine dello storico all'ingresso.
-  //
-  // Consegnare la chiave CORRENTE a chi entra gli dà, in un colpo solo, tutto
-  // ciò che è stato scritto dall'ultima rotazione in poi: i kind:1060 stanno sui
-  // relay pubblici e la sottoscrizione parte da `since: 0`. Con l'uscita che ora
-  // ruota (F-07), questo era il lato opposto rimasto scoperto, e nessuno lo
-  // diceva né a chi entra né a chi c'era già.
-  //
-  // Rimedio: si RUOTA, così il nuovo arrivato riceve una chiave che non ha mai
-  // cifrato nulla. Non è un filtro lato client, quello sarebbe cosmetico, visto
-  // che con la chiave in mano chiunque può interrogare i relay da sé, è un
-  // confine crittografico.
-  //
-  // MA SOLO PER I GRUPPI CHIUSI. In un gruppo aperto l'adesione è automatica
-  // (join_request → addMember senza intervento umano): ruotare a ogni ingresso
-  // significherebbe che N richieste da N chiavi usa-e-getta costano 2N² gift
-  // wrap all'admin. Chiuderei un problema di riservatezza aprendo un'amplificazione,
-  // e in un gruppo dove entra chiunque lo storico non è comunque un segreto.
-  const ruotaAllIngresso = group.groupType === 'large' && group.access !== 'open' && !!nostrClient
-
-  if (ruotaAllIngresso) {
-    // Il nuovo membro è già nella lista (upsertGroupMembers sopra), quindi la
-    // rotazione consegna la chiave nuova a lui e a tutti gli altri. Le versioni
-    // precedenti restano solo a chi le aveva: lo storico non si perde per loro.
-    await _rotateKey({ group, publicKey, loginMethod, nostrClient: nostrClient!, excludePubkey: undefined })
-    return
-  }
-
-  if (group.groupType === 'large' && currentGroupKey) {
-    const keyPayload = JSON.stringify({
-      type: 'group_key',
-      groupId: group.groupId,
-      keyHex: currentGroupKey.keyHex,
-      keyVersion: currentGroupKey.keyVersion,
-      groupName: group.name,
-      access: group.access
-    })
-    const { toRecipient, toSelf } = await createGiftWrapsAny(keyPayload, publicKey, newPubkey, loginMethod)
-    await nostrClient.publish(toRecipient)
-    await nostrClient.publish(toSelf)
-    await _publishMemberList(group, currentGroupKey, loginMethod, nostrClient)
-  } else {
+  {
     // Tipo A: notifichiamo TUTTI i membri (esistenti + nuovo) con la lista
     // completa aggiornata, non solo il nuovo. Altrimenti i vecchi membri non
     // conoscono il nuovo e i loro messaggi (wrap per-membro) non gli arrivano.
@@ -190,12 +275,13 @@ export async function addMember(params: {
     const fullMembers = [...memberMap].map(([pubkey, role]) => ({ pubkey, role }))
     const invitePayload = JSON.stringify({
       type: 'group_invite', groupId: group.groupId, groupName: group.name,
-      picture: group.picture, access: group.access, members: fullMembers
+      picture: group.picture, access: group.access, rosterVersion: rosterCreatedAt,
+      members: fullMembers
     })
     const recipients = [...new Set([...fullMembers.map(m => m.pubkey), publicKey])]
     for (const recipient of recipients) {
-      const { toRecipient } = await createGiftWrapsAny(invitePayload, publicKey, recipient, loginMethod)
-      await nostrClient.publish(toRecipient)
+      const { toRecipient } = await createGiftWrapsAny(invitePayload, publicKey, recipient, loginMethod, undefined, undefined, undefined, rosterCreatedAt)
+      await publishForOwner(nostrClient, toRecipient, publicKey)
     }
   }
 }
@@ -213,28 +299,50 @@ export async function updateGroupMetadata(params: {
   nostrClient: NostrClient | null
 }): Promise<Group> {
   const { group, publicKey, loginMethod, nostrClient } = params
+  assertCurrentOwner(publicKey)
+  requireConfirmedGroup(group)
+  const rosterCreatedAt = group.groupType === 'small' && nostrClient
+    ? nextGroupTimestamp(group.groupId, 39101, publicKey) : undefined
   const name = params.name.trim() || group.name
   const picture = params.picture
   const updated: Group = { ...group, name, picture }
 
+  const stillCurrent = group.groupType === 'large' && nostrClient
+    ? await guardPreparedGroup(group, publicKey) : null
+  const key = group.groupType === 'large' && nostrClient ? await getCurrentGroupKey(group.groupId) : null
+  if (stillCurrent && !key) throw new Error(t('chat.error.sendFailed'))
+  const prepared = key ? await _prepareMetadata(updated, key, loginMethod, publicKey) : null
   const { members: _m, ...rec } = updated
-  await upsertGroup(rec)
+  if (stillCurrent) {
+    await withGroupMutation(group.groupId, async () => {
+      await stillCurrent()
+      const latest = await getGroupById(group.groupId)
+      assertCurrentOwner(publicKey)
+      if (!latest) throw new Error(t('chat.error.sendFailed'))
+      await upsertGroup({ ...latest, name, picture })
+      if (prepared) markLocalVersion(group.groupId, prepared.kind, prepared.created_at, publicKey)
+    })
+  } else {
+    assertCurrentOwner(publicKey)
+    await upsertGroup(rec)
+  }
+  markLocalVersion(group.groupId, 39101, rosterCreatedAt, publicKey)
   if (!nostrClient) return updated
 
   if (group.groupType === 'large') {
-    const key = await getCurrentGroupKey(group.groupId)
-    if (key) await _publishMetadata(updated, key, loginMethod, nostrClient)
+    await _publishPrepared(prepared, nostrClient, group.groupId, publicKey)
   } else {
     const invitePayload = JSON.stringify({
       type: 'group_invite', groupId: group.groupId, groupName: name,
       // null esplicito = foto rimossa (distinto da chiave assente = invariata).
       picture: picture ?? null,
+      rosterVersion: rosterCreatedAt,
       members: group.members.map(m => ({ pubkey: m.pubkey, role: m.role }))
     })
     const recipients = [...new Set([...group.members.map(m => m.pubkey), publicKey])]
     for (const recipient of recipients) {
-      const { toRecipient } = await createGiftWrapsAny(invitePayload, publicKey, recipient, loginMethod)
-      await nostrClient.publish(toRecipient)
+      const { toRecipient } = await createGiftWrapsAny(invitePayload, publicKey, recipient, loginMethod, undefined, undefined, undefined, rosterCreatedAt)
+      await publishForOwner(nostrClient, toRecipient, publicKey)
     }
   }
   return updated
@@ -250,11 +358,12 @@ async function _notifyRemoved(
   removedPubkey: string,
   publicKey: string,
   loginMethod: LoginMethod,
-  nostrClient: NostrClient
+  nostrClient: NostrClient,
+  createdAt?: number,
 ): Promise<void> {
   const payload = JSON.stringify({ type: 'group_removed', groupId })
-  const { toRecipient } = await createGiftWrapsAny(payload, publicKey, removedPubkey, loginMethod)
-  await nostrClient.publish(toRecipient)
+  const { toRecipient } = await createGiftWrapsAny(payload, publicKey, removedPubkey, loginMethod, undefined, undefined, undefined, createdAt)
+  await publishForOwner(nostrClient, toRecipient, publicKey)
 }
 
 /**
@@ -278,6 +387,7 @@ export async function notifyLeaving(params: {
   nostrClient: NostrClient | null
 }): Promise<void> {
   const { group, publicKey, loginMethod, nostrClient } = params
+  if (group.unconfirmed) return
   if (!nostrClient) return
   const admins = group.members
     .filter(m => m.role === 'admin' && m.pubkey !== publicKey)
@@ -287,7 +397,7 @@ export async function notifyLeaving(params: {
   const payload = JSON.stringify({ type: 'group_leave', groupId: group.groupId })
   for (const admin of admins) {
     const { toRecipient } = await createGiftWrapsAny(payload, publicKey, admin, loginMethod)
-    await nostrClient.publish(toRecipient)
+    await publishForOwner(nostrClient, toRecipient, publicKey)
   }
 }
 
@@ -299,14 +409,22 @@ export async function removeMember(params: {
   nostrClient: NostrClient | null
 }): Promise<GroupKey | null> {
   const { group, pubkeyToRemove, publicKey, loginMethod, nostrClient } = params
-  await removeGroupMember(group.groupId, pubkeyToRemove)
-  if (!nostrClient) return null
-  if (group.groupType === 'large') {
-    const rotated = await _rotateKey({ group, publicKey, loginMethod, nostrClient, excludePubkey: pubkeyToRemove })
-    // Anche nel Tipo B: la rotazione della chiave lo taglia fuori ma non glielo dice.
+  assertCurrentOwner(publicKey)
+  requireConfirmedGroup(group)
+  const rosterCreatedAt = group.groupType === 'small' && nostrClient
+    ? nextGroupTimestamp(group.groupId, 39101, publicKey) : undefined
+  if (group.groupType === 'large' && nostrClient) {
+    assertCurrentOwner(publicKey)
+    const rotated = await _rotateKey({ group, publicKey, loginMethod, nostrClient,
+      excludePubkey: pubkeyToRemove,
+      candidateFromMembers: members => members.filter(member => member.pubkey !== pubkeyToRemove),
+      commitMembership: () => removeGroupMember(group.groupId, pubkeyToRemove) })
     await _notifyRemoved(group.groupId, pubkeyToRemove, publicKey, loginMethod, nostrClient).catch(() => {})
     return rotated
   }
+  await removeGroupMember(group.groupId, pubkeyToRemove)
+  markLocalVersion(group.groupId, 39101, rosterCreatedAt, publicKey)
+  if (!nostrClient) return null
   // Tipo A: dopo la rimozione locale, propaga la lista aggiornata ai membri
   // RESTANTI via group_invite (stesso canale di addMember/updateGroupMetadata).
   // I ricevitori aggiornati applicano la lista replace-style (vedi
@@ -318,15 +436,15 @@ export async function removeMember(params: {
   const remaining = await getMembersForGroup(group.groupId)
   const invitePayload = JSON.stringify({
     type: 'group_invite', groupId: group.groupId, groupName: group.name,
-    picture: group.picture, access: group.access,
+    picture: group.picture, access: group.access, rosterVersion: rosterCreatedAt,
     members: remaining.map(m => ({ pubkey: m.pubkey, role: m.role }))
   })
   const recipients = [...new Set([...remaining.map(m => m.pubkey), publicKey])]
   for (const recipient of recipients) {
-    const { toRecipient } = await createGiftWrapsAny(invitePayload, publicKey, recipient, loginMethod)
-    await nostrClient.publish(toRecipient)
+    const { toRecipient } = await createGiftWrapsAny(invitePayload, publicKey, recipient, loginMethod, undefined, undefined, undefined, rosterCreatedAt)
+    await publishForOwner(nostrClient, toRecipient, publicKey)
   }
-  await _notifyRemoved(group.groupId, pubkeyToRemove, publicKey, loginMethod, nostrClient).catch(() => {})
+  await _notifyRemoved(group.groupId, pubkeyToRemove, publicKey, loginMethod, nostrClient, rosterCreatedAt).catch(() => {})
   return null
 }
 
@@ -337,6 +455,8 @@ export async function rotateGroupKey(params: {
   nostrClient: NostrClient | null
 }): Promise<GroupKey | null> {
   const { group, publicKey, loginMethod, nostrClient } = params
+  assertCurrentOwner(publicKey)
+  requireConfirmedGroup(group)
   if (group.groupType !== 'large' || !nostrClient) return null
   return _rotateKey({ group, publicKey, loginMethod, nostrClient })
 }
@@ -358,14 +478,13 @@ export function generateInviteLink(group: Group): string {
 
 // --- Helpers privati ---
 
-async function _publishMemberList(
+async function _prepareMemberList(
   group: Group,
   groupKey: GroupKey,
+  members: GroupMember[],
   loginMethod: LoginMethod,
-  nostrClient: NostrClient
-): Promise<void> {
-  if (group.groupType !== 'large') return
-  const members = await getMembersForGroup(group.groupId)
+  ownerPubkey: string,
+): Promise<Event | null> {
   const membersJson = JSON.stringify({
     groupId: group.groupId,
     keyVersion: groupKey.keyVersion,
@@ -374,13 +493,10 @@ async function _publishMemberList(
   const template: EventTemplate = {
     kind: 39101,
     content: encryptGroupMessage(membersJson, groupKey.keyHex),
-    created_at: Math.floor(Date.now() / 1000),
+    created_at: nextGroupTimestamp(group.groupId, 39101, ownerPubkey),
     tags: [['g', group.groupId], ['d', group.groupId]]
   }
-  try {
-    const event = await signEventTemplate(template, loginMethod)
-    await nostrClient.publish(event as Event)
-  } catch { /* non critico */ }
+  return _signPrepared(template, loginMethod, ownerPubkey)
 }
 
 async function _rotateKey(params: {
@@ -389,8 +505,11 @@ async function _rotateKey(params: {
   loginMethod: LoginMethod
   nostrClient: NostrClient
   excludePubkey?: string
+  candidateFromMembers?: (members: GroupMember[]) => GroupMember[]
+  commitMembership?: () => Promise<void>
 }): Promise<GroupKey> {
   const { group, publicKey, loginMethod, nostrClient, excludePubkey } = params
+  const stillCurrent = await guardPreparedGroup(group, publicKey)
   const newKeyHex = generateGroupKey()
 
   // La versione si deriva dalle chiavi REALMENTE memorizzate, non da
@@ -409,15 +528,22 @@ async function _rotateKey(params: {
   const massima = conosciute.reduce((max, k) => Math.max(max, k.keyVersion), group.keyVersion ?? 1)
   const version = massima + 1
 
-  const newGroupKey: GroupKey = { groupId: group.groupId, keyVersion: version, keyHex: newKeyHex }
-  await upsertGroupKey(newGroupKey)
-
-  // Persiste anche sul record del gruppo, così il valore sopravvive al reload.
-  const rec = await getGroupById(group.groupId)
-  if (rec) await upsertGroup({ ...rec, keyVersion: version })
-
-  const members = await getMembersForGroup(group.groupId)
+  assertCurrentOwner(publicKey)
+  const currentMembers = await getMembersForGroup(group.groupId)
+  const members = params.candidateFromMembers?.(currentMembers) ?? currentMembers
   const recipients = members.filter(m => m.pubkey !== publicKey && m.pubkey !== excludePubkey)
+  const newGroupKey: GroupKey = { groupId: group.groupId, keyVersion: version, keyHex: newKeyHex }
+  const prepared = await _prepareMemberList(group, newGroupKey, members, loginMethod, publicKey)
+  await withGroupMutation(group.groupId, async () => {
+    await stillCurrent()
+    await params.commitMembership?.()
+    assertCurrentOwner(publicKey)
+    await upsertGroupKey(newGroupKey)
+    const rec = await getGroupById(group.groupId)
+    assertCurrentOwner(publicKey)
+    if (rec) await upsertGroup({ ...rec, keyVersion: version })
+    if (prepared) markLocalVersion(group.groupId, prepared.kind, prepared.created_at, publicKey)
+  })
 
   const keyPayload = JSON.stringify({
     type: 'group_key',
@@ -428,19 +554,19 @@ async function _rotateKey(params: {
   })
   for (const member of recipients) {
     const { toRecipient, toSelf } = await createGiftWrapsAny(keyPayload, publicKey, member.pubkey, loginMethod)
-    await nostrClient.publish(toRecipient)
-    await nostrClient.publish(toSelf)
+    await publishForOwner(nostrClient, toRecipient, publicKey)
+    await publishForOwner(nostrClient, toSelf, publicKey)
   }
-  await _publishMemberList(group, newGroupKey, loginMethod, nostrClient)
+  await _publishPrepared(prepared, nostrClient, group.groupId, publicKey)
   return newGroupKey
 }
 
-async function _publishMetadata(
+async function _prepareMetadata(
   group: Group,
   groupKey: GroupKey,
   loginMethod: LoginMethod,
-  nostrClient: NostrClient
-): Promise<void> {
+  ownerPubkey: string,
+): Promise<Event | null> {
   const metadataJson = JSON.stringify({
     groupId: group.groupId, name: group.name,
     // null esplicito = foto rimossa (distinto da chiave assente = invariata).
@@ -451,11 +577,35 @@ async function _publishMetadata(
   const template: EventTemplate = {
     kind: 39100,
     content: encryptGroupMessage(metadataJson, groupKey.keyHex),
-    created_at: Math.floor(Date.now() / 1000),
+    created_at: nextGroupTimestamp(group.groupId, 39100, ownerPubkey),
     tags: [['g', group.groupId], ['d', group.groupId]]
   }
+  return _signPrepared(template, loginMethod, ownerPubkey)
+}
+
+
+async function _signPrepared(template: EventTemplate, loginMethod: LoginMethod, owner: string): Promise<Event | null> {
   try {
     const event = await signEventTemplate(template, loginMethod)
-    await nostrClient.publish(event as Event)
-  } catch { /* non critico per la creazione del gruppo */ }
+    assertCurrentOwner(owner)
+    return event
+  } catch (error) {
+    if (isGroupSignerTimestampError(error)) throw error
+    assertCurrentOwner(owner)
+    // Preserve the existing soft failure for unavailable metadata signers.
+    console.warn('[group] control event signing failed:', error)
+    return null
+  }
+}
+
+async function _publishPrepared(event: Event | null, client: NostrClient, groupId: string, owner: string): Promise<void> {
+  if (!event) return
+  assertCurrentOwner(owner)
+  try {
+    await publishForOwner(client, event, owner)
+  } catch (error) {
+    if (isGroupSignerTimestampError(error)) throw error
+    assertCurrentOwner(owner)
+    console.warn('[group] control event publication failed:', groupId, error)
+  }
 }

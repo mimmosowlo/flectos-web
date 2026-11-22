@@ -1,12 +1,19 @@
 import Dexie, { type Table } from 'dexie'
+import {messageTime,compareCursor} from '../chat/messageOrder'
 import type { DecryptedMessage, Group, GroupKey, GroupRole, PendingGroupInvite } from '../../types/nostr'
 import { getDbKey } from '../crypto/keys'
-import { unreadCountFromLastSent } from '../chat/unread'
+import { registerRehydrate } from '../crypto/dbKeyEvents'
+import { deriveConversation, indexMessages, refreshConversation, readHistoryPage, type HistoryQuery, type HistoryPage, type MessageMeta, type ConversationMeta, type HistoryState } from './messageHistory'
 import { planMemberListReplace } from '../nostr/groupMembershipTrust'
 import type { CanonicalMessage, CanonicalGroup, CanonicalGroupMember, CanonicalGroupKey } from '../backup/canonical'
 // Solo il tipo: `import type` viene cancellato in compilazione, quindi non crea
 // un ciclo a runtime con callHistory.ts, che importa `db` da qui.
 import type { CallRecord } from '../calls/callHistory'
+// FL-06 (audit 2026-09-21): senza chiave at-rest e senza consenso esplicito al
+// chiaro, le scritture si RINVIANO invece di finire in IndexedDB in chiaro.
+import { atRestWriteMode, deferWrite, cancelDeferredWrites, dropDeferredWrites, atRestWritesPaused, trackAtRestWrite } from './atRestPolicy'
+import { useAtRestStore } from '../../store/atRestStore'
+import { useAuthStore } from '../../store/authStore'
 
 // Prefisso che distingue i campi cifrati AES-GCM da quelli legacy in chiaro.
 // Formato: "enc:" + base64(IV[12] || ciphertext)
@@ -30,6 +37,9 @@ export class NostrDB extends Dexie {
   groupKeys!: Table<GroupKeyRecord, [string, number]>
   pendingGroupInvites!: Table<PendingGroupInviteRecord, [string, string]>
   calls!: Table<CallRecord, string>
+  messageMeta!: Table<MessageMeta, string>
+  conversationMeta!: Table<ConversationMeta, string>
+  historyState!: Table<HistoryState, string>
 
   constructor(name: string) {
     super(name)
@@ -59,6 +69,13 @@ export class NostrDB extends Dexie {
     // non ci finisce da sola.
     this.version(5).stores({
       calls: 'callId, conversationId, startedAt'
+    })
+    // Content-free local index. Rebuild resumes in bounded batches on ready.
+    this.version(6).stores({
+      messages: 'id, conversationId, senderPubkey, createdAt, rumorId, groupId, expiresAt',
+      messageMeta: 'id, conversationId, groupId, [conversationId+time+id], [conversationId+own+time+id], [conversationId+failed+id]',
+      conversationMeta: 'conversationId',
+      historyState: 'key',
     })
   }
 }
@@ -95,12 +112,104 @@ function persistedPubkey(): string | null {
 // Costruisce un'istanza DB registrando la migrazione legacy come handler 'ready':
 // se il callback ritorna una Promise, Dexie mette in coda TUTTE le query finché la
 // migrazione non è completata → gate di readiness senza toccare le singole funzioni.
+const openingDatabases = new WeakMap<NostrDB, Promise<void>>()
+const databaseLifecycles = new WeakMap<NostrDB, { cancelled: boolean }>()
+const retirements = new Map<string, Promise<void>>()
+const instancesByName = new Map<string, Set<NostrDB>>()
+const deletionsInFlight = new Map<string, number>()
+const deletionQueues = new Map<string, Promise<void>>()
+
+function isDeleting(name: string): boolean {
+  return (deletionsInFlight.get(name) ?? 0) > 0
+}
+function beginDeletion(name: string): void {
+  deletionsInFlight.set(name, (deletionsInFlight.get(name) ?? 0) + 1)
+}
+function endDeletion(name: string): void {
+  const left = (deletionsInFlight.get(name) ?? 1) - 1
+  if (left > 0) deletionsInFlight.set(name, left)
+  else deletionsInFlight.delete(name)
+}
+
+/** Serialize retirements by database name. A DB can leave the active slot
+ * before its ready handler has finished, so account deletion cannot rely only
+ * on the active object's promise. */
+function trackRetirement(name: string, work: Promise<void>): Promise<void> {
+  const previous = retirements.get(name) ?? Promise.resolve()
+  const chained = previous.then(() => work, () => work)
+  retirements.set(name, chained)
+  void chained.finally(() => {
+    if (retirements.get(name) === chained) retirements.delete(name)
+  })
+  return chained
+}
+
+// Closing Dexie while its ready callback is running can leave open() pending
+// forever. Stop only between committed rebuild batches, then close after ready.
+function retireDatabase(target: NostrDB): Promise<void> {
+  const lifecycle = databaseLifecycles.get(target)
+  if (lifecycle) lifecycle.cancelled = true
+  const cleanup = () => {
+    const set = instancesByName.get(target.name)
+    if (!set) return
+    set.delete(target)
+    if (!set.size) instancesByName.delete(target.name)
+  }
+  const close = () => {
+    try {
+      return Promise.resolve(target.close() as unknown as Promise<void> | void)
+        .catch(() => undefined)
+        .then(cleanup, cleanup)
+    } catch {
+      cleanup()
+      return Promise.resolve()
+    }
+  }
+  const opening = openingDatabases.get(target)
+  return trackRetirement(target.name, opening ? opening.then(close, close) : close())
+}
+function openDatabase(target: NostrDB): Promise<void> {
+  const existing = openingDatabases.get(target)
+  if (existing) return existing
+  const opening = target.open().then(() => undefined)
+  openingDatabases.set(target, opening)
+  void opening.then(
+    () => { if (openingDatabases.get(target) === opening) openingDatabases.delete(target) },
+    () => { if (openingDatabases.get(target) === opening) openingDatabases.delete(target) },
+  )
+  return opening
+}
+
 function makeDb(name: string): NostrDB {
   const instance = new NostrDB(name)
+  const lifecycle = { cancelled: false }
+  databaseLifecycles.set(instance, lifecycle)
+  const set = instancesByName.get(name) ?? new Set<NostrDB>()
+  set.add(instance)
+  instancesByName.set(name, set)
   if (name.startsWith(DB_PREFIX)) {
-    instance.on('ready', () => migrateLegacyIfNeeded(instance))
+    instance.on('ready', async () => {
+      await migrateLegacyIfNeeded(instance)
+      await rebuildHistoryIndex(instance, () => !lifecycle.cancelled)
+    })
   }
   return instance
+}
+
+// No full-history array at startup. The checkpoint commits with each batch;
+// another tab/crash cannot leave a completed marker over a partial index.
+async function rebuildHistoryIndex(target: NostrDB, isCurrent: () => boolean): Promise<void> {
+  let complete=false
+  while (!complete && isCurrent()) {
+    await Dexie.vip(()=>target.transaction('rw',target.messages,target.messageMeta,target.conversationMeta,target.historyState,async()=> {
+      const state=await target.historyState.get('index-v1')
+      if (state?.complete) { complete=true; return }
+      const rows=await (state?.cursor ? target.messages.where(':id').above(state.cursor) : target.messages.orderBy(':id')).limit(500).toArray()
+      if (rows.length) await indexMessages(target,rows)
+      complete=rows.length<500
+      await target.historyState.put({key:'index-v1',complete,...(rows.length ? {cursor:rows[rows.length-1].id} : state?.cursor ? {cursor:state.cursor} : {})})
+    }))
+  }
 }
 
 // Migrazione one-time: il vecchio 'nostr-chat-v1' conteneva i dati di TUTTE le
@@ -137,32 +246,152 @@ async function migrateLegacyIfNeeded(target: NostrDB): Promise<void> {
 
 let db = makeDb(dbNameForPubkey(persistedPubkey()))
 
-// Attiva il DB dell'identità `pubkey` (login/switch). Idempotente.
-export async function openDbForIdentity(pubkey: string): Promise<void> {
-  const name = dbNameForPubkey(pubkey)
-  if (db.name === name) {
-    if (!db.isOpen()) await db.open()
-    return
+type OverlayRows = {
+  messages: Map<string, DecryptedMessage>
+  groups: Map<string, GroupRecord>
+  groupKeys: Map<string, GroupKeyRecord>
+  pendingGroupInvites: Map<string, PendingGroupInviteRecord>
+}
+const overlays = new Map<string, OverlayRows>()
+function overlay(name = db.name): OverlayRows {
+  let rows = overlays.get(name)
+  if (!rows) {
+    rows = { messages: new Map(), groups: new Map(), groupKeys: new Map(), pendingGroupInvites: new Map() }
+    overlays.set(name, rows)
   }
-  db.close()
-  db = makeDb(name)
-  await db.open()
+  return rows
+}
+function ownerOf(name = db.name): string { return name.startsWith(DB_PREFIX) ? name.slice(DB_PREFIX.length) : '' }
+function mergeRows<T>(rows: T[], pending: Map<string, T>, key: (r: T) => string): T[] {
+  const all = new Map(rows.map((r) => [key(r), r]))
+  for (const [id, value] of pending) all.set(id, value)
+  return [...all.values()]
+}
+
+/** Plaintext exists only in session memory until this identity can persist it. */
+async function putWithOverlay<T>(
+  table: keyof OverlayRows, id: string, value: T,
+  encrypt: (value: T) => Promise<T>, tags: string[],
+): Promise<void> {
+  const owner = useAuthStore.getState().publicKey
+  const name = dbNameForPubkey(owner || null)
+  const pending = overlay(name)[table] as Map<string, T>
+  const snapshot = structuredClone(value)
+  cancelDeferredWrites(table + ':' + id, owner)
+  pending.set(id, snapshot)
+  if (table === 'messages') notifyHistoryChanged()
+  const commit = async (isCurrent: () => boolean): Promise<void> => {
+    if (pending.get(id) !== snapshot || !isCurrent()) return
+    if (db.name !== name || useAuthStore.getState().publicKey !== owner || _atRestDefer()) {
+      deferWrite(commit, { owner, tags: [table + ':' + id, ...tags] })
+      return
+    }
+    const target = db
+    await trackAtRestWrite(owner, async () => {
+      const encrypted = await encrypt(snapshot)
+      if (!isCurrent() || pending.get(id) !== snapshot) return
+      if (table === 'messages') {
+        await target.transaction('rw',target.messages,target.messageMeta,target.conversationMeta,async()=> {
+          await target.messages.put(encrypted as DecryptedMessage)
+          await indexMessages(target,[encrypted as DecryptedMessage])
+        })
+      } else await (target[table] as Table<T, unknown>).put(encrypted)
+      if (pending.get(id) === snapshot) pending.delete(id)
+      if (table === 'messages') { onDbChange?.(); notifyHistoryChanged() }
+    })
+  }
+  if (db.name !== name || _atRestDefer()) deferWrite(commit, { owner, tags: [table + ':' + id, ...tags] })
+  else await commit(() => pending.get(id) === snapshot)
+}
+
+// Attiva il DB dell'identità `pubkey` (login/switch). Idempotente.
+let dbOpenGeneration = 0
+export async function openDbForIdentity(
+  pubkey: string, activate?: () => void, isCurrent: () => boolean = () => true,
+): Promise<void> {
+  const name = dbNameForPubkey(pubkey)
+  if (isDeleting(name)) throw new Error('DB_OPEN_CANCELLED')
+  const generation = ++dbOpenGeneration
+  const next = db.name === name ? db : makeDb(name)
+  try {
+    await openDatabase(next)
+  } catch (error) {
+    if (next !== db) void retireDatabase(next)
+    throw error
+  }
+  if (isDeleting(name) || databaseLifecycles.get(next)?.cancelled || generation !== dbOpenGeneration || !isCurrent()) {
+    if (next !== db) void retireDatabase(next)
+    throw new Error('DB_OPEN_CANCELLED')
+  }
+  const previous = db
+  db = next
+  try { activate?.() } catch (error) { db = previous; if (next !== previous) void retireDatabase(next); throw error }
+  if (previous !== next) void retireDatabase(previous)
+}
+
+/** Start the anonymous-DB switch and return both the retirement of the old
+ * connection and the readiness of the new one. Callers that only need the
+ * switch (logout) can ignore the retirement; account deletion must await it
+ * before deleting the IndexedDB database. */
+function beginAnonymousSwitch(): { retiring: Promise<void>; ready: Promise<void> } {
+  dbOpenGeneration++
+  overlays.clear()
+  const previous = db
+  const retiring = retireDatabase(previous)
+  db = makeDb(ANON_DB_NAME)
+  return { retiring, ready: openDatabase(db) }
 }
 
 // Chiude il DB attivo (logout/blocco) SENZA cancellare dati: passa a un DB anonimo
 // vuoto così eventuali query residue non toccano i dati dell'identità uscita. I dati
 // dell'identità restano nel suo DB per il prossimo accesso.
 export async function closeDb(): Promise<void> {
-  db.close()
-  db = makeDb(ANON_DB_NAME)
-  await db.open()
+  const { ready } = beginAnonymousSwitch()
+  await ready
+}
+
+async function deleteIdentityDbNow(name: string, pubkey: string): Promise<void> {
+  const known = instancesByName.get(name)
+  let retiring: Promise<void> = retirements.get(name) ?? Promise.resolve()
+  if (db.name === name) {
+    // The active connection is switched separately; any older inactive
+    // instances of the same name still need their own retirement.
+    for (const target of known ?? []) if (target !== db) void retireDatabase(target)
+    const switched = beginAnonymousSwitch()
+    retiring = switched.retiring
+    await switched.ready
+  } else if (known?.size) {
+    // An open/rebuild that is not active yet is exactly the case where the
+    // old code called Dexie.delete against a still-opening connection.
+    for (const target of known) void retireDatabase(target)
+    retiring = retirements.get(name) ?? retiring
+  }
+  dropDeferredWrites(pubkey)
+  overlays.delete(name)
+  await retiring
+  await Dexie.delete(name)
 }
 
 // Elimina completamente il DB di una specifica identità (rimuovi account).
 export async function deleteIdentityDb(pubkey: string): Promise<void> {
   const name = dbNameForPubkey(pubkey)
-  if (db.name === name) await closeDb()
-  await Dexie.delete(name)
+  beginDeletion(name)
+  // Serialize deletions per name and keep the gate closed until the LAST
+  // concurrent deletion finishes. Releasing it after the first one would let a
+  // concurrent open succeed while the second Dexie.delete is still pending.
+  const previous = deletionQueues.get(name) ?? Promise.resolve()
+  const task = previous.then(
+    () => deleteIdentityDbNow(name, pubkey),
+    () => deleteIdentityDbNow(name, pubkey),
+  )
+  const tracked = task.catch(() => undefined)
+  deletionQueues.set(name, tracked)
+  try {
+    await task
+  } finally {
+    endDeletion(name)
+    if (!isDeleting(name) && deletionQueues.get(name) === tracked) deletionQueues.delete(name)
+  }
 }
 
 // --- helpers base64 senza spread (evita stack overflow su array grandi) ---
@@ -273,28 +502,40 @@ async function _maybeDecryptAll(msgs: DecryptedMessage[]): Promise<DecryptedMess
 // Registry qui per evitare il ciclo database.ts <-> store/auth; lo registra
 // useAutoBackup con notifyDbChanged. Nullable: se non registrato, no-op.
 let onDbChange: (() => void) | null = null
+const historyListeners=new Set<()=>void>()
+const previewListeners=new Set<(conversationId:string,deletedId:string)=>void>()
+export function subscribeDeletedPreview(listener:(conversationId:string,deletedId:string)=>void):()=>void {
+  previewListeners.add(listener);return ()=>{previewListeners.delete(listener)}
+}
+function notifyHistoryChanged(): void { for (const listener of historyListeners) listener() }
+export function subscribeMessageHistory(listener: ()=>void): ()=>void {
+  historyListeners.add(listener); return ()=>{historyListeners.delete(listener)}
+}
 export function setDbChangeListener(fn: (() => void) | null): void {
   onDbChange = fn
 }
 
-export async function saveMessage(msg: DecryptedMessage): Promise<void> {
-  try {
-    await db.messages.put(await _maybeEncrypt(msg))
-    onDbChange?.() // conta la modifica per l'auto-backup (best-effort)
-  } catch (e) {
-    const reason = e instanceof Error ? e.message : 'unknown'
-    throw new Error(`saveMessage failed: ${reason}`)
-  }
+/**
+ * FL-06: la scrittura va rinviata?
+ *
+ * Sì quando manca la DB key E l'utente non ha acconsentito al chiaro. In quello
+ * stato il codice precedente scriveva in chiaro, in silenzio, mentre
+ * l'impostazione diceva "cifratura attiva".
+ */
+function _atRestDefer(): boolean {
+  if (atRestWritesPaused(ownerOf())) return true
+  const st = useAtRestStore.getState()
+  return (
+    atRestWriteMode({
+      hasKey: getDbKey() != null,
+      atRestRequested: st.richiesta,
+      plaintextOptIn: st.plaintextOptIn,
+    }) === 'defer'
+  )
 }
 
-export async function getMessagesByConversation(
-  contactPubkey: string
-): Promise<DecryptedMessage[]> {
-  const rows = await db.messages
-    .where('conversationId')
-    .equals(contactPubkey)
-    .sortBy('createdAt')
-  return _maybeDecryptAll(rows)
+export async function saveMessage(msg: DecryptedMessage): Promise<void> {
+  await putWithOverlay('messages', msg.id, msg, _maybeEncrypt, ['messages', 'conversation:' + msg.conversationId, ...(msg.groupId ? ['group:' + msg.groupId] : [])])
 }
 
 // Messaggi con allegato media (DM + gruppi), per popolare la cartella /allegati
@@ -305,51 +546,86 @@ export async function getMediaMessages(): Promise<DecryptedMessage[]> {
   const rows = await db.messages
     .filter((m) => m.mediaType != null && m.mediaUrl != null)
     .toArray()
-  return _maybeDecryptAll(rows)
+  return mergeRows(await _maybeDecryptAll(rows), new Map([...overlay().messages].filter(([, m]) => m.mediaType != null && m.mediaUrl != null)), (m) => m.id)
 }
 
-export async function searchMessages(query: string): Promise<DecryptedMessage[]> {
+export async function searchMessages(query: string, options: { signal?: AbortSignal; limit?: number } = {}): Promise<DecryptedMessage[]> {
   const q = query.toLowerCase().trim()
   if (!q) return []
-  // Il contenuto è AES-GCM cifrato: impossibile filtrare prima del decrypt.
-  // Processiamo in batch da 200 con yield tra ogni batch per non bloccare il
-  // main thread. AES-GCM WebCrypto è hw-accelerato (~0.1ms/msg), quindi
-  // 5000 messaggi ≈ 300-600ms, accettabile con lo spinner già presente.
-  // NB: scansione per primary key (toArray) + sort in memoria, NON orderBy('createdAt').
-  // Un indice IndexedDB non contiene i record il cui keyPath è undefined/null/NaN:
-  // orderBy('createdAt') li SALTA silenziosamente → quei messaggi comparivano in chat
-  // (getMessagesByConversation usa sortBy, in memoria) ma sparivano dalla ricerca.
-  const all = (await db.messages.toArray()).sort(
-    (a, b) => (b.createdAt || 0) - (a.createdAt || 0)
-  )
+  // Page by primary key: historical missing/invalid timestamps must remain
+  // searchable. Only decrypt one page and retain the newest requested matches.
+  const target = db, owner = useAuthStore.getState().publicKey
   const key = getDbKey()
+  const pending = new Map(overlay(target.name).messages)
+  const limit = options.limit === undefined ? Infinity : Math.max(0, Math.trunc(options.limit))
+  const assertCurrent = () => {
+    if (options.signal?.aborted) throw new DOMException('Search cancelled', 'AbortError')
+    if (target !== db || owner !== useAuthStore.getState().publicKey || key !== getDbKey()) {
+      throw new DOMException('Search identity changed', 'AbortError')
+    }
+  }
+  assertCurrent()
+  if (!limit) return []
   const results: DecryptedMessage[] = []
   const BATCH = 200
-  for (let i = 0; i < all.length; i += BATCH) {
-    const batch = all.slice(i, i + BATCH)
+  const compare = (a: DecryptedMessage, b: DecryptedMessage) =>
+    ((Number.isFinite(b.createdAt) ? b.createdAt : 0) - (Number.isFinite(a.createdAt) ? a.createdAt : 0)) || a.id.localeCompare(b.id)
+  const inspect = async (batch: DecryptedMessage[]) => {
+    assertCurrent()
     const decrypted: DecryptedMessage[] = key
       ? (await Promise.all(batch.map(m => _tryDecryptMessage(m, key))))
           .filter((m): m is DecryptedMessage => m !== null)
       : batch
+    assertCurrent()
     for (const m of decrypted) {
       if (m.content.toLowerCase().includes(q)) results.push(m)
     }
-    if (i + BATCH < all.length) await new Promise<void>(r => setTimeout(r, 0))
+    results.sort(compare)
+    if (results.length > limit) results.length = limit
   }
+  let cursor: string | undefined
+  while (true) {
+    assertCurrent()
+    const rows = await (cursor === undefined
+      ? target.messages.orderBy(':id').limit(BATCH)
+      : target.messages.where(':id').above(cursor).limit(BATCH)).toArray()
+    assertCurrent()
+    const batch = rows.map(row => {
+      const current = pending.get(row.id) ?? row
+      pending.delete(row.id)
+      return current
+    })
+    await inspect(batch)
+    if (rows.length < BATCH) break
+    cursor = rows[rows.length - 1].id
+    await new Promise<void>(resolve => setTimeout(resolve, 0))
+  }
+  let batch: DecryptedMessage[] = []
+  for (const row of pending.values()) {
+    batch.push(row)
+    if (batch.length === BATCH) {
+      await inspect(batch); batch = []
+      await new Promise<void>(resolve => setTimeout(resolve, 0))
+    }
+  }
+  await inspect(batch)
   return results
 }
 
 export async function existsById(id: string): Promise<boolean> {
-  return (await db.messages.get(id)) !== undefined
+  return overlay().messages.has(id) || (await db.messages.get(id)) !== undefined
 }
 
 export async function getMessageById(id: string): Promise<DecryptedMessage | undefined> {
+  if (overlay().messages.has(id)) return structuredClone(overlay().messages.get(id))
   const row = await db.messages.get(id)
   if (!row) return undefined
   return _maybeDecrypt(row)
 }
 
 export async function getMessageByRumorId(rumorId: string): Promise<DecryptedMessage | undefined> {
+  const pending = [...overlay().messages.values()].find((m) => m.rumorId === rumorId)
+  if (pending) return structuredClone(pending)
   const row = await db.messages.where('rumorId').equals(rumorId).first()
   if (!row) return undefined
   return _maybeDecrypt(row)
@@ -361,19 +637,46 @@ export async function getPendingRepliesForRumorId(rumorId: string): Promise<Decr
   const rows = await db.messages
     .filter(msg => msg.replyToId === rumorId && msg.replyToContent == null)
     .toArray()
-  return _maybeDecryptAll(rows)
+  return mergeRows(await _maybeDecryptAll(rows), new Map([...overlay().messages].filter(([, m]) => m.replyToId === rumorId && m.replyToContent == null)), (m) => m.id)
 }
 
 export async function deleteMessageById(id: string): Promise<void> {
-  await db.messages.delete(id)
+  cancelDeferredWrites('restore', ownerOf())
+  cancelDeferredWrites('messages:' + id, ownerOf())
+  const pendingConversation=overlay().messages.get(id)?.conversationId
+  overlay().messages.delete(id)
+  let conversationId=pendingConversation
+  const target=db
+  await target.transaction('rw',target.messages,target.messageMeta,target.conversationMeta,async()=> {
+    const meta=await target.messageMeta.get(id)
+    conversationId=meta?.conversationId ?? conversationId
+    await target.messages.delete(id); await target.messageMeta.delete(id)
+    if (meta) await refreshConversation(target,meta.conversationId)
+  })
+  if (conversationId) for (const listener of previewListeners) listener(conversationId,id)
+  notifyHistoryChanged()
 }
 
 export async function deleteMessagesByConversation(contactPubkey: string): Promise<void> {
-  await db.messages.where('conversationId').equals(contactPubkey).delete()
+  cancelDeferredWrites('restore', ownerOf())
+  cancelDeferredWrites('conversation:' + contactPubkey, ownerOf())
+  for (const [id, msg] of overlay().messages) if (msg.conversationId === contactPubkey) overlay().messages.delete(id)
+  await db.transaction('rw',db.messages,db.messageMeta,db.conversationMeta,async()=> {
+    await db.messages.where('conversationId').equals(contactPubkey).delete()
+    await db.messageMeta.where('conversationId').equals(contactPubkey).delete()
+    await db.conversationMeta.delete(contactPubkey)
+  })
+  notifyHistoryChanged()
 }
 
 export async function deleteAllMessages(): Promise<void> {
-  await db.messages.clear()
+  cancelDeferredWrites('restore', ownerOf())
+  cancelDeferredWrites('messages', ownerOf())
+  overlay().messages.clear()
+  await db.transaction('rw',db.messages,db.messageMeta,db.conversationMeta,async()=> {
+    await db.messages.clear(); await db.messageMeta.clear(); await db.conversationMeta.clear()
+  })
+  notifyHistoryChanged()
 }
 
 // Downgrade at-rest → plaintext (#12 opt-out): decifra tutti i messaggi e le chiavi
@@ -381,31 +684,85 @@ export async function deleteAllMessages(): Promise<void> {
 // chiave è ancora disponibile; il chiamante poi azzera la key + il blob del signer.
 // I record di altre identità (non decifrabili) vengono lasciati intatti.
 export async function rewriteAllPlaintext(): Promise<void> {
+  const target = db
   const key = getDbKey()
   if (!key) return
-  const [rows, gks, invites, grps] = await Promise.all([db.messages.toArray(), db.groupKeys.toArray(), db.pendingGroupInvites.toArray(), db.groups.toArray()])
+  const [rows, gks, invites, grps] = await Promise.all([target.messages.toArray(), target.groupKeys.toArray(), target.pendingGroupInvites.toArray(), target.groups.toArray()])
   const decMsgs = (await Promise.all(rows.map(r => _tryDecryptMessage(r, key))))
     .filter((m): m is DecryptedMessage => m !== null)
-  const decGks = (await Promise.all(gks.map(k => _maybeDecryptGroupKey(k))))
+  const decGks = (await Promise.all(gks.map(k => _maybeDecryptGroupKey(k, key))))
     .filter((k): k is GroupKeyRecord => k !== undefined)
-  const decInvites = (await Promise.all(invites.map(i => _maybeDecryptInvite(i))))
+  const decInvites = (await Promise.all(invites.map(i => _maybeDecryptInvite(i, key))))
     .filter((i): i is PendingGroupInviteRecord => i !== undefined)
-  const decGroups = (await Promise.all(grps.map(g => _maybeDecryptGroup(g))))
+  const decGroups = (await Promise.all(grps.map(g => _maybeDecryptGroup(g, key))))
     .filter((g): g is GroupRecord => g !== undefined)
-  await db.transaction('rw', db.messages, db.groupKeys, db.pendingGroupInvites, db.groups, async () => {
-    if (decMsgs.length) await db.messages.bulkPut(decMsgs) // bulkPut scrive as-is = in chiaro
-    if (decGks.length) await db.groupKeys.bulkPut(decGks)
-    if (decInvites.length) await db.pendingGroupInvites.bulkPut(decInvites)
-    if (decGroups.length) await db.groups.bulkPut(decGroups)
+  if (target !== db || key !== getDbKey()) throw new Error('AT_REST_IDENTITY_CHANGED')
+  await target.transaction('rw', target.messages, target.groupKeys, target.pendingGroupInvites, target.groups, async () => {
+    if (decMsgs.length) await target.messages.bulkPut(decMsgs) // bulkPut scrive as-is = in chiaro
+    if (decGks.length) await target.groupKeys.bulkPut(decGks)
+    if (decInvites.length) await target.pendingGroupInvites.bulkPut(decInvites)
+    if (decGroups.length) await target.groups.bulkPut(decGroups)
   })
 }
 
+/** Upgrade historical plaintext fields after unlock without rewriting newer rows.
+ * WebCrypto runs outside Dexie transactions; the transaction only compares the
+ * snapshot and writes its encrypted replacement. Deletions and concurrent writes
+ * therefore win over a stale sweep, and existing ciphertext is never re-keyed.
+ */
+export async function sweepLegacyPlaintext(): Promise<number> {
+  const target = db
+  const owner = useAuthStore.getState().publicKey
+  const key = getDbKey()
+  const generation = dbOpenGeneration
+  const current = () => target === db && generation === dbOpenGeneration &&
+    owner === useAuthStore.getState().publicKey && ownerOf(target.name) === owner &&
+    key === getDbKey() && useAtRestStore.getState().richiesta && !atRestWritesPaused(owner)
+  if (!owner || !key || !current()) return 0
+  return trackAtRestWrite(owner, async () => {
+    type Row = Record<string, unknown>
+    const plans: Array<{ table: Table<Row, unknown>; fields: string[]; id: (row: Row) => unknown }> = [
+      { table: target.messages as unknown as Table<Row, unknown>, fields: ['content', 'mediaUrl', 'replyToContent', 'mediaKey', 'mediaNonce'], id: row => row.id },
+      { table: target.groups as unknown as Table<Row, unknown>, fields: ['name', 'picture'], id: row => row.groupId },
+      { table: target.groupKeys as unknown as Table<Row, unknown>, fields: ['keyHex'], id: row => [row.groupId, row.keyVersion] },
+      { table: target.pendingGroupInvites as unknown as Table<Row, unknown>, fields: ['keyHex'], id: row => [row.groupId, row.senderPubkey] },
+    ]
+    let updated = 0
+    for (const plan of plans) {
+      if (!current()) return updated
+      const rows = await plan.table.toArray()
+      for (const row of rows) {
+        if (!current()) return updated
+        const fields = plan.fields.filter(field => typeof row[field] === 'string' && !(row[field] as string).startsWith(ENC_PREFIX))
+        if (!fields.length) continue
+        const snapshot = JSON.stringify(row)
+        const encrypted = { ...row }
+        for (const field of fields) encrypted[field] = await _encryptField(row[field] as string, key)
+        if (!current()) return updated
+        await target.transaction('rw', plan.table, async () => {
+          const latest = await plan.table.get(plan.id(row))
+          if (!current() || !latest || JSON.stringify(latest) !== snapshot) return
+          await plan.table.put(encrypted)
+          updated++
+        })
+      }
+    }
+    return updated
+  })
+}
+
+// Both local login activation and remote-key unlock announce readiness here.
+// Failed encryption leaves the original row intact and can be retried on unlock.
+registerRehydrate(() => {
+  void sweepLegacyPlaintext().catch(error => console.warn('[atRest] legacy encryption sweep failed:', error))
+})
+
 // Versione dello schema Dexie corrente (l'ultima this.version() sopra). Salvata
 // nello snapshot di backup per la compat al restore su un altro device.
-// Il bump a 5 fa dichiarare `dbVersion: 5` ai backup nuovi. Innocuo: il restore
+// Il bump a 6 aggiunge solo indici/riepiloghi locali, esclusi dal backup. Innocuo: il restore
 // discrimina su formatVersion (2), non su dbVersion, e la tabella `calls` resta
 // fuori dal dump canonico.
-export const DB_SCHEMA_VERSION = 5
+export const DB_SCHEMA_VERSION = 6
 
 export interface DbTablesDump {
   messages: unknown[]
@@ -430,12 +787,16 @@ export async function dumpAllTables(): Promise<DbTablesDump> {
 // primaria: merge NON distruttivo (non cancella i dati locali più recenti, aggiunge
 // la history mancante). Da chiamare sul DB dell'identità corretta (già aperto).
 export async function restoreTables(t: DbTablesDump): Promise<void> {
-  await db.transaction('rw', db.messages, db.groups, db.groupMembers, db.groupKeys, async () => {
-    if (t.messages.length) await db.messages.bulkPut(t.messages as never[])
+  await db.transaction('rw', [db.messages, db.messageMeta, db.conversationMeta, db.groups, db.groupMembers, db.groupKeys], async () => {
+    if (t.messages.length) {
+      await db.messages.bulkPut(t.messages as DecryptedMessage[])
+      await indexMessages(db,t.messages as DecryptedMessage[])
+    }
     if (t.groups.length) await db.groups.bulkPut(t.groups as never[])
     if (t.groupMembers.length) await db.groupMembers.bulkPut(t.groupMembers as never[])
     if (t.groupKeys.length) await db.groupKeys.bulkPut(t.groupKeys as never[])
   })
+  notifyHistoryChanged()
 }
 
 // --- Formato canonico del backup (v2, interop web↔Android) ---
@@ -493,6 +854,11 @@ function _groupToCanonical(g: GroupRecord): CanonicalGroup {
   if (g.keyVersion != null) out.keyVersion = g.keyVersion
   if (g.removed != null) out.removed = g.removed
   if (g.membersProvisional != null) out.membersProvisional = g.membersProvisional
+  // FL-03: il flag "gruppo non verificato" deve sopravvivere al reload e al backup.
+  // Se andasse perso, un ripristino lo trasformerebbe in un gruppo CONFERMATO e
+  // restituirebbe autorità a un admin che l'utente non ha mai accettato.
+  if (g.unconfirmed != null) out.unconfirmed = g.unconfirmed
+  if (g.pendingRoster != null) out.pendingRoster = normalizePendingRoster(g.pendingRoster)
   return out
 }
 
@@ -543,7 +909,11 @@ function _validCanonicalGroup(r: unknown): r is CanonicalGroup {
   return !!g && typeof g.groupId === 'string' && typeof g.name === 'string' &&
     typeof g.groupType === 'string' && typeof g.access === 'string' &&
     typeof g.myRole === 'string' && typeof g.createdAt === 'number' &&
-    typeof g.lastMessageAt === 'number' && typeof g.unreadCount === 'number'
+    typeof g.lastMessageAt === 'number' && typeof g.unreadCount === 'number' &&
+    (g.pendingRoster == null || (typeof g.pendingRoster.senderPubkey === 'string' &&
+      Number.isSafeInteger(g.pendingRoster.createdAt) && Array.isArray(g.pendingRoster.members) &&
+      (g.pendingRoster.removed == null || typeof g.pendingRoster.removed === 'boolean') &&
+      g.pendingRoster.members.every(m => m && typeof m.pubkey === 'string' && ['admin', 'member'].includes(m.role))))
 }
 
 function _validCanonicalMember(r: unknown): r is CanonicalGroupMember {
@@ -566,41 +936,67 @@ function _validCanonicalKey(r: unknown): r is CanonicalGroupKey {
  * prima della scrittura. Righe malformate: scartate, il restore prosegue.
  */
 export async function restoreCanonicalTables(t: CanonicalDbDump): Promise<void> {
-  await db.transaction('rw', db.messages, db.groups, db.groupMembers, db.groupKeys, async () => {
+  const name = db.name
+  const run = async (isCurrent: () => boolean): Promise<void> => {
+    if (!isCurrent()) return
+    if (db.name !== name || _atRestDefer()) {
+      deferWrite(run, { owner: ownerOf(name), tags: ['restore'] })
+      return
+    }
+    await restoreCanonicalTablesNow(t, isCurrent)
+  }
+  if (_atRestDefer()) deferWrite(run, { owner: ownerOf(name), tags: ['restore'] })
+  else await run(() => db.name === name)
+}
+
+async function restoreCanonicalTablesNow(t: CanonicalDbDump, isCurrent: () => boolean): Promise<void> {
+  const target = db
+  const key = getDbKey()
+  const assertCurrent = () => {
+    if (!isCurrent() || db !== target || getDbKey() !== key) throw new Error('AT_REST_IDENTITY_CHANGED')
+  }
+  await trackAtRestWrite(ownerOf(target.name), () => target.transaction('rw', [target.messages, target.messageMeta, target.conversationMeta, target.groups, target.groupMembers, target.groupKeys], async () => {
+    assertCurrent()
     const msgs = t.messages.filter(_validCanonicalMessage)
     if (msgs.length) {
-      const existing = new Set<string>(await db.messages.toCollection().primaryKeys())
+      const existing = new Set<string>(await target.messages.toCollection().primaryKeys())
       const fresh = msgs.filter(m => !existing.has(m.id))
       if (fresh.length) {
         const enc = await Promise.all(fresh.map(m => _maybeEncrypt(m as DecryptedMessage)))
-        await db.messages.bulkPut(enc)
+        assertCurrent()
+        await target.messages.bulkPut(enc)
+        await indexMessages(target,enc)
       }
     }
 
     const grps = t.groups.filter(_validCanonicalGroup)
     if (grps.length) {
-      const existing = new Set<string>(await db.groups.toCollection().primaryKeys())
+      const existing = new Set<string>(await target.groups.toCollection().primaryKeys())
       const fresh = grps.filter(g => !existing.has(g.groupId))
       if (fresh.length) {
         const enc = await Promise.all(fresh.map(g => _maybeEncryptGroup(g as GroupRecord)))
-        await db.groups.bulkPut(enc)
+        assertCurrent()
+        await target.groups.bulkPut(enc)
       }
     }
 
+    assertCurrent()
     const mems = t.group_members.filter(_validCanonicalMember)
     if (mems.length) {
-      const existing = new Set((await db.groupMembers.toCollection().primaryKeys()).map(([g, p]) => `${g}\u0000${p}`))
+      const existing = new Set((await target.groupMembers.toCollection().primaryKeys()).map(([g, p]) => `${g}\u0000${p}`))
       const fresh = mems.filter(m => !existing.has(`${m.groupId}\u0000${m.pubkey}`))
-      if (fresh.length) await db.groupMembers.bulkPut(fresh as GroupMemberRecord[])
+      if (fresh.length) await target.groupMembers.bulkPut(fresh as GroupMemberRecord[])
     }
 
+    assertCurrent()
     const keys = t.group_keys.filter(_validCanonicalKey)
     if (keys.length) {
-      const existing = new Set((await db.groupKeys.toCollection().primaryKeys()).map(([g, v]) => `${g}\u0000${v}`))
+      const existing = new Set((await target.groupKeys.toCollection().primaryKeys()).map(([g, v]) => `${g}\u0000${v}`))
       const fresh = keys.filter(k => !existing.has(`${k.groupId}\u0000${k.keyVersion}`))
       if (fresh.length) {
         const enc = await Promise.all(fresh.map(k => _maybeEncryptGroupKey(k as GroupKeyRecord)))
-        await db.groupKeys.bulkPut(enc)
+        assertCurrent()
+        await target.groupKeys.bulkPut(enc)
       }
     }
 
@@ -608,17 +1004,19 @@ export async function restoreCanonicalTables(t: CanonicalDbDump): Promise<void> 
     // record del gruppo (keyVersion); Android no (deriva da group_keys). Un
     // backup senza keyVersion non deve regredire la rotazione: la ricalcoliamo
     // dalla tabella group_keys (già unita sopra) per i gruppi che non l'hanno.
-    const allKeys = await db.groupKeys.toArray()
+    assertCurrent()
+    const allKeys = await target.groupKeys.toArray()
     const maxVersion = new Map<string, number>()
     for (const k of allKeys) {
       const cur = maxVersion.get(k.groupId) ?? 0
       if (k.keyVersion > cur) maxVersion.set(k.groupId, k.keyVersion)
     }
-    await db.groups.filter(g => g.keyVersion == null).modify(g => {
+    await target.groups.filter(g => g.keyVersion == null).modify(g => {
       const v = maxVersion.get(g.groupId)
       if (v != null) g.keyVersion = v
     })
-  })
+  }))
+  notifyHistoryChanged()
 }
 
 // Cancella TUTTI i dati locali dell'identità (messaggi + gruppi + membri + chiavi
@@ -630,31 +1028,18 @@ export async function restoreCanonicalTables(t: CanonicalDbDump): Promise<void> 
 // nessuna parte, ma proprio per questo NON deve sopravvivere al logout, sarebbe
 // l'elenco di con chi ha parlato l'identità precedente, visibile alla successiva.
 export async function deleteAllData(): Promise<void> {
-  await db.transaction('rw', [db.messages, db.groups, db.groupMembers, db.groupKeys, db.pendingGroupInvites, db.calls], async () => {
+  dropDeferredWrites(ownerOf())
+  overlays.delete(db.name)
+  await db.transaction('rw', [db.messages, db.messageMeta, db.conversationMeta, db.groups, db.groupMembers, db.groupKeys, db.pendingGroupInvites, db.calls], async () => {
     await db.messages.clear()
+    await db.messageMeta.clear(); await db.conversationMeta.clear()
     await db.groups.clear()
     await db.groupMembers.clear()
     await db.groupKeys.clear()
     await db.pendingGroupInvites.clear()
     await db.calls.clear()
   })
-}
-
-// Recupera l'ultimo messaggio per ogni conversazione usando N query indicizzate
-// su conversationId invece di un full table scan. Evita di caricare in memoria
-// tutti i messaggi quando le conversazioni sono poche ma i messaggi sono molti.
-export async function getLatestMessagePerConversation(): Promise<DecryptedMessage[]> {
-  const conversationIds = (await db.messages.orderBy('conversationId').uniqueKeys()) as string[]
-  const latestRows = await Promise.all(
-    conversationIds.map(id =>
-      db.messages
-        .where('conversationId').equals(id)
-        .sortBy('createdAt')
-        .then(msgs => msgs[msgs.length - 1])
-    )
-  )
-  const rows = latestRows.filter((m): m is DecryptedMessage => m !== undefined)
-  return _maybeDecryptAll(rows)
+  notifyHistoryChanged()
 }
 
 export interface ConversationSummary {
@@ -662,71 +1047,201 @@ export interface ConversationSummary {
   unreadCount: number
 }
 
-// Come getLatestMessagePerConversation, ma calcola anche il badge dei non letti col
-// principio "ultimo inviato" (messaggi ricevuti dopo il tuo ultimo isOwn). Il conteggio
-// usa isOwn, che è in CHIARO (indice strutturale), quindi non serve decifrare l'intera
-// history: decifriamo solo il lastMessage. Le conversazioni di altre identità (DB legacy
-// migrato) hanno il lastMessage indecifrabile → scartate, come già faceva la funzione
-// sorella.
+// Riepiloghi della sidebar: il badge conta i ricevuti dopo l'ultimo inviato.
+// Solo l'anteprima richiede decifratura; le righe legacy di altre identità
+// che non possono essere decifrate vengono scartate.
 export async function getConversationSummaries(): Promise<ConversationSummary[]> {
-  const conversationIds = (await db.messages.orderBy('conversationId').uniqueKeys()) as string[]
-  const summaries = await Promise.all(
-    conversationIds.map(async (id) => {
-      const rows = await db.messages.where('conversationId').equals(id).sortBy('createdAt')
-      if (rows.length === 0) return undefined
-      const [lastMessage] = await _maybeDecryptAll([rows[rows.length - 1]])
-      if (!lastMessage) return undefined // riga di un'altra identità → scarta
-      return { lastMessage, unreadCount: unreadCountFromLastSent(rows) }
-    })
-  )
-  return summaries.filter((s): s is ConversationSummary => s !== undefined)
+  const target=db, generation=dbOpenGeneration
+  await purgeExpiredMessageHistory(ownerOf(target.name))
+  if(target!==db || generation!==dbOpenGeneration) return []
+  const pending=new Map<string,DecryptedMessage[]>()
+  for (const m of overlay(target.name).messages.values()) {
+    const rows=pending.get(m.conversationId) ?? []; rows.push(m); pending.set(m.conversationId,rows)
+  }
+  const stored=await target.conversationMeta.toArray()
+  const byId=new Map(stored.map(r=>[r.conversationId,r]))
+  for (const [id,rows] of pending) {
+    const meta=await target.transaction('r',target.messageMeta,async()=>deriveConversation(target,id,rows))
+    if (meta) byId.set(id,meta)
+  }
+  const summaries: ConversationSummary[]=[]
+  for (const meta of byId.values()) {
+    const row=overlay(target.name).messages.get(meta.lastId) ?? await target.messages.get(meta.lastId)
+    if (!row) continue
+    const [lastMessage]=await _maybeDecryptAll([row])
+    if (lastMessage) summaries.push({lastMessage,unreadCount:meta.unreadCount})
+  }
+  if (target!==db || generation!==dbOpenGeneration) return []
+  return summaries
+}
+
+// Expiry is independent of the currently displayed page. The index yields at
+// most 200 candidate IDs per transaction; old history is never materialized.
+const expiryJobs=new WeakMap<NostrDB,Promise<number>>()
+export function purgeExpiredMessageHistory(expectedOwner?:string):Promise<number> {
+  const target=db
+  if(expectedOwner && ownerOf(target.name)!==expectedOwner) return Promise.resolve(0)
+  const active=expiryJobs.get(target)
+  if(active) return active
+  const job=(async()=> {
+    const now=Math.floor(Date.now()/1000)
+    let total=0
+    const expired=(value:{expiresAt?:number}|undefined)=>value?.expiresAt!=null && Number.isFinite(value.expiresAt) && value.expiresAt<=now
+    while(target===db) {
+      const memory=overlay(target.name).messages
+      const query=target.messages.where('expiresAt').belowOrEqual(now)
+      const persisted=await (memory.size ? query.filter(row=>!memory.has(row.id) || expired(memory.get(row.id))) : query).limit(200).primaryKeys()
+      const ids=new Set(persisted)
+      for(const row of memory.values()) {if(ids.size>=200)break;if(expired(row))ids.add(row.id)}
+      if(!ids.size || target!==db) break
+      const removed:{id:string;conversationId:string}[]=[]
+      await target.transaction('rw',target.messages,target.messageMeta,target.conversationMeta,async()=> {
+        const conversations=new Set<string>()
+        for(const id of ids) {
+          const row=await target.messages.get(id)
+          const pending=memory.get(id)
+          const value=pending ?? row
+          // A concurrent restore/update can replace the old TTL before this
+          // write transaction starts. Its current value always wins.
+          if(!expired(value))continue
+          cancelDeferredWrites('messages:'+id,ownerOf(target.name));memory.delete(id)
+          const meta=await target.messageMeta.get(id)
+          await target.messages.delete(id);await target.messageMeta.delete(id)
+          const conversationId=meta?.conversationId ?? value!.conversationId
+          conversations.add(conversationId);removed.push({id,conversationId})
+        }
+        for(const id of conversations)await refreshConversation(target,id)
+      })
+      total+=removed.length
+      for(const row of removed)for(const listener of previewListeners)listener(row.conversationId,row.id)
+      if(removed.length)notifyHistoryChanged()
+      // Yield between batches; close/switch stops the next iteration.
+      if(!removed.length)break
+      await new Promise<void>(resolve=>setTimeout(resolve,0))
+    }
+    return total
+  })().finally(()=>expiryJobs.delete(target))
+  expiryJobs.set(target,job);return job
+}
+
+// A deleted preview must come from the full derived index, not an evictable UI cache.
+export async function getConversationSummary(id:string):Promise<ConversationSummary|undefined> {
+  const target=db,generation=dbOpenGeneration,key=getDbKey()
+  const pending=[...overlay(target.name).messages.values()].filter(m=>m.conversationId===id)
+  const meta=pending.length ? await target.transaction('r',target.messageMeta,()=>Dexie.waitFor(deriveConversation(target,id,pending))) : await target.conversationMeta.get(id)
+  if (!meta) return undefined
+  const memory=pending.find(m=>m.id===meta.lastId)
+  const row=memory ?? await target.messages.get(meta.lastId)
+  const lastMessage=row ? memory ?? await _maybeDecrypt(row) : undefined
+  if(target!==db || generation!==dbOpenGeneration || key!==getDbKey()) return undefined
+  return lastMessage ? {lastMessage,unreadCount:meta.unreadCount} : undefined
+}
+
+export async function getHistoryMessageId(conversationId:string,wireId:string):Promise<string|undefined> {
+  const target=db,generation=dbOpenGeneration
+  const pending=[...overlay(target.name).messages.values()].find(m=>m.conversationId===conversationId && (m.id===wireId || m.rumorId===wireId))
+  let id=pending?.id
+  if (!id) {
+    const direct=await target.messages.get(wireId)
+    if (direct?.conversationId===conversationId) id=direct.id
+    else id=(await target.messages.where('rumorId').equals(wireId).filter(m=>m.conversationId===conversationId).first())?.id
+  }
+  if(target!==db || generation!==dbOpenGeneration) return undefined
+  return id
+}
+
+// Persisted outbox is independent of the bounded live UI cache.
+export async function getFailedMessagePage(id: string, after?: string): Promise<DecryptedMessage[]> {
+  const target=db,generation=dbOpenGeneration
+  const rows=await target.messageMeta.where('[conversationId+failed+id]')
+    .between([id,1,after ?? Dexie.minKey],[id,1,Dexie.maxKey],!after,true).limit(100).toArray()
+  const pending=[...overlay(target.name).messages.values()].filter(m=>m.conversationId===id && m.isOwn && m.sendState==='failed' && (!after || m.id>after))
+  const raw:DecryptedMessage[]=[]
+  for (const meta of rows) {const row=await target.messages.get(meta.id);if(row) raw.push(row)}
+  const decoded=await _maybeDecryptAll(raw)
+  if (target!==db || generation!==dbOpenGeneration) return []
+  return mergeRows(decoded,new Map(pending.map(m=>[m.id,m])),m=>m.id).sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0).slice(0,100)
+}
+
+export async function getConversationHistoryBoundary(id: string, initialUnread?:number): Promise<ConversationMeta | undefined> {
+  const target=db
+  const pending=[...overlay(target.name).messages.values()].filter(m=>m.conversationId===id)
+  return target.transaction('r',target.messageMeta,target.conversationMeta,async()=> {
+    const meta=pending.length ? await deriveConversation(target,id,pending) : await target.conversationMeta.get(id)
+    if(!meta || meta.lastOwnId || initialUnread===undefined)return meta
+    // Before the first sent message, preserve the session badge boundary. Use
+    // index offsets, never a full history array or decrypted message bodies.
+    const count=Math.min(meta.unreadCount,Math.max(0,Math.floor(initialUnread)))
+    if(!Number.isFinite(count) || !count)return {...meta,firstUnreadId:undefined}
+    const overrides=new Set(pending.map(m=>m.id))
+    const extras=pending.map(m=>({id:m.id,time:messageTime(m)}))
+    const skip=Math.max(0,count-1-extras.length)
+    const rows=await target.messageMeta.where('[conversationId+own+time+id]')
+      .between([id,0,Dexie.minKey,Dexie.minKey],[id,0,Dexie.maxKey,Dexie.maxKey],true,true)
+      .reverse().filter(m=>!overrides.has(m.id)).offset(skip).limit(extras.length+1).toArray()
+    const selected=[...rows,...extras].sort((a,b)=>-compareCursor(a,b))[count-1-skip]
+    return {...meta,firstUnreadId:selected?.id}
+  })
+}
+
+export async function getMessageHistoryPage(id: string, options: HistoryQuery = {}): Promise<HistoryPage> {
+  const target=db,generation=dbOpenGeneration,key=getDbKey()
+  const pending=[...overlay(target.name).messages.values()].filter(m=>m.conversationId===id)
+  const page=await target.transaction('r',target.messages,target.messageMeta,()=>Dexie.waitFor(readHistoryPage(target,id,pending,options)))
+  const decoded=await _maybeDecryptAll(page.messages.filter(m=>!pending.some(p=>p.id===m.id)))
+  const overlayRows=page.messages.filter(m=>pending.some(p=>p.id===m.id))
+  if (target!==db || generation!==dbOpenGeneration || key!==getDbKey()) throw new DOMException('Identity changed','AbortError')
+  const wanted=new Set(page.messages.map(m=>m.id))
+  return {...page,messages:mergeRows(decoded,new Map(overlayRows.filter(m=>wanted.has(m.id)).map(m=>[m.id,m])),m=>m.id)
+    .sort((a,b)=>(Number.isFinite(a.createdAt)?a.createdAt:0)-(Number.isFinite(b.createdAt)?b.createdAt:0) || (a.id<b.id?-1:a.id>b.id?1:0))}
 }
 
 // --- API gruppi ---
 
 export async function upsertGroup(group: GroupRecord): Promise<void> {
-  await db.groups.put(await _maybeEncryptGroup(group))
+  await putWithOverlay('groups', group.groupId, group, _maybeEncryptGroup, ['group:' + group.groupId])
 }
 
 export async function getGroupById(groupId: string): Promise<GroupRecord | undefined> {
+  const pending = overlay().groups.get(groupId)
+  if (pending) return structuredClone(pending)
   return _maybeDecryptGroup(await db.groups.get(groupId))
 }
 
 export async function getAllGroups(): Promise<GroupRecord[]> {
   const rows = await db.groups.orderBy('lastMessageAt').reverse().toArray()
   const dec = await Promise.all(rows.map(r => _maybeDecryptGroup(r)))
-  return dec.filter((g): g is GroupRecord => g !== undefined)
+  return mergeRows(dec.filter((g): g is GroupRecord => g !== undefined), overlay().groups, (g) => g.groupId).sort((a,b) => b.lastMessageAt - a.lastMessageAt)
 }
 
 export async function deleteGroup(groupId: string): Promise<void> {
-  await db.transaction('rw', db.groups, db.groupMembers, db.groupKeys, db.messages, async () => {
+  cancelDeferredWrites('restore', ownerOf())
+  cancelDeferredWrites('group:' + groupId, ownerOf())
+  overlay().groups.delete(groupId)
+  for (const [id, key] of overlay().groupKeys) if (key.groupId === groupId) overlay().groupKeys.delete(id)
+  for (const [id, msg] of overlay().messages) if (msg.groupId === groupId) overlay().messages.delete(id)
+  for (const [id, invite] of overlay().pendingGroupInvites) if (invite.groupId === groupId) overlay().pendingGroupInvites.delete(id)
+  await db.transaction('rw', [db.groups, db.groupMembers, db.groupKeys, db.messages, db.messageMeta, db.conversationMeta], async () => {
     await db.groups.delete(groupId)
     await db.groupMembers.where('groupId').equals(groupId).delete()
     await db.groupKeys.where('groupId').equals(groupId).delete()
     await db.messages.where('groupId').equals(groupId).delete()
+    await db.messageMeta.where('groupId').equals(groupId).delete()
+    await refreshConversation(db,groupId)
   })
-}
-
-export async function updateGroupLastMessage(groupId: string, ts: number): Promise<void> {
-  await db.groups.where('groupId').equals(groupId).modify({ lastMessageAt: ts })
+  notifyHistoryChanged()
 }
 
 export async function incrementGroupUnread(groupId: string): Promise<void> {
+  const pending = overlay().groups.get(groupId)
+  if (pending) { await upsertGroup({ ...pending, unreadCount: pending.unreadCount + 1 }); return }
   await db.groups.where('groupId').equals(groupId).modify(g => { g.unreadCount++ })
-}
-
-export async function clearGroupUnread(groupId: string): Promise<void> {
-  await db.groups.where('groupId').equals(groupId).modify({ unreadCount: 0 })
 }
 
 // --- API membri di gruppo ---
 
 export async function getMembersForGroup(groupId: string): Promise<GroupMemberRecord[]> {
   return db.groupMembers.where('groupId').equals(groupId).toArray()
-}
-
-export async function upsertGroupMember(member: GroupMemberRecord): Promise<void> {
-  await db.groupMembers.put(member)
 }
 
 export async function upsertGroupMembers(members: GroupMemberRecord[]): Promise<void> {
@@ -755,10 +1270,6 @@ export async function removeGroupMember(groupId: string, pubkey: string): Promis
   await db.groupMembers.delete([groupId, pubkey])
 }
 
-export async function removeAllGroupMembers(groupId: string): Promise<void> {
-  await db.groupMembers.where('groupId').equals(groupId).delete()
-}
-
 // --- API chiavi di gruppo ---
 // Fix at-rest: keyHex viene cifrata con la DB key (stesso schema dei messaggi).
 // Prima le chiavi Tipo B giacevano in CHIARO in IndexedDB anche con login nsec:
@@ -777,7 +1288,14 @@ async function _maybeEncryptGroupKey(rec: GroupKeyRecord): Promise<GroupKeyRecor
 // le pubkey dei membri NON sono cifrabili perché parte della PK di groupMembers
 // (`[groupId+pubkey]`) e AES-GCM è randomizzato → romperebbe l'indice (limite
 // strutturale documentato). access/timestamp/unreadCount restano in chiaro.
+function normalizePendingRoster(p: NonNullable<GroupRecord['pendingRoster']>): NonNullable<GroupRecord['pendingRoster']> {
+  return { senderPubkey: p.senderPubkey, createdAt: p.createdAt,
+    members: p.members.map(m => ({ pubkey: m.pubkey, role: m.role })),
+    ...(p.removed != null ? { removed: p.removed } : {}) }
+}
+
 async function _maybeEncryptGroup(rec: GroupRecord): Promise<GroupRecord> {
+  if (rec.pendingRoster) rec = { ...rec, pendingRoster: normalizePendingRoster(rec.pendingRoster) }
   const key = getDbKey()
   if (!key) return rec
   const out: GroupRecord = { ...rec, name: await _encryptField(rec.name, key) }
@@ -785,9 +1303,8 @@ async function _maybeEncryptGroup(rec: GroupRecord): Promise<GroupRecord> {
   return out
 }
 
-async function _maybeDecryptGroup(rec: GroupRecord | undefined): Promise<GroupRecord | undefined> {
+async function _maybeDecryptGroup(rec: GroupRecord | undefined, key = getDbKey()): Promise<GroupRecord | undefined> {
   if (!rec) return undefined
-  const key = getDbKey()
   if (!key) {
     // Chiave assente ma name cifrato: non mostrare "enc:…", scarta finché rehydrate.
     if (typeof rec.name === 'string' && rec.name.startsWith(ENC_PREFIX)) return undefined
@@ -802,10 +1319,9 @@ async function _maybeDecryptGroup(rec: GroupRecord | undefined): Promise<GroupRe
   }
 }
 
-async function _maybeDecryptGroupKey(rec: GroupKeyRecord | undefined): Promise<GroupKeyRecord | undefined> {
+async function _maybeDecryptGroupKey(rec: GroupKeyRecord | undefined, key = getDbKey()): Promise<GroupKeyRecord | undefined> {
   if (!rec) return undefined
-  const key = getDbKey()
-  if (!key) return rec
+  if (!key) return rec.keyHex.startsWith(ENC_PREFIX) ? undefined : rec
   try {
     return { ...rec, keyHex: await _decryptField(rec.keyHex, key) }
   } catch {
@@ -815,29 +1331,24 @@ async function _maybeDecryptGroupKey(rec: GroupKeyRecord | undefined): Promise<G
 }
 
 export async function getCurrentGroupKey(groupId: string): Promise<GroupKeyRecord | undefined> {
-  const rec = await db.groupKeys
-    .where('groupId').equals(groupId)
-    .sortBy('keyVersion')
-    .then(keys => keys[keys.length - 1])
-  return _maybeDecryptGroupKey(rec)
+  return (await getAllGroupKeys(groupId))[0]
 }
 
 export async function getGroupKey(groupId: string, keyVersion: number): Promise<GroupKeyRecord | undefined> {
+  const pending = overlay().groupKeys.get(groupId + ':' + keyVersion)
+  if (pending) return structuredClone(pending)
   return _maybeDecryptGroupKey(await db.groupKeys.get([groupId, keyVersion]))
 }
 
-// Tutte le versioni di chiave di un gruppo, dalla più recente alla più vecchia.
-// Serve a decifrare i kind:1060 storici: dopo una rotazione (rimozione membro o
-// "Ruota chiave") i messaggi pre-rotazione sono cifrati con una versione
-// precedente, quindi la sola getCurrentGroupKey non basta a leggerli.
 export async function getAllGroupKeys(groupId: string): Promise<GroupKeyRecord[]> {
   const keys = await db.groupKeys.where('groupId').equals(groupId).sortBy('keyVersion')
   const decrypted = await Promise.all(keys.map(k => _maybeDecryptGroupKey(k)))
-  return decrypted.filter((k): k is GroupKeyRecord => k !== undefined).reverse()
+  const pending = new Map([...overlay().groupKeys].filter(([, key]) => key.groupId === groupId))
+  return mergeRows(decrypted.filter((k): k is GroupKeyRecord => k !== undefined), pending, (k) => k.groupId + ':' + k.keyVersion).sort((a,b) => b.keyVersion - a.keyVersion)
 }
 
 export async function upsertGroupKey(key: GroupKeyRecord): Promise<void> {
-  await db.groupKeys.put(await _maybeEncryptGroupKey(key))
+  await putWithOverlay('groupKeys', key.groupId + ':' + key.keyVersion, key, _maybeEncryptGroupKey, ['group:' + key.groupId])
 }
 
 // --- API inviti di gruppo in attesa ---
@@ -850,10 +1361,9 @@ async function _maybeEncryptInvite(rec: PendingGroupInviteRecord): Promise<Pendi
   return { ...rec, keyHex: await _encryptField(rec.keyHex, key) }
 }
 
-async function _maybeDecryptInvite(rec: PendingGroupInviteRecord | undefined): Promise<PendingGroupInviteRecord | undefined> {
+async function _maybeDecryptInvite(rec: PendingGroupInviteRecord | undefined, key = getDbKey()): Promise<PendingGroupInviteRecord | undefined> {
   if (!rec) return undefined
-  const key = getDbKey()
-  if (!key) return rec
+  if (!key) return rec.keyHex.startsWith(ENC_PREFIX) ? undefined : rec
   try {
     return { ...rec, keyHex: await _decryptField(rec.keyHex, key) }
   } catch {
@@ -863,16 +1373,19 @@ async function _maybeDecryptInvite(rec: PendingGroupInviteRecord | undefined): P
 }
 
 export async function upsertPendingGroupInvite(invite: PendingGroupInviteRecord): Promise<void> {
-  await db.pendingGroupInvites.put(await _maybeEncryptInvite(invite))
+  await putWithOverlay('pendingGroupInvites', invite.groupId + ':' + invite.senderPubkey, invite, _maybeEncryptInvite, ['group:' + invite.groupId])
 }
 
 export async function getPendingGroupInvites(): Promise<PendingGroupInviteRecord[]> {
   const rows = await db.pendingGroupInvites.toArray()
   const decrypted = await Promise.all(rows.map(r => _maybeDecryptInvite(r)))
-  return decrypted.filter((r): r is PendingGroupInviteRecord => r !== undefined)
+  return mergeRows(decrypted.filter((r): r is PendingGroupInviteRecord => r !== undefined), overlay().pendingGroupInvites, (r) => r.groupId + ':' + r.senderPubkey)
 }
 
 export async function deletePendingGroupInvite(groupId: string, senderPubkey: string): Promise<void> {
+  const id = groupId + ':' + senderPubkey
+  cancelDeferredWrites('pendingGroupInvites:' + id, ownerOf())
+  overlay().pendingGroupInvites.delete(id)
   await db.pendingGroupInvites.delete([groupId, senderPubkey])
 }
 
@@ -880,6 +1393,10 @@ export async function deletePendingGroupInvite(groupId: string, senderPubkey: st
 // gruppo entra (accettazione, o self-copy su un altro dispositivo): l'invito non
 // deve più comparire, a prescindere da chi l'aveva mandato.
 export async function deletePendingGroupInvitesForGroup(groupId: string): Promise<void> {
+  for (const [id, invite] of overlay().pendingGroupInvites) if (invite.groupId === groupId) {
+    cancelDeferredWrites('pendingGroupInvites:' + id, ownerOf())
+    overlay().pendingGroupInvites.delete(id)
+  }
   await db.pendingGroupInvites.where('groupId').equals(groupId).delete()
 }
 

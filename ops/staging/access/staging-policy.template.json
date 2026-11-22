@@ -1,0 +1,7 @@
+{
+  "name": "flectos-staging — identità autorizzate",
+  "decision": "allow",
+  "include": "__INCLUDE_RULES__",
+  "exclude": [],
+  "require": []
+}

@@ -164,7 +164,7 @@ export function SettingRow({
           )}
         </span>
         {description && (
-          <span className="block text-xs text-gray-500 dark:text-gray-500 mt-0.5">{description}</span>
+          <span className="block text-xs text-gray-500 dark:text-gray-400 mt-0.5">{description}</span>
         )}
         {why && (
           <>
@@ -181,7 +181,7 @@ export function SettingRow({
               {open ? t('settings.hide') : t('settings.why')}
             </button>
             {open && (
-              <span id={whyId} className="block text-xs text-gray-500 dark:text-gray-500 mt-1 leading-relaxed">
+              <span id={whyId} className="block text-xs text-gray-500 dark:text-gray-400 mt-1 leading-relaxed">
                 {why}
               </span>
             )}
@@ -190,7 +190,7 @@ export function SettingRow({
       </span>
       {control}
       {onClick && (
-        <span aria-hidden className="text-gray-400 dark:text-gray-600 text-lg leading-none pt-0.5">
+        <span aria-hidden className="text-gray-500 dark:text-gray-400 text-lg leading-none pt-0.5">
           ›
         </span>
       )}
@@ -237,11 +237,11 @@ export function SettingGroup({
 }) {
   return (
     <section className="border-t border-gray-100 dark:border-amoled-border pt-4">
-      <h3 className="text-[11px] font-semibold uppercase tracking-wider text-gray-400 dark:text-gray-600">
+      <h3 className="text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">
         {title}
       </h3>
       {subtitle && (
-        <p className="text-xs text-gray-500 dark:text-gray-500 mt-1 max-w-[46ch]">{subtitle}</p>
+        <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 max-w-[46ch]">{subtitle}</p>
       )}
       <div className="mt-1">{children}</div>
     </section>

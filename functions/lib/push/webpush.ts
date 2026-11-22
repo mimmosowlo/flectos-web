@@ -75,6 +75,7 @@ export async function sendEmptyWebPush(
   now: number,
   ttlSec = 24 * 60 * 60,
   topic = 'flectos-wake',
+  timeoutMs = 10_000,
 ): Promise<WebPushResult> {
   // Ricontrollato qui, non solo in registrazione: in push_subs ci sono righe
   // scritte PRIMA che il controllo esistesse, e questa e' l'unica funzione che
@@ -88,6 +89,7 @@ export async function sendEmptyWebPush(
   const jwt = await signVapidJwt(endpoint, vapid, now)
   const res = await fetch(endpoint, {
     method: 'POST',
+    signal: AbortSignal.timeout(timeoutMs),
     headers: {
       Authorization: `vapid t=${jwt}, k=${vapid.publicKey}`,
       TTL: String(ttlSec),
@@ -113,5 +115,8 @@ export async function sendEmptyWebPush(
       'Content-Length': '0',
     },
   })
+  // The response payload is unused. Release its connection before scheduling
+  // more devices, including when a push service returns an error body.
+  await res.body?.cancel().catch(() => {})
   return { ok: res.ok, status: res.status, gone: res.status === 404 || res.status === 410 }
 }

@@ -186,6 +186,23 @@ export const en = {
     'Anyone looking at the screen reads the last message without opening the chat.',
   'settings.privacy.preview.off': 'The last message appears as •••',
 
+  // FL-06: cifratura at-rest accesa ma NON sbloccata. Il testo deve dire tre cose:
+  // che i dati non stanno andando in chiaro, che c'e' una coda, e che si puo'
+  // ritentare. Il chiaro resta possibile, ma come scelta esplicita.
+  'settings.privacy.atRestDegraded.title': 'Encryption is on but locked',
+  'settings.privacy.atRestDegraded.body':
+    'This device cannot unlock the at-rest key right now. Messages and group keys stay pending: they are NOT being written here in the clear. The queue is held only in memory and is lost when you reload, close, or sign out of the app.',
+  'settings.privacy.atRestDegraded.queued': {
+    zero: 'Nothing waiting',
+    one: '{count} write waiting',
+    other: '{count} writes waiting',
+  },
+  'settings.privacy.atRestDegraded.reason': 'Reason: {reason}',
+  'settings.privacy.atRestDegraded.retry': 'Try again',
+  'settings.privacy.atRestDegraded.retrying': 'Trying…',
+  'settings.privacy.atRestDegraded.plaintext': 'Save in the clear',
+  'settings.privacy.atRestDegraded.plaintextWhy':
+    'Use it only if the signer keeps failing: it lowers the protection for this session.',
   'settings.privacy.encryptRemote.title': 'Encrypt data with an external signer too',
   'settings.privacy.encryptRemote.on':
     'On. It asks the signer for a confirmation at startup.',
@@ -224,8 +241,10 @@ export const en = {
   // Un solo conteggio per chiave: i quattro numeri stanno tutti nella stessa
   // frase, così non si concatena niente (GLOSSARIO §7.2).
   'settings.privacy.accountDelete.done':
-    'Done: {names} names revoked, {subs} subscriptions, {files} files, {devices} devices. Final copy downloaded.',
+    'Account data removed: {names} names revoked, {subs} subscriptions, {files} file ownerships, {devices} devices. Final copy downloaded.',
   'settings.privacy.accountDelete.failed': 'Deletion failed.',
+  'settings.privacy.accountDelete.cleanupPending': 'Account data removed: {names} names revoked, {subs} subscriptions, {files} file ownerships, {devices} devices. Physical removal of unshared files is queued and has not been confirmed yet. Final copy downloaded.',
+  'settings.privacy.accountDelete.cleanupBlocked': 'Account data removed: {names} names revoked, {subs} subscriptions, {files} file ownerships, {devices} devices. Physical file removal is queued, but the cleanup service is not configured. Contact support. Final copy downloaded.',
 
   // ── Media (tab Storage) ───────────────────────────────────────────────────
   'settings.media.title': 'Media',
@@ -355,6 +374,19 @@ export const en = {
   'settings.inbox.receive.note':
     'When you turn it off, messages go back to passing only through your relays: you do not lose the plan, but you lose the guaranteed retention and messages sent while you are offline can be lost.',
   'settings.inbox.receive.aria': 'Receive on the inbox relay',
+  // FL-01: budget dei messaggi da SCONOSCIUTI. Il relay, quando lo spazio finisce,
+  // elimina i piu' vecchi invece di rifiutare i nuovi: un limite visibile, con
+  // l'azione di recupero. Stringhe corte, perche' stanno in una riga di stato.
+  'settings.inbox.storage.title': "Encrypted message storage",
+  'settings.inbox.storage.usage': '{used} MB of {budget} MB',
+  'settings.inbox.storage.checking': 'Checking…',
+  'settings.inbox.storage.evicted': {"one": "Previously removed automatically: {count} message", "other": "Previously removed automatically: {count} messages"},
+  'settings.inbox.storage.note': "When storage is full, new messages are refused and existing history is preserved. Cleanup removes only messages this device can decrypt as coming from people outside its contacts. Your copies, groups and unclassifiable content are kept.",
+  'settings.inbox.storage.action': 'Clear messages from strangers',
+  'settings.inbox.storage.confirm': "Delete from this relay the decrypted messages from people outside this device's contacts?",
+  'settings.inbox.storage.purging': 'Clearing…',
+  'settings.inbox.storage.done': 'Deleted {count} messages',
+  'settings.inbox.storage.failed': 'Could not clear the inbox. Try again.',
   'settings.inbox.url.note': 'Your relay URL (usable in other Nostr clients with NIP-42):',
   'settings.inbox.changePlan': 'Change plan / renew',
   'settings.inbox.activate': 'Activate inbox',
@@ -557,6 +589,7 @@ export const en = {
     'Biometric unlock is not available here: the passkey is not present or synced on this device (and it does not travel over a QR code or “use another device”). Sign in with the nsec and enable the passkey from Settings on THIS device, or use a device where the passkey is already synced (same iCloud/Google account).',
   'auth.error.passkeyMismatch': 'The passkey does not match the selected account',
   'auth.error.keyInconsistent': 'Decrypted key is inconsistent',
+  'auth.error.nip46ResponseMismatch': 'The signer returned an event different from the one requested ({campo}). Signing cancelled.',
   'auth.error.passkeyIdentityUnknown': 'Could not determine the passkey identity',
   'auth.error.keyBackupMissing': 'Key backup not found, register the passkey again',
   'auth.error.dbKeyInvalid': 'Invalid DB key (expected 32 hex bytes)',
@@ -900,6 +933,29 @@ export const en = {
     '[[Browser vendor push services]] (Google, Mozilla, Apple), they deliver the notification signal. The content is empty, they only see that your browser received a wake-up from us.',
   'privacy.processors.relays':
     '[[Nostr relay operators]], they are not our processors: they are independent third parties, each with its own policy.',
+  'privacy.limits.title': 'What we protect, and what we do not',
+  'privacy.limits.lead':
+    'This section lists the limits we know about and that concern you. They are not defects to be fixed quietly: they are things worth knowing so you can decide what to write and how far to protect your key. Where there is something you can do, it says so.',
+  'privacy.limits.fs':
+    'Message encryption (NIP-44) protects content in transit and at rest, but it has [[no forward secrecy]]: the key that decrypts a message is your identity key, and it stays the same. If your private key is ever compromised, whoever gets it can decrypt [[old messages too]], if they kept a copy. This is a property of the protocol, not a Flectos choice: every NIP-17 client shares it.',
+  'privacy.limits.stun':
+    'To set up a call, the two devices have to discover how to reach each other. In the default configuration this also goes through a [[third-party]] service (stun.cloudflare.com), which therefore sees both endpoints’ IP addresses. You can change or remove them in the call configuration: with fewer servers, some calls may take more than one attempt.',
+  'privacy.limits.notifiche':
+    'The notification title carries the [[resolved name of the sender]], so it is visible on the lock screen. If this matters to you, turn off Flectos notifications in the system settings: the app keeps working, it just does not alert you.',
+  'privacy.limits.grafo':
+    'The local database is encrypted, but [[inside it]] the columns that identify who you talk to are in clear: whoever manages to open the database sees the conversation graph, not just individual messages. We say it because "encrypted database" and "encrypted graph" are not the same thing.',
+  'privacy.limits.cache':
+    'When you open or preview a file (chat media, Drive previews), Flectos decrypts it: [[to show it, it has to exist in clear somewhere]]. On the site that "somewhere" is the page’s memory: we do not write decrypted copies to disk, and they disappear when you close the tab or log out (a file you download yourself stays where you save it). On Android they are real files, in an app cache: they are wiped at [[app lock]], at logout and by "delete all local data", but while the app is unlocked they exist in clear on the device.',
+  'privacy.limits.push':
+    'If you enable push notifications, the server keeps the notification service endpoint and the two keys used to encrypt the push payload. They are stored [[in clear]] in our database: whoever gained access to the server could use them to send notifications to that device. Message content does not go through there (the push is empty: it only wakes the app), and turning notifications off removes the registration.',
+  'privacy.limits.inbox':
+    'To read messages stored while you were offline, the client requests your inbox at an address that [[contains your pubkey]] (…/<pubkey>). The operator of that relay therefore learns which identity is reading, and when. That is the cost of an inbox that works without handing the key to the server; if you prefer, you can turn the inbox off and receive messages only from the relays you choose.',
+  'privacy.limits.esterni':
+    'Profile and group pictures have an address chosen by whoever publishes them, and loading them would tell that server your IP. For this reason the app, [[by default]], does not load them from external hosts and asks for explicit consent when you open a share link pointing elsewhere. Network connections are limited to the hosts the app needs to work, not to a closed list of domains: the defence is consent, not an allowlist.',
+  'privacy.limits.atrest':
+    'On the Android app the database is encrypted, but the key that opens it sits in the device keystore and it is [[not tied to a gesture of yours]]: it does not ask for a fingerprint, a face or a PIN, and that is why the app can read and write in the background too. Encryption protects the [[file]] (phone off, data copied, backups), not the app while it runs: whoever runs code with the app’s permissions, or takes your unlocked phone with the app open, sees what the app sees. The app lock closes the screen and wipes the decrypted copies, but it [[does not make the key disappear]] from the device: for that you need to log out, which deletes it.',
+  'privacy.limits.scoperta':
+    'To look up profiles of people who are not yet contacts, the client keeps a few discovery relays you did not choose and cannot remove. The app no longer sends them your private message subscriptions or your encrypted lists, but it still sends [[group messages]] and [[call signalling]]: those are the two things that, between people on different relays, only meet there. The site, to receive messages sent by third-party clients, also sends them the encrypted-message subscription.',
   'privacy.rights.title': 'Your rights (GDPR)',
   'privacy.rights.body':
     'From the settings screen you can [[export]] all the data we hold about your public key (art. 15 and 20) and [[delete your account]] (art. 17): revoked names, subscriptions, blobs, notifications, logs removed, and you are given back a final copy of what was deleted. The request is signed with your key, so only access to the app is needed: no verification email.',
@@ -1090,6 +1146,8 @@ export const en = {
   'nip05.pay.qrAlt': 'QR of the Lightning invoice',
   'nip05.pay.copied': 'Invoice copied',
   'nip05.pay.copy': '(copy)',
+  'nip05.pay.ownershipMissing': 'The name is active but does not appear among your names. This does not confirm your purchase: you can return to the list to check. We will keep checking until the invoice expires.',
+  'nip05.pay.expired': 'The invoice has expired. Return to your names to check its status before trying again.',
   'nip05.pay.waiting': 'Waiting for payment… (~{minutes} min)',
   // Senza invoice: la prenotazione resta in attesa e scade da sola. Il tipo di
   // operazione (rinnovo o prenotazione) cambia la frase, il resto no.
@@ -1168,6 +1226,7 @@ export const en = {
   'nip05.error.revoke': 'Revoke failed.',
   'nip05.error.restore': 'Restore failed.',
   'nip05.error.setNip05': 'Setting the NIP-05 failed.',
+  'nip05.notice.renewed': 'The previous payment for [[{name}@{domain}]] has been credited. No new invoice was created.',
   'nip05.notice.restored': '[[{name}@{domain}]] restored.',
   'nip05.notice.set': '[[{name}@{domain}]] is now your NIP-05.',
 
@@ -1195,6 +1254,11 @@ export const en = {
   'share.title': 'Shared file · E2EE encrypted',
   'share.error.incomplete': 'Incomplete sharing link.',
   'share.error.invalid': 'Invalid sharing link.',
+  'share.consent.title': 'This link downloads from another server',
+  'share.consent.body': 'To open it, your browser has to contact {host}. Whoever runs that server sees your IP address and that you opened this link.',
+  'share.consent.confirm': 'Open anyway',
+  'share.consent.cancel': 'Cancel',
+  'share.error.consentDenied': 'Opening cancelled: no external network was contacted.',
   'share.error.open': 'Could not open the sharing.',
   'share.error.download': 'Download failed.',
   'share.error.preview': 'Preview failed.',
@@ -1598,6 +1662,9 @@ export const en = {
   // rendono la stessa parola con lo stesso senso. Duplicarle qui creerebbe due
   // stringhe che possono divergere al primo ritocco.
   'chat.accountMenu': 'Account menu',
+  'chat.landmark.title': 'Flectos chats',
+  'chat.landmark.list': 'Conversations',
+  'chat.landmark.chat': 'Open conversation',
   'chat.backToList': 'Back to the list',
   'chat.moreActions': 'More actions',
   'chat.nip05.verifiedShort': 'verified',
@@ -1640,6 +1707,9 @@ export const en = {
   // dentro una conversazione, ed è un'area a sé. `search.title` riusa
   // `chat.search.inMessages`, che rende le stesse parole con lo stesso senso.
   'search.placeholder': 'Search messages…',
+  'search.error': 'Search failed. Try changing the search text.',
+  'search.more': 'Show more results',
+  'search.unknownDate': 'Date unavailable',
   'search.cancel': 'Cancel',
   'search.hint': 'Type at least one character to search your local messages.',
   'search.noResults': 'No results',
@@ -1726,6 +1796,19 @@ export const en = {
     'Paste the recipient’s [[npub]], hex pubkey or [[NIP-05]] identifier (e.g. [[m]]name@domain.com[[/m]]).',
   'chat.newChatModal.placeholder': 'npub1…, hex, or name@domain.com',
   'chat.newChatModal.start': 'Start chat',
+  'chat.newChatModal.inputLabel': 'Contact: npub, hex or NIP-05 address',
+  'chat.qrScan.open': 'Scan a QR code',
+  'chat.qrScan.title': 'Scan a QR code',
+  'chat.qrScan.starting': 'Starting the camera…',
+  'chat.qrScan.aim': "Fit the contact's QR code inside the frame",
+  'chat.qrScan.notContact': 'This QR code is not a Nostr contact or a Flectos invite',
+  'chat.qrScan.noQrInPhoto': 'No readable QR code in this image',
+  'chat.qrScan.denied': 'Camera access denied. You can allow it in your browser settings, or pick a photo of the QR code.',
+  'chat.qrScan.noCamera': 'No camera available. Pick a photo or a screenshot of the QR code.',
+  'chat.qrScan.cameraError': "The camera didn't start. Try again or pick a photo of the QR code.",
+  'chat.qrScan.fromPhoto': 'Pick a photo',
+  'chat.qrScan.readingPhoto': 'Reading the photo…',
+  'chat.qrScan.privacy': 'The QR code is read on your device: images are not sent anywhere.',
   // ── Chat: modulo del gruppo (nuovo gruppo e info gruppo) ─────────────────
   // Chiavi condivise fra i due modali che compongono lo stesso modulo: nome,
   // accesso, aggiunta/rimozione di un membro. Condivise perché sono la STESSA
@@ -1821,11 +1904,19 @@ export const en = {
   'chat.group.encrypted': 'Group messages are encrypted',
   'chat.group.removed':
     'You are no longer part of this group. You can still read the messages.',
+  // FL-03: gruppo nato da un invito di uno sconosciuto e non ancora confermato.
+  // Testo breve e non allarmistico: la chat FUNZIONA, si sta solo chiedendo se
+  // quella persona può avere autorità sull'elenco dei membri.
+  'chat.group.unconfirmed.title': 'Unverified group',
+  'chat.group.unconfirmed.body': "You were added by someone who is not in your contacts. Confirm the group before sending messages or allowing changes to its members.",
+  'chat.group.unconfirmed.confirm': 'Confirm group',
+  'chat.group.unconfirmed.reject': 'Leave group',
   'chat.forward.failed': 'Forward failed',
   // Stanno con gli altri `chat.error.*`: sono gli esiti di un invio, non
   // messaggi di una schermata.
   'chat.error.relayFailed': 'Could not reach the relays, try again',
   'chat.error.sendFailed': 'Send failed',
+  'chat.group.error.signerTimestamp': 'Group update was not published: the signer changed the requested timestamp. To modify this group, use a signer that preserves it.',
   'chat.error.mediaNotEncrypted': 'Media not encrypted',
   'chat.error.mediaSendFailed': 'Media send failed',
   'chat.groupInfo.approve': 'Approve',
@@ -1928,6 +2019,7 @@ export const en = {
   'upgrade.openWalletAria': 'Open in the Lightning wallet',
   'upgrade.qrAlt': 'Lightning invoice QR code',
   'upgrade.waiting': 'Waiting for payment…',
+  'upgrade.invoiceExpired': 'This reservation has expired. Close and reopen this window to check its status.',
   'upgrade.waitingShort': 'Please wait…',
   'upgrade.errStub': 'Lightning is not configured in this environment (stub response).',
   'upgrade.errStubLong':
@@ -1984,6 +2076,7 @@ export const en = {
   'upgrade.space.loadErr': 'Buying space is unavailable right now.',
   'upgrade.space.pitch':
     'Encrypted space for your blobs (attachments and backups). You pay in Lightning, with no account.',
+  'upgrade.space.trialName': 'Trial',
   'upgrade.space.trial': 'Trial · {mb} MB',
   'upgrade.space.trialPrice': '{price} / month',
   'upgrade.space.trialBody': 'To try attachments out, 1 month. Or pick the GB below.',
@@ -2312,8 +2405,10 @@ export const en = {
   'api.ENTITLEMENT_NOT_RENEWABLE_FREE': 'A free tier cannot be renewed as paid.',
   'api.ENTITLEMENT_STATUS_NOT_RENEWABLE': 'Status "{stato}" is not renewable.',
   'api.ENTITLEMENT_ALREADY_ACTIVE': 'Service already active: use /api/entitlement/renew.',
+  'api.ENTITLEMENT_RESERVE_RATE_LIMITED': 'Too many reservations, try again later.',
   'api.PAY_UNAVAILABLE': 'Payment temporarily unavailable, try again shortly.',
   'api.PAY_TIER_NOT_PURCHASABLE': 'Tier not purchasable.',
+  'api.INVOICE_CREATION_PAUSED': 'New invoices are temporarily paused for maintenance. Try again shortly.',
   'api.TURN_CREDENTIALS_RATE_LIMITED': 'Too many credential requests, try again later.',
   'api.BLOSSOM_UPLOAD_RATE_LIMITED': 'Too many uploads, try again later.',
   'api.BLOSSOM_FREE_TIER_FULL': 'Free space exhausted: move to the trial.',
@@ -2327,7 +2422,23 @@ export const en = {
   'api.BLOSSOM_AUTH_EXPIRATION_TOO_FAR': 'Expiration too far in the future.',
   'api.BLOSSOM_AUTH_VERB_MISMATCH': 'The "t" tag is not "{verb}".',
   'api.BLOSSOM_AUTH_BLOB_MISMATCH': 'No "x" tag matches the blob hash.',
+  'api.BLOSSOM_AUTH_SERVER_MISMATCH': 'This token was issued for another server.',
   'api.PUSH_SUBSCRIPTION_INVALID': 'Invalid Web Push subscription.',
+  'auth.identity.passkey.secretLabel': "Re-enter your nsec to add a passkey",
+  'auth.identity.passkey.secretHint': "Your key stays in the signing worker during normal use. Adding a passkey requires the nsec you saved when creating this identity.",
+  'upgrade.resumePending': "Resume previous plan",
+  'api.ENTITLEMENT_PENDING_TIER_CONFLICT': "An unpaid invoice already exists for another plan. Resume that plan or wait for the invoice to expire before choosing a different one.",
+  'settings.inbox.storage.full': "Inbox full: new messages are being refused. Free up space in settings; existing history is preserved.",
+  'nip05.policy.fallback': 'Cached name policy {version}. Prices and availability will be confirmed by the server when you request an invoice.',
+  'chat.history.today': 'Today',
+  'chat.history.yesterday': 'Yesterday',
+  'chat.history.openReply': 'Open quoted message',
+  'chat.history.missing': 'Message no longer available',
+  'ui.loading': 'Loading…',
+  'chat.history.older': 'Previous messages',
+  'chat.history.newer': 'Next messages',
+  'chat.history.retry': 'Could not load messages. Retry',
+  'nip05.policy.refresh': 'Refresh name policy',
 } satisfies Record<string, TranslationValue>
 
 /**

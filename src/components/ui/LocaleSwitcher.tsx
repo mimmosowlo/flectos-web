@@ -37,7 +37,7 @@ export function LocaleSwitcher({ className = '' }: { className?: string }) {
             type="button"
             aria-pressed={attiva}
             onClick={() => cambiaLingua(l)}
-            className={`min-h-[32px] px-3 py-1.5 text-xs font-medium transition-colors ${
+            className={`min-h-[32px] touch:min-h-11 px-3 py-1.5 text-xs font-medium transition-colors ${
               attiva
                 ? 'bg-primary text-white dark:bg-purple-500 dark:text-amoled-bg'
                 : 'text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-amoled-elevated'

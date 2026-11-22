@@ -117,7 +117,7 @@ export function ContactsPanel({ onClose, onStartChat, nostrClient }: Props) {
         </div>
 
         {contacts.length === 0 ? (
-          <div className="flex flex-col items-center py-8 text-gray-400 dark:text-gray-600">
+          <div className="flex flex-col items-center py-8 text-gray-500 dark:text-gray-400">
             <div className="w-14 h-14 rounded-2xl bg-[#f3eeff] dark:bg-purple-500/10 text-primary dark:text-purple-300 flex items-center justify-center mb-3">
               <Icon name="contacts" className="w-7 h-7" />
             </div>
@@ -133,7 +133,7 @@ export function ContactsPanel({ onClose, onStartChat, nostrClient }: Props) {
                   <Avatar pubkey={pubkey} picture={profile?.picture} name={profile?.display_name ?? profile?.name} size="sm" />
                   <div className="flex-1 min-w-0">
                     <p className="text-sm text-gray-800 dark:text-gray-200 truncate">{name}</p>
-                    <p className="text-xs text-gray-400 dark:text-gray-600 truncate font-mono">{nip19.npubEncode(pubkey).slice(0, 20)}…</p>
+                    <p className="text-xs text-gray-500 dark:text-gray-400 truncate font-mono">{nip19.npubEncode(pubkey).slice(0, 20)}…</p>
                   </div>
                   <button
                     onClick={() => onStartChat(pubkey)}

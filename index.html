@@ -78,7 +78,10 @@
     <meta name="twitter:image" content="https://flectos.com/og-cover.png" />
 
     <!-- PWA: manifest e theme color -->
-    <link rel="manifest" href="/manifest.json" />
+    <!-- Manifest dietro Access: senza crossorigin=use-credentials il fetch del
+         manifest non invia i cookie, riceve il redirect al login e viene
+         bloccato da manifest-src/default-src 'self'. Non ampliare la CSP. -->
+    <link rel="manifest" href="/manifest.json" crossorigin="use-credentials" />
     <meta name="theme-color" content="#6B21A8" />
 
     <!-- iOS Safari: non legge il manifest per queste proprietà, vanno qui -->

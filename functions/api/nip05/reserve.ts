@@ -9,11 +9,13 @@
 import { getName, consumeAuthEvent, nowSec, type Env, type Tier } from '../../lib/db'
 import { normalizeName, validateName, isValidPubkeyHex } from '../../lib/names'
 import { verifyNip98 } from '../../lib/nip98'
-import { phoenixdConfigured, phoenixd, priceForTier } from '../../lib/lightning'
+import { phoenixdConfigured, phoenixd } from '../../lib/lightning'
+import { purchaseTerms, writeInvoice } from '../../lib/pay/terms'
 import { buildExternalId } from '../../lib/pay/externalId'
 import { checkAndRecordRate, clientIp, posInt } from '../../lib/ratelimit'
 import { CODICI, type CodiceApi } from '../../lib/codici'
 import { corpoErrore } from '../../lib/errore'
+import { invoiceCreationPaused, invoicePausedResponse } from '../../lib/pay/cutover'
 
 // TTL della prenotazione. ~15 min: andrà allineato alla scadenza dell'invoice
 // LNURL quando si sceglie il provider (nodo aperto §12).
@@ -39,6 +41,7 @@ function err(code: CodiceApi, status: number, dettaglio?: string): Response {
 }
 
 export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
+  if (invoiceCreationPaused(env)) return invoicePausedResponse()
   // Body grezzo: serve sia per l'hash NIP-98 (tag payload) sia per il parse.
   const rawBody = await request.text()
 
@@ -145,6 +148,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
 
   // --- crea/aggiorna la prenotazione -----------------------------------------
   const reservedUntil = now + RESERVE_TTL_SEC
+  const terms = purchaseTerms('nip05', tier)
 
   // Invoice: phoenixd se configurato, altrimenti stub (finché il tunnel non è su).
   const cfg = phoenixdConfigured(env)
@@ -154,7 +158,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
     try {
       const origin = new URL(request.url).origin
       const inv = await phoenixd(cfg).createInvoice({
-        amountSat: priceForTier(tier),
+        amountSat: terms.amountSat,
         description: `Flectos NIP-05 ${name}@flectos.com (${tier})`,
         externalId: buildExternalId({ service: 'nip05', name, tier }),
         webhookUrl: `${origin}/api/nip05/ln-webhook`,
@@ -171,25 +175,35 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   }
 
   if (!existing) {
-    await env.DB.prepare(
+    const inserted = await writeInvoice(env.DB, { hash: invoiceId, service: 'nip05', pubkey, name, now, terms }, env.DB.prepare(
       `INSERT INTO names (name, pubkey_hex, status, tier, created_at, updated_at, reserved_until, invoice_id)
-       VALUES (?, ?, 'pending', ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, 'pending', ?, ?, ?, ?, ?) ON CONFLICT(name) DO NOTHING`,
     )
-      .bind(name, pubkey, tier, now, now, reservedUntil, invoiceId)
-      .run()
+      .bind(name, pubkey, tier, now, now, reservedUntil, invoiceId))
+    // Two requests can both observe an absent name before creating invoices.
+    // Only the winning insert owns the name; never surface a UNIQUE error as 500.
+    if (inserted === 0) return err(CODICI.NIP05_NAME_TAKEN, 409)
   } else {
     // Sovrascrive una entry ri-prenotabile (pending scaduto o revoked liberato/
     // reclaim del titolare): nuova pubkey/tier/TTL, ripulisce stato e revoca.
-    // La ri-prenotabilità è già stata validata sopra → niente guard su status.
-    await env.DB.prepare(
+    // La ri-prenotabilità è già stata validata sopra, MA validazione e scrittura
+    // non sono atomiche: tra le due il settle può aver portato la entry ad
+    // `active` (FL-02). La CAS sotto ripete la condizione sullo stato e
+    // sull'invoice vista, così non si declassa un nome appena attivato.
+    const updates = await writeInvoice(env.DB, { hash: invoiceId, service: 'nip05', pubkey, name, now, terms }, env.DB.prepare(
       `UPDATE names
          SET pubkey_hex = ?, status = 'pending', tier = ?, updated_at = ?,
              reserved_until = ?, invoice_id = ?, expires_at = NULL, grace_until = NULL,
              revoked_reason = NULL
-       WHERE name = ?`,
+       WHERE name = ? AND status IN ('pending','revoked') AND invoice_id IS ?`,
     )
-      .bind(pubkey, tier, now, reservedUntil, invoiceId, name)
-      .run()
+      .bind(pubkey, tier, now, reservedUntil, invoiceId, name, existing.invoice_id))
+    if (updates === 0) {
+      // La entry è cambiata sotto (tipicamente attivata dal settle): l'invoice
+      // appena coniata non è stata registrata, e non si finge che la
+      // prenotazione sia riuscita. L'invoice non usata scade da sola col TTL.
+      return err(CODICI.NIP05_NAME_TAKEN, 409)
+    }
   }
 
   return json(
