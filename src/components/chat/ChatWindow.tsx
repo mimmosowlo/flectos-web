@@ -26,7 +26,8 @@ import { MessageInput } from './MessageInput'
 import type { FileMeta } from '../../lib/nostr/nip17'
 import { getFailedMessagePage, saveMessage, deleteMessageById, getCurrentGroupKey, getMembersForGroup } from '../../lib/db/database'
 import { useMessageHistory } from '../../hooks/useMessageHistory'
-import { HistoryPager } from './HistoryPager'
+import { HistoryNotice } from './HistoryNotice'
+import { scrollDecision, useUserScrollIntent } from '../../hooks/useUserScrollIntent'
 import { VirtualHistory } from './VirtualHistory'
 import { messageTime } from '../../lib/db/messageHistory'
 import { createGiftWrapsAny, createControlGiftWrapsAny } from '../../lib/nostr/nip17'
@@ -81,6 +82,8 @@ function Forte({ children }: { children: React.ReactNode }) {
 // posiziona sul primo messaggio non-letto; ai ritorni successivi (cambi chat e
 // torni) apre in fondo, sull'ultimo messaggio. Si azzera al reload della pagina.
 const openedConversations = new Set<string>()
+/** Distanza da un bordo della finestra a cui parte il caricamento continuo. */
+const HISTORY_EDGE_PX = 400
 
 export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCount = 0, scrollToMessageId, onScrollHandled }: Props) {
   const { t } = useTranslation()
@@ -154,6 +157,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
   const {loading}=history
   const convMessages=history.page.messages
   const scrollRef=useRef<HTMLDivElement>(null)
+  const isUserScroll=useUserScrollIntent(scrollRef)
   const npub = nip19.npubEncode(contactPubkey)
   const cambioIdentita = useIdentityChangeStore((st) => st.pending[contactPubkey]) ?? null
   const nickname = getNickname(contactPubkey)
@@ -223,9 +227,12 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
         const timer = setTimeout(() => setHighlightedMessageId(null), 1800)
         return () => clearTimeout(timer)
       }
-    } else if (primaAperturaRef.current && firstUnreadRef.current) {
+    } else if (primaAperturaRef.current && firstUnreadIndex >= 0) {
       // NIENTE landedRef qui: continua a correggere mentre la history si riempie.
-      performProgrammaticScroll(firstUnreadRef.current, { behavior: 'instant', block: 'start' })
+      // Il separatore puo' non essere ancora montato dalla lista virtuale: in
+      // quel caso NON si ripiega sul fondo (era un atterraggio sbagliato), la
+      // lista ha gia' centrato il primo non letto e il prossimo giro corregge.
+      if (firstUnreadRef.current) performProgrammaticScroll(firstUnreadRef.current, { behavior: 'instant', block: 'start' })
     } else if (bottomRef.current) {
       performProgrammaticScroll(bottomRef.current, { behavior: 'instant' })
     }
@@ -256,14 +263,19 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
     // un nostro `scrollIntoView` (o dal momentum residuo di iOS): non e' input
     // utente. Senza questo check, il PRIMO programmatic scroll disattiverebbe
     // ogni futuro re-anchor.
-    if (!programmaticScrollInProgressRef.current) {
-      utenteHaScorsoRef.current = true
-    }
+    //
+    // Anche le correzioni della lista virtuale (altezze misurate, immagini
+    // caricate) muovono lo scroll senza passare da qui: per questo conta come
+    // dell'utente solo uno scroll vicino a un gesto vero (useUserScrollIntent).
+    const user = !programmaticScrollInProgressRef.current && isUserScroll()
+    if (user) utenteHaScorsoRef.current = true
     const el = e.currentTarget
-    const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80
-    setIsAtBottom(atBottom)
-    history.setFollowing(atBottom)
-    if (atBottom) setUnreadBelow(0)
+    const d = scrollDecision({ user, scrollTop: el.scrollTop, fromBottom: el.scrollHeight - el.scrollTop - el.clientHeight,
+      bottomThreshold: 80, edge: HISTORY_EDGE_PX, loading: history.loading, hasOlder: history.page.hasOlder, hasNewer: history.page.hasNewer })
+    setIsAtBottom(d.atBottom)
+    if (d.following !== undefined) history.setFollowing(d.following)
+    if (d.atBottom) setUnreadBelow(0)
+    if (d.extend) history.extend(d.extend)
   }
 
   const persistAndDispatch = async (msg: DecryptedMessage) => {
@@ -1009,7 +1021,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
         </div>
       </div>
 
-      <HistoryPager page={history.page} loading={loading} error={history.error} onNavigate={history.navigate} onRetry={history.retry} />
+      <HistoryNotice page={history.page} error={history.error} onRetry={history.retry} />
       {/* Area messaggi, wrapper relativo per posizionare il bottone scroll-in-fondo */}
       <div className="relative flex-1 min-h-0">
         <div
@@ -1050,7 +1062,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
               </p>
             </div>
           ) : (
-            <VirtualHistory scrollRef={scrollRef} focus={history.focus} items={messageNodes.map((node,index)=>({key:isValidElement(node)?String(node.key ?? index):String(index),node}))} />
+            <VirtualHistory scrollRef={scrollRef} focus={history.focus} followBottom={isAtBottom && !history.page.hasNewer && !(primaAperturaRef.current && firstUnreadIndex >= 0 && !utenteHaScorsoRef.current)} items={messageNodes.map((node,index)=>({key:isValidElement(node)?String(node.key ?? index):String(index),node}))} />
           )}
           {/* Bolla ottimistica: nascosta appena convMessages contiene il rumorId
               atteso, sia che arrivi via echo relay sia via persistAndDispatch. */}
@@ -1072,7 +1084,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
         {!isAtBottom && (
           <button
             onClick={() => {if (history.page.hasNewer) history.navigate('latest');else bottomRef.current?.scrollIntoView({ behavior: 'smooth' })}}
-            className="absolute bottom-4 right-4 z-10 w-9 h-9 rounded-full bg-white dark:bg-amoled-elevated shadow-md border border-gray-200 dark:border-amoled-border flex items-center justify-center text-gray-500 dark:text-gray-400 hover:text-purple-600 dark:hover:text-purple-400 transition-colors"
+            className="absolute bottom-4 right-4 z-10 w-9 h-9 touch:w-11 touch:h-11 rounded-full bg-white dark:bg-amoled-elevated shadow-md border border-gray-200 dark:border-amoled-border flex items-center justify-center text-gray-500 dark:text-gray-400 hover:text-purple-600 dark:hover:text-purple-400 transition-colors"
             title={
               unreadBelow > 0
                 ? t('chat.scroll.unread', { count: unreadBelow })

@@ -1,6 +1,7 @@
 import { MessageDateSeparator } from './MessageDateSeparator'
 import { useMessageHistory } from '../../hooks/useMessageHistory'
-import { HistoryPager } from './HistoryPager'
+import { HistoryNotice } from './HistoryNotice'
+import { scrollDecision, useUserScrollIntent } from '../../hooks/useUserScrollIntent'
 import { VirtualHistory } from './VirtualHistory'
 import { messageTime } from '../../lib/db/messageHistory'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -71,6 +72,9 @@ function emojiMap(entries?: Record<string, { emoji: string; ts: number }>): Reco
 const currentMemberPubkeys = async (groupId: string): Promise<string[]> =>
   (await getMembersForGroup(groupId)).map(m => m.pubkey)
 
+/** Distanza da un bordo della finestra a cui parte il caricamento continuo. */
+const HISTORY_EDGE_PX = 400
+
 export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scrollToMessageId }: Props) {
   const { t } = useTranslation()
   const { publicKey } = useAuthStore()
@@ -92,6 +96,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
   const history=useMessageHistory(groupId,publicKey,0,false,scrollToMessageId)
   const {loading}=history
   const scrollRef=useRef<HTMLDivElement>(null)
+  const isUserScroll=useUserScrollIntent(scrollRef)
   // Risposte: solo Tipo A. Il kind:1060 del Tipo B non porta un tag "e" (vedi
   // buildGroupEventTemplate), quindi li' la citazione non viaggerebbe e mostrarla
   // in locale sarebbe una bugia: la vedrebbe solo chi l'ha scritta.
@@ -165,10 +170,15 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
     if (isAtBottom && !history.page.hasNewer) bottomRef.current?.scrollIntoView({ behavior: 'auto' })
   }, [msgs[msgs.length-1]?.id, isAtBottom])
 
+  // Come ChatWindow: solo un gesto vero stacca la vista dagli ultimi messaggi,
+  // e vicino ai bordi la finestra della cronologia scorre da sola.
   const handleScroll = (e: React.UIEvent<HTMLDivElement>) => {
     const el = e.currentTarget
-    const atBottom=el.scrollHeight - el.scrollTop - el.clientHeight < 60
-    setIsAtBottom(atBottom);history.setFollowing(atBottom)
+    const d = scrollDecision({ user: isUserScroll(), scrollTop: el.scrollTop, fromBottom: el.scrollHeight - el.scrollTop - el.clientHeight,
+      bottomThreshold: 60, edge: HISTORY_EDGE_PX, loading: history.loading, hasOlder: history.page.hasOlder, hasNewer: history.page.hasNewer })
+    setIsAtBottom(d.atBottom)
+    if (d.following !== undefined) history.setFollowing(d.following)
+    if (d.extend) history.extend(d.extend)
   }
 
   // Chiave della reazione: Tipo A → rumorId; Tipo B → id del messaggio kind:1060
@@ -595,8 +605,9 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
         </button>
       </div>
 
-      <HistoryPager page={history.page} loading={loading} error={history.error} onNavigate={history.navigate} onRetry={history.retry} />
+      <HistoryNotice page={history.page} error={history.error} onRetry={history.retry} />
       {/* Messaggi */}
+      <div className="relative flex-1 min-h-0 flex flex-col">
       <div
         className="flex-1 overflow-y-auto overflow-x-hidden overscroll-x-none px-4 py-3 space-y-0.5 min-h-0"
         ref={scrollRef}
@@ -619,7 +630,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
           </div>
         ) : (
           <>
-            <VirtualHistory scrollRef={scrollRef} focus={history.focus} items={msgs.map((msg, i) => {
+            <VirtualHistory scrollRef={scrollRef} focus={history.focus} followBottom={isAtBottom && !history.page.hasNewer} items={msgs.map((msg, i) => {
               const prev = msgs[i - 1]
               const showDate = !prev || !isSameDay(new Date(messageTime(msg) * 1000), new Date(messageTime(prev) * 1000))
               const senderProfile = msg.isOwn ? null : getProfile(msg.senderPubkey)
@@ -678,6 +689,17 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
             <div ref={bottomRef} />
           </>
         )}
+      </div>
+      {!isAtBottom && !loading && msgs.length > 0 && (
+        <button
+          onClick={() => {if (history.page.hasNewer) history.navigate('latest');else bottomRef.current?.scrollIntoView({ behavior: 'smooth' })}}
+          className="absolute bottom-4 right-4 z-10 w-9 h-9 touch:w-11 touch:h-11 rounded-full bg-white dark:bg-amoled-elevated shadow-md border border-gray-200 dark:border-amoled-border flex items-center justify-center text-gray-500 dark:text-gray-400 hover:text-purple-600 dark:hover:text-purple-400 transition-colors"
+          title={t('chat.scroll.latest')}
+          aria-label={t('chat.scroll.latest')}
+        >
+          <Icon name="chevronDown" className="w-5 h-5" />
+        </button>
+      )}
       </div>
 
       {sendError && (

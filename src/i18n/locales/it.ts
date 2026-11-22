@@ -2205,8 +2205,6 @@ export const it: Record<TranslationKey, TranslationValue> = {
   'chat.history.openReply': 'Apri messaggio citato',
   'chat.history.missing': 'Messaggio non più disponibile',
   'ui.loading': 'Caricamento…',
-  'chat.history.older': 'Messaggi precedenti',
-  'chat.history.newer': 'Messaggi successivi',
   'chat.history.retry': 'Impossibile caricare i messaggi. Riprova',
   'nip05.policy.refresh': 'Aggiorna policy nomi',
 }

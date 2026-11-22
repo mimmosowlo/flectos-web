@@ -65,6 +65,16 @@ export function useMessageHistory(id: string, owner: string|null, initialUnread=
     const p=context.current.page
     void run(direction==='older' ? {before:p.first} : direction==='newer' ? {after:p.last} : {},true)
   }
+  /** Scorrimento continuo: sposta la finestra di mezza pagina verso un bordo,
+   * centrandola sul primo (o ultimo) messaggio visibile. Meta' dei messaggi
+   * restano in pagina, quindi VirtualHistory ritrova il messaggio sotto gli
+   * occhi e la vista non salta. Nessun cambio di focus: e' l'utente a scorrere.
+   */
+  const extend=(direction:'older'|'newer')=> {
+    const c=context.current,p=c.page
+    if (c.loading || (direction==='older' ? !p.hasOlder || !p.first : !p.hasNewer || !p.last)) return
+    void run({aroundId:(direction==='older' ? p.first : p.last)!.id})
+  }
   const setFollowing=(following: boolean)=> {
     const c=context.current
     if (following && !c.page.hasNewer) c.query={}
@@ -73,7 +83,7 @@ export function useMessageHistory(id: string, owner: string|null, initialUnread=
     }
   }
   const selected=context.current.id===id && context.current.owner===owner
-  return {page:selected?page:empty,boundary:selected?boundary:undefined,loading:!selected||loading,error:selected&&error,focus,navigate,setFollowing,
+  return {page:selected?page:empty,boundary:selected?boundary:undefined,loading:!selected||loading,error:selected&&error,focus,navigate,extend,setFollowing,
     jump:async(wireId:string)=> {
       const c=context.current
       try {

@@ -2435,8 +2435,6 @@ export const en = {
   'chat.history.openReply': 'Open quoted message',
   'chat.history.missing': 'Message no longer available',
   'ui.loading': 'Loading…',
-  'chat.history.older': 'Previous messages',
-  'chat.history.newer': 'Next messages',
   'chat.history.retry': 'Could not load messages. Retry',
   'nip05.policy.refresh': 'Refresh name policy',
 } satisfies Record<string, TranslationValue>

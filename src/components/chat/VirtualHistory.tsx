@@ -5,9 +5,12 @@ const origin=(container:HTMLElement,scroll:HTMLElement)=>container.getBoundingCl
 /** Variable-height, bounded viewport. A resize above the visible anchor adjusts
  * scrollTop by its delta, including images that finish loading later.
  */
-export function VirtualHistory({items,scrollRef,focus}: {
+export function VirtualHistory({items,scrollRef,focus,followBottom}: {
   items:{key:string;node:ReactNode}[];scrollRef:RefObject<HTMLDivElement>
   focus:{key?:string;revision:number}
+  /** In fondo e in coda alla conversazione: una bolla che cresce (immagine
+   * caricata, altezza misurata) non deve staccare la vista dall'ultimo messaggio. */
+  followBottom?:boolean
 }) {
   const root=useRef<HTMLDivElement>(null)
   const heights=useRef(new Map<string,number>())
@@ -19,6 +22,7 @@ export function VirtualHistory({items,scrollRef,focus}: {
   end=start
   while (end<items.length && offsets[end]<viewport.top+viewport.height+OVERSCAN) end++
   const state=useRef({items,offsets,start,total}); state.current={items,offsets,start,total}
+  const follow=useRef(followBottom); follow.current=followBottom
   const previous=useRef<{keys:string[];offsets:number[];focus:number}>()
   useLayoutEffect(()=> {
     const scroll=scrollRef.current,container=root.current,old=previous.current
@@ -49,7 +53,9 @@ export function VirtualHistory({items,scrollRef,focus}: {
     if (!scroll || !container || !items.length) return
     const index=focus.key ? items.findIndex(i=>i.key===focus.key) : items.length-1
     if (index<0) return
-    scroll.scrollTop=origin(container,scroll)+offsets[index]-scroll.clientHeight/2
+    // L'ultimo messaggio va in fondo allo schermo, non a meta'.
+    scroll.scrollTop=index===items.length-1 ? scroll.scrollHeight
+      : origin(container,scroll)+offsets[index]-scroll.clientHeight/2
     setViewport(v=>({...v,top:Math.max(0,scroll.scrollTop-origin(container,scroll)),height:scroll.clientHeight}))
   },[focus.revision]) // explicit navigation only, never a live arrival
   useLayoutEffect(()=> {
@@ -67,7 +73,8 @@ export function VirtualHistory({items,scrollRef,focus}: {
         if (index>=0 && s.offsets[index]+old<scroll.scrollTop-origin(container,scroll)) correction+=measured-old
         heights.current.set(key,measured);changed=true
       }
-      if (correction) scroll.scrollTop+=correction
+      if (follow.current && changed) scroll.scrollTop=scroll.scrollHeight
+      else if (correction) scroll.scrollTop+=correction
       if (changed) setViewport(v=>({...v,revision:v.revision+1}))
     })
     for (const el of container.querySelectorAll('[data-history-key]')) observer.observe(el)
