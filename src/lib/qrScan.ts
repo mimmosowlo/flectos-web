@@ -11,7 +11,7 @@
 /** Lato massimo dell'immagine analizzata: oltre rallenta senza leggere meglio. */
 const MAX_SIDE = 800
 
-type Source = HTMLVideoElement | HTMLImageElement
+type Source = HTMLVideoElement | HTMLImageElement | HTMLCanvasElement
 export type QrDecoder = (source: Source) => Promise<string | null>
 
 interface NativeDetector {
@@ -39,9 +39,9 @@ async function nativeDecoder(): Promise<QrDecoder | null> {
 }
 
 function sourceSize(source: Source): [number, number] {
-  return source instanceof HTMLVideoElement
-    ? [source.videoWidth, source.videoHeight]
-    : [source.naturalWidth, source.naturalHeight]
+  if (source instanceof HTMLVideoElement) return [source.videoWidth, source.videoHeight]
+  if (source instanceof HTMLImageElement) return [source.naturalWidth, source.naturalHeight]
+  return [source.width, source.height]
 }
 
 async function jsQrDecoder(): Promise<QrDecoder> {
@@ -69,6 +69,47 @@ export function getQrDecoder(): Promise<QrDecoder> {
   shared ??= nativeDecoder().then((d) => d ?? jsQrDecoder())
   shared.catch(() => { shared = null })
   return shared
+}
+
+/** Copia `source` ridotta a `MAX_SIDE` di lato massimo (null se vuota). */
+function rimpicciolisci(source: Source): HTMLCanvasElement | null {
+  const [w, h] = sourceSize(source)
+  if (!w || !h) return null
+  const scale = Math.min(1, MAX_SIDE / Math.max(w, h))
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.round(w * scale)
+  canvas.height = Math.round(h * scale)
+  canvas.getContext('2d')?.drawImage(source, 0, 0, canvas.width, canvas.height)
+  return canvas
+}
+
+export interface FotoDeps {
+  native: () => Promise<QrDecoder | null>
+  jsqr: () => Promise<QrDecoder>
+  rimpicciolisci: (source: Source) => Source | null
+}
+
+const FOTO_DEPS: FotoDeps = { native: nativeDecoder, jsqr: jsQrDecoder, rimpicciolisci }
+
+/**
+ * Legge il QR da una foto scelta. Una foto del telefono e' di 12 MP o piu':
+ * il lettore nativo di Chrome Android puo' non trovare nulla a piena
+ * risoluzione (QR piccolo nel fotogramma, moire' dello schermo) e jsQR
+ * pure. Quindi piu' tentativi, dal piu' economico: nativo sull'originale,
+ * nativo sulla copia ridotta, jsQR (che riduce da se').
+ */
+export async function decodeQrPhoto(img: HTMLImageElement, deps: FotoDeps = FOTO_DEPS): Promise<string | null> {
+  const native = await deps.native()
+  if (native) {
+    const ridotta = deps.rimpicciolisci(img)
+    for (const s of ridotta ? [img, ridotta] : [img]) {
+      try {
+        const text = await native(s)
+        if (text) return text
+      } catch { /* immagine rifiutata dal lettore nativo: prossimo tentativo */ }
+    }
+  }
+  return (await deps.jsqr())(img)
 }
 
 /** Carica un file immagine in un <img> pronto da decodificare. */

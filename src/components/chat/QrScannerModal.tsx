@@ -13,7 +13,7 @@ import { Modal } from '../ui/Modal'
 import { Icon } from '../ui/Icon'
 import { useTranslation } from '../../i18n'
 import { useMessaggio } from '../../i18n/messaggio'
-import { getQrDecoder, loadImageFile, type QrDecoder } from '../../lib/qrScan'
+import { decodeQrPhoto, getQrDecoder, loadImageFile, type QrDecoder } from '../../lib/qrScan'
 import { parseContactInput, type ContactInput } from '../../lib/nostr/contactInput'
 
 interface Props {
@@ -134,8 +134,7 @@ export default function QrScannerModal({ onBack, onClose, onResult }: Props) {
     setLeggendoFoto(true)
     setAvviso(null)
     try {
-      const [decoder, img] = await Promise.all([getQrDecoder(), loadImageFile(file)])
-      const text = await decoder(img)
+      const text = await decodeQrPhoto(await loadImageFile(file))
       if (!text) setAvviso({ chiave: 'chat.qrScan.noQrInPhoto' })
       else valuta(text)
     } catch {
