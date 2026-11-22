@@ -50,18 +50,33 @@ const REPLACED_RELAYS: ReadonlyMap<string, string> = new Map([
 ])
 
 /**
- * Normalizza una lista salvata: sostituisce i relay ritirati che hanno un
- * rimpiazzo, scarta quelli deprecati e non validi, toglie i doppioni
- * mantenendo l'ordine. Una lista che resta vuota torna ai default.
+ * Controllo a ogni caricamento: solo URL validi (fix SEC-12), niente
+ * doppioni, ordine mantenuto. Una lista che resta vuota torna ai default.
+ * NON tocca i relay ritirati: un utente puo' riaggiungerli apposta.
  */
-export function migrateStoredRelays(relays: readonly string[]): string[] {
-  const out = relays
-    .map((url) => REPLACED_RELAYS.get(url) ?? url)
-    .filter(isValidRelayUrl)
-    .filter((url) => !DEPRECATED_RELAYS.has(url))
-  const unique = [...new Set(out)]
+export function sanitizeRelays(relays: unknown): string[] {
+  const list = Array.isArray(relays) ? relays.filter((u): u is string => typeof u === 'string') : []
+  const unique = [...new Set(list.filter(isValidRelayUrl))]
   return unique.length > 0 ? unique : [...DEFAULT_RELAYS]
 }
+
+/**
+ * Migrazione UNA TANTUM di una lista salvata da una versione precedente:
+ * sostituisce i relay ritirati che hanno un rimpiazzo e scarta quelli
+ * deprecati, poi applica `sanitizeRelays`.
+ */
+export function migrateStoredRelays(relays: readonly string[]): string[] {
+  return sanitizeRelays(relays
+    .map((url) => REPLACED_RELAYS.get(url) ?? url)
+    .filter((url) => !DEPRECATED_RELAYS.has(url)))
+}
+
+/**
+ * Versione della lista salvata. Quando un relay viene ritirato (aggiunto a
+ * DEPRECATED_RELAYS o REPLACED_RELAYS) si incrementa: la migrazione gira una
+ * volta sola per chi ha la lista vecchia, poi le scelte dell'utente restano.
+ */
+export const RELAY_STORE_VERSION = 1
 
 interface RelayStore {
   relays: string[]
@@ -82,11 +97,19 @@ export const useRelayStore = create<RelayStore>()(persist(
   }),
   {
     name: 'nostr-relays',
+    version: RELAY_STORE_VERSION,
+    // Ritiro dei relay: solo per le liste salvate da una versione precedente.
+    // Prima girava a ogni caricamento e cancellava in silenzio un relay
+    // ritirato che l'utente aveva riaggiunto apposta.
+    migrate: (persisted, version) => {
+      const relays = sanitizeRelays((persisted as { relays?: unknown } | null)?.relays)
+      return { relays: version < RELAY_STORE_VERSION ? migrateStoredRelays(relays) : relays } as RelayStore
+    },
     // Fix SEC-12: ri-valida gli URL ripristinati da localStorage, un XSS o
     // un'estensione avrebbe potuto scrivere URL malevoli prima del caricamento.
     onRehydrateStorage: () => (state) => {
       if (!state) return
-      state.relays = migrateStoredRelays(state.relays)
+      state.relays = sanitizeRelays(state.relays)
     }
   }
 ))
