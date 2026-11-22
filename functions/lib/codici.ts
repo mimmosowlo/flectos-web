@@ -143,6 +143,7 @@ export const CODICI = {
 
   // ── Notifiche push ──────────────────────────────────────────────────────
   PUSH_SUBSCRIPTION_INVALID: 'PUSH_SUBSCRIPTION_INVALID',
+  PUSH_FCM_NOT_CONFIGURED: 'PUSH_FCM_NOT_CONFIGURED',
 } as const
 
 /**

@@ -6,7 +6,8 @@
 import type { Env } from '../db'
 import { parsePushRelays } from './relays'
 import { fetchRecentGiftWrapIds } from './relayScan'
-import { sendEmptyWebPush, type VapidConfig } from './webpush'
+import { sendEmptyWebPush, type VapidConfig, type WebPushResult } from './webpush'
+import { isFcmEndpoint, parseFcmConfig, sendFcmWake, type FcmConfig } from './fcm'
 import { checkEntitlement } from '../pay/entitlement'
 import { mescola } from '../casuale'
 
@@ -34,6 +35,11 @@ export function getVapidConfig(env: Env): VapidConfig | null {
     privateKey: env.VAPID_PRIVATE,
     subject: env.VAPID_SUBJECT || 'mailto:admin@flectos.com',
   }
+}
+
+/** Service account FCM dall'ambiente, o null: senza, i dispositivi FCM si saltano. */
+export function getFcmConfig(env: Env): FcmConfig | null {
+  return parseFcmConfig(env.FCM_SERVICE_ACCOUNT)
 }
 
 /**
@@ -100,7 +106,7 @@ export async function pushToDevices(
   devices: SubRow[],
   ids: string[],
   now: number,
-  opts: { ttlSec?: number; topic?: string; canSend?: () => boolean; deadlineMs?: number; claims?: ReadonlyMap<string,string> } = {},
+  opts: { ttlSec?: number; topic?: string; canSend?: () => boolean; deadlineMs?: number; claims?: ReadonlyMap<string,string>; fcm?: FcmConfig | null } = {},
 ): Promise<{ sent: number; pruned: number; failed: number }> {
   let sent = 0
   let pruned = 0
@@ -128,10 +134,17 @@ export async function pushToDevices(
     const plan=planPush(ids,parseSeen(current.seen_ids))
     if(!plan.shouldPush)return
     if ((opts.canSend && !opts.canSend()) || (opts.deadlineMs!==undefined && Date.now()>=opts.deadlineMs)) { failed++; return }
-    let result
+    const fcm = isFcmEndpoint(dev.endpoint)
+    // FCM non configurato: il dispositivo resta registrato e si salta, senza
+    // contarlo come fallito (l'inbox riproverebbe all'infinito un invio che non
+    // puo' partire) e senza marcare gli id come visti.
+    if (fcm && !opts.fcm) return
+    let result: WebPushResult
     try {
       const timeoutMs = opts.deadlineMs === undefined ? 10_000 : Math.min(10_000, Math.max(1, opts.deadlineMs - Date.now()))
-      result = await sendEmptyWebPush(dev.endpoint, vapid, now, opts.ttlSec, opts.topic, timeoutMs)
+      result = fcm
+        ? await sendFcmWake(dev.endpoint, opts.fcm!, now, opts.ttlSec, opts.topic, timeoutMs)
+        : await sendEmptyWebPush(dev.endpoint, vapid, now, opts.ttlSec, opts.topic, timeoutMs)
     } catch {
       failed++
       return // endpoint transitorio: si riprova al giro dopo
@@ -180,6 +193,7 @@ export async function runPushTick(db: D1Database, env: Env, now: number): Promis
   const vapid = getVapidConfig(env)
   if (!vapid) return { push_pubkeys: 0, push_sent: 0, push_pruned: 0, push_deferred: 0 }
   const deadline = Date.now() + TICK_BUDGET_MS
+  const fcm = getFcmConfig(env)
 
   const res = await db
     .prepare('SELECT s.pubkey_hex, s.endpoint, d.seen_ids FROM push_poll_schedule s JOIN push_subs d ON d.pubkey_hex=s.pubkey_hex AND d.endpoint=s.endpoint ' +
@@ -247,6 +261,7 @@ export async function runPushTick(db: D1Database, env: Env, now: number): Promis
       const r = await pushToDevices(db, vapid, deliverable.map(c => c.device), ids, now, {
         claims: new Map(claimed.map(c=>[c.device.endpoint,c.token])),
         deadlineMs: deadline,
+        fcm,
         canSend: () => {
           if (Date.now() < deadline) return true
           deferred++; return false

@@ -6,7 +6,7 @@
 // esterni, leak azzerato. Il cron continua a coprire i non-inbox.
 
 import { nowSec, type Env } from '../../lib/db'
-import { getVapidConfig, loadDevicesForPubkey, pushToDevices } from '../../lib/push/tick'
+import { getFcmConfig, getVapidConfig, loadDevicesForPubkey, pushToDevices } from '../../lib/push/tick'
 import { timingSafeEqual } from '../../lib/timing'
 import { logMetrica } from '../../lib/metriche'
 
@@ -59,7 +59,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
     devices.slice(0,200),
     ids,
     nowSec(),
-    { deadlineMs,...(isCall ? { ttlSec: 45, topic: 'flectos-call' } : {}) },
+    { deadlineMs, fcm: getFcmConfig(env), ...(isCall ? { ttlSec: 45, topic: 'flectos-call' } : {}) },
   )
   // §5, metrica 4: il momento in cui il push parte davvero, che è l'unico istante
   // che il server conosce di questa catena (quello di ricezione sul device non

@@ -63,6 +63,10 @@ export interface Env {
   // Secret condiviso col Worker inbox per /api/push/notify (#22, push event-driven).
   // Se assente, l'endpoint notify risponde 503 (il push resta via cron-poll).
   PUSH_NOTIFY_SECRET?: string
+  // JSON del service account Firebase (segreto) per svegliare l'app Android
+  // versione Play via FCM. Se assente, i dispositivi FCM non ricevono sveglie e
+  // la registrazione FCM risponde 503: l'app ripiega su UnifiedPush o diretta.
+  FCM_SERVICE_ACCOUNT?: string
   // Cutover fatture: "1" blocca reserve/renew prima di creare nuove invoice.
   // Il settlement di quelle già emesse (webhook/cron) continua.
   INVOICE_CREATION_PAUSED?: string

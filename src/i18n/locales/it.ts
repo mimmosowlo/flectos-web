@@ -2194,6 +2194,7 @@ export const it: Record<TranslationKey, TranslationValue> = {
   'api.BLOSSOM_AUTH_BLOB_MISMATCH': 'Il tag "x" non corrisponde all’hash del blob.',
   'api.BLOSSOM_AUTH_SERVER_MISMATCH': 'Questo token è stato emesso per un altro server.',
   'api.PUSH_SUBSCRIPTION_INVALID': 'Subscription Web Push non valida.',
+  'api.PUSH_FCM_NOT_CONFIGURED': 'Notifiche Google non disponibili su questo server.',
   'auth.identity.passkey.secretLabel': "Reinserisci la tua nsec per aggiungere una passkey",
   'auth.identity.passkey.secretHint': "Durante il normale utilizzo la chiave resta nel worker di firma. Per aggiungere una passkey serve la nsec che hai salvato creando questa identità.",
   'upgrade.resumePending': "Riprendi il piano precedente",

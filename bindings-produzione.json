@@ -77,6 +77,12 @@
         "nota": "Chiave privata VAPID con cui il server firma i push. Compromessa = si possono inviare push a nome del servizio."
       },
       {
+        "nome": "FCM_SERVICE_ACCOUNT",
+        "tipo": "secret",
+        "richiesto": false,
+        "nota": "JSON del service account Firebase: sveglia l'app Android Play via FCM. Assente = niente notifiche Google (l'app ripiega su UnifiedPush o diretta). Compromesso = si possono inviare sveglie vuote ai dispositivi Flectos."
+      },
+      {
         "nome": "VAPID_SUBJECT",
         "tipo": "var",
         "richiesto": false,

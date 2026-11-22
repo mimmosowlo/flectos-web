@@ -2424,6 +2424,7 @@ export const en = {
   'api.BLOSSOM_AUTH_BLOB_MISMATCH': 'No "x" tag matches the blob hash.',
   'api.BLOSSOM_AUTH_SERVER_MISMATCH': 'This token was issued for another server.',
   'api.PUSH_SUBSCRIPTION_INVALID': 'Invalid Web Push subscription.',
+  'api.PUSH_FCM_NOT_CONFIGURED': 'Google notifications are not available on this server.',
   'auth.identity.passkey.secretLabel': "Re-enter your nsec to add a passkey",
   'auth.identity.passkey.secretHint': "Your key stays in the signing worker during normal use. Adding a passkey requires the nsec you saved when creating this identity.",
   'upgrade.resumePending': "Resume previous plan",

@@ -5,7 +5,9 @@
 import { consumeAuthEvent, nowSec, type Env } from '../../lib/db'
 import { verifyNip98 } from '../../lib/nip98'
 import { parsePushRelays } from '../../lib/push/relays'
-import { parsePushSubscription } from '../../lib/push/subscription'
+import { parsePushSubscription, type PushSubscriptionInput } from '../../lib/push/subscription'
+import { FCM_PREFIX, parseFcmToken } from '../../lib/push/fcm'
+import { getFcmConfig } from '../../lib/push/tick'
 import { CODICI, type CodiceApi } from '../../lib/codici'
 import { corpoErrore } from '../../lib/errore'
 
@@ -24,7 +26,21 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   } catch {
     return err(CODICI.REQUEST_BODY_INVALID, 400)
   }
-  const sub = parsePushSubscription(parsed)
+  // Due forme: la PushSubscription del browser (e di UnifiedPush, che e' Web
+  // Push anche lui) oppure il token FCM dell'app Android Play. Il token diventa
+  // l'endpoint `fcm:<token>`; le chiavi Web Push non servono e restano vuote.
+  const fcmField = (parsed as { fcm?: unknown } | null)?.fcm
+  let sub: PushSubscriptionInput | null
+  if (fcmField !== undefined) {
+    const token = parseFcmToken((fcmField as { token?: unknown } | null)?.token)
+    if (!token) return err(CODICI.PUSH_SUBSCRIPTION_INVALID, 422)
+    // Senza service account la sveglia non partirebbe mai: meglio dirlo subito,
+    // cosi' l'app propone UnifiedPush o la connessione diretta.
+    if (!getFcmConfig(env)) return err(CODICI.PUSH_FCM_NOT_CONFIGURED, 503)
+    sub = { endpoint: FCM_PREFIX + token, p256dh: '', auth: '' }
+  } else {
+    sub = parsePushSubscription(parsed)
+  }
   if (!sub) return err(CODICI.PUSH_SUBSCRIPTION_INVALID, 422)
 
   const declared = (parsed as { relays?: unknown }).relays

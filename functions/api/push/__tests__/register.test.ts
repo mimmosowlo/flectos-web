@@ -226,3 +226,44 @@ describe('push/register DELETE: si rimuove solo la propria riga (FL-50)', () => 
     expect(f.get(PUBKEY_B, ENDPOINT)).toBeTruthy()
   })
 })
+
+describe('push/register POST: token FCM dell\'app Android Play', () => {
+  const TOKEN = 'dGVzdA:APA91b' + 'y'.repeat(140)
+  const ACCOUNT = JSON.stringify({ project_id: 'flectos-test', client_email: 'p@flectos-test.iam.gserviceaccount.com', private_key: '-----BEGIN PRIVATE KEY-----\nAA==\n-----END PRIVATE KEY-----\n' })
+  function postFcm(db: D1Database, body: unknown, conAccount = true): Promise<Response> {
+    const request = new Request('https://flectos.test/api/push/register', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    })
+    const e = { DB: db, ...(conAccount ? { FCM_SERVICE_ACCOUNT: ACCOUNT } : {}) } as unknown as Env
+    return onRequestPost({ request, env: e } as unknown as Parameters<typeof onRequestPost>[0])
+  }
+
+  it('registra il token come endpoint fcm: per la pubkey firmata', async () => {
+    const f = fakeDb()
+    const res = await postFcm(f.db, { fcm: { token: TOKEN } })
+    expect(res.status).toBe(201)
+    expect(f.get(PUBKEY_A, 'fcm:' + TOKEN)).toMatchObject({ p256dh: '', auth: '' })
+  })
+
+  it('token malformato: 422, niente scritto', async () => {
+    const f = fakeDb()
+    for (const token of ['corto', 'https://127.0.0.1/' + 'x'.repeat(40), undefined]) {
+      expect((await postFcm(f.db, { fcm: { token } })).status).toBe(422)
+    }
+    expect(f.righe.size).toBe(0)
+  })
+
+  it('server senza service account: 503 col codice dedicato, cosi\' l\'app ripiega', async () => {
+    const f = fakeDb()
+    const res = await postFcm(f.db, { fcm: { token: TOKEN } }, false)
+    expect(res.status).toBe(503)
+    expect(await res.json()).toMatchObject({ error: 'PUSH_FCM_NOT_CONFIGURED' })
+    expect(f.righe.size).toBe(0)
+  })
+
+  it('il DELETE con l\'endpoint fcm: rimuove la riga', async () => {
+    const f = fakeDb([riga(PUBKEY_A, 'fcm:' + TOKEN)])
+    expect((await chiamaDelete(f.db, richiestaDelete('fcm:' + TOKEN))).status).toBe(200)
+    expect(f.righe.size).toBe(0)
+  })
+})
