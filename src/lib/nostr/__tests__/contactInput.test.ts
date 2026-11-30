@@ -32,6 +32,13 @@ describe('parseContactInput', () => {
     expect(r).toEqual({ kind: 'groupInvite', query: `id=abc_123&name=Amici&admin=${HEX}` })
   })
 
+  it('invito in formato vecchio: conserva `key` perche\' la pagina lo riconosca e lo rifiuti', () => {
+    const r = parseContactInput(`https://flectos.com/#/group/join?id=abc_123&key=${HEX.toUpperCase()}`)
+    expect(r).toEqual({ kind: 'groupInvite', query: `id=abc_123&key=${HEX}` })
+    // Una `key` malformata non passa.
+    expect(parseContactInput('https://flectos.com/#/group/join?id=abc_123&key=zz')).toEqual({ kind: 'groupInvite', query: 'id=abc_123' })
+  })
+
   it('rifiuta npub/nprofile corrotti e altri tipi bech32', () => {
     expect(parseContactInput(NPUB.slice(0, -1) + (NPUB.endsWith('q') ? 'p' : 'q'))).toBeNull()
     expect(parseContactInput(nip19.noteEncode(HEX))).toBeNull()

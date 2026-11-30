@@ -63,6 +63,12 @@ function groupInviteQuery(value: string): string | null {
   if (name) out.set('name', name.slice(0, 200))
   const admin = src.get('admin')
   if (admin && HEX64.test(admin)) out.set('admin', admin.toLowerCase())
+  // `key` serve solo a far dire "invito in formato vecchio" a GroupJoinPage, che
+  // poi rifiuta il link: la chiave in un URL non viene mai usata. Senza, un
+  // invito vecchio scansionato finiva su un errore sbagliato ("manca l'admin").
+  // Parità con ContactInput.kt di Android.
+  const key = src.get('key')
+  if (key && HEX64.test(key)) out.set('key', key.toLowerCase())
   return out.toString()
 }
 
