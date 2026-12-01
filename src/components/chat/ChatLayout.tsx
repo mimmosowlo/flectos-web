@@ -54,6 +54,7 @@ function isNascosto(owner: string, id: string, rumorId?: string): boolean {
 }
 import { useReplaceableSyncStore, groupReplaceableKey } from '../../store/replaceableSyncStore'
 import { RelayMonitor } from '../../lib/nostr/relayMonitor'
+import { RelayRecovery, relayGiu } from '../../lib/nostr/relayRecovery'
 import {
   saveMessage, getConversationSummary, subscribeDeletedPreview, getConversationSummaries, getMessageById,
   getMessageByRumorId, getPendingRepliesForRumorId, deleteMessageById,
@@ -1649,6 +1650,43 @@ export function ChatLayout() {
           .catch(err => console.warn('[ChatLayout] reconnect gruppo fallito:', err))
       }
     }, RECONNECT_MS)
+    return () => clearInterval(id)
+  }, [publicKey, hasKey, loginMethod, onEventStable]) // eslint-disable-line
+
+  // Recupero rapido: un relay dell'utente rimasto giu' (429, 503, rete) non deve
+  // aspettare il giro dei 5 minuti. Controllo ogni 5s a scheda visibile; la
+  // riapertura segue un'attesa crescente (vedi relayRecovery.ts). Stessa
+  // riapertura del giro periodico: since = now - 48h, i duplicati li scartano
+  // existsById e _isDuplicateLive.
+  useEffect(() => {
+    const recovery = new RelayRecovery()
+    const id = setInterval(() => {
+      const client = clientRef.current
+      if (!client || !publicKey) return
+      if (!isRemoteLogin(loginMethod ?? 'generated') && !hasKey) return
+      if (document.visibilityState !== 'visible') return
+      const giu = relayGiu(client.getUserRelays(), client.getConnectionStatus())
+      if (!recovery.check(giu.length, Date.now())) return
+
+      console.debug('[ChatLayout] relay giu', giu, ': riapro le subscription')
+      subRef.current?.close()
+      subRef.current = null
+      groupSubRef.current?.close()
+      groupSubRef.current = null
+      const since = Math.floor(Date.now() / 1000) - 48 * 3600
+      client.subscribeToMessages(publicKey, onEventStable, since)
+        .then(sub => { if (clientRef.current === client) subRef.current = sub; else sub.close() })
+        .catch(err => console.warn('[ChatLayout] recupero relay fallito:', err))
+      const groupIds = useGroupStore.getState().groups.map(g => g.groupId)
+      if (groupIds.length > 0) {
+        client.subscribeToGroupMessages(groupIds, onEventStable, since)
+          .then(groupSub => {
+            if (!groupSub) return
+            if (clientRef.current === client) groupSubRef.current = groupSub; else groupSub.close()
+          })
+          .catch(err => console.warn('[ChatLayout] recupero relay gruppi fallito:', err))
+      }
+    }, 5_000)
     return () => clearInterval(id)
   }, [publicKey, hasKey, loginMethod, onEventStable]) // eslint-disable-line
 

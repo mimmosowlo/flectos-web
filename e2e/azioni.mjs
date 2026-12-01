@@ -73,8 +73,28 @@ export async function accettaInvito(page, nome, timeout = 60000) {
 
 export async function attendiEApri(page, nome, timeout = 60000) {
   const c = await waitFor(() => inLista(page, nome), timeout)
-  if (c) await apri(page, nome)
+  if (c) {
+    await apri(page, nome)
+    await confermaGruppo(page)
+  }
   return c
+}
+
+/**
+ * Conferma un gruppo "non verificato", se la richiesta c'e'.
+ *
+ * Chi viene aggiunto a un gruppo da qualcuno che NON e' fra i suoi contatti deve
+ * confermarlo prima di poter scrivere (FL-03/FL-12): finche' non lo fa, la barra
+ * di scrittura non c'e'. Le identita' dei test sono sempre sconosciute fra loro,
+ * quindi senza questo passo ogni invio di un invitato restava appeso.
+ * Ritorna true se la richiesta c'era ed e' stata confermata.
+ */
+export async function confermaGruppo(page) {
+  const btn = page.getByRole('button', { name: 'Conferma gruppo' })
+  if ((await btn.count()) === 0) return false
+  await btn.first().click()
+  await page.waitForTimeout(2500)
+  return true
 }
 
 export async function invia(page, testo) {

@@ -46,7 +46,11 @@ async function testGruppoPiccolo(browser) {
     await sA.ctx.close(); await sB.ctx.close(); await sC.ctx.close(); return
   }
   await UI.apri(sA.page, nome)
-  ok('B riceve il gruppo', await UI.attendiEApri(sB.page, nome))
+  // attendiEApri conferma anche il gruppo: qui si verifica prima che la richiesta
+  // compaia davvero, perche' A non e' fra i contatti di B e C.
+  ok('B riceve il gruppo', await waitFor(() => UI.inLista(sB.page, nome), 60000))
+  await UI.apri(sB.page, nome)
+  ok('B deve confermare il gruppo (A non e\' un suo contatto)', await UI.confermaGruppo(sB.page))
   ok('C riceve il gruppo', await UI.attendiEApri(sC.page, nome))
 
   // Consegna incrociata: B→C è il caso che il fix F3 aveva rotto.

@@ -892,6 +892,11 @@ export class NostrClient {
     }
   }
 
+  /** I relay configurati dall'utente (esclusi i discovery). */
+  getUserRelays(): readonly string[] {
+    return this.relays
+  }
+
   updateRelays(relays: string[]) {
     this.pool.close(this._allRelays())
     this.relays = relays
