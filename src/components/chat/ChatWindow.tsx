@@ -24,13 +24,14 @@ import { getCallsByConversation } from '../../lib/db/database'
 import type { CallRecord } from '../../lib/calls/callHistory'
 import { MessageInput } from './MessageInput'
 import type { FileMeta } from '../../lib/nostr/nip17'
-import { getFailedMessagePage, saveMessage, deleteMessageById, getCurrentGroupKey, getMembersForGroup } from '../../lib/db/database'
+import { saveMessage, deleteMessageById, getCurrentGroupKey, getMembersForGroup } from '../../lib/db/database'
 import { useMessageHistory } from '../../hooks/useMessageHistory'
 import { HistoryNotice } from './HistoryNotice'
 import { scrollDecision, useUserScrollIntent } from '../../hooks/useUserScrollIntent'
 import { VirtualHistory } from './VirtualHistory'
 import { messageTime } from '../../lib/db/messageHistory'
 import { createGiftWrapsAny, createControlGiftWrapsAny } from '../../lib/nostr/nip17'
+import { ritrasmetti } from '../../lib/chat/ritrasmissione'
 import { createGroupGiftWraps, buildAndPublishGroupEvent } from '../../lib/nostr/nip17Group'
 import { isRemoteLogin } from '../../lib/nostr/remoteSigner'
 import { useDebugStore } from '../../store/debugStore'
@@ -372,57 +373,26 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
     if ((!hasKey && !isRemoteLogin(loginMethod ?? 'generated')) || !nostrClient || !publicKey) return
     setSendError(null)
     try {
-      const fileMeta: FileMeta | undefined =
-        msg.mediaUrl && msg.mediaKey && msg.mediaNonce && msg.mediaHash
-          ? {
-              fileType: msg.mediaMime ?? 'application/octet-stream',
-              encryptionAlgorithm: 'aes-gcm',
-              decryptionKey: msg.mediaKey,
-              decryptionNonce: msg.mediaNonce,
-              hash: msg.mediaHash,
-            }
-          : undefined
-      const result = await sendToContact(msg.mediaUrl ?? msg.content, contactPubkey, msg.replyToId, fileMeta)
-      if (!result) return
+      // Stesso percorso del reinvio automatico (ChatLayout): un messaggio gia' in
+      // ritrasmissione li' non parte due volte.
+      const inviato = await ritrasmetti(msg, {
+        publicKey,
+        loginMethod: loginMethod ?? 'generated',
+        publishDmPair: (r, se, p) => nostrClient.publishDmPair(r, se, p),
+        expiresAt: computeExpiration(),
+      })
+      if (!inviato) return
       await deleteMessageById(msg.id)
       removeMessage(msg.id)
-      await persistAndDispatch({
-        ...msg,
-        id: result.event.id,
-        rumorId: result.rumorId,
-        createdAt: Math.floor(Date.now() / 1000),
-        expiresAt: result.expiresAt,
-        sendState: undefined,
-      })
+      await persistAndDispatch(inviato)
     } catch (e) {
       console.error('Ritrasmissione fallita:', e)
       setSendError({ chiave: 'chat.error.retryFailed' })
     }
   }
 
-  // Auto-retry dei messaggi falliti quando la rete torna (outbox). 'online'
-  // scatta alla riconnessione: ripubblica i 'failed' di QUESTA conversazione.
-  // publishDmPair rigetta solo se TUTTI i relay hanno rifiutato → nulla è stato
-  // consegnato → il retry non duplica. Per i fallimenti transitori a rete
-  // presente resta il tap "Riprova" sulla bolla.
-  useEffect(() => {
-    let cancelled=false
-    const onOnline=async()=> {
-      let after: string|undefined
-      do {
-        const failed=await getFailedMessagePage(contactPubkey,after)
-        if (cancelled || useAuthStore.getState().publicKey!==publicKey) return
-        for (const message of failed) {
-          if (cancelled || useAuthStore.getState().publicKey!==publicKey) return
-          await retrySend(message)
-        }
-        if (failed.length<100) return
-        after=failed[failed.length-1].id
-      } while (!cancelled)
-    }
-    window.addEventListener('online', onOnline)
-    return () => {cancelled=true;window.removeEventListener('online', onOnline)}
-  }, [contactPubkey]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Il reinvio automatico dei messaggi falliti sta in ChatLayout e copre TUTTE
+  // le conversazioni, non solo quella aperta (vedi lib/chat/ritrasmissione.ts).
 
   const handleSendMedia = async (
     mediaUrl: string,

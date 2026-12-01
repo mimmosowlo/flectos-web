@@ -55,12 +55,13 @@ function isNascosto(owner: string, id: string, rumorId?: string): boolean {
 import { useReplaceableSyncStore, groupReplaceableKey } from '../../store/replaceableSyncStore'
 import { RelayMonitor } from '../../lib/nostr/relayMonitor'
 import { RelayRecovery, relayGiu } from '../../lib/nostr/relayRecovery'
+import { ritrasmetti, daRitrasmettere } from '../../lib/chat/ritrasmissione'
 import {
   saveMessage, getConversationSummary, subscribeDeletedPreview, getConversationSummaries, getMessageById,
   getMessageByRumorId, getPendingRepliesForRumorId, deleteMessageById,
   getAllGroups, getMembersForGroup, getCurrentGroupKey, getAllGroupKeys,
   getGroupById, upsertGroup, upsertGroupMembers, replaceGroupMembers, upsertGroupKey,
-  removeGroupMember,
+  removeGroupMember, getFailedMessagePage,
   getPendingGroupInvites, upsertPendingGroupInvite, deletePendingGroupInvite,
   deletePendingGroupInvitesForGroup,
   type ConversationSummary
@@ -1689,6 +1690,70 @@ export function ChatLayout() {
     }, 5_000)
     return () => clearInterval(id)
   }, [publicKey, hasKey, loginMethod, onEventStable]) // eslint-disable-line
+
+  // Reinvio automatico dei messaggi diretti 'non inviati', in TUTTE le
+  // conversazioni (prima solo in quella aperta, e solo all'evento 'online').
+  // Parte poco dopo l'avvio, al ritorno della rete, al ritorno sulla scheda e
+  // ogni minuto a scheda visibile. Un messaggio che fallisce di nuovo resta
+  // 'failed' con il suo "Riprova": nessun ciclo stretto, il prossimo giro e' fra
+  // un minuto. Vedi lib/chat/ritrasmissione.ts.
+  useEffect(() => {
+    if (!publicKey) return
+    let annullato = false
+    let inCorso = false
+    const giro = async () => {
+      const client = clientRef.current
+      if (annullato || inCorso || !client) return
+      if (!isRemoteLogin(loginMethod ?? 'generated') && !hasKey) return
+      if (document.visibilityState !== 'visible' || !navigator.onLine) return
+      inCorso = true
+      try {
+        const conversazioni = useChatStore.getState().conversations.map(c => c.contactPubkey)
+        for (const id of conversazioni) {
+          let after: string | undefined
+          for (;;) {
+            const pagina = await getFailedMessagePage(id, after)
+            for (const msg of pagina) {
+              if (annullato || useAuthStore.getState().publicKey !== publicKey) return
+              if (!daRitrasmettere(msg, Math.floor(Date.now() / 1000))) continue
+              try {
+                const inviato = await ritrasmetti(msg, {
+                  publicKey,
+                  loginMethod: loginMethod ?? 'generated',
+                  publishDmPair: (r, se, p) => client.publishDmPair(r, se, p),
+                })
+                if (!inviato) continue
+                await deleteMessageById(msg.id)
+                useChatStore.getState().removeMessage(msg.id)
+                await saveMessage(inviato)
+                useChatStore.getState().addMessage(inviato)
+                useChatStore.getState().upsertConversation(inviato)
+              } catch (e) {
+                console.debug('[ChatLayout] reinvio automatico non riuscito, resta "non inviato":', e)
+              }
+            }
+            if (pagina.length < 100) break
+            after = pagina[pagina.length - 1].id
+          }
+        }
+      } finally {
+        inCorso = false
+      }
+    }
+    const avvio = setTimeout(() => { void giro() }, 10_000)
+    const periodico = setInterval(() => { void giro() }, 60_000)
+    const suOnline = () => { void giro() }
+    const suVisibile = () => { if (document.visibilityState === 'visible') void giro() }
+    window.addEventListener('online', suOnline)
+    document.addEventListener('visibilitychange', suVisibile)
+    return () => {
+      annullato = true
+      clearTimeout(avvio)
+      clearInterval(periodico)
+      window.removeEventListener('online', suOnline)
+      document.removeEventListener('visibilitychange', suVisibile)
+    }
+  }, [publicKey, hasKey, loginMethod])
 
   // S35: Foreground recovery, riapre la subscription quando la pagina
   // torna visibile dopo essere stata in background.
