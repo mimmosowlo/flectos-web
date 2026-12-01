@@ -1,4 +1,4 @@
-import { SimplePool } from 'nostr-tools'
+import { SimplePool } from './pool'
 import type { Event, Filter, EventTemplate, VerifiedEvent } from 'nostr-tools'
 import type { AbstractRelay } from 'nostr-tools/abstract-relay'
 import { useSettingsStore } from '../../store/settingsStore'

@@ -5,7 +5,8 @@
 // - subscribeInbox: legge i gift wrap conservati facendo NIP-42 AUTH, e li passa
 //   alla stessa pipeline dei messaggi (onEvent) → retention "consumata" al login.
 
-import { SimplePool, verifyEvent, type EventTemplate, type Event } from 'nostr-tools'
+import { verifyEvent, type EventTemplate, type Event } from 'nostr-tools'
+import { SimplePool } from './pool'
 import { useRelayStore } from '../../store/relayStore'
 import { useSettingsStore } from '../../store/settingsStore'
 import { useRelayStatusStore } from '../../store/relayStatusStore'

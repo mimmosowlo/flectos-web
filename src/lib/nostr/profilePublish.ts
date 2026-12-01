@@ -6,7 +6,8 @@
 // come identificativo, l'utente deve dichiararlo nel campo `nip05` del proprio
 // kind:0. Qui lo facciamo preservando il resto dei metadati.
 
-import { SimplePool, type EventTemplate, type Event } from 'nostr-tools'
+import { type EventTemplate, type Event } from 'nostr-tools'
+import { SimplePool } from './pool'
 import { useRelayStore } from '../../store/relayStore'
 import { getCryptoWorker } from '../crypto/workerClient'
 import { getSigner, getFreshNip46Signer } from './remoteSigner'

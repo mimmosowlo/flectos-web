@@ -12,7 +12,8 @@
 // mute sync: republish autoritativo su add/remove, pull adotta il remoto al login,
 // merge-union all'attivazione per non azzerare la rubrica di un altro device.
 
-import { SimplePool, type EventTemplate } from 'nostr-tools'
+import { type EventTemplate } from 'nostr-tools'
+import { SimplePool } from './pool'
 import { useRelayStore } from '../../store/relayStore'
 import { useSettingsStore } from '../../store/settingsStore'
 import { useContactsStore } from '../../store/contactsStore'

@@ -11,7 +11,8 @@
 // nip51Contacts: republish autoritativo su modifica, pull adotta il remoto al
 // login, merge all'attivazione per non perdere i nickname di un altro device.
 
-import { SimplePool, type EventTemplate } from 'nostr-tools'
+import { type EventTemplate } from 'nostr-tools'
+import { SimplePool } from './pool'
 import { useRelayStore } from '../../store/relayStore'
 import { useSettingsStore } from '../../store/settingsStore'
 import { useNicknameStore } from '../../store/nicknameStore'

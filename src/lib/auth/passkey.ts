@@ -21,7 +21,8 @@
 // supporto PRF a runtime: se manca, le funzioni lanciano un errore e l'app fa fallback.
 
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils.js'
-import { getPublicKey, finalizeEvent, SimplePool } from 'nostr-tools'
+import { getPublicKey, finalizeEvent } from 'nostr-tools'
+import { SimplePool } from '../nostr/pool'
 import { useRelayStore } from '../../store/relayStore'
 import { getCryptoWorker } from '../crypto/workerClient'
 import type { LoginMethod } from '../../store/authStore'

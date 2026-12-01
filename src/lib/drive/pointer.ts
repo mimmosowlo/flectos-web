@@ -3,7 +3,8 @@
 // Content NIP-44 self-encrypted { sha256 del manifest, server Blossom }. Riusa il
 // routing firma/cifratura di nip51Mute. Spec: design interno Fase Drive §2.1.
 
-import { SimplePool, type EventTemplate } from 'nostr-tools'
+import { type EventTemplate } from 'nostr-tools'
+import { SimplePool } from '../nostr/pool'
 import { useRelayStore } from '../../store/relayStore'
 import { signEventAny, encryptSelf, decryptSelf } from '../nostr/nip51Mute'
 import type { LoginMethod } from '../../store/authStore'

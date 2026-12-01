@@ -5,7 +5,8 @@
 // cifratura di nip51Mute. Spec: design interno Fase 2 (backup & sync) §3.
 // Rif: NIP-78 https://nips.nostr.com/78
 
-import { SimplePool, type EventTemplate } from 'nostr-tools'
+import { type EventTemplate } from 'nostr-tools'
+import { SimplePool } from '../nostr/pool'
 import { useRelayStore, DEFAULT_RELAYS } from '../../store/relayStore'
 import { inboxRelayUrl } from '../nostr/inbox'
 import { signEventAny, encryptSelf, decryptSelf } from '../nostr/nip51Mute'
