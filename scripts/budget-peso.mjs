@@ -36,13 +36,20 @@ import { chromium } from 'playwright'
 // nel bundle eager?", non "quanto alzo la soglia?".
 //
 // Misurato il 2026-09-20 sulla build 371cb68 (10 script + 4 font, gzip livello 9):
-//   script eager  255,6 KiB  → soglia 256 KiB
+//   script eager  255,6 KiB  → soglia 256 KiB (260 dal 2026-12-02, vedi sotto)
 //   font eager    183,3 KiB  → soglia 184 KiB
 //
 // Arrotondate al KiB successivo e non al valore esatto: gzip non promette lo stesso
 // byte in uscita su versioni diverse di zlib, e un check che diventa rosso per 30 byte
 // di differenza fra due Node non insegna niente a nessuno.
-const LIMITE_JS_KIB = 256
+//
+// 2026-12-02, alzata da 256 a 260 KiB (decisione dell'utente, scritta qui come la
+// regola sopra chiede): nostr-tools 2.23.5 -> 2.26.1 aggiunge circa 4 KiB gzip al
+// bundle eager. In cambio corregge un ciclo infinito di nip19.decode su un
+// nprofile malformato (un QR basta a bloccare la scheda) e fa rigettare publish()
+// quando un relay e' irraggiungibile, invece di contarlo come consegna. Misura
+// dopo il bump: script eager 257,4 KiB. Il margine resta stretto di proposito.
+const LIMITE_JS_KIB = 260
 const LIMITE_FONT_KIB = 184
 
 // ── Argomenti ─────────────────────────────────────────────────────────────────────

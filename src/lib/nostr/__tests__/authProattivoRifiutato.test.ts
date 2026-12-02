@@ -60,13 +60,18 @@ async function rejectionNonGestite(fn: () => Promise<void>): Promise<unknown[]> 
 afterEach(() => { vi.restoreAllMocks() })
 
 describe('AUTH proattivo rifiutato dal relay', () => {
-  it('senza contenimento la libreria lascia una rejection non gestita (il guasto)', async () => {
+  // Fino a nostr-tools 2.23.x questo stesso scenario lasciava una rejection non
+  // gestita (il guasto che ha fatto nascere contieniRifiutoAuthProattivo). Dalla
+  // 2.25 la libreria intercetta da sola il rifiuto dell'AUTH automatico. Il test
+  // ora fa da guardia: se un aggiornamento reintroduce il guasto diventa rosso, e
+  // il contenimento resta comunque al suo posto (test sotto).
+  it('anche senza contenimento la libreria non lascia rejection non gestite', async () => {
     const prese = await rejectionNonGestite(async () => {
       const relay = await relayConnesso()
       relay.onauth = firma
       RelayCheRifiutaAuth.ultimo!.riceve(['AUTH', 'sfida'])
     })
-    expect(prese.map((e) => (e as Error).message)).toEqual([RIFIUTO])
+    expect(prese).toEqual([])
   })
 
   it('col contenimento diventa un avviso, niente rejection', async () => {

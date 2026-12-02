@@ -17,8 +17,7 @@ import {
   createNostrConnectURI,
   type BunkerPointer,
 } from 'nostr-tools/nip46'
-import { finalizeEvent } from 'nostr-tools'
-import { SimplePool } from './pool'
+import { SimplePool, finalizeEvent } from 'nostr-tools'
 import { generateSecretKey, getPublicKey } from 'nostr-tools/pure'
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils.js'
 import type { Event, EventTemplate } from 'nostr-tools'

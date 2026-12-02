@@ -18,8 +18,7 @@
 // invece di far fallire il pull, la chiave privata vive nel worker che espone
 // solo NIP-44, e NIP-04 è AEAD rotto che non vogliamo reintrodurre.
 
-import { type EventTemplate, type Event } from 'nostr-tools'
-import { SimplePool } from './pool'
+import { SimplePool, type EventTemplate, type Event } from 'nostr-tools'
 import { useRelayStore } from '../../store/relayStore'
 import { useSettingsStore } from '../../store/settingsStore'
 import { useBlockStore } from '../../store/blockStore'

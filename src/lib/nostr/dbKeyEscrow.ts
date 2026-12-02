@@ -9,7 +9,7 @@
 // che questo pubkey usa la cifratura at-rest di Flectos (metadato minore, come i
 // puntatori già pubblici). Nessuna riduzione di sicurezza (NIP-44 verso sé stessi).
 
-import { SimplePool } from './pool'
+import { SimplePool } from 'nostr-tools'
 import { useRelayStore } from '../../store/relayStore'
 import type { NostrSigner } from './remoteSigner'
 import { signEventAny } from './nip51Mute'

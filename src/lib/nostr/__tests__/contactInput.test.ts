@@ -39,6 +39,16 @@ describe('parseContactInput', () => {
     expect(parseContactInput('https://flectos.com/#/group/join?id=abc_123&key=zz')).toEqual({ kind: 'groupInvite', query: 'id=abc_123' })
   })
 
+  it('un nprofile con un byte TLV spaiato e\' rifiutato, non blocca la scheda', () => {
+    // Con nostr-tools 2.23.5 questo input mandava nip19.decode in un ciclo
+    // infinito: bastava inquadrare un QR fatto apposta per congelare la scheda.
+    // TLV: [0, 32, 32 byte di pubkey] + un byte spaiato in coda.
+    const malformato = 'nprofile1qqsqwpc8qurswpc8qurswpc8qurswpc8qurswpc8qurswpc8qurswpcp7zkg02'
+    const t0 = Date.now()
+    expect(parseContactInput(malformato)).toBeNull()
+    expect(Date.now() - t0).toBeLessThan(1000)
+  })
+
   it('rifiuta npub/nprofile corrotti e altri tipi bech32', () => {
     expect(parseContactInput(NPUB.slice(0, -1) + (NPUB.endsWith('q') ? 'p' : 'q'))).toBeNull()
     expect(parseContactInput(nip19.noteEncode(HEX))).toBeNull()
