@@ -34,6 +34,15 @@ describe('RelayRecovery', () => {
     expect(r.check(1, 15_000 + 30_000)).toBe(true)
   })
 
+  it('finiti i gradini si ferma: un relay morto davvero lo ritenta il giro dei 5 minuti', () => {
+    const r = new RelayRecovery()
+    r.check(1, 0)
+    let t = 0
+    let riaperture = 0
+    for (let i = 0; i < 2000; i++) { t += 1_000; if (r.check(1, t)) riaperture++ }
+    expect(riaperture).toBe(RECOVERY_STEPS_MS.length)
+  })
+
   it('quando tornano tutti su si azzera', () => {
     const r = new RelayRecovery()
     r.check(1, 0)

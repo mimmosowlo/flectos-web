@@ -7,12 +7,15 @@
 // mostrava, con un membro fermo a 1 relay su 4.
 //
 // Qui solo la decisione, pura e verificabile: QUALI relay sono giu' e QUANDO
-// riprovare. L'attesa cresce (15s, 30s, 60s, 2 min, 4 min) per non insistere su
-// un relay che sta limitando proprio noi, e si azzera appena tornano tutti su.
+// riprovare. L'attesa cresce (15s, 30s, 60s, 2 min) per non insistere su un
+// relay che sta limitando proprio noi, e si azzera appena tornano tutti su.
+// Finiti i gradini ci si ferma: un relay morto per davvero lo ritenta gia' il giro
+// periodico dei 5 minuti, e riaprire TUTTE le sottoscrizioni (anche sui relay
+// sani) ogni pochi minuti per sempre era solo carico in piu'.
 
 import { normalizeURL } from 'nostr-tools/utils'
 
-export const RECOVERY_STEPS_MS = [15_000, 30_000, 60_000, 120_000, 240_000] as const
+export const RECOVERY_STEPS_MS = [15_000, 30_000, 60_000, 120_000] as const
 
 /** Attesa prima del tentativo numero `attempt` (0 = il primo). */
 export function recoveryDelay(attempt: number): number {
@@ -47,7 +50,8 @@ export class RelayRecovery {
     }
     if (now < this.nextAt) return false
     this.attempt++
-    this.nextAt = now + recoveryDelay(this.attempt)
+    // Ultimo gradino usato: niente altri tentativi finche' non tornano tutti su.
+    this.nextAt = this.attempt >= RECOVERY_STEPS_MS.length ? Number.POSITIVE_INFINITY : now + recoveryDelay(this.attempt)
     return true
   }
 }

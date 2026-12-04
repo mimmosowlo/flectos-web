@@ -19,8 +19,12 @@ export interface ContestoRitrasmissione {
   publicKey: string
   loginMethod: LoginMethod
   publishDmPair: (toRecipient: Event, toSelf: Event, recipientPubkey: string) => Promise<void>
-  /** Scadenza NIP-40 da usare; se assente si tiene quella originale del messaggio. */
-  expiresAt?: number
+  /**
+   * Scadenza NIP-40 da usare. Se la chiave c'e' vale anche `undefined` (timer
+   * effimero spento nel frattempo: nessuna scadenza); se manca del tutto si
+   * tiene quella originale del messaggio (reinvio automatico).
+   */
+  expiresAt?: number | undefined
 }
 
 const inVolo = new Set<string>()
@@ -48,7 +52,10 @@ export async function ritrasmetti(msg: DecryptedMessage, ctx: ContestoRitrasmiss
   if (inVolo.has(msg.id)) return null
   inVolo.add(msg.id)
   try {
-    const expiresAt = ctx.expiresAt ?? msg.expiresAt
+    // `in`, non `??`: "Riprova" con il timer ormai spento passa undefined di
+    // proposito, e ricadere sulla scadenza vecchia (gia' nel passato) faceva
+    // partire un evento che i relay NIP-40 scartano.
+    const expiresAt = 'expiresAt' in ctx ? ctx.expiresAt : msg.expiresAt
     const { toRecipient, toSelf, rumorId } = await createGiftWrapsAny(
       msg.mediaUrl ?? msg.content, ctx.publicKey, msg.conversationId, ctx.loginMethod,
       msg.replyToId, fileMetaDi(msg), expiresAt,

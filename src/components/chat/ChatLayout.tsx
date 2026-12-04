@@ -1697,6 +1697,11 @@ export function ChatLayout() {
   // ogni minuto a scheda visibile. Un messaggio che fallisce di nuovo resta
   // 'failed' con il suo "Riprova": nessun ciclo stretto, il prossimo giro e' fra
   // un minuto. Vedi lib/chat/ritrasmissione.ts.
+  //
+  // SOLO con la chiave in locale. Con un signer esterno (NIP-07, NIP-46) ogni
+  // ritrasmissione rifa' i gift wrap e chiede firme al signer: un messaggio che
+  // continua a fallire farebbe comparire una richiesta di firma al minuto. Li'
+  // resta il "Riprova" manuale, che e' l'utente a chiedere.
   useEffect(() => {
     if (!publicKey) return
     let annullato = false
@@ -1704,7 +1709,7 @@ export function ChatLayout() {
     const giro = async () => {
       const client = clientRef.current
       if (annullato || inCorso || !client) return
-      if (!isRemoteLogin(loginMethod ?? 'generated') && !hasKey) return
+      if (isRemoteLogin(loginMethod ?? 'generated') || !hasKey) return
       if (document.visibilityState !== 'visible' || !navigator.onLine) return
       inCorso = true
       try {

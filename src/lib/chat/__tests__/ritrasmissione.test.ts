@@ -46,6 +46,18 @@ describe('ritrasmetti', () => {
   })
 })
 
+describe('scadenza NIP-40 della ritrasmissione', () => {
+  const effimero = { ...fallito, id: 'eff', expiresAt: 50 }
+  it('il reinvio automatico (nessuna chiave) tiene la scadenza originale', async () => {
+    await ritrasmetti(effimero, ctx(async () => {}))
+    expect(vi.mocked(createGiftWrapsAny).mock.lastCall?.[6]).toBe(50)
+  })
+  it('"Riprova" con il timer spento (chiave presente, undefined) non riusa la scadenza vecchia', async () => {
+    await ritrasmetti(effimero, { ...ctx(async () => {}), expiresAt: undefined })
+    expect(vi.mocked(createGiftWrapsAny).mock.lastCall?.[6]).toBeUndefined()
+  })
+})
+
 describe('daRitrasmettere', () => {
   it('solo i propri messaggi falliti, non quelli effimeri gia\' scaduti', () => {
     expect(daRitrasmettere(fallito, 1000)).toBe(true)
