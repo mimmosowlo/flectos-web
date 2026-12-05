@@ -68,7 +68,9 @@ jobs:
       # la build su una porta diversa da quella che la misura interroga.
       - name: Budget di peso
         run: |
-          npm run preview -- --port 4173 --strictPort > "$RUNNER_TEMP/preview.log" 2>&1 &
+          # `--host 127.0.0.1`: senza, su ubuntu-latest (Node 22) `localhost` lega
+          # solo IPv6 (`::1`) e http://127.0.0.1:4173/ non risponde mai.
+          npm run preview -- --host 127.0.0.1 --port 4173 --strictPort > "$RUNNER_TEMP/preview.log" 2>&1 &
           node scripts/budget-peso.mjs --url http://127.0.0.1:4173/ --dist dist --label "$GITHUB_SHA" || {
             echo "--- log del server della build ---"
             cat "$RUNNER_TEMP/preview.log"
