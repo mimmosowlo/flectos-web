@@ -57,7 +57,7 @@ import { useReplaceableSyncStore, groupReplaceableKey } from '../../store/replac
 import { RelayMonitor } from '../../lib/nostr/relayMonitor'
 import { RelayRecovery, relayGiu } from '../../lib/nostr/relayRecovery'
 import { ritrasmetti, daRitrasmettere } from '../../lib/chat/ritrasmissione'
-import { messaggiGruppoInCoda, ripubblicaGruppo } from '../../lib/chat/ritrasmissioneGruppi'
+import { messaggiGruppoInCoda, ripubblicaGruppo, rimuoviDallaCodaGruppi } from '../../lib/chat/ritrasmissioneGruppi'
 import {
   saveMessage, getConversationSummary, subscribeDeletedPreview, getConversationSummaries, getMessageById,
   getMessageByRumorId, getPendingRepliesForRumorId, deleteMessageById,
@@ -1718,13 +1718,25 @@ export function ChatLayout() {
         // di firma, e vale anche con un signer esterno (vedi ritrasmissioneGruppi).
         for (const id of messaggiGruppoInCoda()) {
           if (annullato || useAuthStore.getState().publicKey !== publicKey) return
+          // Prima di ripubblicare si guarda se il messaggio va ancora spedito:
+          // cancellato dall'utente, scaduto (effimero) o in un gruppo da cui si è
+          // usciti o si è stati rimossi, non deve più partire.
+          const msg = await getMessageById(id)
+          const gruppo = msg?.groupId ? useGroupStore.getState().groups.find(g => g.groupId === msg.groupId) : undefined
+          const scaduto = msg?.expiresAt !== undefined && msg.expiresAt <= Math.floor(Date.now() / 1000)
+          if (!msg || scaduto || !gruppo || gruppo.removed) {
+            rimuoviDallaCodaGruppi(id)
+            continue
+          }
           const esito = await ripubblicaGruppo(id, (e) => e.kind === 1059
             ? client.publish(e)
             : client.publishGroupEvent(e as any)) // eslint-disable-line @typescript-eslint/no-explicit-any
           if (esito !== true) continue
-          const msg = await getMessageById(id)
-          if (!msg) continue
-          const inviato = { ...msg }
+          // Riletto: durante la pubblicazione l'utente può averlo cancellato, e
+          // salvarlo di nuovo lo farebbe ricomparire.
+          const attuale = await getMessageById(id)
+          if (!attuale) continue
+          const inviato = { ...attuale }
           delete inviato.sendState
           await saveMessage(inviato)
           useGroupStore.getState().updateGroupMessage(inviato)

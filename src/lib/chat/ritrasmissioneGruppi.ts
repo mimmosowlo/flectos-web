@@ -37,19 +37,25 @@ export async function pubblicaEventiGruppo(messageId: string, eventi: Event[], p
 /**
  * Ripubblica ciò che di `messageId` non era partito.
  * - `true`: ora è partito tutto;
- * - `false`: qualcosa è ancora fallito (o un altro tentativo è già in volo);
+ * - `false`: qualcosa è ancora fallito;
+ * - `'inVolo'`: un altro tentativo è già in corso, il suo esito arriverà da lì;
  * - `null`: non c'è niente in coda (pagina ricaricata): va rifatto da capo.
  */
-export async function ripubblicaGruppo(messageId: string, pubblica: Pubblica): Promise<boolean | null> {
+export async function ripubblicaGruppo(messageId: string, pubblica: Pubblica): Promise<boolean | 'inVolo' | null> {
   const eventi = pendenti.get(messageId)
   if (!eventi) return null
-  if (inVolo.has(messageId)) return false
+  if (inVolo.has(messageId)) return 'inVolo'
   inVolo.add(messageId)
   try {
     return await pubblicaEventiGruppo(messageId, eventi, pubblica)
   } finally {
     inVolo.delete(messageId)
   }
+}
+
+/** Il messaggio non va più spedito (cancellato, scaduto, gruppo lasciato). */
+export function rimuoviDallaCodaGruppi(messageId: string): void {
+  pendenti.delete(messageId)
 }
 
 /** Messaggi con eventi ancora da far partire. */

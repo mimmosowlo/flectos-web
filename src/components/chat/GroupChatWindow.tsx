@@ -125,6 +125,9 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
   const [forwardContent, setForwardContent] = useState<string | null>(null)
   const [forwardToast, setForwardToast] = useState(false)
   const [sendError, setSendError] = useMessaggio()
+  // Doppio tocco su "Riprova" dopo un ricaricamento: senza questo il messaggio
+  // partiva due volte (la coda in memoria, che fa da guardia, non c'è più).
+  const riprovaInCorso = useRef(new Set<string>())
   const [optimisticText, setOptimisticText] = useState<string | null>(null)
   const [optimisticRumorId, setOptimisticRumorId] = useState<string | null>(null)
   const [showInfo, setShowInfo] = useState(false)
@@ -382,8 +385,13 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
     }
   }
 
-  const handleSend = async (content: string) => {
-    if (!publicKey || !group || group.unconfirmed || group.removed) return
+  // Citazione di un messaggio rimandato con "Riprova": quella che il messaggio
+  // aveva, non quella che l'utente sta scrivendo adesso nel composer.
+  type Citazione = { rumorId?: string; content?: string; isOwn?: boolean }
+
+  /** Vero se il messaggio è stato creato e salvato (spedito o segnato "non inviato"). */
+  const inviaTesto = async (content: string, citazione?: Citazione): Promise<boolean> => {
+    if (!publicKey || !group || group.unconfirmed || group.removed) return false
     setSendError(null)
     setOptimisticText(content)
 
@@ -394,12 +402,14 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
         // Si cita il rumorId, non l'id locale: nel Tipo A ogni destinatario riceve
         // un gift wrap con id diverso, quindi solo il rumorId e' un'ancora che
         // anche gli ALTRI sanno risolvere (ChatLayout, getMessageByRumorId).
-        const citedRumorId = replyTo?.rumorId
-        const citedContent = replyTo
-          ? (replyTo.content.trim() || replyTo.mediaUrl || undefined)?.slice(0, 100)
-          : undefined
-        const citedIsOwn = replyTo?.isOwn
-        setReplyTo(null)
+        const citedRumorId = citazione ? citazione.rumorId : replyTo?.rumorId
+        const citedContent = citazione
+          ? citazione.content
+          : replyTo
+            ? (replyTo.content.trim() || replyTo.mediaUrl || undefined)?.slice(0, 100)
+            : undefined
+        const citedIsOwn = citazione ? citazione.isOwn : replyTo?.isOwn
+        if (!citazione) setReplyTo(null)
         const { wraps, rumorId } = await createGroupGiftWraps(
           content, groupId, memberPubkeys, publicKey, loginMethod, citedRumorId, undefined, expiration
         )
@@ -457,26 +467,29 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
         // attende TUTTI i relay (Promise.allSettled) e il kind:1060 non standard
         // può essere lento, non blocchiamo la UI su questo.
         void pubblicaOSegna(msg, [event as Event])
-        return
+        return true
       }
       setOptimisticText(null)
       setOptimisticRumorId(null)
+      return true
     } catch (e) {
       setSendError(daErrore(e, 'chat.error.sendFailed'))
       setOptimisticText(null)
+      return false
     }
   }
+  const handleSend = async (content: string) => { await inviaTesto(content) }
 
   // Media E2EE di gruppo. Tipo A: rumor kind:15 per ogni membro (chiave nei tag
   // cifrati del rumor). Tipo B: envelope { url, file } dentro il content cifrato
   // del kind:1060 (i tag del 1060 sono pubblici, la chiave non può starci). In
   // entrambi i casi su NIP-96 finisce solo ciphertext.
-  const handleSendMedia = async (
+  const inviaMedia = async (
     mediaUrl: string,
     mediaType: 'image' | 'audio' | 'video' | 'file',
     meta?: FileMeta
-  ) => {
-    if (!publicKey || !group || group.unconfirmed || group.removed) return
+  ): Promise<boolean> => {
+    if (!publicKey || !group || group.unconfirmed || group.removed) return false
     setSendError(null)
     const now = Math.floor(Date.now() / 1000)
     const expiration = computeExpiration()
@@ -516,18 +529,32 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
         upsertGroupConversation(msg)
         void pubblicaOSegna(msg, [event as Event])
       }
+      return true
     } catch (e) {
       setSendError(daErrore(e, 'chat.error.mediaSendFailed'))
+      return false
     }
   }
+  const handleSendMedia = async (
+    mediaUrl: string,
+    mediaType: 'image' | 'audio' | 'video' | 'file',
+    meta?: FileMeta
+  ) => { await inviaMedia(mediaUrl, mediaType, meta) }
 
   // Riprova manuale. Prima si ripubblicano gli eventi già firmati e rimasti
   // indietro (nessun doppione per chi l'aveva ricevuto); se la coda non c'è
   // più (pagina ricaricata) il messaggio si rimanda da capo.
   const retryGroupSend = async (msg: DecryptedMessage) => {
-    if (!nostrClient) return
+    if (!nostrClient || riprovaInCorso.current.has(msg.id)) return
+    riprovaInCorso.current.add(msg.id)
+    try { await riprova(msg) } finally { riprovaInCorso.current.delete(msg.id) }
+  }
+  const riprova = async (msg: DecryptedMessage) => {
     setSendError(null)
     const esito = await ripubblicaGruppo(msg.id, pubblicaEvento)
+    // Un altro tentativo (il giro automatico di ChatLayout) è già in corso:
+    // l'esito lo segna lui, qui non c'è niente da dire.
+    if (esito === 'inVolo') return
     if (esito === true) {
       const inviato: DecryptedMessage = { ...msg }
       delete inviato.sendState
@@ -539,10 +566,15 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
       setSendError({ chiave: 'chat.error.retryFailed' })
       return
     }
+    // Da capo: PRIMA il nuovo, e il vecchio si toglie solo se il nuovo esiste.
+    // Al contrario, una firma annullata (NIP-07/46), una chiave di gruppo
+    // mancante o un gruppo lasciato facevano sparire il messaggio per sempre.
+    const rifatto = msg.mediaUrl
+      ? await inviaMedia(msg.mediaUrl, msg.mediaType ?? 'file', fileMetaDi(msg))
+      : await inviaTesto(msg.content, { rumorId: msg.replyToId, content: msg.replyToContent, isOwn: msg.replyToIsOwn })
+    if (!rifatto) return
     await deleteMessageById(msg.id)
     removeGroupMessage(msg.id)
-    if (msg.mediaUrl) await handleSendMedia(msg.mediaUrl, msg.mediaType ?? 'file', fileMetaDi(msg))
-    else await handleSend(msg.content)
   }
 
   if (!group) {

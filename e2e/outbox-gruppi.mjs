@@ -7,7 +7,7 @@
 //
 // Uso: node e2e/outbox-gruppi.mjs   (BASE=http://localhost:5173 per il dev server)
 
-import { newIdentity, openSession, launch, ok, summary } from './harness.mjs'
+import { newIdentity, openSession, reloadSession, launch, ok, summary } from './harness.mjs'
 import * as UI from './azioni.mjs'
 
 const tag = () => Date.now().toString().slice(-6)
@@ -58,6 +58,29 @@ async function prova(browser, tipo) {
   })
   ok('con i relay tornati, Riprova lo fa partire', sparito)
   ok('il messaggio resta uno solo', (await UI.conta(s.page, testo)) === 1, `${await UI.conta(s.page, testo)} copie`)
+
+  // Dopo un ricaricamento la coda in memoria non c'è più e Riprova rifà il
+  // messaggio da capo. Se anche il nuovo invio fallisce, il messaggio NON deve
+  // sparire (prima veniva cancellato prima di sapere se il nuovo esisteva).
+  blocca = true
+  const dopo = `dopo-reload-${tag()}`
+  await s.page.locator(UI.MSG_INPUT).fill(dopo)
+  await s.page.keyboard.press('Enter')
+  await s.page.getByRole('button', { name: /riprova/i }).last().waitFor({ timeout: 30000 }).catch(() => {})
+  await reloadSession(s)
+  await UI.apri(s.page, nome)
+  const riprova2 = s.page.getByRole('button', { name: /riprova/i }).last()
+  ok('dopo il ricaricamento il messaggio è ancora "non inviato"', await riprova2.waitFor({ timeout: 30000 }).then(() => true).catch(() => false))
+  // Doppio tocco: deve partire una volta sola.
+  await riprova2.dblclick().catch(() => {})
+  await s.page.waitForTimeout(8000)
+  ok('Riprova fallito dopo il ricaricamento: il messaggio resta', (await UI.conta(s.page, dopo)) === 1, `${await UI.conta(s.page, dopo)} copie`)
+  blocca = false
+  await s.page.getByRole('button', { name: /riprova/i }).last().click().catch(() => {})
+  let rimasti = 1
+  for (let i = 0; i < 20 && rimasti > 0; i++) { await s.page.waitForTimeout(1000); rimasti = await s.page.getByRole('button', { name: /riprova/i }).count() }
+  ok('poi con i relay tornati parte', rimasti === 0)
+  ok('e resta uno solo', (await UI.conta(s.page, dopo)) === 1, `${await UI.conta(s.page, dopo)} copie`)
   await s.ctx.close()
 }
 

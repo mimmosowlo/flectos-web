@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Event } from 'nostr-tools'
-import { pubblicaEventiGruppo, ripubblicaGruppo, messaggiGruppoInCoda, svuotaCodaGruppi } from '../ritrasmissioneGruppi'
+import { pubblicaEventiGruppo, ripubblicaGruppo, messaggiGruppoInCoda, svuotaCodaGruppi, rimuoviDallaCodaGruppi } from '../ritrasmissioneGruppi'
 
 const ev = (id: string) => ({ id, kind: 1059 }) as unknown as Event
 
@@ -30,5 +30,23 @@ describe('coda di uscita dei gruppi', () => {
     await pubblicaEventiGruppo('m', [ev('a')], async () => { throw new Error('x') })
     svuotaCodaGruppi()
     expect(messaggiGruppoInCoda()).toEqual([])
+  })
+
+  it('un secondo tentativo mentre il primo è in volo non pubblica e non segna errore', async () => {
+    await pubblicaEventiGruppo('m', [ev('a')], async () => { throw new Error('x') })
+    let sblocca!: () => void
+    const pubblica = vi.fn(() => new Promise<void>((r) => { sblocca = r }))
+    const primo = ripubblicaGruppo('m', pubblica)
+    expect(await ripubblicaGruppo('m', pubblica)).toBe('inVolo')
+    sblocca()
+    expect(await primo).toBe(true)
+    expect(pubblica).toHaveBeenCalledTimes(1)
+  })
+
+  it('un messaggio tolto dalla coda non riparte più', async () => {
+    await pubblicaEventiGruppo('m', [ev('a')], async () => { throw new Error('x') })
+    rimuoviDallaCodaGruppi('m')
+    expect(messaggiGruppoInCoda()).toEqual([])
+    expect(await ripubblicaGruppo('m', async () => {})).toBeNull()
   })
 })
