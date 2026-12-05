@@ -35,10 +35,13 @@ export function VoiceRecorder({ onRecordingComplete, onError }: Props) {
   const [seconds, setSeconds] = useState(0)
   const mediaRecorder = useRef<MediaRecorder | null>(null)
   const streamRef = useRef<MediaStream | null>(null)
-  const chunks = useRef<Blob[]>([])
   const isStarting = useRef(false)
-  // true = alla fermata NON si invia niente: "Annulla" oppure componente smontato.
-  const scarta = useRef(false)
+  // Ogni registrazione ha il SUO stato. Con flag condivisi, "Annulla" seguito
+  // subito da una nuova registrazione faceva leggere alla fermata della vecchia
+  // il flag già riazzerato dalla nuova: partiva la registrazione annullata, e il
+  // suo `onstop` spegneva il microfono di quella appena cominciata.
+  // `scarta` = alla fermata NON si invia niente ("Annulla" o componente smontato).
+  const sessione = useRef<{ scarta: boolean } | null>(null)
   const montato = useRef(true)
   // `useTranslation` e non il `t` importato: l'etichetta del pulsante viene
   // DISEGNATA, quindi deve cambiare quando cambia la lingua, senza ricaricare.
@@ -58,7 +61,7 @@ export function VoiceRecorder({ onRecordingComplete, onError }: Props) {
     montato.current = true
     return () => {
       montato.current = false
-      scarta.current = true
+      if (sessione.current) sessione.current.scarta = true
       const mr = mediaRecorder.current
       if (mr && mr.state !== 'inactive') mr.stop()
       spegniMicrofono()
@@ -80,7 +83,7 @@ export function VoiceRecorder({ onRecordingComplete, onError }: Props) {
   }
 
   const cancel = () => {
-    scarta.current = true
+    if (sessione.current) sessione.current.scarta = true
     stop()
   }
 
@@ -93,7 +96,8 @@ export function VoiceRecorder({ onRecordingComplete, onError }: Props) {
       return
     }
     isStarting.current = true
-    scarta.current = false
+    const questa = { scarta: false }
+    sessione.current = questa
     let stream: MediaStream | undefined
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: true })
@@ -113,17 +117,18 @@ export function VoiceRecorder({ onRecordingComplete, onError }: Props) {
           : ''
 
       const mr = new MediaRecorder(stream, mimeType ? { mimeType } : {})
+      const parti: Blob[] = []
+      const flusso = stream
 
       mr.ondataavailable = (e) => {
-        if (e.data.size > 0) chunks.current.push(e.data)
+        if (e.data.size > 0) parti.push(e.data)
       }
 
       mr.onstop = () => {
-        const daScartare = scarta.current
-        const parti = chunks.current
-        chunks.current = []
-        spegniMicrofono()
-        if (daScartare) return
+        // Si spegne il PROPRIO flusso, non quello di una registrazione successiva.
+        flusso.getTracks().forEach(t => t.stop())
+        if (streamRef.current === flusso) streamRef.current = null
+        if (questa.scarta) return
         // Leggi il mimeType REALE dal recorder (non quello dichiarato nel costruttore)
         // Su Safari con mimeType='' il browser sceglie audio/mp4 internamente
         const realType = mr.mimeType || mimeType || 'audio/mp4'

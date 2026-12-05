@@ -303,6 +303,8 @@ export const useCallStore = create<CallStore>((set, get) => {
    * dell'utente blocca: "relay verso sconosciuti" resta una protezione
    * best-effort e non ferma la chiamata (decisione D1).
    */
+  let avviando = false
+
   async function relayMancante(): Promise<boolean> {
     if (!config || !useSettingsStore.getState().callsForceRelay) return false
     const ice = await resolveIceServers(config.loginMethod)
@@ -443,44 +445,62 @@ export const useCallStore = create<CallStore>((set, get) => {
         set({ error: t('calls.error.alreadyInCall') })
         return
       }
-      // Il pulsante video non compare se le videochiamate sono spente, ma il
-      // gate sta anche qui: e' lo stato delle impostazioni a decidere se la
-      // fotocamera puo' essere richiesta, non la UI.
-      const callType: CallType =
-        requestedType === 'video' && useSettingsStore.getState().videoCallsEnabled ? 'video' : 'voice'
-      if (!opts?.allowDirect && await relayMancante()) {
-        traccia('startCall: sempre relay acceso e relay assente, chiamata fermata')
-        set({ relayBlocked: { direction: 'out', peerPubkey, callType } })
+      // Un solo avvio alla volta: fra il clic e la sessione pronta ci sono il
+      // controllo del relay e getUserMedia, e un doppio clic in quel tempo
+      // apriva due chiamate verso la stessa persona.
+      if (avviando) {
+        traccia('startCall: un avvio è già in corso, ignorato')
         return
       }
-      set({ relayBlocked: null })
-      startedAt = Math.floor(Date.now() / 1000)
-      // Prima di tutto il resto: la scoperta gira mentre l'altro squilla, così
-      // answer, candidate e hangup trovano la cache calda e passano anche
-      // dall'inbox del peer.
-      config.warmPeerRelays?.(peerPubkey)
+      avviando = true
       try {
-        const session = await CallSession.startOutgoing(
-          sessionDeps(peerPubkey),
-          sessionEvents(peerPubkey, 'out'),
-          peerPubkey,
-          callType,
-        )
-        set({
-          session,
-          peerPubkey,
-          direction: 'out',
-          callType,
-          status: session.getState(),
-        })
-        startRing('outgoing')
-      } catch (e) {
-        // Il caso di gran lunga più frequente è il permesso microfono/fotocamera
-        // negato: va detto, non ingoiato.
-        silenzia()
-        // `e.message` e non `String(e)`: quest'ultimo antepone "Error:" a un
-        // testo che finisce sotto gli occhi dell'utente.
-        set({ ...IDLE, error: t('calls.error.startFailed', { reason: e instanceof Error ? e.message : String(e) }) })
+        // Il pulsante video non compare se le videochiamate sono spente, ma il
+        // gate sta anche qui: e' lo stato delle impostazioni a decidere se la
+        // fotocamera puo' essere richiesta, non la UI.
+        const callType: CallType =
+          requestedType === 'video' && useSettingsStore.getState().videoCallsEnabled ? 'video' : 'voice'
+        if (!opts?.allowDirect && await relayMancante()) {
+          traccia('startCall: sempre relay acceso e relay assente, chiamata fermata')
+          set({ relayBlocked: { direction: 'out', peerPubkey, callType } })
+          return
+        }
+        // Durante l'attesa può essere arrivata una chiamata, o l'utente può essere
+        // uscito: si riparte solo se lo stato è ancora quello di prima.
+        if (!config || get().session) {
+          traccia('startCall: stato cambiato durante il controllo del relay, chiamata non avviata')
+          return
+        }
+        set({ relayBlocked: null })
+        startedAt = Math.floor(Date.now() / 1000)
+        // Prima di tutto il resto: la scoperta gira mentre l'altro squilla, così
+        // answer, candidate e hangup trovano la cache calda e passano anche
+        // dall'inbox del peer.
+        config.warmPeerRelays?.(peerPubkey)
+        try {
+          const session = await CallSession.startOutgoing(
+            sessionDeps(peerPubkey),
+            sessionEvents(peerPubkey, 'out'),
+            peerPubkey,
+            callType,
+          )
+          set({
+            session,
+            peerPubkey,
+            direction: 'out',
+            callType,
+            status: session.getState(),
+          })
+          startRing('outgoing')
+        } catch (e) {
+          // Il caso di gran lunga più frequente è il permesso microfono/fotocamera
+          // negato: va detto, non ingoiato.
+          silenzia()
+          // `e.message` e non `String(e)`: quest'ultimo antepone "Error:" a un
+          // testo che finisce sotto gli occhi dell'utente.
+          set({ ...IDLE, error: t('calls.error.startFailed', { reason: e instanceof Error ? e.message : String(e) }) })
+        }
+      } finally {
+        avviando = false
       }
     },
 

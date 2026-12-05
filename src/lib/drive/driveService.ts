@@ -335,10 +335,12 @@ export async function uploadFileBlob(
   opts?: UploadOptions,
 ): Promise<UploadedFile> {
   if (file.size > MAX_FILE_BYTES) throw new Error('file_too_large')
-  const { loginMethod } = useAuthStore.getState()
+  const { loginMethod, publicKey } = useAuthStore.getState()
   const server = driveServer()
   const chunkBytes = opts?.chunkBytes ?? CHUNK_SIZE
-  const chiaveRipresa = improntaFile(file)
+  // Con la pubkey nella chiave: cambiando identità senza ricaricare la pagina,
+  // lo stesso file NON riprende i chunk (e la fileKey) dell'identità precedente.
+  const chiaveRipresa = `${publicKey ?? ''}:${improntaFile(file)}`
   const total = Math.max(1, Math.ceil(file.size / chunkBytes))
   const improntaTesta = await testaSha(file)
   // Si riprende solo se la geometria combacia (stesso numero di chunk) E se i

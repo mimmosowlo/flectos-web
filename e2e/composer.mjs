@@ -89,6 +89,31 @@ async function main() {
   ok('Annulla spegne il microfono', (await tracceVive(page)) === 0, `${await tracceVive(page)} tracce vive`)
   ok('Annulla non manda niente', (await audioNellaChat(page)) === audioPrima)
 
+  console.log('\n\x1b[1mVOCALE: ANNULLA E SUBITO UNA NUOVA REGISTRAZIONE\x1b[0m')
+  // Con flag condivisi la fermata della registrazione annullata leggeva quello
+  // della nuova: partiva l'audio annullato e si spegneva il microfono nuovo.
+  await page.getByRole('button', { name: 'Tocca per registrare' }).click()
+  await page.waitForTimeout(1500)
+  // I due tocchi nello STESSO task, come un dito veloce: con due clic di
+  // Playwright la fermata della prima arriva prima del secondo clic e la
+  // corsa non si vede.
+  // Una microtask in mezzo: React ridisegna lì, e senza il pulsante
+  // "registra" non c'è ancora. La fermata della prima è un task, arriva dopo.
+  const ripartita = await page.evaluate(async () => {
+    const per = (n) => [...document.querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === n || b.title === n)
+    per('Annulla registrazione')?.click()
+    await new Promise((r) => queueMicrotask(r))
+    const registra = per('Tocca per registrare')
+    registra?.click()
+    return !!registra
+  })
+  ok('il secondo tocco arriva prima che la prima registrazione si fermi', ripartita)
+  await page.waitForTimeout(2500)
+  ok('la registrazione annullata non parte', (await audioNellaChat(page)) === audioPrima, `${await audioNellaChat(page)} audio, prima ${audioPrima}`)
+  ok('e la nuova ha ancora il microfono acceso', (await tracceVive(page)) > 0, `${await tracceVive(page)} tracce vive`)
+  await page.getByRole('button', { name: 'Annulla registrazione' }).click().catch(() => {})
+  await page.waitForTimeout(1500)
+
   console.log('\n\x1b[1mVOCALE: CAMBIO CHAT DURANTE LA REGISTRAZIONE\x1b[0m')
   const flussi = await flussiAperti(page)
   await page.getByRole('button', { name: 'Tocca per registrare' }).click()
