@@ -1914,9 +1914,9 @@ export const it: Record<TranslationKey, TranslationValue> = {
   'calls.relayBlocked.proceedOut': 'Chiama lo stesso',
   'calls.relayBlocked.proceedIn': 'Rispondi lo stesso',
   'calls.relayBlocked.noteOut':
-    "Se chiami lo stesso, l'altra persona potrà vedere il tuo indirizzo IP, che indica più o meno dove ti trovi.",
+    "Se chiami lo stesso, l’altra persona potrà vedere il tuo indirizzo IP, che indica più o meno dove ti trovi.",
   'calls.relayBlocked.noteIn':
-    "Se rispondi lo stesso, l'altra persona potrà vedere il tuo indirizzo IP, che indica più o meno dove ti trovi.",
+    "Se rispondi lo stesso, l’altra persona potrà vedere il tuo indirizzo IP, che indica più o meno dove ti trovi.",
   'calls.incoming.relayNote':
     'Rispondendo, la chiamata passa dal relay: il tuo indirizzo di rete non viene rivelato al contatto.',
   'calls.incoming.directNote':
