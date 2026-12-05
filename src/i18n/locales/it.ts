@@ -1555,6 +1555,8 @@ export const it: Record<TranslationKey, TranslationValue> = {
   'chat.mic.notSupported': 'La registrazione vocale non è supportata su questo browser.',
   'chat.voice.record': 'Tocca per registrare',
   'chat.voice.stop': 'Tocca per fermare',
+  'chat.voice.cancel': 'Annulla registrazione',
+  'chat.voice.elapsed': 'Registrazione: {time}',
   'search.placeholder': 'Cerca nei messaggi…',
   'search.error': 'Ricerca non riuscita. Prova a modificare il testo cercato.',
   'search.more': 'Mostra altri risultati',

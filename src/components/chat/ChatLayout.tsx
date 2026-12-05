@@ -2036,6 +2036,10 @@ export function ChatLayout() {
         </div>
         {activeGroup ? (
           <GroupChatWindow
+            // Una istanza per gruppo: risposta in corso, inoltro, errori,
+            // pannelli aperti e testo nel composer non devono passare da un
+            // gruppo all'altro (rischio concreto di scrivere nel gruppo sbagliato).
+            key={activeGroup}
             groupId={activeGroup}
             scrollToMessageId={scrollToMessageId}
             nostrClient={clientRef.current}

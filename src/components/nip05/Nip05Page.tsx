@@ -64,7 +64,7 @@ interface PaymentFlow {
 function Shell({ children }: { children: React.ReactNode }) {
   const { t } = useTranslation()
   return (
-    <main className="min-h-[100dvh] bg-gray-50 dark:bg-amoled-bg p-6">
+    <main className="h-full overflow-y-auto bg-gray-50 dark:bg-amoled-bg p-6">
       {/* Titolo della pagina per screen reader: i titoli visibili sono h2 per stato. */}
       <h1 className="sr-only">{t('nip05.title')}</h1>
       <div className="w-full max-w-md mx-auto flex items-center justify-end pb-3">

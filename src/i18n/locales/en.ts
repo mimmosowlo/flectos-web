@@ -1704,6 +1704,8 @@ export const en = {
   // l'icona da sola non dice né cosa fa né in che stato è.
   'chat.voice.record': 'Tap to record',
   'chat.voice.stop': 'Tap to stop',
+  'chat.voice.cancel': 'Discard recording',
+  'chat.voice.elapsed': 'Recording: {time}',
   // `search.*` e non `chat.*`: questo pannello cerca in tutti i messaggi, non
   // dentro una conversazione, ed è un'area a sé. `search.title` riusa
   // `chat.search.inMessages`, che rende le stesse parole con lo stesso senso.

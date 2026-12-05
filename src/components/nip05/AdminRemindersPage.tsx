@@ -38,7 +38,7 @@ const PAGE_SIZE = 100
 // vicolo cieco.
 function Shell({ children }: { children: React.ReactNode }) {
   return (
-    <div className="min-h-[100dvh] bg-gray-50 dark:bg-amoled-bg p-4 sm:p-6">
+    <div className="h-full overflow-y-auto bg-gray-50 dark:bg-amoled-bg p-4 sm:p-6">
       <div className="mx-auto w-full max-w-3xl flex justify-end pb-3">
         <LocaleSwitcher />
       </div>

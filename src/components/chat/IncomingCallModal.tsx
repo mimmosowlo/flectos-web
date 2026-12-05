@@ -30,7 +30,14 @@ export function IncomingCallModal() {
   const forceRelay = useSettingsStore((s) => s.callsForceRelay)
   // Un TURN dev'esserci DAVVERO: "sempre relay" senza relay non ha effetto, e
   // la sessione parte comunque in diretta.
-  const relayDisponibile = useRelayAvailability(true) === true
+  //
+  // Si chiede SOLO mentre squilla: il modale è montato sempre, e con `true` fisso
+  // ogni apertura dell'app faceva una richiesta firmata NIP-98 alle credenziali
+  // TURN, cioè una richiesta di firma inattesa con estensione o bunker.
+  // Serve anche solo con "sempre relay" attivo: è l'unico caso in cui il modale
+  // mostra qualcosa in base alla risposta.
+  const squilla = status === 'incoming' && direction === 'in' && !!peerPubkey
+  const relayDisponibile = useRelayAvailability(squilla && forceRelay) === true
   const profile = useProfileStore((s) => (peerPubkey ? s.profiles[peerPubkey] : undefined))
   const nome = usePeerName(peerPubkey)
 

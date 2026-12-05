@@ -758,6 +758,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
           onSend={handleSend}
           onSendMedia={handleSendMedia}
           encryptMedia
+          storageKey={`group:${groupId}`}
           replyTo={replyTo}
           replyToSenderLabel={replyTo ? (replyTo.isOwn ? t('chat.you') : resolveSenderName(replyTo.senderPubkey)) : null}
           onCancelReply={() => setReplyTo(null)}

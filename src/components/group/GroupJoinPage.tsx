@@ -22,7 +22,7 @@ type Phase = 'idle' | 'processing' | 'done' | 'error'
 // un invito in inglese deve poter passare all’italiano senza tornare indietro.
 function Shell({ children }: { children: React.ReactNode }) {
   return (
-    <div className="min-h-[100dvh] bg-gray-50 dark:bg-amoled-bg p-6">
+    <div className="h-full overflow-y-auto bg-gray-50 dark:bg-amoled-bg p-6">
       <div className="w-full max-w-sm mx-auto flex items-center justify-end pb-3">
         <LocaleSwitcher />
       </div>

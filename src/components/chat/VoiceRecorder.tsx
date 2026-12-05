@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react'
+import { useEffect, useState, useRef } from 'react'
 import { Icon } from '../ui/Icon'
 import { t, useTranslation } from '../../i18n'
 import type { Messaggio } from '../../i18n/messaggio'
@@ -32,19 +32,56 @@ export function micErrorMessage(err: unknown): string {
 
 export function VoiceRecorder({ onRecordingComplete, onError }: Props) {
   const [isRecording, setIsRecording] = useState(false)
+  const [seconds, setSeconds] = useState(0)
   const mediaRecorder = useRef<MediaRecorder | null>(null)
+  const streamRef = useRef<MediaStream | null>(null)
   const chunks = useRef<Blob[]>([])
   const isStarting = useRef(false)
+  // true = alla fermata NON si invia niente: "Annulla" oppure componente smontato.
+  const scarta = useRef(false)
+  const montato = useRef(true)
   // `useTranslation` e non il `t` importato: l'etichetta del pulsante viene
   // DISEGNATA, quindi deve cambiare quando cambia la lingua, senza ricaricare.
   // Il `t` del modulo resta per `micErrorMessage`, che gira dentro un catch e
   // non disegna niente.
   const { t: tr } = useTranslation()
 
+  const spegniMicrofono = () => {
+    streamRef.current?.getTracks().forEach(t => t.stop())
+    streamRef.current = null
+  }
+
+  // Smontaggio (cambio chat, chiusura del pannello) durante una registrazione:
+  // prima il microfono restava acceso finché la pagina restava aperta, e la
+  // registrazione partiva poi verso chissà quale chat. Si scarta e si spegne.
+  useEffect(() => {
+    montato.current = true
+    return () => {
+      montato.current = false
+      scarta.current = true
+      const mr = mediaRecorder.current
+      if (mr && mr.state !== 'inactive') mr.stop()
+      spegniMicrofono()
+    }
+  }, [])
+
+  // Cronometro visibile: senza, non si capisce che il microfono è aperto né da quanto.
+  useEffect(() => {
+    if (!isRecording) return
+    setSeconds(0)
+    const id = setInterval(() => setSeconds(s => s + 1), 1000)
+    return () => clearInterval(id)
+  }, [isRecording])
+
   const stop = () => {
     if (!mediaRecorder.current || mediaRecorder.current.state === 'inactive') return
     mediaRecorder.current.stop()
     setIsRecording(false)
+  }
+
+  const cancel = () => {
+    scarta.current = true
+    stop()
   }
 
   const start = async () => {
@@ -56,9 +93,17 @@ export function VoiceRecorder({ onRecordingComplete, onError }: Props) {
       return
     }
     isStarting.current = true
+    scarta.current = false
     let stream: MediaStream | undefined
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      // Smontato mentre il browser chiedeva il permesso: il flusso è arrivato
+      // tardi e nessuno lo spegnerebbe più.
+      if (!montato.current) {
+        stream.getTracks().forEach(t => t.stop())
+        return
+      }
+      streamRef.current = stream
 
       // Rilevamento progressivo mimeType, Safari non supporta webm
       const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
@@ -74,16 +119,19 @@ export function VoiceRecorder({ onRecordingComplete, onError }: Props) {
       }
 
       mr.onstop = () => {
+        const daScartare = scarta.current
+        const parti = chunks.current
+        chunks.current = []
+        spegniMicrofono()
+        if (daScartare) return
         // Leggi il mimeType REALE dal recorder (non quello dichiarato nel costruttore)
         // Su Safari con mimeType='' il browser sceglie audio/mp4 internamente
         const realType = mr.mimeType || mimeType || 'audio/mp4'
         const ext = realType.includes('mp4') ? 'mp4'
                   : realType.includes('ogg') ? 'ogg'
                   : 'webm'
-        const blob = new Blob(chunks.current, { type: realType })
+        const blob = new Blob(parti, { type: realType })
         onRecordingComplete(new File([blob], `voice-${Date.now()}.${ext}`, { type: realType }))
-        chunks.current = []
-        stream!.getTracks().forEach(t => t.stop())
       }
 
       mr.start()
@@ -91,6 +139,7 @@ export function VoiceRecorder({ onRecordingComplete, onError }: Props) {
       setIsRecording(true)
     } catch (err) {
       stream?.getTracks().forEach(t => t.stop())
+      streamRef.current = null
       console.error('MediaRecorder errore:', err)
       onError?.({ testo: micErrorMessage(err) })
     } finally {
@@ -106,17 +155,42 @@ export function VoiceRecorder({ onRecordingComplete, onError }: Props) {
     }
   }
 
+  const durata = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
+
   return (
-    <button
-      onClick={handleClick}
-      className={`w-10 h-10 rounded-full transition-colors flex items-center justify-center shrink-0 ${
-        isRecording
-          ? 'bg-red-500 animate-pulse text-white'
-          : 'bg-gray-100 dark:bg-amoled-elevated text-gray-500 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-amoled-muted'
-      }`}
-      aria-label={isRecording ? tr('chat.voice.stop') : tr('chat.voice.record')}
-    >
-      <Icon name="mic" className="w-5 h-5" />
-    </button>
+    <>
+      {isRecording && (
+        <>
+          <button
+            type="button"
+            onClick={cancel}
+            className="w-10 h-10 rounded-full flex items-center justify-center shrink-0 text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors"
+            aria-label={tr('chat.voice.cancel')}
+            title={tr('chat.voice.cancel')}
+          >
+            <Icon name="close" className="w-5 h-5" />
+          </button>
+          <span
+            className="text-sm tabular-nums text-red-600 dark:text-red-400 shrink-0 self-center"
+            role="timer"
+            aria-label={tr('chat.voice.elapsed', { time: durata })}
+          >
+            {durata}
+          </span>
+        </>
+      )}
+      <button
+        type="button"
+        onClick={handleClick}
+        className={`w-10 h-10 rounded-full transition-colors flex items-center justify-center shrink-0 ${
+          isRecording
+            ? 'bg-red-500 animate-pulse text-white'
+            : 'bg-gray-100 dark:bg-amoled-elevated text-gray-500 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-amoled-muted'
+        }`}
+        aria-label={isRecording ? tr('chat.voice.stop') : tr('chat.voice.record')}
+      >
+        <Icon name="mic" className="w-5 h-5" />
+      </button>
+    </>
   )
 }

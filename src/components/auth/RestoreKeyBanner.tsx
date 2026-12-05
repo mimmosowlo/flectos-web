@@ -59,15 +59,19 @@ export function RestoreKeyBanner() {
     setError(null)
     try {
       let privkeyHex: string
+      // Il pulsante si abilita su `input.trim()`: la decodifica deve usare lo
+      // stesso testo, o uno spazio/a capo incollato da Note o da un password
+      // manager fa fallire lo sblocco con un errore di formato incomprensibile.
+      const chiave = input.trim()
 
-      if (input.startsWith('nsec')) {
-        const decoded = nip19.decode(input)
+      if (chiave.startsWith('nsec')) {
+        const decoded = nip19.decode(chiave)
         if (decoded.type !== 'nsec') throw new Error(t('auth.restore.error.format'))
         const bytes = decoded.data as Uint8Array
         if (bytes.length !== 32) throw new Error(t('auth.restore.error.corrupt'))
         privkeyHex = bytesToHex(bytes)
-      } else if (/^[0-9a-fA-F]{64}$/.test(input)) {
-        privkeyHex = input.toLowerCase()
+      } else if (/^[0-9a-fA-F]{64}$/.test(chiave)) {
+        privkeyHex = chiave.toLowerCase()
       } else {
         throw new Error(t('auth.restore.error.invalid'))
       }

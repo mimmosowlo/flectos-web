@@ -95,6 +95,9 @@ export async function openSession(browser, identity, opts = {}) {
       try { localStorage.setItem('nostr-locale', v) } catch { /* storage negato */ }
     }, payload)
   }
+  // Aggancio al contesto PRIMA che l'app parta: init script e ascolto delle
+  // richieste che devono vedere anche il primo login (non solo quelli dopo).
+  if (opts.onContext) await opts.onContext(ctx)
   const page = await ctx.newPage()
   const errors = []
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()) })

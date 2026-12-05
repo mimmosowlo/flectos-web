@@ -40,6 +40,11 @@ interface Props {
   onCancelReply?: () => void
 }
 
+function scriviBozza(key: string, text: string) {
+  if (text) sessionStorage.setItem(`draft:${key}`, text)
+  else sessionStorage.removeItem(`draft:${key}`)
+}
+
 export function MessageInput({ onSend, onSendMedia, onSendLocation, disabled, storageKey, replyTo, replyToSenderLabel, onCancelReply, encryptMedia }: Props) {
   const { t } = useTranslation()
   const { hasKey, loginMethod } = useAuthStore()
@@ -72,15 +77,25 @@ export function MessageInput({ onSend, onSendMedia, onSendLocation, disabled, st
   // tastiera che risponde in ritardo. 400ms di quiete sono impercettibili per
   // l'utente e riducono le scritture di un ordine di grandezza; la bozza viene
   // comunque salvata subito allo smontaggio (cambio chat, chiusura del pannello).
+  //
+  // Il salvataggio allo smontaggio sta in un effetto A PARTE, legato solo alla
+  // chiave: prima il cleanup del debounce salvava anche lui, e girava a ogni
+  // tasto (cambia `text` → cleanup → setItem sincrono), annullando il debounce.
+  const bozzaPendente = useRef<{ key: string; text: string } | null>(null)
   useEffect(() => {
     if (!storageKey) return
-    const salva = () => {
-      if (text) sessionStorage.setItem(`draft:${storageKey}`, text)
-      else sessionStorage.removeItem(`draft:${storageKey}`)
-    }
-    const timer = setTimeout(salva, 400)
-    return () => { clearTimeout(timer); salva() }
+    bozzaPendente.current = { key: storageKey, text }
+    const timer = setTimeout(() => {
+      scriviBozza(storageKey, text)
+      bozzaPendente.current = null
+    }, 400)
+    return () => clearTimeout(timer)
   }, [text, storageKey])
+  useEffect(() => () => {
+    const p = bozzaPendente.current
+    bozzaPendente.current = null
+    if (p) scriviBozza(p.key, p.text)
+  }, [storageKey])
 
   const handleSend = () => {
     const t = text.trim()
@@ -95,6 +110,9 @@ export function MessageInput({ onSend, onSendMedia, onSendLocation, disabled, st
   }
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
+    // Invio durante la composizione IME (giapponese, cinese, coreano, e alcune
+    // tastiere Android con suggerimenti) conferma la parola, non il messaggio.
+    if (e.nativeEvent.isComposing) return
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault()
       handleSend()

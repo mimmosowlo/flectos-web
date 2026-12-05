@@ -135,7 +135,7 @@ export function SharePage() {
   }
 
   return (
-    <div className="min-h-[100dvh] bg-gray-50 dark:bg-amoled-bg dark:text-gray-100 flex flex-col items-center p-4">
+    <div className="h-full overflow-y-auto bg-gray-50 dark:bg-amoled-bg dark:text-gray-100 flex flex-col items-center p-4">
       {/* Questa pagina non ha un header: la scheda è centrata e basta. Il
           selettore di lingua è quindi una riga a sé, in alto a destra, larga
           quanto la scheda: chi apre un file condiviso in inglese deve poter
