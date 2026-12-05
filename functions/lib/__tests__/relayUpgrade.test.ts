@@ -12,11 +12,18 @@ it('non segue i redirect', async () => {
   expect(f.mock.calls[0][1]).toMatchObject({ redirect: 'manual' })
 })
 
-it('un host che non risponde non tiene appesa la richiesta', async () => {
-  vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => {})))
+it('un host che non risponde non tiene appesa la richiesta, e la fetch viene davvero annullata', async () => {
+  // Come una fetch vera: resta appesa finché qualcuno non la annulla. Prima
+  // dell'AbortController la corsa col timer restituiva null ma lasciava la
+  // fetch viva: se poi rispondeva, la WebSocket aperta non la chiudeva nessuno.
+  let annullata = false
+  vi.stubGlobal('fetch', vi.fn((_u: string, init: RequestInit) => new Promise<Response>((_, rej) => {
+    init.signal?.addEventListener('abort', () => { annullata = true; rej(new DOMException('aborted', 'AbortError')) })
+  })))
   const inizio = Date.now()
   expect(await apriWebSocketRelay('https://relay.example/', 50)).toBeNull()
   expect(Date.now() - inizio).toBeLessThan(1000)
+  expect(annullata).toBe(true)
 })
 
 it('un errore di rete diventa null, non un\'eccezione', async () => {

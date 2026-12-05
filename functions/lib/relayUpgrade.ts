@@ -8,14 +8,13 @@
 
 /** Apre la WebSocket o restituisce null (rifiuto, redirect, timeout). */
 export async function apriWebSocketRelay(httpUrl: string, timeoutMs: number): Promise<WebSocket | null> {
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const scaduto = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), timeoutMs) })
+  // AbortController e non Promise.race: con la sola corsa, a tempo scaduto la
+  // fetch restava viva e, se poi rispondeva, la WebSocket aperta non la chiudeva
+  // nessuno.
+  const ac = new AbortController()
+  const timer = setTimeout(() => ac.abort(), timeoutMs)
   try {
-    const resp = await Promise.race([
-      fetch(httpUrl, { headers: { Upgrade: 'websocket' }, redirect: 'manual' }),
-      scaduto,
-    ])
-    if (!resp) return null
+    const resp = await fetch(httpUrl, { headers: { Upgrade: 'websocket' }, redirect: 'manual', signal: ac.signal })
     const ws = resp.webSocket
     if (!ws) {
       await resp.body?.cancel().catch(() => {})
@@ -25,6 +24,6 @@ export async function apriWebSocketRelay(httpUrl: string, timeoutMs: number): Pr
   } catch {
     return null
   } finally {
-    if (timer !== undefined) clearTimeout(timer)
+    clearTimeout(timer)
   }
 }

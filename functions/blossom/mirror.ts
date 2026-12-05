@@ -17,6 +17,9 @@ import { CODICI } from '../lib/codici'
 import { corpoErrore } from '../lib/errore'
 
 const MAX_REDIRECTS = 3
+// Tempo massimo per avere le intestazioni da un host scelto da chi chiama. Solo
+// le intestazioni: il corpo può essere grande e lo limita già la FixedLengthStream.
+const HEADERS_TIMEOUT_MS = 10_000
 
 function json(body: unknown, status: number, reason?: string, retryAfterSec?: number): Response {
   const headers = withCors({ 'Content-Type': 'application/json' })
@@ -34,12 +37,21 @@ async function guardedFetch(
     const chk = checkUrlSsrf(current)
     if (!chk.ok) return { ok: false, status: chk.reason === 'invalid_url' ? 400 : 403, reason: chk.reason }
 
-    const res = await fetch(current, { method: 'GET', redirect: 'manual' })
+    const ac = new AbortController()
+    const timer = setTimeout(() => ac.abort(), HEADERS_TIMEOUT_MS)
+    let res: Response
+    try {
+      res = await fetch(current, { method: 'GET', redirect: 'manual', signal: ac.signal })
+    } catch {
+      return { ok: false, status: 502, reason: ac.signal.aborted ? 'upstream_timeout' : 'upstream_unreachable' }
+    } finally {
+      clearTimeout(timer)
+    }
     if (res.status >= 300 && res.status < 400) {
       const loc = res.headers.get('location')
       await res.body?.cancel().catch(() => {})
       if (!loc) return { ok: false, status: 502, reason: 'bad_redirect' }
-      current = new URL(loc, current).toString()
+      try { current = new URL(loc, current).toString() } catch { return { ok: false, status: 502, reason: 'bad_redirect' } }
       continue
     }
     return { ok: true, res }
@@ -75,12 +87,15 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
   // W-SEC-2). Prima il fetch partiva per primo: qualunque chiave gratuita, anche
   // a quota esaurita, poteva usare il server come scaricatore illimitato verso
   // URL a sua scelta, e il rate-limit contava solo i mirror andati a buon fine.
+  //
+  // Il rate-limit vale anche per un blob che si possiede già: ogni mirror fa
+  // scaricare al server un URL scelto da chi chiama, e prima bastava caricare un
+  // blob qualsiasi per poi chiedere mirror infiniti con quello stesso `x`, verso
+  // qualunque URL, senza alcun freno (revisione Gemini su f598cde8).
   const { alreadyOwns, isFree, quotaBytes, usage, cap, exhausted } = await blobUploadAllowance(env.DB, xHash, pubkey, now)
-  if (!alreadyOwns) {
-    if (exhausted) return json({ error: 'quota_exceeded', quota: quotaBytes, used: usage }, 402, 'quota_exceeded')
-    const rate = await blobUploadRate(env.DB, env, pubkey, NaN, now)
-    if (!rate.ok) return json(corpoErrore(CODICI.BLOSSOM_UPLOAD_RATE_LIMITED), 429, 'rate_limited', rate.retryAfterSec)
-  }
+  if (!alreadyOwns && exhausted) return json({ error: 'quota_exceeded', quota: quotaBytes, used: usage }, 402, 'quota_exceeded')
+  const rate = await blobUploadRate(env.DB, env, pubkey, NaN, now)
+  if (!rate.ok) return json(corpoErrore(CODICI.BLOSSOM_UPLOAD_RATE_LIMITED), 429, 'rate_limited', rate.retryAfterSec)
 
   // SSRF guard + fetch (redirect ri-validati).
   const fetched = await guardedFetch(body.url)
