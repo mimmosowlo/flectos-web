@@ -57,6 +57,7 @@ import { useReplaceableSyncStore, groupReplaceableKey } from '../../store/replac
 import { RelayMonitor } from '../../lib/nostr/relayMonitor'
 import { RelayRecovery, relayGiu } from '../../lib/nostr/relayRecovery'
 import { ritrasmetti, daRitrasmettere } from '../../lib/chat/ritrasmissione'
+import { messaggiGruppoInCoda, ripubblicaGruppo } from '../../lib/chat/ritrasmissioneGruppi'
 import {
   saveMessage, getConversationSummary, subscribeDeletedPreview, getConversationSummaries, getMessageById,
   getMessageByRumorId, getPendingRepliesForRumorId, deleteMessageById,
@@ -1710,10 +1711,25 @@ export function ChatLayout() {
     const giro = async () => {
       const client = clientRef.current
       if (annullato || inCorso || !client) return
-      if (isRemoteLogin(loginMethod ?? 'generated') || !hasKey) return
       if (document.visibilityState !== 'visible' || !navigator.onLine) return
       inCorso = true
       try {
+        // Gruppi: si ripubblicano eventi GIÀ firmati, quindi nessuna richiesta
+        // di firma, e vale anche con un signer esterno (vedi ritrasmissioneGruppi).
+        for (const id of messaggiGruppoInCoda()) {
+          if (annullato || useAuthStore.getState().publicKey !== publicKey) return
+          const esito = await ripubblicaGruppo(id, (e) => e.kind === 1059
+            ? client.publish(e)
+            : client.publishGroupEvent(e as any)) // eslint-disable-line @typescript-eslint/no-explicit-any
+          if (esito !== true) continue
+          const msg = await getMessageById(id)
+          if (!msg) continue
+          const inviato = { ...msg }
+          delete inviato.sendState
+          await saveMessage(inviato)
+          useGroupStore.getState().updateGroupMessage(inviato)
+        }
+        if (isRemoteLogin(loginMethod ?? 'generated') || !hasKey) return
         const conversazioni = useChatStore.getState().conversations.map(c => c.contactPubkey)
         for (const id of conversazioni) {
           let after: string | undefined

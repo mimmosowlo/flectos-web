@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { svuotaCodaGruppi } from '../lib/chat/ritrasmissioneGruppi'
 import { persist, createJSONStorage } from 'zustand/middleware'
 import { storeKeyBytes, adoptStoredKey, zeroizeKeyBytes } from '../lib/crypto/keys'
 import { flushDbKeyReady } from '../lib/crypto/dbKeyEvents'
@@ -88,6 +89,7 @@ export const useAuthStore = create<AuthStore>()(
         // relay pagato da un altro account. Il commento in iceServers.ts diceva
         // "da chiamare al cambio identità" e nessuno lo faceva.
         clearIceCache()
+        svuotaCodaGruppi()
         const pk = state.privateKey
         if (pk) await step(t('auth.error.keyNotSet'), () => storeKeyBytes(pk, state.publicKey, false))
         // FL-07: sblocco con passkey. La chiave è già nel worker (l'ha decifrata
@@ -198,6 +200,9 @@ export const useAuthStore = create<AuthStore>()(
         // Vedi setAuth: la cache TURN non deve sopravvivere all'identità che
         // l'ha ottenuta.
         clearIceCache()
+        // Eventi di gruppo già firmati e non ancora partiti: sono dell'identità
+        // che esce, la successiva non deve ripubblicarli.
+        svuotaCodaGruppi()
         // Revoca i blob dei media decifrati in sessione: sono plaintext in memoria,
         // non devono sopravvivere al cambio identità.
         revokeAllDecryptedMedia()

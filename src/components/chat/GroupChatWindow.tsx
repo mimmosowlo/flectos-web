@@ -32,6 +32,9 @@ import { saveMessage, getCurrentGroupKey, deleteMessageById, getMembersForGroup,
 import { confirmUnconfirmedGroup, withGroupMutation } from '../../lib/nostr/groupConsent'
 import { useLeftGroupsStore } from '../../store/leftGroupsStore'
 import type { NostrClient } from '../../lib/nostr/client'
+import type { Event } from 'nostr-tools'
+import { pubblicaEventiGruppo, ripubblicaGruppo } from '../../lib/chat/ritrasmissioneGruppi'
+import { fileMetaDi } from '../../lib/chat/ritrasmissione'
 import type { DecryptedMessage } from '../../types/nostr'
 import type { LoginMethod } from '../../lib/nostr/nip17Group'
 import type { FileMeta } from '../../lib/nostr/nip17'
@@ -78,7 +81,25 @@ const HISTORY_EDGE_PX = 400
 export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scrollToMessageId }: Props) {
   const { t } = useTranslation()
   const { publicKey } = useAuthStore()
-  const { groups, setGroupMessages, addGroupMessage, upsertGroupConversation, removeGroupMessage, groupKeys, deleteGroup: deleteGroupStore } = useGroupStore()
+  const { groups, setGroupMessages, addGroupMessage, updateGroupMessage, upsertGroupConversation, removeGroupMessage, groupKeys, deleteGroup: deleteGroupStore } = useGroupStore()
+
+  // Coda di uscita (audit 2026-12-05, W-UX-3): wrap 1059 del Tipo A o evento
+  // 1060 del Tipo B, ciascuno con la sua pubblicazione.
+  const pubblicaEvento = (e: Event) => e.kind === 1059
+    ? nostrClient!.publish(e)
+    : nostrClient!.publishGroupEvent(e as any) // eslint-disable-line @typescript-eslint/no-explicit-any
+  // Un messaggio che nessun relay ha accettato resta "non inviato", con Riprova,
+  // invece di sembrare partito.
+  const segnaNonInviato = async (msg: DecryptedMessage) => {
+    const fallito: DecryptedMessage = { ...msg, sendState: 'failed' }
+    await saveMessage(fallito)
+    updateGroupMessage(fallito)
+    setSendError({ chiave: 'chat.error.notSent' })
+  }
+  const pubblicaOSegna = async (msg: DecryptedMessage, eventi: Event[]) => {
+    const ok = nostrClient ? await pubblicaEventiGruppo(msg.id, eventi, pubblicaEvento) : false
+    if (!ok) await segnaNonInviato(msg)
+  }
   const { conversations, addMessage, upsertConversation } = useChatStore()
   const { getProfile, isStale } = useProfileStore()
   const { getNickname } = useNicknameStore()
@@ -402,7 +423,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
         addGroupMessage(msg)
         upsertGroupConversation(msg)
         setOptimisticRumorId(rumorId)
-        await Promise.all(wraps.map(w => nostrClient?.publish(w)))
+        await pubblicaOSegna(msg, wraps)
       } else {
         // Tipo B: kind:1060
         const key = groupKey ?? await getCurrentGroupKey(groupId)
@@ -435,10 +456,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
         // Publish in background: il messaggio è già salvato e mostrato. publish()
         // attende TUTTI i relay (Promise.allSettled) e il kind:1060 non standard
         // può essere lento, non blocchiamo la UI su questo.
-        nostrClient?.publishGroupEvent(event as any)?.catch(err => { // eslint-disable-line
-          console.warn('[GroupChatWindow] publish kind:1060 fallita:', err)
-          setSendError({ chiave: 'chat.error.relayFailed' })
-        })
+        void pubblicaOSegna(msg, [event as Event])
         return
       }
       setOptimisticText(null)
@@ -482,7 +500,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
         await saveMessage(msg)
         addGroupMessage(msg)
         upsertGroupConversation(msg)
-        await Promise.all(wraps.map(w => nostrClient?.publish(w)))
+        await pubblicaOSegna(msg, wraps)
       } else {
         const key = groupKey ?? await getCurrentGroupKey(groupId)
         if (!key) throw new Error(t('chat.group.noKey'))
@@ -496,14 +514,35 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
         await saveMessage(msg)
         addGroupMessage(msg)
         upsertGroupConversation(msg)
-        nostrClient?.publishGroupEvent(event as any)?.catch(err => { // eslint-disable-line
-          console.warn('[GroupChatWindow] publish media kind:1060 fallita:', err)
-          setSendError({ chiave: 'chat.error.relayFailed' })
-        })
+        void pubblicaOSegna(msg, [event as Event])
       }
     } catch (e) {
       setSendError(daErrore(e, 'chat.error.mediaSendFailed'))
     }
+  }
+
+  // Riprova manuale. Prima si ripubblicano gli eventi già firmati e rimasti
+  // indietro (nessun doppione per chi l'aveva ricevuto); se la coda non c'è
+  // più (pagina ricaricata) il messaggio si rimanda da capo.
+  const retryGroupSend = async (msg: DecryptedMessage) => {
+    if (!nostrClient) return
+    setSendError(null)
+    const esito = await ripubblicaGruppo(msg.id, pubblicaEvento)
+    if (esito === true) {
+      const inviato: DecryptedMessage = { ...msg }
+      delete inviato.sendState
+      await saveMessage(inviato)
+      updateGroupMessage(inviato)
+      return
+    }
+    if (esito === false) {
+      setSendError({ chiave: 'chat.error.retryFailed' })
+      return
+    }
+    await deleteMessageById(msg.id)
+    removeGroupMessage(msg.id)
+    if (msg.mediaUrl) await handleSendMedia(msg.mediaUrl, msg.mediaType ?? 'file', fileMetaDi(msg))
+    else await handleSend(msg.content)
   }
 
   if (!group) {
@@ -673,6 +712,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
                       onForward={handleForward}
                       onReact={reactionTargetId(msg) ? (emoji) => handleReact(msg, emoji) : undefined}
                       onDeleteForEveryone={msg.isOwn ? () => handleDeleteForEveryone(msg) : undefined}
+                      onRetry={msg.isOwn && msg.sendState === 'failed' ? () => { void retryGroupSend(msg) } : undefined}
                     />
                   </div>
                 </div>

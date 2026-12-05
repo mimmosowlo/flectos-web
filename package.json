@@ -14,11 +14,12 @@
     "e2e": "node e2e/gruppi.mjs",
     "e2e:dati": "node e2e/dati.mjs",
     "e2e:piani": "node e2e/piani.mjs",
-    "e2e:tutto": "node e2e/accesso.mjs && node e2e/gruppi.mjs && node e2e/personali.mjs && node e2e/dati.mjs && node e2e/piani.mjs && node e2e/chiamate.mjs && node e2e/composer.mjs",
+    "e2e:tutto": "node e2e/accesso.mjs && node e2e/gruppi.mjs && node e2e/personali.mjs && node e2e/dati.mjs && node e2e/piani.mjs && node e2e/chiamate.mjs && node e2e/composer.mjs && node e2e/outbox-gruppi.mjs",
     "e2e:personali": "node e2e/personali.mjs",
     "e2e:accesso": "node e2e/accesso.mjs",
     "e2e:chiamate": "node e2e/chiamate.mjs",
     "e2e:composer": "node e2e/composer.mjs",
+    "e2e:outbox": "node e2e/outbox-gruppi.mjs",
     "check:nip05-policy": "node scripts/sync-nip05-policy.mjs --check",
     "check:invoice-cutover": "node scripts/invoice-terms-preflight.mjs",
     "inventory:invoice-terms": "node scripts/invoice-terms-inventory.mjs"
