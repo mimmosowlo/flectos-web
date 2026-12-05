@@ -28,4 +28,20 @@ export async function removeAccount(pubkey: string): Promise<void> {
   await deleteIdentityDb(pubkey)
   clearPasskey(pubkey)
   useAccountsStore.getState().removeAccount(pubkey)
+  dimenticaChiaviLocali(pubkey)
+}
+
+/**
+ * Le preferenze cifrate per identità (`nome::<pubkey>`) e la DB-key cifrata
+ * (`flectos-dbkey-<pubkey>`) restavano in localStorage dopo la rimozione
+ * dell'account, anche se il database che servivano non c'era più (audit
+ * 2026-12-05, W-SEC-5). Si tolgono solo le chiavi di QUESTA identità.
+ */
+export function dimenticaChiaviLocali(pubkey: string, storage: Storage = localStorage): void {
+  const daTogliere: string[] = []
+  for (let i = 0; i < storage.length; i++) {
+    const k = storage.key(i)
+    if (k && (k.endsWith('::' + pubkey) || k.startsWith('flectos-dbkey-' + pubkey))) daTogliere.push(k)
+  }
+  for (const k of daTogliere) storage.removeItem(k)
 }

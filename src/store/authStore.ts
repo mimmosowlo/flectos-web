@@ -96,6 +96,10 @@ export const useAuthStore = create<AuthStore>()(
         // e custodita lui): qui non c'è un hex da consegnare, ma il resto del
         // percorso — DB-key at-rest, flush delle scritture rinviate — è lo stesso.
         else if (state.keyInWorker) await step(t('auth.error.keyNotSet'), () => adoptStoredKey(state.publicKey, false))
+        // Login remoto (estensione o bunker) dopo uno con la chiave in locale: la
+        // chiave dell'identità di prima restava nel worker crittografico fino al
+        // ricaricamento della pagina (audit 2026-12-05, W-SEC-5).
+        else await zeroizeKeyBytes().catch((e) => console.warn('[setAuth] zeroizzazione della chiave precedente fallita:', e))
         // Attiva il DB partizionato dell'identità PRIMA di segnalare l'auth, così le
         // query di ChatLayout colpiscono già il DB giusto (e non quello precedente).
         await step('Archivio locale non aperto', () => openDbGuarded(state.publicKey, () => {
