@@ -13,6 +13,7 @@
 
 import type { Env } from './db'
 import { CODICI } from './codici'
+import { REVOKE_GRACE_SEC } from './lifecycle'
 
 /** Tutto ciò che il servizio conserva su una pubkey. */
 export interface AccountExport {
@@ -163,9 +164,15 @@ export async function cancellaAccount(
   // against settlements, including a provider lookup already in flight.
   const paymentDeletion = await db.batch([
     db.prepare(`UPDATE nip05_settled_payments SET name='' WHERE name IN (SELECT name FROM names WHERE pubkey_hex=?)`).bind(pubkey),
+    // Il nome NON torna libero subito (audit 2026-12-05, W-SEC-6): con
+    // grace_until=now chiunque poteva prenotare `nome@flectos.com` un istante
+    // dopo la cancellazione, e i contatti che avevano in cache la verifica
+    // avrebbero visto il nome giusto accanto alla chiave di un altro. La pubkey
+    // è già azzerata (GDPR), quindi nella finestra nessuno può riprenderlo, nemmeno
+    // chi l'aveva: è una quarantena, poi torna libero per tutti.
     db.prepare(`UPDATE names SET status='revoked', revoked_reason='account_deleted',
       grace_until=?,updated_at=?,invoice_id=NULL,relays_json=NULL,pubkey_hex=lower(hex(zeroblob(32)))
-      WHERE pubkey_hex=?`).bind(now,now,pubkey),
+      WHERE pubkey_hex=?`).bind(now + REVOKE_GRACE_SEC,now,pubkey),
     db.prepare('DELETE FROM entitlements WHERE pubkey_hex=?').bind(pubkey),
     db.prepare(`UPDATE orphan_payments SET pubkey_hex=NULL,name=NULL,external_id=NULL
       WHERE pubkey_hex=? OR payment_hash IN (SELECT payment_hash FROM payment_reconciliation WHERE pubkey_hex=?)`).bind(pubkey,pubkey),

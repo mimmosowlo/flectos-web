@@ -5,6 +5,7 @@ import { runBlobGc } from '../blossom/objects'
 import {blobGcHealth} from '../blossom/gcHealth'
 import { esportaAccount, cancellaAccount } from '../account'
 import { CODICI } from '../codici'
+import { REVOKE_GRACE_SEC } from '../lifecycle'
 
 const PUBKEY = 'a'.repeat(64)
 const ALTRA = 'b'.repeat(64)
@@ -89,6 +90,19 @@ describe('cancellaAccount', () => {
     // finirebbe a scrivere a un estraneo.
     expect(eseguite.some(s => s.startsWith('UPDATE names') && s.includes("'revoked'"))).toBe(true)
     expect(eseguite.some(s => s.startsWith('DELETE FROM names'))).toBe(false)
+  })
+
+  it('il nome resta in quarantena: nessuno può riprenderlo subito (W-SEC-6)', async () => {
+    const { db, sqlite } = fakeDb({})
+    sqlite.prepare("INSERT INTO names(name,pubkey_hex,status,tier,created_at,updated_at,expires_at) VALUES('alice',?,'active','1y',0,0,99999999)").run(PUBKEY)
+    await cancellaAccount(db, undefined, PUBKEY, 1000)
+    const riga = sqlite.prepare("SELECT status, pubkey_hex, grace_until FROM names WHERE name='alice'").get() as
+      { status: string; pubkey_hex: string; grace_until: number }
+    expect(riga.status).toBe('revoked')
+    // La pubkey azzerata (GDPR) non combacia con nessuno: nella finestra il nome
+    // non è riprendibile da nessuno, e reserve.ts lo libera solo a finestra chiusa.
+    expect(riga.pubkey_hex).toBe('0'.repeat(64))
+    expect(riga.grace_until).toBe(1000 + REVOKE_GRACE_SEC)
   })
 
   it('rimuove ogni tabella che l\'export dichiara', async () => {
