@@ -99,3 +99,25 @@ describe('checkRelayUrlSsrf', () => {
     expect(checkRelayUrlSsrf('non-un-url').ok).toBe(false)
   })
 })
+
+// Audit 2026-12-05, W-SEC-2: forme che sfuggivano alla guardia.
+describe('checkUrlSsrf, bloccati: varianti sfuggite', () => {
+  it('nomi con il punto finale del FQDN', () => {
+    blocked('http://localhost./')
+    blocked('http://foo.localhost./')
+    blocked('http://metadata.google.internal./')
+    blocked('http://printer.local./')
+  })
+  it('IPv4-compatible, NAT64, multicast e documentazione IPv6', () => {
+    blocked('http://[::127.0.0.1]/')
+    blocked('http://[::7f00:1]/')
+    blocked('http://[::a9fe:a9fe]/') // 169.254.169.254
+    blocked('http://[64:ff9b::7f00:1]/')
+    blocked('http://[64:ff9b::808:808]/')
+    blocked('http://[ff02::1]/')
+    blocked('http://[2001:db8::1]/')
+  })
+  it('un IPv6 pubblico resta consentito', () => {
+    allowed('http://[2606:4700:4700::1111]/')
+  })
+})

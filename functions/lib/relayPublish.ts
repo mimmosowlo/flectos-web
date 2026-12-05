@@ -5,6 +5,7 @@
 // `Upgrade: websocket` e usando `response.webSocket` (poi `.accept()`).
 // Protocollo relay: si manda ["EVENT", <event>] e si aspetta ["OK", id, ok, ...].
 
+import { apriWebSocketRelay } from './relayUpgrade'
 import { checkRelayUrlSsrf } from './blossom/ssrf'
 
 export interface PublishResult {
@@ -26,8 +27,7 @@ async function publishOne(url: string, event: unknown, timeoutMs: number): Promi
   if (!guard.ok) return false
   // ws(s):// -> http(s):// per l'handshake di upgrade.
   const httpUrl = url.replace(/^ws/i, 'http')
-  const resp = await fetch(httpUrl, { headers: { Upgrade: 'websocket' } })
-  const ws = resp.webSocket
+  const ws = await apriWebSocketRelay(httpUrl, timeoutMs)
   if (!ws) return false
   ws.accept()
 

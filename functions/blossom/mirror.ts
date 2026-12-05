@@ -6,6 +6,7 @@
 
 import { nowSec, type Env } from '../lib/db'
 import { HEX64, MAX_BLOB_BYTES, withCors, preflight, serverHostOf } from '../lib/blossom/http'
+import { LARGE_BLOB_MIN_BYTES } from '../lib/blossom/limits'
 import { verifyBlossomAuth } from '../lib/blossom/auth'
 import { checkUrlSsrf } from '../lib/blossom/ssrf'
 import { blobUploadAllowance, blobUploadRate, blobFreePoolFull } from '../lib/blossom/uploadPolicy'
@@ -36,6 +37,7 @@ async function guardedFetch(
     const res = await fetch(current, { method: 'GET', redirect: 'manual' })
     if (res.status >= 300 && res.status < 400) {
       const loc = res.headers.get('location')
+      await res.body?.cancel().catch(() => {})
       if (!loc) return { ok: false, status: 502, reason: 'bad_redirect' }
       current = new URL(loc, current).toString()
       continue
@@ -69,11 +71,25 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
 
   const pubkey = auth.pubkey
 
+  // Quota e rate-limit PRIMA di contattare l'host remoto (audit 2026-12-05,
+  // W-SEC-2). Prima il fetch partiva per primo: qualunque chiave gratuita, anche
+  // a quota esaurita, poteva usare il server come scaricatore illimitato verso
+  // URL a sua scelta, e il rate-limit contava solo i mirror andati a buon fine.
+  const { alreadyOwns, isFree, quotaBytes, usage, cap, exhausted } = await blobUploadAllowance(env.DB, xHash, pubkey, now)
+  if (!alreadyOwns) {
+    if (exhausted) return json({ error: 'quota_exceeded', quota: quotaBytes, used: usage }, 402, 'quota_exceeded')
+    const rate = await blobUploadRate(env.DB, env, pubkey, NaN, now)
+    if (!rate.ok) return json(corpoErrore(CODICI.BLOSSOM_UPLOAD_RATE_LIMITED), 429, 'rate_limited', rate.retryAfterSec)
+  }
+
   // SSRF guard + fetch (redirect ri-validati).
   const fetched = await guardedFetch(body.url)
   if (!fetched.ok) return json({ error: 'ssrf_blocked', detail: fetched.reason }, fetched.status, fetched.reason)
   const res = fetched.res
-  if (!res.ok) return json({ error: 'upstream_error', status: res.status }, 502, 'upstream_error')
+  // Ogni risposta scartata va chiusa: altrimenti lo stream resta aperto e il
+  // runtime continua a scaricarlo fino a quando non lo raccoglie.
+  const scarta = async () => { await res.body?.cancel().catch(() => {}) }
+  if (!res.ok) { await scarta(); return json({ error: 'upstream_error', status: res.status }, 502, 'upstream_error') }
   if (!res.body) return json({ error: 'upstream_empty' }, 502)
 
   // #19: il tetto di byte va applicato allo STREAM, non al solo Content-Length
@@ -82,17 +98,21 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
   // nuovo, la quota residua della pubkey.
   const rawLength=res.headers.get('Content-Length')
   const declaredLen=rawLength!==null && /^\d+$/.test(rawLength.trim()) ? Number(rawLength) : NaN
-  const { alreadyOwns, isFree, quotaBytes, usage, cap, exhausted } = await blobUploadAllowance(env.DB, xHash, pubkey, now)
   if (!alreadyOwns) {
-    if (exhausted) return json({ error: 'quota_exceeded', quota: quotaBytes, used: usage }, 402, 'quota_exceeded')
-    const rate = await blobUploadRate(env.DB, env, pubkey, declaredLen, now)
-    if (!rate.ok) return json(corpoErrore(CODICI.BLOSSOM_UPLOAD_RATE_LIMITED), 429, 'rate_limited', rate.retryAfterSec)
-    if (await blobFreePoolFull(env.DB, env, xHash, isFree)) {
+    // Il tetto dei blob GRANDI si conosce solo ora che l'upstream ha dichiarato
+    // la dimensione: quello generale è già stato contato prima del fetch.
+    if (Number.isFinite(declaredLen) && declaredLen >= LARGE_BLOB_MIN_BYTES) {
+      const grandi = await blobUploadRate(env.DB, env, pubkey, declaredLen, now)
+      if (!grandi.ok) { await scarta(); return json(corpoErrore(CODICI.BLOSSOM_UPLOAD_RATE_LIMITED), 429, 'rate_limited', grandi.retryAfterSec) }
+    }
+    if (await blobFreePoolFull(env.DB, env, xHash, isFree, declaredLen)) {
+      await scarta()
       return json(corpoErrore(CODICI.BLOSSOM_FREE_TIER_FULL), 507, 'free_tier_full')
     }
   }
   // Fast-reject se l'upstream dichiara già una dimensione oltre il tetto.
   if (Number.isFinite(declaredLen) && declaredLen > cap) {
+    await scarta()
     const overQuota = cap < MAX_BLOB_BYTES
     return json(
       overQuota ? { error: 'quota_exceeded', max: cap } : { error: 'too_large', max: cap },

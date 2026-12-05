@@ -6,6 +6,7 @@
 // Apertura WS come in relayPublish.ts: fetch con header Upgrade:websocket +
 // response.webSocket (i Workers non hanno `new WebSocket()` in uscita).
 
+import { apriWebSocketRelay } from './relayUpgrade'
 import { verifyEvent, type Event } from 'nostr-tools'
 import { checkRelayUrlSsrf } from './blossom/ssrf'
 import { suffissoCasuale } from './casuale'
@@ -47,8 +48,7 @@ async function fetchOne10050(url: string, pubkeyHex: string, timeoutMs: number):
   if (!guard.ok) return null
   // ws(s):// -> http(s):// per l'handshake di upgrade.
   const httpUrl = url.replace(/^ws/i, 'http')
-  const resp = await fetch(httpUrl, { headers: { Upgrade: 'websocket' } })
-  const ws = resp.webSocket
+  const ws = await apriWebSocketRelay(httpUrl, timeoutMs)
   if (!ws) return null
   ws.accept()
 

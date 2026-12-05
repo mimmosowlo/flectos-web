@@ -53,6 +53,18 @@ function isPrivateIpv6(host: string): boolean {
     return true // forma mapped ignota → blocca per sicurezza
   }
 
+  // IPv4-compatible (deprecato ma ancora instradato da qualche stack): il WHATWG
+  // URL scrive `::127.0.0.1` come `::7f00:1`, quindi si ricostruisce l'IPv4 come
+  // per la forma mapped (audit 2026-12-05, W-SEC-2).
+  const compat = /^::([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(h)
+  if (compat) {
+    const hi = parseInt(compat[1], 16)
+    const lo = parseInt(compat[2], 16)
+    return isPrivateIpv4([(hi >> 8) & 255, hi & 255, (lo >> 8) & 255, lo & 255])
+  }
+  if (h.startsWith('64:ff9b:')) return true // NAT64 64:ff9b::/96 e /48 locale: incapsula un IPv4 qualsiasi
+  if (h.startsWith('ff')) return true // multicast ff00::/8
+  if (h.startsWith('2001:db8:') || h === '2001:db8::') return true // documentazione
   if (h.startsWith('fc') || h.startsWith('fd')) return true // ULA fc00::/7
   if (/^fe[89ab]/.test(h)) return true // link-local fe80::/10
   return false
@@ -72,6 +84,9 @@ export function checkUrlSsrf(raw: string): SsrfResult {
   // hostname IPv6 arriva tra parentesi quadre (es. "[::1]"): le rimuoviamo.
   let host = u.hostname.toLowerCase()
   if (host.startsWith('[') && host.endsWith(']')) host = host.slice(1, -1)
+  // Punto finale del FQDN: `localhost.` e `metadata.google.internal.` sono gli
+  // stessi nomi di quelli senza, ma sfuggivano ai confronti sotto (W-SEC-2).
+  host = host.replace(/\.+$/, '')
   if (!host) return { ok: false, reason: 'empty_host' }
   if (host === 'localhost' || host.endsWith('.localhost')) return { ok: false, reason: 'localhost' }
   if (host.endsWith('.local') || host.endsWith('.internal')) return { ok: false, reason: 'internal_tld' }
