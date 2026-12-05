@@ -572,10 +572,12 @@ export async function searchMessages(query: string, options: { signal?: AbortSig
     ((Number.isFinite(b.createdAt) ? b.createdAt : 0) - (Number.isFinite(a.createdAt) ? a.createdAt : 0)) || a.id.localeCompare(b.id)
   const inspect = async (batch: DecryptedMessage[]) => {
     assertCurrent()
+    // Senza chiave i messaggi cifrati at-rest sono base64: cercarci dentro
+    // dava corrispondenze casuali e mostrava ciphertext come risultato (W-SEC-11).
     const decrypted: DecryptedMessage[] = key
       ? (await Promise.all(batch.map(m => _tryDecryptMessage(m, key))))
           .filter((m): m is DecryptedMessage => m !== null)
-      : batch
+      : batch.filter(m => !m.content.startsWith(ENC_PREFIX))
     assertCurrent()
     for (const m of decrypted) {
       if (m.content.toLowerCase().includes(q)) results.push(m)

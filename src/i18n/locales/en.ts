@@ -2427,6 +2427,7 @@ export const en = {
   'api.PAY_TIER_NOT_PURCHASABLE': 'Tier not purchasable.',
   'api.INVOICE_CREATION_PAUSED': 'New invoices are temporarily paused for maintenance. Try again shortly.',
   'api.TURN_CREDENTIALS_RATE_LIMITED': 'Too many credential requests, try again later.',
+  'api.ACCOUNT_DELETE_RATE_LIMITED': 'Too many deletion requests. Try again in an hour.',
   'api.PUSH_REGISTER_RATE_LIMITED': 'Notifications were turned on and off too many times. Try again in an hour.',
   'api.BLOSSOM_UPLOAD_RATE_LIMITED': 'Too many uploads, try again later.',
   'api.BLOSSOM_FREE_TIER_FULL': 'Free space exhausted: move to the trial.',

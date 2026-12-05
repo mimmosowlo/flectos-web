@@ -18,6 +18,7 @@ import { verifyNip98 } from '../../lib/nip98'
 import { cancellaAccount, esportaAccount } from '../../lib/account'
 import { CODICI } from '../../lib/codici'
 import { corpoErrore } from '../../lib/errore'
+import { checkAndRecordRate } from '../../lib/ratelimit'
 
 /** Il client deve mandare esattamente questo, e firmarlo. */
 const CONFERMA = 'ELIMINA IL MIO ACCOUNT'
@@ -60,6 +61,13 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   // secondo tentativo, quello giusto, fallirebbe con "già utilizzato".
   const fresh = await consumeAuthEvent(env.DB, auth.event.id, now)
   if (!fresh) return json(corpoErrore(CODICI.AUTH_REPLAY), 401)
+
+  // Come l'export, che la cancellazione ripete per intero (copia di cortesia):
+  // è il lavoro più pesante che un utente può chiedere, e chi ha già cancellato
+  // non ha motivo di rifarlo a raffica (audit 2026-12-05, W-SEC-11).
+  if (!await checkAndRecordRate(env.DB, { bucket: 'account_delete', subject: auth.pubkey, max: 5, windowSec: 3600 }, now)) {
+    return json(corpoErrore(CODICI.ACCOUNT_DELETE_RATE_LIMITED), 429)
+  }
 
   // Copia di cortesia PRIMA di cancellare: dopo non c'è più modo di sapere cosa
   // c'era, e "ho cancellato tutto" senza dire cosa non è una risposta utile.

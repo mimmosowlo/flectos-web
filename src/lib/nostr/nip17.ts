@@ -229,6 +229,14 @@ function parseRumor(seal: Event, rumorJson: string): UnwrappedMessage {
     throw new Error(`Rumor kind non valido: ${rumor.kind} (atteso 14, 15, 7 o 5)`)
   }
   if (rumor.pubkey !== seal.pubkey) throw new Error('Rumor pubkey ≠ Seal pubkey')
+  // Tipi (audit 2026-12-05, W-SEC-10): il rumor arriva da chiunque possa
+  // scriverci. Un content non stringa o tag non fatti di stringhe arrivavano
+  // tali e quali a chi li usa come testo (render, ricerca, anteprime).
+  if (typeof rumor.content !== 'string') throw new Error('Rumor content is not a string')
+  if (rumor.tags !== undefined && !(Array.isArray(rumor.tags) &&
+      rumor.tags.every((t: unknown) => Array.isArray(t) && t.every(v => typeof v === 'string')))) {
+    throw new Error('Rumor tags are malformed')
+  }
   if (rumor.id && rumor.id !== getEventHash(rumor)) throw new Error('Rumor hash non valido')
 
   const tags = rumor.tags as string[][] | undefined

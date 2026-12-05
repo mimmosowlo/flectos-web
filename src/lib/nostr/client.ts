@@ -41,10 +41,15 @@ const DISCOVERY_RELAYS = [
  *
  * Puro ed esportato per i test.
  */
+const MAX_INBOX_DM = 2
+
 export function pickDmRelays(all: string[], pubkey: string, cap = 6): string[] {
   const suffix = `/${pubkey.toLowerCase()}`
   const isTheirInbox = (u: string) => u.toLowerCase().endsWith(suffix)
-  const inbox = all.filter(isTheirInbox)
+  // Al massimo DUE inbox: il 10050 lo scrive il destinatario, e uno ostile
+  // poteva elencarne decine col suffisso giusto per farci aprire decine di
+  // connessioni a ogni messaggio (audit 2026-12-05, W-SEC-11).
+  const inbox = all.filter(isTheirInbox).slice(0, MAX_INBOX_DM)
   const others = all.filter((u) => !isTheirInbox(u))
   return [...inbox, ...others].slice(0, Math.max(cap, inbox.length))
 }

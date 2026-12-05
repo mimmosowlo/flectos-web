@@ -2196,6 +2196,7 @@ export const it: Record<TranslationKey, TranslationValue> = {
   'api.PAY_TIER_NOT_PURCHASABLE': 'Tier non acquistabile.',
   'api.INVOICE_CREATION_PAUSED': 'Le nuove fatture sono temporaneamente sospese per manutenzione. Riprova tra poco.',
   'api.TURN_CREDENTIALS_RATE_LIMITED': 'Troppe richieste di credenziali, riprova più tardi.',
+  'api.ACCOUNT_DELETE_RATE_LIMITED': 'Troppe richieste di cancellazione. Riprova fra un’ora.',
   'api.PUSH_REGISTER_RATE_LIMITED': 'Le notifiche sono state attivate e disattivate troppe volte. Riprova fra un’ora.',
   'api.BLOSSOM_UPLOAD_RATE_LIMITED': 'Troppi upload, riprova più tardi.',
   'api.BLOSSOM_FREE_TIER_FULL': 'Spazio free esaurito: passa al trial.',

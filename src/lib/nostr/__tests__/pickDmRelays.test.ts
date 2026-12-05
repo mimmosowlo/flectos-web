@@ -22,6 +22,15 @@ describe('pickDmRelays', () => {
     expect(pickDmRelays([...normal(3), INBOX], PUB)[0]).toBe(INBOX)
   })
 
+  it('un 10050 con decine di "inbox" non ne fa aprire più di due (W-SEC-11)', () => {
+    const finte = Array.from({ length: 30 }, (_, i) => `wss://finta${i}.example/${PUB}`)
+    expect(pickDmRelays(finte, PUB)).toHaveLength(2)
+    // Con relay normali accanto, restano due inbox e il resto del cap.
+    const misti = pickDmRelays([...finte, ...normal(10)], PUB)
+    expect(misti).toHaveLength(6)
+    expect(misti.filter(u => u.endsWith(PUB))).toHaveLength(2)
+  })
+
   it('rispetta il cap sui relay normali', () => {
     expect(pickDmRelays(normal(20), PUB)).toHaveLength(6)
     // Con l'inbox: resta nel cap, ma l'inbox e' dentro.
