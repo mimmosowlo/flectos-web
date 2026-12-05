@@ -76,8 +76,8 @@ function fakeDb(iniziale: Riga[] = []) {
               if (q.startsWith('INSERT INTO push_subs')) {
                 const [pk, ep, p256dh, auth, created] = args as [string, string, string, string, number]
                 const precedente = righe.get(chiave(pk, ep))
-                // ON CONFLICT(pubkey_hex, endpoint) DO UPDATE SET p256dh, auth:
-                // seen_ids e last_push_at non vengono toccati.
+                // ON CONFLICT(pubkey_hex, endpoint) DO UPDATE SET p256dh, auth,
+                // created_at: seen_ids e last_push_at non vengono toccati.
                 righe.set(chiave(pk, ep), {
                   pubkey_hex: pk, endpoint: ep, p256dh, auth,
                   seen_ids: precedente?.seen_ids ?? null,
@@ -91,9 +91,13 @@ function fakeDb(iniziale: Riga[] = []) {
               if (q.includes('rate_limit_log')) return { success: true, meta: { changes: 1 } }
               // Tetto ai dispositivi per pubkey (W-SEC-3): si tengono i più recenti.
               if (q.startsWith('DELETE FROM push_subs WHERE pubkey_hex = ? AND endpoint NOT IN')) {
-                const [pk, , limite] = args as [string, string, number]
+                // Prima chi si registra adesso, poi l'attività più recente.
+                const [pk, , appena, limite] = args as [string, string, string, number]
+                const attivita = (r: { created_at?: number | null; last_push_at?: number | null }) =>
+                  Math.max(r.last_push_at ?? 0, r.created_at ?? 0)
                 const tenute = [...righe.values()].filter(r => r.pubkey_hex === pk)
-                  .sort((x, y) => (y.created_at ?? 0) - (x.created_at ?? 0) || x.endpoint.localeCompare(y.endpoint))
+                  .sort((x, y) => Number(y.endpoint === appena) - Number(x.endpoint === appena) ||
+                    attivita(y) - attivita(x) || x.endpoint.localeCompare(y.endpoint))
                   .slice(0, limite).map(r => r.endpoint)
                 let changes = 0
                 for (const [k, r] of [...righe]) {

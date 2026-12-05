@@ -110,7 +110,9 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
 
   await env.DB.prepare(
     'INSERT INTO push_subs (pubkey_hex, endpoint, p256dh, auth, created_at) VALUES (?, ?, ?, ?, ?) ' +
-      'ON CONFLICT(pubkey_hex, endpoint) DO UPDATE SET p256dh = excluded.p256dh, auth = excluded.auth',
+      // created_at = ultima registrazione: è il segno che il dispositivo è vivo,
+      // e decide chi resta quando si supera il tetto qui sotto.
+      'ON CONFLICT(pubkey_hex, endpoint) DO UPDATE SET p256dh = excluded.p256dh, auth = excluded.auth, created_at = excluded.created_at',
   )
     .bind(auth.pubkey, sub.endpoint, sub.p256dh, sub.auth, now)
     .run()
@@ -119,10 +121,17 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   // più vecchi. Un telefono cambiato o un browser reinstallato lasciano righe
   // orfane che nessuno cancella finché il push non torna 410: senza tetto, una
   // sola chiave poteva accumularne quante voleva (W-SEC-3).
+  //
+  // Chi resta: sempre il dispositivo che si sta registrando adesso, poi quelli
+  // con l'attività più recente (ultima registrazione o ultimo push ricevuto).
+  // Prima contava la PRIMA registrazione: il telefono usato ogni giorno, ma
+  // registrato mesi fa, usciva prima di sedici browser abbandonati, e a parità
+  // di secondo poteva uscire perfino quello appena registrato.
   await env.DB.prepare(
     `DELETE FROM push_subs WHERE pubkey_hex = ? AND endpoint NOT IN (
-       SELECT endpoint FROM push_subs WHERE pubkey_hex = ? ORDER BY created_at DESC, endpoint LIMIT ?)`,
-  ).bind(auth.pubkey, auth.pubkey, MAX_DEVICES_PER_PUBKEY).run()
+       SELECT endpoint FROM push_subs WHERE pubkey_hex = ?
+       ORDER BY (endpoint = ?) DESC, MAX(COALESCE(last_push_at, 0), created_at) DESC, endpoint LIMIT ?)`,
+  ).bind(auth.pubkey, auth.pubkey, sub.endpoint, MAX_DEVICES_PER_PUBKEY).run()
 
   if (relays) {
     await env.DB.prepare(
