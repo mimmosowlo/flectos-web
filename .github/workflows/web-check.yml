@@ -24,6 +24,8 @@ jobs:
   check:
     name: Typecheck, test, build
     runs-on: ubuntu-latest
+    permissions:
+      contents: read # il checkout di un repo privato ne ha bisogno
 
     steps:
       # Pinnate al SHA e non al tag: un tag e' mutabile, e chi controlla il
