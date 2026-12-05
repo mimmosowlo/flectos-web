@@ -11,7 +11,8 @@
     "test:e2e": "node test/inbox-e2e.mjs",
     "test:f31": "node test/inbox-f31.mjs",
     "test:query": "node test/inbox-query.mjs",
-    "test:cleanup": "node test/inbox-cleanup.mjs"
+    "test:cleanup": "node test/inbox-cleanup.mjs",
+    "test:wsec1": "node test/inbox-wsec1.mjs"
   },
   "dependencies": {
     "@noble/curves": "2.0.1",

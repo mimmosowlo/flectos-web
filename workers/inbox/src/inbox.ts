@@ -76,6 +76,18 @@ const MAX_WS_BUFFER_BYTES = 4 * 1024 * 1024
 const CALL_SIGNAL_RETENTION_SEC = 75
 const CALL_RATE_WINDOW_SEC = 10
 const CALL_RATE_MAX = 90
+// Tetto PER-INBOX ai byte di signaling chiamate conservati (audit 2026-12-05,
+// W-SEC-1). Il signaling è esente da quota e tetto di scrittura dei gift wrap
+// (vedi sopra), ma occupa comunque il database, e la quota dei 1059 si misura
+// sulla dimensione TOTALE del database: con qualche connessione a 90 eventi da
+// 128 KB ogni 10 secondi, un estraneo la saturava in pochi secondi e il
+// titolare smetteva di ricevere messaggi fino allo sweep successivo (6 ore).
+// Una chiamata vera produce qualche decina di KB in tutto: 4 MB sono decine
+// di chiamate simultanee, e il signaling scade comunque in 75 secondi.
+const CALL_SIGNAL_BUDGET_BYTES = 4 * 1024 * 1024
+// Timeout della notifica al gateway push: senza, una fetch appesa teneva viva
+// la richiesta del Durable Object.
+const PUSH_FETCH_TIMEOUT_MS = 10_000
 // Un solo push per chiamata: il call-id sta DENTRO il ciphertext, quindi qui non
 // e' leggibile e non si puo' deduplicare per chiamata. Si strozza sul tempo - 
 // una finestra piu' lunga della raffica di candidate di un singolo handshake.
@@ -153,6 +165,9 @@ export class Inbox {
       this.lastMessagePushAt = (await this.storage.get<number>('lastMessagePushAt')) ?? 0
       this.nextSweepAt = (await this.storage.get<number>('nextSweepAt')) ?? 0
       this.quotaRejected = (await this.storage.get<boolean>('quotaRejected')) ?? false
+      // Persistito: in memoria si azzerava a ogni risveglio del Durable Object,
+      // e con l'hibernation il risveglio è la norma (W-SEC-1).
+      this.lastCallPushAt = (await this.storage.get<number>('lastCallPushAt')) ?? 0
     })
     this.sql.exec(
       `CREATE TABLE IF NOT EXISTS events (
@@ -256,7 +271,10 @@ export class Inbox {
   // Handler dell'hibernation API. Sostituiscono gli addEventListener: il
   // runtime li chiama su un'istanza che puo' essere appena stata ricostruita.
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer) {
-    this.onMessage(ws, message)
+    // Atteso: senza `await` un errore dentro onEvent diventava una promise
+    // rifiutata che nessuno guardava, e il runtime non sapeva quando il
+    // messaggio era davvero finito.
+    await this.onMessage(ws, message)
   }
 
   async webSocketClose(ws: WebSocket, code: number, _reason: string, _wasClean: boolean) {
@@ -270,7 +288,12 @@ export class Inbox {
     /* niente da fare: la socket viene chiusa dal runtime */
   }
 
-  private onMessage(ws: WebSocket, data: string | ArrayBuffer) {
+  private async onMessage(ws: WebSocket, data: string | ArrayBuffer) {
+    // Un messaggio più grande di qualunque evento ammesso non va nemmeno
+    // decodificato: prima si pagavano JSON.parse e la verifica della firma, e
+    // solo dopo si scopriva che era troppo grande (W-SEC-1).
+    const byteLen = typeof data === 'string' ? data.length : data.byteLength
+    if (byteLen > MAX_EVENT_BYTES + 4096) return
     let msg: unknown
     try {
       msg = JSON.parse(typeof data === 'string' ? data : new TextDecoder().decode(data))
@@ -280,7 +303,7 @@ export class Inbox {
     if (!Array.isArray(msg) || typeof msg[0] !== 'string') return
     switch (msg[0]) {
       case 'EVENT':
-        void this.onEvent(ws, msg[1])
+        await this.onEvent(ws, msg[1])
         break
       case 'REQ':
         this.onReq(ws, String(msg[1]), msg.slice(2) as Filter[])
@@ -311,6 +334,12 @@ export class Inbox {
   }
 
   /** Spazio logico dei wrap; non deduce l'identità dal firmatario effimero. */
+  private callSignalBytes(): number {
+    return this.sql.exec<{ n: number }>(
+      'SELECT COALESCE(SUM(LENGTH(CAST(raw AS BLOB))), 0) AS n FROM events WHERE kind = ?', CALL_SIGNAL_KIND,
+    ).one().n
+  }
+
   private giftWrapBytes(): number {
     return this.sql.exec<{ n: number }>(
       'SELECT COALESCE(SUM(LENGTH(CAST(raw AS BLOB))), 0) AS n FROM events WHERE kind = 1059',
@@ -422,6 +451,14 @@ export class Inbox {
       this.send(ws, ['OK', claimedId, true, 'duplicate: già ricevuto'])
       return
     }
+    // Il tetto di dimensione PRIMA della firma: verificare costa, e un evento
+    // che verrebbe rifiutato comunque non deve farla pagare (W-SEC-1).
+    let raw: string
+    try { raw = JSON.stringify(event) } catch { return }
+    if (typeof raw !== 'string' || raw.length > MAX_EVENT_BYTES) {
+      this.send(ws, ['OK', (event as NostrEvent)?.id ?? '', false, `too-large: evento oltre ${MAX_EVENT_BYTES} byte`])
+      return
+    }
     if (!verifyEvent(event)) {
       this.send(ws, ['OK', (event as NostrEvent)?.id ?? '', false, 'invalid: firma o struttura'])
       return
@@ -460,12 +497,6 @@ export class Inbox {
       times.push(now)
       this.saveConn(ws, isCall ? { ...conn, callTimes: times } : { ...conn, evTimes: times })
     }
-    // Anti-abuso: cap dimensione evento.
-    const raw = JSON.stringify(event)
-    if (raw.length > MAX_EVENT_BYTES) {
-      this.send(ws, ['OK', event.id, false, `too-large: evento oltre ${MAX_EVENT_BYTES} byte`])
-      return
-    }
     const ent = await this.ownerInbox(now)
     if (!ent.active) {
       this.send(ws, ['OK', event.id, false, 'restricted: inbox non attivo per questo utente'])
@@ -484,6 +515,16 @@ export class Inbox {
           this.lastFullNoticeAt = now
           this.notifyOwner('inbox-full: new messages rejected; selectively clear inbox in settings')
         }
+        return
+      }
+    }
+    // Signaling chiamate: gli scaduti si tolgono SUBITO (non allo sweep delle
+    // 6 ore) e quelli vivi hanno un tetto in byte per inbox (W-SEC-1).
+    if (isCall) {
+      this.sql.exec('DELETE FROM events WHERE kind = ? AND expires_at IS NOT NULL AND expires_at < ?', CALL_SIGNAL_KIND, now)
+      const bytes = new TextEncoder().encode(raw).byteLength
+      if (this.callSignalBytes() + bytes > CALL_SIGNAL_BUDGET_BYTES) {
+        this.send(ws, ['OK', event.id, false, 'rate-limited: troppo signaling di chiamata, riprova fra poco'])
         return
       }
     }
@@ -509,8 +550,16 @@ export class Inbox {
       this.quotaRejected = false
       void this.storage.put('quotaRejected', false).catch(() => {})
     }
-    const expires = this.store(event, isCall ? CALL_SIGNAL_RETENTION_SEC : ent.retentionSec, now)
-    if (expires != null) void this.ensureAlarm()
+    const esito = this.store(event, isCall ? CALL_SIGNAL_RETENTION_SEC : ent.retentionSec, now)
+    if (esito === 'superato') {
+      // NIP-01: di un replaceable/addressable si tiene solo la versione più
+      // recente. Una vecchia versione rigiocata (anche da un estraneo: gli
+      // eventi del titolare sono pubblici) non deve affiancarsi a quella nuova.
+      this.rememberId(event.id)
+      this.send(ws, ['OK', event.id, true, 'duplicate: esiste già una versione più recente'])
+      return
+    }
+    if (esito != null) void this.ensureAlarm()
     this.rememberId(event.id)
     this.send(ws, ['OK', event.id, true, ''])
     this.broadcast(event)
@@ -589,8 +638,10 @@ export class Inbox {
     if (!url || !secret) return
     if (now - this.lastCallPushAt < CALL_PUSH_THROTTLE_SEC) return
     this.lastCallPushAt = now
+    void this.storage.put('lastCallPushAt', now).catch(() => {})
     void fetch(url, {
       method: 'POST',
+      signal: AbortSignal.timeout(PUSH_FETCH_TIMEOUT_MS),
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${secret}` },
       body: JSON.stringify({ pubkey: this.owner, ids: [eventId], call: true }),
     }).catch(() => { /* best-effort */ })
@@ -615,10 +666,18 @@ export class Inbox {
    * pubkey,kind[,d]) e nessuna scadenza (stato del titolare). Regolari + gift wrap
    * → scadenza = ora + retention SLA. Ritorna expires_at impostato (o null).
    */
-  private store(e: NostrEvent, retentionSec: number, now: number): number | null {
+  private store(e: NostrEvent, retentionSec: number, now: number): number | null | 'superato' {
     const dTag = e.tags.find((t) => t[0] === 'd')?.[1] ?? ''
     const persistent = isReplaceable(e.kind) || isAddressable(e.kind)
     if (persistent) {
+      // NIP-01: vince il created_at più alto; a parità, l'id più basso.
+      const piuRecente = this.sql.exec<{ n: number }>(
+        `SELECT COUNT(*) AS n FROM events WHERE pubkey = ? AND kind = ? AND d_tag = ?
+           AND (created_at > ? OR (created_at = ? AND id < ?))`,
+        e.pubkey, e.kind, dTag, e.created_at, e.created_at, e.id,
+      ).one().n
+      if (piuRecente > 0) return 'superato'
+
       // NIP-01: sostituzione, elimina le versioni non più recenti dello stesso indirizzo.
       this.sql.exec(
         `DELETE FROM events WHERE pubkey = ? AND kind = ? AND d_tag = ? AND created_at <= ?`,

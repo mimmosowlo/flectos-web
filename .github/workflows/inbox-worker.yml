@@ -118,6 +118,11 @@ jobs:
           npm run test:query
           npm run test:cleanup
 
+      # Prima di F-31: questo test ha bisogno di un gift wrap accettato alla
+      # fine, e F-31 consuma apposta il tetto di scrittura dei gift wrap.
+      - name: Finte chiamate e replay di eventi replaceable (W-SEC-1)
+        run: npm run test:wsec1
+
       - name: Tetto di scrittura per-inbox (F-31)
         run: npm run test:f31
 
