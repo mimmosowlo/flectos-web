@@ -60,4 +60,37 @@ console.log(ok
   ? '  OK   il tetto per-inbox regge: K connessioni non lo moltiplicano'
   : '  FAIL le connessioni multiple hanno aggirato il tetto')
 for (const c of conns) c.ws.close()
-process.exit(ok ? 0 : 1)
+
+// ── Eventi del TITOLARE da una connessione non autenticata ────────────────
+// Firmati sono pubblici: chiunque può rigiocarli. Prima passavano senza tetto
+// anche da una connessione senza AUTH; ora contano come quelli di un estraneo.
+// Il tetto qui sopra è già pieno, quindi uno solo deve essere rifiutato, mentre
+// lo stesso tipo di evento dal titolare autenticato passa.
+const skTitolare = hexToBytes('1'.repeat(64))
+const anonima = await apri()
+await attesa(300)
+const rigiocato = finalizeEvent({ kind: 1, created_at: Math.floor(Date.now() / 1000), tags: [], content: 'nota pubblica' }, skTitolare)
+anonima.invia(['EVENT', rigiocato])
+await attesa(1000)
+const esitoAnonimo = anonima.msgs.find((m) => m[0] === 'OK' && m[1] === rigiocato.id)
+const okAnonimo = esitoAnonimo?.[2] === false && String(esitoAnonimo[3]).includes('inbox troppo sollecitata')
+console.log(okAnonimo
+  ? '  OK   un evento del titolare senza AUTH rispetta il tetto per-inbox'
+  : `  FAIL evento del titolare senza AUTH accettato oltre il tetto: ${JSON.stringify(esitoAnonimo)}`)
+
+const sfida = anonima.msgs.find((m) => m[0] === 'AUTH')?.[1]
+anonima.invia(['AUTH', finalizeEvent({
+  kind: 22242, created_at: Math.floor(Date.now() / 1000),
+  tags: [['relay', `http://127.0.0.1:${PORTA}/${titolare}`], ['challenge', sfida]], content: '',
+}, skTitolare)])
+await attesa(500)
+const proprio = finalizeEvent({ kind: 1, created_at: Math.floor(Date.now() / 1000), tags: [], content: 'dal titolare' }, skTitolare)
+anonima.invia(['EVENT', proprio])
+await attesa(1000)
+const esitoProprio = anonima.msgs.find((m) => m[0] === 'OK' && m[1] === proprio.id)
+const okProprio = esitoProprio?.[2] === true
+console.log(okProprio
+  ? '  OK   il titolare autenticato non è toccato dal tetto'
+  : `  FAIL il titolare autenticato è stato fermato: ${JSON.stringify(esitoProprio)}`)
+anonima.ws.close()
+process.exit(ok && okAnonimo && okProprio ? 0 : 1)

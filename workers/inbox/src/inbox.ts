@@ -535,7 +535,12 @@ export class Inbox {
     // Stesse esclusioni della quota: non tocca il titolare (le sue self-copy) ne'
     // il signaling chiamate, che scade in poco piu' di un minuto e che rifiutare
     // renderebbe impossibile chiamare chi ha l'inbox trafficata.
-    if (!isCall && event.pubkey !== this.owner) {
+    //
+    // Gli eventi del titolare ne sono esenti solo se arrivano da una connessione
+    // autenticata come lui: firmati sono pubblici, e chiunque poteva rigiocarne
+    // la storia intera su questa inbox senza alcun tetto (revisione Gemini su
+    // 4383725c). Il client vero, che fa AUTH, non cambia niente.
+    if (!isCall && (event.pubkey !== this.owner || !conn.authed)) {
       this.sql.exec(`DELETE FROM write_log WHERE ts < ?`, now - INBOX_WRITE_WINDOW_SEC)
       const scritture = this.sql
         .exec<{ n: number }>(`SELECT COUNT(*) AS n FROM write_log`)
@@ -556,7 +561,7 @@ export class Inbox {
       // recente. Una vecchia versione rigiocata (anche da un estraneo: gli
       // eventi del titolare sono pubblici) non deve affiancarsi a quella nuova.
       this.rememberId(event.id)
-      this.send(ws, ['OK', event.id, true, 'duplicate: esiste già una versione più recente'])
+      this.send(ws, ['OK', event.id, true, 'duplicate: già presente o superato da una versione più recente'])
       return
     }
     if (esito != null) void this.ensureAlarm()
@@ -667,21 +672,29 @@ export class Inbox {
    * → scadenza = ora + retention SLA. Ritorna expires_at impostato (o null).
    */
   private store(e: NostrEvent, retentionSec: number, now: number): number | null | 'superato' {
-    const dTag = e.tags.find((t) => t[0] === 'd')?.[1] ?? ''
+    // NIP-01: il tag `d` fa parte dell'indirizzo solo per gli addressable; un
+    // replaceable si sostituisce su (pubkey, kind) anche se porta un `d`.
+    const dTag = isAddressable(e.kind) ? (e.tags.find((t) => t[0] === 'd')?.[1] ?? '') : ''
     const persistent = isReplaceable(e.kind) || isAddressable(e.kind)
+    // Per i replaceable si confronta su (pubkey, kind) e basta, anche contro
+    // righe salvate prima con un `d` non vuoto.
+    const indirizzato = isAddressable(e.kind) ? 1 : 0
     if (persistent) {
-      // NIP-01: vince il created_at più alto; a parità, l'id più basso.
+      // NIP-01: vince il created_at più alto; a parità, l'id più basso. `<=`
+      // perché anche lo STESSO evento già salvato vale come superato: dopo
+      // l'ibernazione `seenIds` è vuoto, e con `<` il replay veniva cancellato,
+      // reinserito e ritrasmesso ai client connessi come se fosse nuovo.
       const piuRecente = this.sql.exec<{ n: number }>(
-        `SELECT COUNT(*) AS n FROM events WHERE pubkey = ? AND kind = ? AND d_tag = ?
-           AND (created_at > ? OR (created_at = ? AND id < ?))`,
-        e.pubkey, e.kind, dTag, e.created_at, e.created_at, e.id,
+        `SELECT COUNT(*) AS n FROM events WHERE pubkey = ? AND kind = ? AND (? = 0 OR d_tag = ?)
+           AND (created_at > ? OR (created_at = ? AND id <= ?))`,
+        e.pubkey, e.kind, indirizzato, dTag, e.created_at, e.created_at, e.id,
       ).one().n
       if (piuRecente > 0) return 'superato'
 
       // NIP-01: sostituzione, elimina le versioni non più recenti dello stesso indirizzo.
       this.sql.exec(
-        `DELETE FROM events WHERE pubkey = ? AND kind = ? AND d_tag = ? AND created_at <= ?`,
-        e.pubkey, e.kind, dTag, e.created_at,
+        `DELETE FROM events WHERE pubkey = ? AND kind = ? AND (? = 0 OR d_tag = ?) AND created_at <= ?`,
+        e.pubkey, e.kind, indirizzato, dTag, e.created_at,
       )
     }
     const expires = persistent ? null : now + retentionSec
