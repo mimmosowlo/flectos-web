@@ -355,12 +355,105 @@ describe('relay automatico verso chi non è in rubrica', () => {
     expect(useCallStore.getState().relayActive).toBe(false)
   })
 
-  it('"sempre relay" senza TURN non promette il relay: l\'indicatore resta spento', async () => {
+})
+
+// Decisione D1 (2026-12-05): chi ha acceso "sempre relay" ha chiesto di non
+// mostrare MAI il proprio indirizzo. Se il relay non c'è, la chiamata non parte
+// in chiaro da sola: si ferma PRIMA di qualunque connessione o segnale, e
+// l'utente sceglie. Prima partiva in diretta con un avviso facile da perdere.
+describe('"sempre relay" senza relay disponibile: si ferma e chiede', () => {
+  it('in uscita: nessuna sessione, nessun segnale, nessuna PeerConnection', async () => {
+    configure(SELF_BASSA)
+    useSettingsStore.setState({ callsForceRelay: true, videoCallsEnabled: true })
+    await useCallStore.getState().startCall(PEER, 'video')
+
+    const s = useCallStore.getState()
+    expect(s.session).toBeNull()
+    expect(published).toHaveLength(0)
+    expect(pcs).toHaveLength(0)
+    expect(s.relayBlocked).toEqual({ direction: 'out', peerPubkey: PEER, callType: 'video' })
+  })
+
+  it('in uscita, "Annulla": non parte niente e il dialogo si chiude', async () => {
     configure(SELF_BASSA)
     useSettingsStore.setState({ callsForceRelay: true })
     await useCallStore.getState().startCall(PEER, 'voice')
-    expect(useCallStore.getState().session).not.toBeNull()
-    expect(useCallStore.getState().relayActive).toBe(false)
+    useCallStore.getState().dismissRelayBlocked()
+
+    expect(useCallStore.getState().relayBlocked).toBeNull()
+    expect(useCallStore.getState().session).toBeNull()
+    expect(published).toHaveLength(0)
+  })
+
+  it('in uscita, "Chiama lo stesso": parte in diretta e non promette il relay', async () => {
+    configure(SELF_BASSA)
+    useSettingsStore.setState({ callsForceRelay: true })
+    await useCallStore.getState().startCall(PEER, 'voice')
+    await useCallStore.getState().proceedWithoutRelay()
+
+    const s = useCallStore.getState()
+    expect(s.relayBlocked).toBeNull()
+    expect(s.status).toBe('offering')
+    expect(kindsPublished()).toContain(KIND_CALL_OFFER)
+    expect(s.relayActive).toBe(false)
+  })
+
+  it('con il relay disponibile non chiede niente', async () => {
+    configure(SELF_BASSA)
+    ice.conRelay = true
+    useSettingsStore.setState({ callsForceRelay: true })
+    await useCallStore.getState().startCall(PEER, 'voice')
+
+    expect(useCallStore.getState().relayBlocked).toBeNull()
+    expect(useCallStore.getState().relayActive).toBe(true)
+  })
+
+  it('"relay verso sconosciuti" resta best-effort: non ferma la chiamata', async () => {
+    configure(SELF_BASSA)
+    useSettingsStore.setState({ callsRelayStrangers: true, callsForceRelay: false })
+    await useCallStore.getState().startCall(PEER, 'voice')
+
+    expect(useCallStore.getState().relayBlocked).toBeNull()
+    expect(useCallStore.getState().status).toBe('offering')
+  })
+
+  it('in entrata: "Rispondi" non apre niente e la chiamata continua a squillare', async () => {
+    configure(SELF_BASSA)
+    useSettingsStore.setState({ callsForceRelay: true })
+    await useCallStore.getState().handleWrap(offerFrom(SELF_BASSA) as unknown as Event)
+    await useCallStore.getState().accept()
+
+    const s = useCallStore.getState()
+    expect(s.relayBlocked).toEqual({ direction: 'in' })
+    expect(s.status).toBe('incoming')
+    expect(pcs).toHaveLength(0)
+    expect(published).toHaveLength(0)
+  })
+
+  it('in entrata, "Rispondi lo stesso": risponde', async () => {
+    configure(SELF_BASSA)
+    useSettingsStore.setState({ callsForceRelay: true })
+    await useCallStore.getState().handleWrap(offerFrom(SELF_BASSA) as unknown as Event)
+    await useCallStore.getState().accept()
+    await useCallStore.getState().proceedWithoutRelay()
+
+    const s = useCallStore.getState()
+    expect(s.relayBlocked).toBeNull()
+    expect(s.status).toBe('connecting')
+    expect(pcs).toHaveLength(1)
+  })
+
+  it('se chi chiama riaggancia mentre il dialogo è aperto, il dialogo sparisce', async () => {
+    configure(SELF_BASSA)
+    useSettingsStore.setState({ callsForceRelay: true })
+    await useCallStore.getState().handleWrap(offerFrom(SELF_BASSA) as unknown as Event)
+    await useCallStore.getState().accept()
+    await useCallStore.getState().handleWrap(
+      wrapWith(buildHangup({ callId: CALL_ID, recipientPubkey: SELF_BASSA })) as unknown as Event,
+    )
+
+    expect(useCallStore.getState().relayBlocked).toBeNull()
+    expect(useCallStore.getState().status).toBe('idle')
   })
 })
 

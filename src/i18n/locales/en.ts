@@ -426,7 +426,8 @@ export const en = {
     'The address leaves the moment you call, before the other person even answers, and it cannot be called back. Having it automatic towards strangers avoids having to remember it every time. Without an available relay the option has no effect: the call still goes out, but direct.',
   'settings.calls.hideAlways.title': 'Always hide it',
   'settings.calls.hideAlways.switch': 'Always hide my address',
-  'settings.calls.hideAlways.on': 'Even with saved contacts. Connection a little slower.',
+  'settings.calls.hideAlways.on':
+    "Even with saved contacts. Connection a little slower. If the server doesn't respond, the call stops and asks you what to do.",
   'settings.calls.hideAlways.off': 'With saved contacts the connection stays direct.',
   'settings.calls.reason.plan': 'Requires the Calls plan, or your own TURN server.',
   'settings.calls.reason.offline': 'Relay server unreachable right now.',
@@ -2107,6 +2108,19 @@ export const en = {
   'calls.incoming.voice': 'Incoming call',
   'calls.incoming.accept': 'Answer',
   'calls.incoming.reject': 'Decline',
+  'calls.relayBlocked.titleOut': 'The call did not start',
+  'calls.relayBlocked.titleIn': "You haven't answered yet",
+  'calls.relayBlocked.bodyOut':
+    "The server that hides your IP address isn't responding. You chose never to show it, so the call was stopped.",
+  'calls.relayBlocked.bodyIn':
+    "The server that hides your IP address isn't responding. You chose never to show it, so answering was stopped. The call is still ringing.",
+  'calls.relayBlocked.cancel': 'Cancel',
+  'calls.relayBlocked.proceedOut': 'Call anyway',
+  'calls.relayBlocked.proceedIn': 'Answer anyway',
+  'calls.relayBlocked.noteOut':
+    'If you call anyway, the other person will be able to see your IP address, which shows roughly where you are.',
+  'calls.relayBlocked.noteIn':
+    'If you answer anyway, the other person will be able to see your IP address, which shows roughly where you are.',
   'calls.incoming.relayNote':
     'By answering, the call goes through the relay: your network address is not revealed to the contact.',
   'calls.incoming.directNote':

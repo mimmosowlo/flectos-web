@@ -389,7 +389,7 @@ export const it: Record<TranslationKey, TranslationValue> = {
   'settings.calls.hideAlways.title': 'Nascondilo sempre',
   'settings.calls.hideAlways.switch': 'Nascondi sempre il mio indirizzo',
   'settings.calls.hideAlways.on':
-    'Anche con i contatti salvati. Connessione un po’ più lenta.',
+    'Anche con i contatti salvati. Connessione un po’ più lenta. Se il server non risponde, la chiamata si ferma e ti chiede cosa fare.',
   'settings.calls.hideAlways.off':
     'Con i contatti salvati la connessione resta diretta.',
   'settings.calls.reason.plan':
@@ -1904,6 +1904,19 @@ export const it: Record<TranslationKey, TranslationValue> = {
   'calls.incoming.voice': 'Chiamata in arrivo',
   'calls.incoming.accept': 'Rispondi',
   'calls.incoming.reject': 'Rifiuta',
+  'calls.relayBlocked.titleOut': 'La chiamata non è partita',
+  'calls.relayBlocked.titleIn': 'Non hai ancora risposto',
+  'calls.relayBlocked.bodyOut':
+    'Il server che nasconde il tuo indirizzo IP non risponde. Hai scelto di non mostrarlo mai, quindi la chiamata è stata fermata.',
+  'calls.relayBlocked.bodyIn':
+    'Il server che nasconde il tuo indirizzo IP non risponde. Hai scelto di non mostrarlo mai, quindi la risposta è stata fermata. La chiamata sta ancora squillando.',
+  'calls.relayBlocked.cancel': 'Annulla',
+  'calls.relayBlocked.proceedOut': 'Chiama lo stesso',
+  'calls.relayBlocked.proceedIn': 'Rispondi lo stesso',
+  'calls.relayBlocked.noteOut':
+    "Se chiami lo stesso, l'altra persona potrà vedere il tuo indirizzo IP, che indica più o meno dove ti trovi.",
+  'calls.relayBlocked.noteIn':
+    "Se rispondi lo stesso, l'altra persona potrà vedere il tuo indirizzo IP, che indica più o meno dove ti trovi.",
   'calls.incoming.relayNote':
     'Rispondendo, la chiamata passa dal relay: il tuo indirizzo di rete non viene rivelato al contatto.',
   'calls.incoming.directNote':

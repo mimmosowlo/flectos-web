@@ -21,6 +21,7 @@ import { unwrapGiftWrapAny, createGiftWrapsAny } from '../../lib/nostr/nip17'
 import { useCallStore } from '../../store/callStore'
 import { primeRingtone } from '../../lib/calls/ringtone'
 import { IncomingCallModal } from './IncomingCallModal'
+import { RelayBlockedModal } from './RelayBlockedModal'
 import { CallOverlay } from './CallOverlay'
 import { subscribeInbox, reconcileInboxMembership, inboxRelayUrl } from '../../lib/nostr/inbox'
 import { getSigner, isRemoteLogin } from '../../lib/nostr/remoteSigner'
@@ -2115,6 +2116,7 @@ export function ChatLayout() {
           nelle impostazioni, o senza alcuna chat aperta. Entrambi i componenti
           si auto-nascondono quando non c'è nulla da mostrare. */}
       <IncomingCallModal />
+      <RelayBlockedModal />
       <CallOverlay />
     </main>
   )

@@ -27,6 +27,7 @@ export function IncomingCallModal() {
   const callType = useCallStore((s) => s.callType)
   const accept = useCallStore((s) => s.accept)
   const reject = useCallStore((s) => s.reject)
+  const relayBlocked = useCallStore((s) => s.relayBlocked)
   const forceRelay = useSettingsStore((s) => s.callsForceRelay)
   // Un TURN dev'esserci DAVVERO: "sempre relay" senza relay non ha effetto, e
   // la sessione parte comunque in diretta.
@@ -42,6 +43,9 @@ export function IncomingCallModal() {
   const nome = usePeerName(peerPubkey)
 
   if (status !== 'incoming' || direction !== 'in' || !peerPubkey) return null
+  // Risposta fermata perché manca il relay: il dialogo di scelta sta sopra, e
+  // lo squillo torna visibile con Annulla.
+  if (relayBlocked) return null
 
   return createPortal(
     <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 dark:bg-black/80 p-4">

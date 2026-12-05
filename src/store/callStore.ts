@@ -153,21 +153,37 @@ interface CallStore {
   addressExposed: boolean
   error: string | null
   endedNotice: CallEndedNotice | null
+  /**
+   * "Sempre relay" è acceso ma il relay non risponde: la chiamata (o la
+   * risposta) è stata FERMATA prima di aprire qualunque connessione, e si
+   * aspetta che l'utente scelga. Decisione D1 del 2026-12-05: per chi ha
+   * chiesto di non mostrare MAI l'indirizzo, partire comunque in chiaro con un
+   * avviso era una promessa tradita in silenzio.
+   */
+  relayBlocked: RelayBlocked | null
 
   configure: (config: CallConfig) => void
-  startCall: (peerPubkey: string, callType: CallType) => Promise<void>
-  accept: () => Promise<void>
+  startCall: (peerPubkey: string, callType: CallType, opts?: { allowDirect?: boolean }) => Promise<void>
+  accept: (opts?: { allowDirect?: boolean }) => Promise<void>
   reject: () => Promise<void>
   hangup: () => Promise<void>
   toggleMic: () => void
   /** Accende o spegne la NOSTRA fotocamera a chiamata in corso, rinegoziando. */
   toggleCamera: () => Promise<void>
   dismissError: () => void
+  /** "Chiama/Rispondi lo stesso": procede senza relay, l'indirizzo sarà visibile. */
+  proceedWithoutRelay: () => Promise<void>
+  /** "Annulla": in uscita non parte niente; in entrata si torna allo squillo. */
+  dismissRelayBlocked: () => void
   /** Entry point dei kind:21059 in arrivo dai relay. Non lancia mai. */
   handleWrap: (wrap: Event) => Promise<void>
   /** Chiude tutto: logout, cambio identità, unmount del layout. */
   teardown: () => void
 }
+
+export type RelayBlocked =
+  | { direction: 'out'; peerPubkey: string; callType: CallType }
+  | { direction: 'in' }
 
 let config: CallConfig | null = null
 /** Timer del banner di esito, fuori dallo store: non è stato di rendering. */
@@ -237,6 +253,7 @@ const IDLE = {
   videoBusy: false,
   relayActive: false,
   addressExposed: false,
+  relayBlocked: null as RelayBlocked | null,
 }
 
 export const useCallStore = create<CallStore>((set, get) => {
@@ -279,6 +296,17 @@ export const useCallStore = create<CallStore>((set, get) => {
     } catch {
       // Nessuno lo aspetta: senza, gli altri device chiudono al timeout come prima.
     }
+  }
+
+  /**
+   * Con "Sempre relay" acceso, il relay c'è davvero? Solo la scelta ESPLICITA
+   * dell'utente blocca: "relay verso sconosciuti" resta una protezione
+   * best-effort e non ferma la chiamata (decisione D1).
+   */
+  async function relayMancante(): Promise<boolean> {
+    if (!config || !useSettingsStore.getState().callsForceRelay) return false
+    const ice = await resolveIceServers(config.loginMethod)
+    return !ice.hasRelay
   }
 
   function sessionDeps(peerPubkey: string) {
@@ -391,7 +419,7 @@ export const useCallStore = create<CallStore>((set, get) => {
       traccia(`store configurato per ${next.selfPubkey.slice(0, 8)} (${next.loginMethod})`)
     },
 
-    startCall: async (peerPubkey, requestedType) => {
+    startCall: async (peerPubkey, requestedType, opts) => {
       // Questi due casi uscivano in silenzio, e il silenzio era il guasto: il
       // pulsante di chiamata compare guardando solo `callsEnabled`, mentre
       // partire richiede anche che lo store sia stato configurato, cosa che
@@ -420,6 +448,12 @@ export const useCallStore = create<CallStore>((set, get) => {
       // fotocamera puo' essere richiesta, non la UI.
       const callType: CallType =
         requestedType === 'video' && useSettingsStore.getState().videoCallsEnabled ? 'video' : 'voice'
+      if (!opts?.allowDirect && await relayMancante()) {
+        traccia('startCall: sempre relay acceso e relay assente, chiamata fermata')
+        set({ relayBlocked: { direction: 'out', peerPubkey, callType } })
+        return
+      }
+      set({ relayBlocked: null })
       startedAt = Math.floor(Date.now() / 1000)
       // Prima di tutto il resto: la scoperta gira mentre l'altro squilla, così
       // answer, candidate e hangup trovano la cache calda e passano anche
@@ -450,9 +484,20 @@ export const useCallStore = create<CallStore>((set, get) => {
       }
     },
 
-    accept: async () => {
+    accept: async (opts) => {
       const s = get().session
       if (!s) return
+      // Prima di qualunque segnale: rispondere apre la connessione e da lì il
+      // nostro indirizzo arriva a chi chiama. Lo squillo continua sotto il
+      // dialogo, e Annulla ci riporta lì.
+      if (!opts?.allowDirect && await relayMancante()) {
+        if (get().session !== s) return
+        traccia('accept: sempre relay acceso e relay assente, risposta fermata')
+        set({ relayBlocked: { direction: 'in' } })
+        return
+      }
+      if (get().session !== s) return
+      set({ relayBlocked: null })
       // Prima si zittiscono gli altri device, poi si apre il microfono: al
       // contrario, il tempo di getUserMedia (e del permesso, se è la prima
       // volta) sarebbe tutto tempo in cui il telefono in tasca continua a
@@ -506,6 +551,16 @@ export const useCallStore = create<CallStore>((set, get) => {
     },
 
     dismissError: () => set({ error: null }),
+
+    proceedWithoutRelay: async () => {
+      const blocked = get().relayBlocked
+      if (!blocked) return
+      set({ relayBlocked: null })
+      if (blocked.direction === 'out') await get().startCall(blocked.peerPubkey, blocked.callType, { allowDirect: true })
+      else await get().accept({ allowDirect: true })
+    },
+
+    dismissRelayBlocked: () => set({ relayBlocked: null }),
 
     handleWrap: async (wrap) => {
       traccia('wrap 21059 ricevuto', wrap.id.slice(0, 8))
