@@ -3,6 +3,7 @@
 // non ha costi terzi): nessun gate entitlement. Spec: design interno Fase 3 §3.1.
 
 import { consumeAuthEvent, nowSec, type Env } from '../../lib/db'
+import { checkAndRecordRate, clientIp } from '../../lib/ratelimit'
 import { verifyNip98 } from '../../lib/nip98'
 import { parsePushRelays } from '../../lib/push/relays'
 import { parsePushSubscription, type PushSubscriptionInput } from '../../lib/push/subscription'
@@ -10,6 +11,13 @@ import { FCM_PREFIX, parseFcmToken } from '../../lib/push/fcm'
 import { getFcmConfig } from '../../lib/push/tick'
 import { CODICI, type CodiceApi } from '../../lib/codici'
 import { corpoErrore } from '../../lib/errore'
+
+/** Dispositivi conservati per identità; i più vecchi oltre il tetto si tolgono. */
+export const MAX_DEVICES_PER_PUBKEY = 16
+
+/** Registrazioni all'ora: per IP (il tetto vero) e per identità. */
+const PUSH_REGISTER_IP_MAX = 60
+const PUSH_REGISTER_PUBKEY_MAX = 20
 
 function json(body: unknown, status: number): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -55,6 +63,21 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   const fresh = await consumeAuthEvent(env.DB, auth.event.id, now)
   if (!fresh) return err(CODICI.AUTH_REPLAY, 401)
 
+  // Freno anti-abuso (audit 2026-12-05, W-SEC-3). Le chiavi Nostr sono gratis,
+  // quindi il limite per pubkey da solo non ferma niente: quello per IP è il
+  // vero tetto. Senza, chiunque poteva riempire push_subs di endpoint lenti e
+  // consumare il budget di tempo del tick, che è globale e serve a tutti.
+  // Un uso reale registra un dispositivo ogni tanto: i numeri sono larghi.
+  const perIp = await checkAndRecordRate(env.DB, {
+    bucket: 'push_register_ip', subject: clientIp(request),
+    max: PUSH_REGISTER_IP_MAX, windowSec: 3600,
+  }, now)
+  const perChiave = perIp && await checkAndRecordRate(env.DB, {
+    bucket: 'push_register', subject: auth.pubkey,
+    max: PUSH_REGISTER_PUBKEY_MAX, windowSec: 3600,
+  }, now)
+  if (!perIp || !perChiave) return err(CODICI.PUSH_REGISTER_RATE_LIMITED, 429)
+
   // `exclusive` (default true): questo endpoint notifica SOLO l'identità che si è
   // appena registrata. È il default perché un endpoint è un dispositivo: legarlo a
   // più pubkey direbbe al gateway che quelle identità sono la stessa persona,
@@ -91,6 +114,15 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   )
     .bind(auth.pubkey, sub.endpoint, sub.p256dh, sub.auth, now)
     .run()
+
+  // Tetto ai dispositivi per identità: oltre MAX_DEVICES_PER_PUBKEY si tolgono i
+  // più vecchi. Un telefono cambiato o un browser reinstallato lasciano righe
+  // orfane che nessuno cancella finché il push non torna 410: senza tetto, una
+  // sola chiave poteva accumularne quante voleva (W-SEC-3).
+  await env.DB.prepare(
+    `DELETE FROM push_subs WHERE pubkey_hex = ? AND endpoint NOT IN (
+       SELECT endpoint FROM push_subs WHERE pubkey_hex = ? ORDER BY created_at DESC, endpoint LIMIT ?)`,
+  ).bind(auth.pubkey, auth.pubkey, MAX_DEVICES_PER_PUBKEY).run()
 
   if (relays) {
     await env.DB.prepare(

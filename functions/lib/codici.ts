@@ -122,6 +122,7 @@ export const CODICI = {
 
   // ── Chiamate (credenziali TURN) ─────────────────────────────────────────
   TURN_CREDENTIALS_RATE_LIMITED: 'TURN_CREDENTIALS_RATE_LIMITED',
+  PUSH_REGISTER_RATE_LIMITED: 'PUSH_REGISTER_RATE_LIMITED',
 
   // ── Blossom (archiviazione blob) ────────────────────────────────────────
   BLOSSOM_UPLOAD_RATE_LIMITED: 'BLOSSOM_UPLOAD_RATE_LIMITED',

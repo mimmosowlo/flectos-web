@@ -86,6 +86,21 @@ function fakeDb(iniziale: Riga[] = []) {
                 })
                 return { success: true, meta: { changes: 1 } }
               }
+              // Rate-limit (W-SEC-3): sempre sotto il tetto in questi test, che
+              // misurano altro. Il tetto vero ha il suo test su SQLite reale.
+              if (q.includes('rate_limit_log')) return { success: true, meta: { changes: 1 } }
+              // Tetto ai dispositivi per pubkey (W-SEC-3): si tengono i più recenti.
+              if (q.startsWith('DELETE FROM push_subs WHERE pubkey_hex = ? AND endpoint NOT IN')) {
+                const [pk, , limite] = args as [string, string, number]
+                const tenute = [...righe.values()].filter(r => r.pubkey_hex === pk)
+                  .sort((x, y) => (y.created_at ?? 0) - (x.created_at ?? 0) || x.endpoint.localeCompare(y.endpoint))
+                  .slice(0, limite).map(r => r.endpoint)
+                let changes = 0
+                for (const [k, r] of [...righe]) {
+                  if (r.pubkey_hex === pk && !tenute.includes(r.endpoint)) { righe.delete(k); changes++ }
+                }
+                return { success: true, meta: { changes } }
+              }
               if (q.startsWith('DELETE FROM push_subs')) {
                 let ep: string
                 let pk: string
