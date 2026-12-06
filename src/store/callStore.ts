@@ -298,17 +298,17 @@ export const useCallStore = create<CallStore>((set, get) => {
     }
   }
 
-  /**
-   * Con "Sempre relay" acceso, il relay c'è davvero? Solo la scelta ESPLICITA
-   * dell'utente blocca: "relay verso sconosciuti" resta una protezione
-   * best-effort e non ferma la chiamata (decisione D1).
-   */
   let avviando = false
 
-  async function relayMancante(): Promise<boolean> {
-    if (!config || !useSettingsStore.getState().callsForceRelay) return false
-    const ice = await resolveIceServers(config.loginMethod)
-    return !ice.hasRelay
+  /**
+   * Con "Sempre relay" acceso, la configurazione ICE da controllare E da usare
+   * per la chiamata; undefined se non c'è niente da controllare. Solo la scelta
+   * ESPLICITA dell'utente blocca: "relay verso sconosciuti" resta una protezione
+   * best-effort e non ferma la chiamata (decisione D1).
+   */
+  async function iceDaVerificare(allowDirect?: boolean) {
+    if (allowDirect || !config || !useSettingsStore.getState().callsForceRelay) return undefined
+    return resolveIceServers(config.loginMethod)
   }
 
   function sessionDeps(peerPubkey: string) {
@@ -459,15 +459,18 @@ export const useCallStore = create<CallStore>((set, get) => {
         // fotocamera puo' essere richiesta, non la UI.
         const callType: CallType =
           requestedType === 'video' && useSettingsStore.getState().videoCallsEnabled ? 'video' : 'voice'
-        if (!opts?.allowDirect && await relayMancante()) {
-          traccia('startCall: sempre relay acceso e relay assente, chiamata fermata')
-          set({ relayBlocked: { direction: 'out', peerPubkey, callType } })
+        const identita = config.selfPubkey
+        const ice = await iceDaVerificare(opts?.allowDirect)
+        // Durante l'attesa può essere arrivata una chiamata, o l'utente può essere
+        // uscito: si riparte solo se lo stato è ancora quello di prima. PRIMA del
+        // dialogo sul relay, che altrimenti coprirebbe la chiamata in arrivo.
+        if (config?.selfPubkey !== identita || get().session) {
+          traccia('startCall: stato cambiato durante il controllo del relay, chiamata non avviata')
           return
         }
-        // Durante l'attesa può essere arrivata una chiamata, o l'utente può essere
-        // uscito: si riparte solo se lo stato è ancora quello di prima.
-        if (!config || get().session) {
-          traccia('startCall: stato cambiato durante il controllo del relay, chiamata non avviata')
+        if (ice && !ice.hasRelay) {
+          traccia('startCall: sempre relay acceso e relay assente, chiamata fermata')
+          set({ relayBlocked: { direction: 'out', peerPubkey, callType } })
           return
         }
         set({ relayBlocked: null })
@@ -482,6 +485,7 @@ export const useCallStore = create<CallStore>((set, get) => {
             sessionEvents(peerPubkey, 'out'),
             peerPubkey,
             callType,
+            ice,
           )
           set({
             session,
@@ -510,13 +514,13 @@ export const useCallStore = create<CallStore>((set, get) => {
       // Prima di qualunque segnale: rispondere apre la connessione e da lì il
       // nostro indirizzo arriva a chi chiama. Lo squillo continua sotto il
       // dialogo, e Annulla ci riporta lì.
-      if (!opts?.allowDirect && await relayMancante()) {
-        if (get().session !== s) return
+      const ice = await iceDaVerificare(opts?.allowDirect)
+      if (get().session !== s) return
+      if (ice && !ice.hasRelay) {
         traccia('accept: sempre relay acceso e relay assente, risposta fermata')
         set({ relayBlocked: { direction: 'in' } })
         return
       }
-      if (get().session !== s) return
       set({ relayBlocked: null })
       // Prima si zittiscono gli altri device, poi si apre il microfono: al
       // contrario, il tempo di getUserMedia (e del permesso, se è la prima
@@ -530,7 +534,7 @@ export const useCallStore = create<CallStore>((set, get) => {
       if (chiamante) azzeraSquilli(chiamante)
       // relayActive lo imposta la sessione via onRelayDecided, appena sa se un
       // TURN esiste davvero: qui non c'è niente da indovinare.
-      await s.accept()
+      await s.accept(ice)
     },
 
     reject: async () => {

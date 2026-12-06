@@ -534,6 +534,8 @@ export class CallSession {
     events: CallSessionEvents,
     peerPubkey: string,
     callType: CallType,
+    /** Configurazione già controllata dallo store. Vedi openMedia. */
+    iceVerificata?: IceConfig,
   ): Promise<CallSession> {
     const session = new CallSession(deps, events, {
       callId: newCallId(),
@@ -541,7 +543,7 @@ export class CallSession {
       direction: 'out',
       callType,
     })
-    await session.openMedia()
+    await session.openMedia(iceVerificata)
     const offer = await session.pc!.createOffer()
     await session.pc!.setLocalDescription(offer)
     session.setState('offering')
@@ -595,7 +597,7 @@ export class CallSession {
   // ── Comandi utente ─────────────────────────────────────────────────────────
 
   /** Accetta la chiamata entrante: da qui in poi il nostro IP diventa visibile al peer. */
-  async accept(): Promise<void> {
+  async accept(iceVerificata?: IceConfig): Promise<void> {
     // `state` resta 'incoming' per TUTTA la durata di openMedia, che aspetta
     // le credenziali ICE dalla rete e poi il dialogo del permesso microfono,
     // cioè secondi. Senza questo flag due tocchi su "Rispondi" passavano
@@ -606,7 +608,7 @@ export class CallSession {
     this.accepting = true
     this.clearRingTimeout()
     try {
-      await this.openMedia()
+      await this.openMedia(iceVerificata)
       await this.pc!.setRemoteDescription({ type: 'offer', sdp: this.pendingOffer })
       this.pendingOffer = null
       await this.drainRemoteCandidates()
@@ -932,8 +934,14 @@ export class CallSession {
 
   // ── WebRTC ─────────────────────────────────────────────────────────────────
 
-  private async openMedia(): Promise<void> {
-    const risolta = await this.deps.resolveIce()
+  /**
+   * `iceVerificata`: con "sempre relay" lo store ha già controllato che QUESTA
+   * configurazione abbia un relay. Risolverla di nuovo poteva darne un'altra
+   * senza relay (cache scaduta nel frattempo), e la chiamata partiva in diretta
+   * senza chiedere niente.
+   */
+  private async openMedia(iceVerificata?: IceConfig): Promise<void> {
+    const risolta = iceVerificata ?? await this.deps.resolveIce()
     // "Sempre relay" si può applicare solo se un TURN esiste davvero: con
     // iceTransportPolicy 'relay' e nessun server TURN, ICE non genera alcun
     // candidate e la chiamata non parte. Meglio una chiamata diretta di una

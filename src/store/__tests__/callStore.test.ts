@@ -42,17 +42,23 @@ vi.mock('../../lib/db/database', () => ({ saveCallRecord }))
 // `conRelay` decide se il mock offre un TURN: serve a distinguere "l'utente ha
 // chiesto il relay" da "il relay esiste davvero", che è la distinzione su cui
 // l'indicatore di privacy in chiamata non deve sbagliare.
-const ice = vi.hoisted(() => ({ conRelay: false }))
+// `dopo` gira a ogni risoluzione, DOPO aver fissato la risposta: simula ciò che
+// cambia durante l'attesa.
+const ice = vi.hoisted(() => ({ conRelay: false, dopo: null as null | (() => void | Promise<void>) }))
 
 vi.mock('../../lib/calls/iceServers', () => ({
-  resolveIceServers: async () => ({
-    iceServers: ice.conRelay
-      ? [{ urls: ['stun:esempio:3478'] }, { urls: ['turn:esempio:3478'], username: 'u', credential: 'c' }]
-      : [{ urls: ['stun:esempio:3478'] }],
-    hasRelay: ice.conRelay,
-    source: ice.conRelay ? 'flectos' : 'stun-only',
-    expiresAt: Date.now() + 60_000,
-  }),
+  resolveIceServers: async () => {
+    const conRelay = ice.conRelay
+    await ice.dopo?.()
+    return {
+      iceServers: conRelay
+        ? [{ urls: ['stun:esempio:3478'] }, { urls: ['turn:esempio:3478'], username: 'u', credential: 'c' }]
+        : [{ urls: ['stun:esempio:3478'] }],
+      hasRelay: conRelay,
+      source: conRelay ? 'flectos' : 'stun-only',
+      expiresAt: Date.now() + 60_000,
+    }
+  },
   withoutRelay: (c: { iceServers: unknown[] }) => ({ ...c, iceServers: c.iceServers.slice(0, 1), hasRelay: false }),
   // La scala STUN qui non si esercita — ha i suoi test in callSession.test.ts —
   // ma deve esistere: la sessione ci passa a ogni apertura di PeerConnection.
@@ -193,6 +199,7 @@ beforeEach(() => {
   useBlockStore.setState({ blocked: {} })
   useContactsStore.setState({ contacts: {} })
   ice.conRelay = false
+  ice.dopo = null
 })
 
 afterEach(() => {
@@ -454,6 +461,44 @@ describe('"sempre relay" senza relay disponibile: si ferma e chiede', () => {
 
     expect(useCallStore.getState().relayBlocked).toBeNull()
     expect(useCallStore.getState().status).toBe('idle')
+  })
+
+  // La configurazione controllata deve essere quella usata: risolvendola due
+  // volte, un relay sparito in mezzo faceva partire la chiamata in diretta.
+  it('in uscita: il relay sparisce subito dopo il controllo, la chiamata resta sul relay', async () => {
+    configure(SELF_BASSA)
+    useSettingsStore.setState({ callsForceRelay: true })
+    ice.conRelay = true
+    ice.dopo = () => { ice.conRelay = false }
+    await useCallStore.getState().startCall(PEER, 'voice')
+
+    expect(useCallStore.getState().status).toBe('offering')
+    expect(useCallStore.getState().relayActive).toBe(true)
+  })
+
+  it('in entrata: idem per chi risponde', async () => {
+    configure(SELF_BASSA)
+    useSettingsStore.setState({ callsForceRelay: true })
+    await useCallStore.getState().handleWrap(offerFrom(SELF_BASSA) as unknown as Event)
+    ice.conRelay = true
+    ice.dopo = () => { ice.conRelay = false }
+    await useCallStore.getState().accept()
+
+    expect(useCallStore.getState().status).toBe('connecting')
+    expect(useCallStore.getState().relayActive).toBe(true)
+  })
+
+  it('una chiamata arrivata durante il controllo non viene coperta dal dialogo', async () => {
+    configure(SELF_BASSA)
+    useSettingsStore.setState({ callsForceRelay: true })
+    ice.dopo = async () => {
+      ice.dopo = null
+      await useCallStore.getState().handleWrap(offerFrom(SELF_BASSA) as unknown as Event)
+    }
+    await useCallStore.getState().startCall(PEER, 'voice')
+
+    expect(useCallStore.getState().status).toBe('incoming')
+    expect(useCallStore.getState().relayBlocked).toBeNull()
   })
 })
 
