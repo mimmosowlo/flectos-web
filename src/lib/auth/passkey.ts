@@ -143,12 +143,11 @@ export interface PasskeySealed {
  * chiaro non tocca mai il disco: il chiamante persiste solo il PasskeySealed.
  * Lancia se il device non espone il PRF (il chiamante deve avere un fallback).
  */
-export async function sealWithPasskey(plaintext: string, pubkey?: string): Promise<PasskeySealed> {
+export async function sealWithPasskey(plaintext: string, _pubkey?: string): Promise<PasskeySealed> {
   if (!isPasskeySupported()) throw new Error(t('auth.error.prfUnsupported'))
-  const allow = pubkey
-    ? listPasskeys().filter((p) => p.pubkey === pubkey).map((p) => b64ToBytes(p.credentialId))
-    : listPasskeys().map((p) => b64ToBytes(p.credentialId))
-  const got = await getPrf(allow)
+  // Discoverable (allowCredentials omesso): su Android 14+ evita che una vecchia
+  // passkey locale di Google Password Manager blocchi la scelta di un gestore esterno.
+  const got = await getPrf([])
   if (!got) throw new Error(t('auth.error.prfUnsupported'))
   const aesKey = await deriveAesKey(got.prf, HKDF_INFO_SECRET)
   const iv = randomBytes(12)
@@ -366,15 +365,19 @@ async function fetchBackup(pubkey: string): Promise<PasskeyBlob | null> {
 async function getPrf(
   allowIds: BufferSource[]
 ): Promise<{ prf: ArrayBuffer; credId: string; userHandle?: string } | undefined> {
-  const assertion = (await navigator.credentials.get({
-    publicKey: {
-      challenge: randomBytes(32),
-      allowCredentials: allowIds.map((id) => ({ type: 'public-key' as const, id })),
-      userVerification: 'required',
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      extensions: { prf: { eval: { first: PRF_SALT } } } as any,
-    },
-  })) as PublicKeyCredential | null
+  const publicKey: PublicKeyCredentialRequestOptions = {
+    challenge: randomBytes(32),
+    // Con allowIds vuoto omettiamo `allowCredentials` (get discoverable pura):
+    // Android Credential Manager / iOS / desktop mostrano le passkey di TUTTI i
+    // gestori attivi (non solo il provider della vecchia credenziale locale).
+    ...(allowIds.length > 0
+      ? { allowCredentials: allowIds.map((id) => ({ type: 'public-key' as const, id })) }
+      : {}),
+    userVerification: 'required',
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    extensions: { prf: { eval: { first: PRF_SALT } } } as any,
+  }
+  const assertion = (await navigator.credentials.get({ publicKey })) as PublicKeyCredential | null
   if (!assertion) return undefined
   const prf = readPrf(assertion)
   if (!prf) return undefined
@@ -383,9 +386,56 @@ async function getPrf(
   return { prf, credId: abToB64(assertion.rawId), userHandle }
 }
 
-// Sblocca una SPECIFICA identità protetta da passkey (per lo switch multi-account:
-// l'utente conferma col biometrico l'account scelto, non uno qualsiasi). Se il blob
-// locale manca ricade sullo sblocco discoverable e verifica che la pubkey combaci.
+// Sblocco discoverable condiviso fra login generico (`unlockWithPasskey`) e
+// sblocco di un'identità specifica (`unlockWithPasskeyFor`).
+//
+// Passare `allowCredentials` con le passkey in localStorage forzava Android/Chrome
+// sul vecchio provider (es. Google Password Manager) impedendo di scegliere una
+// passkey salvata su un gestore esterno (Bitwarden, Proton Pass, 1Password, ecc.).
+// Le passkey Flectos sono tutte `residentKey: 'required'` con `user.id = pubkey`:
+// la get discoverable lascia scegliere liberamente il gestore, e `expectedPubkey`
+// viene verificata PRIMA di toccare il crypto worker.
+async function unlockPasskeyDiscoverable(expectedPubkey?: string): Promise<{
+  pubkey: string
+  loginMethod: LoginMethod
+}> {
+  if (!isPasskeySupported()) throw new Error(t('auth.error.prfUnsupported'))
+
+  const local = listPasskeys()
+  const got = await getPrf([])
+  if (!got) throw new Error(t('auth.error.prfUnsupported'))
+
+  // Identità: dallo userHandle (cross-device) o dalla credenziale locale che ha risposto.
+  // FL-56: questa riga è il motivo per cui lo userHandle resta la pubkey grezza. Su un
+  // device senza passkey locali `local` è vuoto, e l'unica identità disponibile è
+  // quella dentro l'handle; il blob si scarica DOPO, per pubkey. Un handle opaco
+  // renderebbe questa riga cieca.
+  const pubkey = got.userHandle ?? local.find((p) => p.credentialId === got.credId)?.pubkey
+  if (!pubkey) throw new Error(t('auth.error.passkeyIdentityUnknown'))
+  if (expectedPubkey && pubkey !== expectedPubkey) throw new Error(t('auth.error.passkeyMismatch'))
+
+  // Blob cifrato: quello locale è valido solo se cifrato dalla STESSA passkey
+  // appena usata. Se l'utente ha creato una nuova passkey su un altro gestore o
+  // dispositivo, il blob corrispondente sta sul backup NIP-78 dei relay.
+  const localBlob = readBlob(pubkey)
+  const blob = localBlob?.credentialId === got.credId ? localBlob : (await fetchBackup(pubkey))
+  if (!blob) throw new Error(t('auth.error.keyBackupMissing'))
+
+  const riavvolto = await sbloccaNelWorker(pubkey, blob, got.prf)
+
+  // Cache locale: i prossimi sblocchi su questo device non rifanno il fetch dai relay
+  // (e se la passkey è stata migrata a un altro gestore, aggiorna il blob in cache).
+  // Si scrive DOPO lo sblocco riuscito — un blob che non si decifra non va cachato
+  // come se fosse buono — e NON se lo sblocco ha già ri-avvolto il blob, altrimenti
+  // questa riga rimetterebbe in cache la versione vecchia appena sostituita.
+  if (!riavvolto && localBlob?.credentialId !== blob.credentialId) writeBlob(pubkey, blob)
+
+  return { pubkey, loginMethod: blob.loginMethod }
+}
+
+// Sblocca una SPECIFICA identità protetta da passkey (per lo switch multi-account
+// o il ripristino sessione: l'utente conferma col biometrico l'account scelto, non
+// uno qualsiasi).
 //
 // FL-07: la chiave NON torna al chiamante. Il blob si decifra dentro il crypto
 // worker, che la custodisce e la usa per firmare: da qui escono la pubkey e il
@@ -394,19 +444,7 @@ export async function unlockWithPasskeyFor(pubkey: string): Promise<{
   pubkey: string
   loginMethod: LoginMethod
 }> {
-  if (!isPasskeySupported()) throw new Error(t('auth.error.prfUnsupported'))
-  const blob = readBlob(pubkey)
-  if (!blob) {
-    const res = await unlockWithPasskey()
-    if (res.pubkey !== pubkey) throw new Error(t('auth.error.passkeyMismatch'))
-    return res
-  }
-  const got = await getPrf([b64ToBytes(blob.credentialId)])
-  if (!got) throw new Error(t('auth.error.prfUnsupported'))
-  // Il blob viene dal disco: se lo sblocco lo ri-avvolge, la scrittura l'ha già
-  // il worker ha già migrato il blob e non c’è niente da ricopiare.
-  await sbloccaNelWorker(pubkey, blob, got.prf)
-  return { pubkey, loginMethod: blob.loginMethod }
+  return unlockPasskeyDiscoverable(pubkey)
 }
 
 // Sblocca una identità protetta da passkey (l'utente sceglie col biometrico).
@@ -417,35 +455,7 @@ export async function unlockWithPasskey(): Promise<{
   pubkey: string
   loginMethod: LoginMethod
 }> {
-  if (!isPasskeySupported()) throw new Error(t('auth.error.prfUnsupported'))
-
-  // Se ci sono passkey locali le passiamo come allowCredentials (più rapido/mirato);
-  // altrimenti get discoverable (allowCredentials vuoto) → mostra le passkey sincronizzate.
-  const local = listPasskeys()
-  const got = await getPrf(local.map((p) => b64ToBytes(p.credentialId)))
-  if (!got) throw new Error(t('auth.error.prfUnsupported'))
-
-  // Identità: dallo userHandle (cross-device) o dalla credenziale locale che ha risposto.
-  // FL-56: questa riga è il motivo per cui lo userHandle resta la pubkey grezza. Su un
-  // device senza passkey locali `local` è vuoto, e l'unica identità disponibile è
-  // quella dentro l'handle; il blob si scarica DOPO, per pubkey. Un handle opaco
-  // renderebbe questa riga cieca.
-  const pubkey = got.userHandle ?? local.find((p) => p.credentialId === got.credId)?.pubkey
-  if (!pubkey) throw new Error(t('auth.error.passkeyIdentityUnknown'))
-
-  // Blob cifrato: prima locale, poi (nuovo device) dai relay via NIP-78.
-  const blob = readBlob(pubkey) ?? (await fetchBackup(pubkey))
-  if (!blob) throw new Error(t('auth.error.keyBackupMissing'))
-
-  const riavvolto = await sbloccaNelWorker(pubkey, blob, got.prf)
-
-  // Cache locale: i prossimi sblocchi su questo device non rifanno il fetch dai relay.
-  // Si scrive DOPO lo sblocco riuscito — un blob che non si decifra non va cachato
-  // come se fosse buono — e NON se lo sblocco ha già ri-avvolto il blob, altrimenti
-  // questa riga rimetterebbe in cache la versione vecchia appena sostituita.
-  if (!riavvolto) writeBlob(pubkey, blob)
-
-  return { pubkey, loginMethod: blob.loginMethod }
+  return unlockPasskeyDiscoverable()
 }
 
 /**
