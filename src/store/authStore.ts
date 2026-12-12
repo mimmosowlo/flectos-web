@@ -1,19 +1,24 @@
 import { create } from 'zustand'
-import { svuotaCodaGruppi } from '../lib/chat/ritrasmissioneGruppi'
 import { persist, createJSONStorage } from 'zustand/middleware'
-import { storeKeyBytes, adoptStoredKey, zeroizeKeyBytes } from '../lib/crypto/keys'
 import { flushDbKeyReady } from '../lib/crypto/dbKeyEvents'
-import { openDbForIdentity, closeDb } from '../lib/db/database'
 import { useAccountsStore } from './accountsStore'
-import { restoreBunkerSession, disconnectBunker } from '../lib/nostr/remoteSigner'
-import { revokeAllDecryptedMedia } from '../lib/media/mediaCrypto'
-import { syncPushForActiveIdentity, deregisterPushFromGateway } from '../lib/push/pushClient'
-import { cancelBackgroundProfileRetries } from '../lib/nostr/profile'
 import { useSettingsStore } from './settingsStore'
 import { useAtRestStore } from './atRestStore'
 import { atRestRequestedFor, dropDeferredWrites, setDeferredWriteOwner, flushDeferredWrites } from '../lib/db/atRestPolicy'
-import { clearIceCache } from '../lib/calls/iceServers'
 import { t } from '../i18n'
+
+// I moduli pesanti della sessione autenticata (Dexie, nostr-tools, worker crypto,
+// push, bunker, media, ICE) sono caricati dinamicamente solo dentro le azioni
+// asincrone di login/ripristino/logout: così la landing pubblica (che legge solo
+// `isAuthenticated`) non scarica ~80 KiB gzip di codice che non usa mai.
+const loadDb = () => import('../lib/db/database')
+const loadKeys = () => import('../lib/crypto/keys')
+const loadIce = () => import('../lib/calls/iceServers')
+const loadGroupOutbox = () => import('../lib/chat/ritrasmissioneGruppi')
+const loadPush = () => import('../lib/push/pushClient')
+const loadMedia = () => import('../lib/media/mediaCrypto')
+const loadProfile = () => import('../lib/nostr/profile')
+const loadRemoteSigner = () => import('../lib/nostr/remoteSigner')
 
 export type LoginMethod = 'generated' | 'nsec' | 'nip07' | 'nip46'
 
@@ -67,10 +72,12 @@ function openDbGuarded(pubkey: string, activate?: () => void): Promise<void> {
       () => { cancelled = true; reject(new Error(t('auth.error.dbOpenTimeout', { seconds: DB_OPEN_TIMEOUT_MS / 1000 }))) },
       DB_OPEN_TIMEOUT_MS,
     )
-    openDbForIdentity(pubkey, activate, () => !cancelled).then(
-      () => { clearTimeout(timer); resolve() },
-      (e) => { clearTimeout(timer); reject(e) },
-    )
+    loadDb()
+      .then(({ openDbForIdentity }) => openDbForIdentity(pubkey, activate, () => !cancelled))
+      .then(
+        () => { clearTimeout(timer); resolve() },
+        (e) => { clearTimeout(timer); reject(e) },
+      )
   })
 }
 
@@ -84,6 +91,8 @@ export const useAuthStore = create<AuthStore>()(
       hasKey: false,
 
       setAuth: async (state) => {
+        const [{ clearIceCache }, { svuotaCodaGruppi }, { storeKeyBytes, adoptStoredKey, zeroizeKeyBytes }] =
+          await Promise.all([loadIce(), loadGroupOutbox(), loadKeys()])
         // Le credenziali TURN sono legate all'entitlement di UNA identità:
         // lasciarle in cache le regalerebbe alla successiva, che userebbe il
         // relay pagato da un altro account. Il commento in iceServers.ts diceva
@@ -128,14 +137,17 @@ export const useAuthStore = create<AuthStore>()(
         // restava legata alla PRIMA identità: le altre non ricevevano nulla, e
         // arrivavano invece notifiche generiche della prima mentre se ne usava
         // un'altra. No-op se il push non è mai stato attivato su questo browser.
-        void syncPushForActiveIdentity(
-          state.loginMethod,
-          !useSettingsStore.getState().pushAllAccounts,
+        void loadPush().then(({ syncPushForActiveIdentity }) =>
+          syncPushForActiveIdentity(
+            state.loginMethod,
+            !useSettingsStore.getState().pushAllAccounts,
+          ),
         )
       },
 
       restorePrivateKey: async (privateKey) => {
         const pk = get().publicKey
+        const { storeKeyBytes } = await loadKeys()
         await step(t('auth.error.keyNotSet'), () => storeKeyBytes(privateKey, pk, false))
         if (get().publicKey !== pk) return
         if (pk) await step('Archivio locale non aperto', () => openDbGuarded(pk))
@@ -151,6 +163,7 @@ export const useAuthStore = create<AuthStore>()(
       // è identico a `restorePrivateKey`: DB-key at-rest, DB dell'identità, stato.
       restoreKeyFromWorker: async () => {
         const pk = get().publicKey
+        const { adoptStoredKey } = await loadKeys()
         await step(t('auth.error.keyNotSet'), () => adoptStoredKey(pk, false))
         if (get().publicKey !== pk) return
         if (pk) await step('Archivio locale non aperto', () => openDbGuarded(pk))
@@ -163,6 +176,25 @@ export const useAuthStore = create<AuthStore>()(
       },
 
       logout: async () => {
+        const [
+          { deregisterPushFromGateway },
+          { zeroizeKeyBytes },
+          { clearIceCache },
+          { svuotaCodaGruppi },
+          { revokeAllDecryptedMedia },
+          { cancelBackgroundProfileRetries },
+          { disconnectBunker },
+          { closeDb },
+        ] = await Promise.all([
+          loadPush(),
+          loadKeys(),
+          loadIce(),
+          loadGroupOutbox(),
+          loadMedia(),
+          loadProfile(),
+          loadRemoteSigner(),
+          loadDb(),
+        ])
         // FL-50: la registrazione push si toglie QUI, mentre la chiave
         // dell'identita' che esce e' ancora disponibile per firmare la DELETE.
         // Prima la pulizia del device condiviso era implicita: il server, alla
@@ -263,7 +295,7 @@ export const useAuthStore = create<AuthStore>()(
           // Riconnette il bunker dalla sessione persistita. Se manca (storage
           // ripulita), il signer non sarà disponibile e i metodi falliranno con
           // "Sessione NIP-46 non attiva" → l'utente riaccede.
-          restoreBunkerSession()
+          void loadRemoteSigner().then(({ restoreBunkerSession }) => restoreBunkerSession())
         } else {
           state.needsPrivateKey = true
           state.hasKey = false
