@@ -71,7 +71,11 @@ function formatElapsed(sec: number): string {
 function Video({ stream, muted, className, sinkId }: { stream: MediaStream | null; muted?: boolean; className?: string; sinkId?: string }) {
   const ref = useRef<HTMLVideoElement>(null)
   useEffect(() => {
-    if (ref.current) ref.current.srcObject = stream
+    const el = ref.current
+    if (!el) return
+    el.srcObject = stream
+    // Su iOS Safari l'attributo autoPlay può non partire dopo l'assegnazione asincrona di srcObject.
+    if (stream) void el.play().catch(() => {})
   }, [stream])
   // In videochiamata l'audio remoto esce da QUESTO elemento, non da un <audio>
   // separato: se l'uscita si applicasse solo lì, cambiarla non avrebbe effetto
@@ -90,7 +94,10 @@ function Video({ stream, muted, className, sinkId }: { stream: MediaStream | nul
 function RemoteAudio({ stream, sinkId }: { stream: MediaStream | null; sinkId?: string }) {
   const ref = useRef<HTMLAudioElement>(null)
   useEffect(() => {
-    if (ref.current) ref.current.srcObject = stream
+    const el = ref.current
+    if (!el) return
+    el.srcObject = stream
+    if (stream) void el.play().catch(() => {})
   }, [stream])
   useEffect(() => {
     void applySink(ref.current, sinkId ?? '')
@@ -262,8 +269,9 @@ export function CallOverlay() {
 
         {localVideo && localStream && (
           <div className="absolute bottom-4 right-4 w-28 aspect-[3/4] rounded-xl overflow-hidden border border-white/20 shadow-lg bg-black">
-            {/* muted sul proprio video: senza, si sente l'eco della propria voce. */}
-            <Video stream={localStream} muted className="w-full h-full object-cover" />
+            {/* muted sul proprio video: senza, si sente l'eco della propria voce.
+                Specchiatura orizzontale naturale per l'anteprima della camera frontale. */}
+            <Video stream={localStream} muted className="w-full h-full object-cover -scale-x-100" />
           </div>
         )}
 

@@ -132,7 +132,24 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
   const [optimisticRumorId, setOptimisticRumorId] = useState<string | null>(null)
   const [showInfo, setShowInfo] = useState(false)
   const [showTimerMenu, setShowTimerMenu] = useState(false)
+  const timerMenuRef = useRef<HTMLDivElement>(null)
   const [profilePubkey, setProfilePubkey] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!showTimerMenu) return
+    const onMouseDown = (e: MouseEvent) => {
+      if (timerMenuRef.current && !timerMenuRef.current.contains(e.target as Node)) setShowTimerMenu(false)
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowTimerMenu(false)
+    }
+    document.addEventListener('mousedown', onMouseDown)
+    window.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('mousedown', onMouseDown)
+      window.removeEventListener('keydown', onKeyDown)
+    }
+  }, [showTimerMenu])
   const bottomRef = useRef<HTMLDivElement>(null)
   const [isAtBottom, setIsAtBottom] = useState(true)
 
@@ -618,12 +635,12 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
   }
 
   return (
-    <div className="flex-1 flex flex-col min-h-0 bg-white dark:bg-amoled-bg">
+    <div className="relative flex-1 flex flex-col min-h-0 bg-white dark:bg-amoled-bg">
 
       {/* Header */}
       <div className="flex items-center gap-3 px-4 py-3 border-b border-gray-200 dark:border-amoled-border bg-white dark:bg-amoled-surface shrink-0">
         {onBack && (
-          <button onClick={onBack} aria-label={t('chat.backToList')} className="w-8 h-8 flex items-center justify-center rounded-lg text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors md:hidden">
+          <button onClick={onBack} aria-label={t('chat.backToList')} className="w-8 h-8 touch:w-10 touch:h-10 flex items-center justify-center rounded-lg text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors md:hidden">
             <Icon name="back" className="w-5 h-5" />
           </button>
         )}
@@ -637,15 +654,17 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
             })}
           </p>
         </div>
-        <div className="relative">
+        <div ref={timerMenuRef} className="relative shrink-0">
           <button
             onClick={() => setShowTimerMenu(v => !v)}
             title={t('chat.timer.title')}
-            className={`w-8 h-8 flex items-center justify-center rounded-lg transition-colors ${
-              ephemeralSeconds > 0 ? 'text-primary bg-primary/10' : 'text-gray-500 hover:bg-gray-100 dark:hover:bg-amoled-elevated'
+            aria-label={t('chat.timer.title')}
+            aria-expanded={showTimerMenu}
+            className={`w-8 h-8 touch:w-10 touch:h-10 flex items-center justify-center rounded-lg transition-colors ${
+              ephemeralSeconds > 0 ? 'text-primary bg-primary/10' : 'text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-amoled-elevated'
             }`}
           >
-            ⏲
+            <Icon name="timer" className="w-4 h-4" />
           </button>
           {showTimerMenu && (
             <div className="absolute right-0 mt-1 z-50 bg-white dark:bg-amoled-elevated border border-gray-200 dark:border-amoled-border rounded-xl shadow-xl py-1 min-w-[160px]">
@@ -669,10 +688,11 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
         </div>
         <button
           onClick={() => setShowInfo(true)}
-          className="w-8 h-8 flex items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors"
+          className="w-8 h-8 touch:w-10 touch:h-10 shrink-0 flex items-center justify-center rounded-lg text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors"
           title={t('chat.groupInfo.title')}
+          aria-label={t('chat.groupInfo.title')}
         >
-          ℹ️
+          <Icon name="contacts" className="w-4 h-4" />
         </button>
       </div>
 
@@ -728,24 +748,26 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
                         onClick={() => setProfilePubkey(msg.senderPubkey)}
                       />
                     )}
-                    <MessageBubble
-                      grouped={grouped}
-                      message={msg}
-                      replyToSenderLabel={citedAuthorLabel(msg)}
-                      // FL-23: si mostrano solo le reazioni di QUESTO gruppo.
-                      reactions={emojiMap(reazioniNelContesto(reactionsByRumor[reactionTargetId(msg) ?? ''], contestoGruppo(groupId)))}
-                      myPubkey={publicKey ?? undefined}
-                      onOpenReply={msg.replyToId ? ()=>history.jump(msg.replyToId!) : undefined}
-                      onReply={group?.groupType === 'small' ? () => setReplyTo(msg) : undefined}
-                      onDelete={() => handleDeleteMessage(msg)}
-                      // Inoltro non implementato nei gruppi: undefined e non una
-                      // funzione vuota, cosi' la voce non compare nel menu
-                      // (MessageBubble decide con Boolean(onForward)).
-                      onForward={handleForward}
-                      onReact={reactionTargetId(msg) ? (emoji) => handleReact(msg, emoji) : undefined}
-                      onDeleteForEveryone={msg.isOwn ? () => handleDeleteForEveryone(msg) : undefined}
-                      onRetry={msg.isOwn && msg.sendState === 'failed' ? () => { void retryGroupSend(msg) } : undefined}
-                    />
+                    <div className="flex-1 min-w-0">
+                      <MessageBubble
+                        grouped={grouped}
+                        message={msg}
+                        replyToSenderLabel={citedAuthorLabel(msg)}
+                        // FL-23: si mostrano solo le reazioni di QUESTO gruppo.
+                        reactions={emojiMap(reazioniNelContesto(reactionsByRumor[reactionTargetId(msg) ?? ''], contestoGruppo(groupId)))}
+                        myPubkey={publicKey ?? undefined}
+                        onOpenReply={msg.replyToId ? ()=>history.jump(msg.replyToId!) : undefined}
+                        onReply={group?.groupType === 'small' ? () => setReplyTo(msg) : undefined}
+                        onDelete={() => handleDeleteMessage(msg)}
+                        // Inoltro non implementato nei gruppi: undefined e non una
+                        // funzione vuota, cosi' la voce non compare nel menu
+                        // (MessageBubble decide con Boolean(onForward)).
+                        onForward={handleForward}
+                        onReact={reactionTargetId(msg) ? (emoji) => handleReact(msg, emoji) : undefined}
+                        onDeleteForEveryone={msg.isOwn ? () => handleDeleteForEveryone(msg) : undefined}
+                        onRetry={msg.isOwn && msg.sendState === 'failed' ? () => { void retryGroupSend(msg) } : undefined}
+                      />
+                    </div>
                   </div>
                 </div>
               )}
@@ -775,8 +797,19 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
       </div>
 
       {sendError && (
-        <div className="px-4 py-1.5 bg-red-50 dark:bg-red-950/30 border-t border-red-100 dark:border-red-900/30 shrink-0">
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-2 px-4 py-1.5 bg-red-50 dark:bg-red-950/30 border-t border-red-100 dark:border-red-900/30 shrink-0"
+        >
           <p className="text-xs text-red-600 dark:text-red-400">{sendError}</p>
+          <button
+            type="button"
+            onClick={() => setSendError(null)}
+            aria-label={t('chat.input.dismissError')}
+            className="text-red-400 hover:text-red-600 dark:hover:text-red-300 shrink-0 p-1 flex items-center justify-center"
+          >
+            <Icon name="close" className="w-3.5 h-3.5" />
+          </button>
         </div>
       )}
 
@@ -851,7 +884,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
       {forwardContent !== null && (
         <Modal onClose={() => setForwardContent(null)} title={t('chat.forward.title')}>
           <div>
-            {conversations.length === 0 && groups.filter(g => g.groupId !== groupId).length === 0 && (
+            {conversations.length === 0 && groups.filter(g => g.groupId !== groupId && !g.removed && !g.unconfirmed).length === 0 && (
               <p className="text-sm text-gray-500 dark:text-gray-400 text-center py-8">{t('chat.forward.empty')}</p>
             )}
 
@@ -872,7 +905,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
             ))}
 
             {conversations.length > 0 && (
-              <p className="px-4 pt-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">Contatti</p>
+              <p className="px-4 pt-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">{t('chat.contacts.title')}</p>
             )}
             {conversations.map(conv => {
               const p = getProfile(conv.contactPubkey)

@@ -410,7 +410,7 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
           {/* Audio */}
           {safeMediaUrl && mediaType === 'audio' && (
             mediaConsented ? (
-              <audio controls src={safeMediaUrl} className="mb-2 w-full" style={{ minWidth: '200px' }} />
+              <audio controls src={safeMediaUrl} className="mb-2 w-full max-w-full" />
             ) : (
               <button
                 onClick={() => setMediaConsented(true)}
@@ -426,6 +426,7 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
             mediaConsented ? (
               <video
                 controls
+                playsInline
                 src={safeMediaUrl}
                 className="rounded-lg mb-2 max-w-full"
                 style={{ maxHeight: '300px' }}

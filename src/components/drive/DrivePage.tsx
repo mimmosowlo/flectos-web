@@ -113,6 +113,18 @@ export function DrivePage() {
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc')
   const [grid, setGrid] = useState(false)
   const fileInput = useRef<HTMLInputElement>(null)
+  const mountedRef = useRef(true)
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => { mountedRef.current = false }
+  }, [])
+
+  // Rilascia l'object URL dell'anteprima sia al cambio di file sia allo smontaggio.
+  useEffect(() => {
+    const url = preview?.url
+    return () => { if (url) URL.revokeObjectURL(url) }
+  }, [preview])
 
   useEffect(() => {
     if (available && !loaded) void load()
@@ -294,18 +306,22 @@ export function DrivePage() {
     setPreviewLoading(true)
     try {
       const blob = await downloadFileBlob(entry)
+      if (!mountedRef.current) return
       const url = URL.createObjectURL(blob)
       // Il testo lo leggiamo qui e lo mostriamo in un <pre> (niente iframe/CSP).
       const text = kind === 'text' ? (await blob.text()).slice(0, PREVIEW_TEXT_MAX) : undefined
+      if (!mountedRef.current) {
+        URL.revokeObjectURL(url)
+        return
+      }
       setPreview({ entry, url, kind, text })
     } catch {
-      setNote({ chiave: 'drive.previewFailed', vars: { name: entry.name } })
+      if (mountedRef.current) setNote({ chiave: 'drive.previewFailed', vars: { name: entry.name } })
     }
-    setPreviewLoading(false)
+    if (mountedRef.current) setPreviewLoading(false)
   }
 
   function closePreview() {
-    if (preview) URL.revokeObjectURL(preview.url)
     setPreview(null)
   }
 
@@ -965,13 +981,13 @@ export function DrivePage() {
           <div className="p-4 space-y-3">
             <div className="flex items-center justify-center bg-black/5 dark:bg-black/40 rounded-xl overflow-hidden">
               {preview.kind === 'image' ? (
-                <img src={preview.url} alt={preview.entry.name} className="max-h-[70vh] w-auto object-contain" />
+                <img src={preview.url} alt={preview.entry.name} className="max-h-[70dvh] w-auto object-contain" />
               ) : preview.kind === 'video' ? (
-                <video src={preview.url} controls autoPlay className="max-h-[70vh] w-full" />
+                <video src={preview.url} controls autoPlay playsInline className="max-h-[70dvh] w-full" />
               ) : preview.kind === 'audio' ? (
                 <audio src={preview.url} controls autoPlay className="w-full m-6" />
               ) : preview.kind === 'text' ? (
-                <pre className="w-full max-h-[70vh] overflow-auto p-4 text-xs font-mono text-left text-gray-800 dark:text-gray-200 whitespace-pre-wrap break-words">{preview.text}</pre>
+                <pre className="w-full max-h-[70dvh] overflow-auto p-4 text-xs font-mono text-left text-gray-800 dark:text-gray-200 whitespace-pre-wrap break-words">{preview.text}</pre>
               ) : (
                 // `sandbox` senza `allow-same-origin`: il blob: eredita l'origine
                 // della pagina, quindi un documento attivo qui dentro girerebbe
@@ -985,7 +1001,7 @@ export function DrivePage() {
                   src={preview.url}
                   title={preview.entry.name}
                   sandbox="allow-popups allow-popups-to-escape-sandbox"
-                  className="w-full h-[70vh] bg-white"
+                  className="w-full h-[70dvh] bg-white"
                 />
               )}
             </div>

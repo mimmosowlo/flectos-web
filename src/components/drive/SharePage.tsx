@@ -192,9 +192,9 @@ export function SharePage() {
             </p>
 
             {preview && (isImage ? (
-              <img src={preview} alt={desc.name} className="w-full rounded-xl max-h-[50vh] object-contain bg-black/5" />
+              <img src={preview} alt={desc.name} className="w-full rounded-xl max-h-[50dvh] object-contain bg-black/5" />
             ) : isVideo ? (
-              <video src={preview} controls className="w-full rounded-xl max-h-[50vh]" />
+              <video src={preview} controls playsInline className="w-full rounded-xl max-h-[50dvh]" />
             ) : isAudio ? (
               <audio src={preview} controls className="w-full" />
             ) : null)}

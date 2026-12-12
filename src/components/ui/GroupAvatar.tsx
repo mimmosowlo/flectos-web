@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { useSettingsStore } from '../../store/settingsStore'
 
 // Avatar di un gruppo: foto remota o iniziale.
@@ -34,14 +35,16 @@ export function GroupAvatar({
   shrink?: boolean
 }) {
   const showExternalAvatars = useSettingsStore((s) => s.showExternalAvatars)
+  const [failedSrc, setFailedSrc] = useState<string | null>(null)
   const { box, text } = SIZES[size]
   const shrinkCls = shrink ? ' shrink-0' : ''
 
-  if (picture && showExternalAvatars) {
+  if (picture && showExternalAvatars && failedSrc !== picture) {
     return (
       <img
         src={picture}
         alt={name}
+        onError={() => setFailedSrc(picture)}
         referrerPolicy="no-referrer"
         className={`${box} rounded-full object-cover${shrinkCls}`}
       />

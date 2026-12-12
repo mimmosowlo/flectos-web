@@ -20,7 +20,7 @@ const SIZE_CLASSES = {
 
 export function Avatar({ pubkey, picture, name, size = 'md', onClick }: Props) {
   const { t } = useTranslation()
-  const [imgError, setImgError] = useState(false)
+  const [failedSrc, setFailedSrc] = useState<string | null>(null)
   const showExternalAvatars = useSettingsStore((s) => s.showExternalAvatars)
 
   const initials = name
@@ -32,11 +32,11 @@ export function Avatar({ pubkey, picture, name, size = 'md', onClick }: Props) {
   const clickable = Boolean(onClick)
   const clickClass = clickable ? 'cursor-pointer hover:opacity-80 transition-opacity' : ''
 
-  const inner = (picture && !imgError && showExternalAvatars) ? (
+  const inner = (picture && failedSrc !== picture && showExternalAvatars) ? (
     <img
       src={picture}
       alt={name ?? pubkey.slice(0, 8)}
-      onError={() => setImgError(true)}
+      onError={() => setFailedSrc(picture)}
       referrerPolicy="no-referrer"
       className={`${sizeClass} rounded-full object-cover shrink-0 bg-purple-100 dark:bg-purple-900 ${clickClass}`}
     />
