@@ -64,6 +64,29 @@ if (viewportMeta && !isIOS) {
   )
 }
 
+// W-UX-5: su iOS Safari/PWA `interactive-widget=resizes-content` è ignorato e
+// `100dvh` non si riduce quando si apre la tastiera virtuale: l'header della
+// chat scivolava fuori schermo e il composer teneva 34px di safe-area-bottom
+// inutili sopra la tastiera. Sincronizziamo `--app-height` e `data-kb` con
+// `visualViewport`.
+if (isIOS && window.visualViewport) {
+  const vv = window.visualViewport
+  const syncVisualViewport = () => {
+    const h = Math.round(vv.height)
+    document.documentElement.style.setProperty('--app-height', `${h}px`)
+    const kbOpen = window.innerHeight - vv.height > 120
+    if (kbOpen) {
+      document.documentElement.dataset.kb = '1'
+      if (vv.offsetTop > 0) window.scrollTo(0, 0)
+    } else {
+      delete document.documentElement.dataset.kb
+    }
+  }
+  syncVisualViewport()
+  vv.addEventListener('resize', syncVisualViewport)
+  vv.addEventListener('scroll', syncVisualViewport)
+}
+
 // Anti-FOUC: applica il tema prima del render per evitare flash of unstyled content.
 // Se l'utente ha scelto a mano (isManual) si usa il tema salvato; altrimenti si
 // segue il tema di sistema (prefers-color-scheme). matchMedia è locale: nessuna rete.

@@ -228,7 +228,10 @@ export function CallOverlay() {
           microfono perso) finiva scritto sotto uno schermo intero, cioè mai
           letto. */}
       {errore && (
-        <div className="shrink-0 px-4 py-2 bg-red-950/80 border-b border-red-900/60 flex items-center justify-between gap-2">
+        <div
+          className="shrink-0 px-4 py-2 bg-red-950/80 border-b border-red-900/60 flex items-center justify-between gap-2"
+          style={{ paddingTop: 'calc(0.5rem + env(safe-area-inset-top, 0px))' }}
+        >
           <p className="text-xs text-red-200">{errore}</p>
           <button
             onClick={dismissError}
@@ -264,7 +267,10 @@ export function CallOverlay() {
           </div>
         )}
 
-        <div className="absolute top-4 left-0 right-0 flex flex-col items-center gap-1.5 pointer-events-none">
+        <div
+          className="absolute left-0 right-0 flex flex-col items-center gap-1.5 pointer-events-none"
+          style={{ top: errore ? '1rem' : 'calc(1rem + env(safe-area-inset-top, 0px))' }}
+        >
           {remoteVideo && remoteStream && (
             <p className="text-sm font-medium text-white/90 break-all px-6 text-center">{nome}</p>
           )}

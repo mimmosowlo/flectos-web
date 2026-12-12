@@ -368,7 +368,10 @@ export function LandingPage() {
       {/* Header, tre elementi, non quattro: le donazioni escono da qui su
           schermo stretto (con "Inizia gratis" al posto di "Accedi" non ci
           stavano più in 390px) e vivono nella sezione Sostegno e nel footer. */}
-      <header className="sticky top-0 z-30 backdrop-blur bg-landing-bg/90 dark:bg-amoled-bg/90 border-b border-landing-line dark:border-amoled-border">
+      <header
+        className="sticky top-0 z-30 backdrop-blur bg-landing-bg/90 dark:bg-amoled-bg/90 border-b border-landing-line dark:border-amoled-border"
+        style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}
+      >
         <nav className="max-w-5xl mx-auto px-5 h-16 flex items-center justify-between" aria-label={t('landing.nav.main')}>
           {/* Sotto i 360px il wordmark sparisce: logo (108px) + toggle (44) +
               "Inizia gratis" (~110) + padding lasciavano 0px di distanza fra il

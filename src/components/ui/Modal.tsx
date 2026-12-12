@@ -97,14 +97,17 @@ export function Modal({ onClose, title, children, footer, maxWidth = 'max-w-sm',
           </div>
         )}
 
-        <div className="flex-1 overflow-y-auto overflow-x-hidden min-h-0">
+        <div
+          className="flex-1 overflow-y-auto overflow-x-hidden min-h-0"
+          style={footer ? undefined : { paddingBottom: 'var(--safe-bottom, env(safe-area-inset-bottom, 0px))' }}
+        >
           {children}
         </div>
 
         {footer && (
           <div
             className="shrink-0 border-t border-gray-100 dark:border-amoled-border px-5 py-3"
-            style={{ paddingBottom: 'calc(0.75rem + env(safe-area-inset-bottom, 0px))' }}
+            style={{ paddingBottom: 'calc(0.75rem + var(--safe-bottom, env(safe-area-inset-bottom, 0px)))' }}
           >
             {footer}
           </div>

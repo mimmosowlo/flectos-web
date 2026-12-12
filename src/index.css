@@ -114,11 +114,25 @@
 @layer base {
   * { box-sizing: border-box; }
 
+  :root {
+    /* W-UX-5: su iOS a tastiera virtuale aperta la barra Home è coperta dalla
+       tastiera; data-kb="1" (impostato da main.tsx via visualViewport) azzera
+       l'inset inferiore così non restano 34px vuoti sotto il composer. */
+    --safe-bottom: env(safe-area-inset-bottom, 0px);
+  }
+
+  html[data-kb="1"] {
+    --safe-bottom: 0px;
+  }
+
   html, body, #root {
     height: 100%;
     /* dvh: dynamic viewport height, si aggiorna quando la tastiera Android appare/sparisce */
     /* Fallback a 100% per browser vecchi che non supportano dvh */
     height: 100dvh;
+    /* Su iOS Safari/PWA `100dvh` non si riduce con la tastiera: `--app-height`
+       viene aggiornato da visualViewport in main.tsx (W-UX-5). */
+    height: var(--app-height, 100dvh);
     margin: 0;
     overflow: hidden;
   }
@@ -141,6 +155,18 @@
   html.dark body {
     background: #000000;
     color: #F5F5F7;
+  }
+}
+
+/* W-UX-6: su iOS Safari/PWA i campi form con font-size < 16px innescano uno
+   zoom automatico della pagina ad ogni tap. Fuori da @layer base (e con
+   !important) così vince su utility Tailwind come `text-sm`/`text-xs`; limitato
+   a `pointer: coarse` così su desktop le dimensioni compatte restano uguali. */
+@media (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
+  textarea,
+  select {
+    font-size: 16px !important;
   }
 }
 

@@ -37,7 +37,10 @@ export function LegalLayout({ title, lastUpdated, children }: {
         {t('legal.skipToContent')}
       </a>
 
-      <header className="sticky top-0 z-30 backdrop-blur bg-surface/80 dark:bg-amoled-bg/80 border-b border-gray-200 dark:border-amoled-border">
+      <header
+        className="sticky top-0 z-30 backdrop-blur bg-surface/80 dark:bg-amoled-bg/80 border-b border-gray-200 dark:border-amoled-border"
+        style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}
+      >
         <nav className="max-w-3xl mx-auto px-5 h-16 flex items-center justify-between" aria-label={t('legal.nav.main')}>
           <Link to="/" className="flex items-center gap-2 touch:min-h-11 font-semibold text-lg">
             <img src={logoSvg} alt="" aria-hidden="true" className="w-8 h-8 rounded-lg" />
