@@ -47,23 +47,19 @@ export function PushToggle() {
 
   return (
     <div className="pt-1">
-      <label className="flex items-center justify-between cursor-pointer select-none gap-4">
-        <div className="min-w-0">
-          <span className="text-sm text-gray-700 dark:text-gray-300">{t('settings.push.title')}</span>
-          <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-            {t('settings.push.subtitle')}
-          </p>
-        </div>
-        <div
-          onClick={() => { if (!busy) void toggle() }}
-          className={`w-10 h-5 rounded-full transition-colors relative cursor-pointer shrink-0 ${
-            on ? 'bg-gradient-to-br from-primary-light to-purple-500' : 'bg-gray-300 dark:bg-gray-600'
-          } ${busy ? 'opacity-60' : ''}`}
-        >
-          <div className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform ${on ? 'translate-x-5' : 'translate-x-0.5'}`} />
-        </div>
-      </label>
-      {note && <p className="text-xs text-amber-600 dark:text-amber-400 mt-1">{note}</p>}
+      <SettingRow
+        title={t('settings.push.title')}
+        description={t('settings.push.subtitle')}
+        control={
+          <SettingSwitch
+            label={t('settings.push.title')}
+            checked={on}
+            disabled={busy}
+            onChange={() => { if (!busy) void toggle() }}
+          />
+        }
+      />
+      {note && <p role="alert" className="text-xs text-amber-600 dark:text-amber-400 mt-1">{note}</p>}
 
       {on && (
         <div className="mt-3">

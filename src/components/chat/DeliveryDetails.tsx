@@ -1,5 +1,7 @@
+import { useId, useRef } from 'react'
 import { useDeliveryTraceStore } from '../../store/deliveryTraceStore'
 import { useTranslation } from '../../i18n'
+import { useDialogFocus } from '../ui/useDialogFocus'
 
 interface Props {
   /** id del messaggio così com'è salvato in chat. */
@@ -20,6 +22,9 @@ const short = (url: string) => url.replace(/^wss:\/\//, '').replace(/\/$/, '')
  */
 export function DeliveryDetails({ messageId, isOwn, onClose }: Props) {
   const { t } = useTranslation()
+  const dialogRef = useRef<HTMLDivElement>(null)
+  const titleId = useId()
+  useDialogFocus(dialogRef, onClose)
   // Sottoscritto allo store: la traccia si popola quando i relay rispondono, cioè
   // spesso DOPO l'apertura del pannello. Leggendola una volta sola resterebbe vuota.
   const traces = useDeliveryTraceStore((s) => s.traces)
@@ -39,11 +44,16 @@ export function DeliveryDetails({ messageId, isOwn, onClose }: Props) {
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md rounded-2xl bg-white dark:bg-amoled-elevated border border-gray-200 dark:border-amoled-border p-5 max-h-[80vh] overflow-y-auto"
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
+        className="w-full max-w-md rounded-2xl bg-white dark:bg-amoled-elevated border border-gray-200 dark:border-amoled-border p-5 max-h-[80dvh] overflow-y-auto focus:outline-none"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between mb-4">
-          <h3 className="font-semibold text-gray-900 dark:text-gray-100">{t('chat.delivery.title')}</h3>
+          <h3 id={titleId} className="font-semibold text-gray-900 dark:text-gray-100">{t('chat.delivery.title')}</h3>
           <button
             onClick={onClose}
             className="text-sm text-gray-500 hover:text-gray-800 dark:hover:text-gray-200"

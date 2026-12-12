@@ -119,13 +119,16 @@ export function ProfileEditor({ onClose }: Props) {
     'bg-white dark:bg-amoled-elevated text-gray-900 dark:text-gray-100 ' +
     'placeholder:text-gray-400 dark:placeholder:text-gray-600 focus:outline-none focus:ring-2 focus:ring-primary'
 
-  const field = (label: string, key: ProfileEditField, placeholder = '', type = 'text') => (
-    <div className="space-y-1">
-      <label className="text-xs font-medium text-gray-500 dark:text-gray-400">{label}</label>
-      <input type={type} className={inputClass} value={fields[key]}
-        placeholder={placeholder} onChange={(e) => set(key, e.target.value)} />
-    </div>
-  )
+  const field = (label: string, key: ProfileEditField, placeholder = '', type = 'text') => {
+    const id = `profile-field-${key}`
+    return (
+      <div className="space-y-1">
+        <label htmlFor={id} className="text-xs font-medium text-gray-500 dark:text-gray-400">{label}</label>
+        <input id={id} type={type} className={inputClass} value={fields[key]}
+          placeholder={placeholder} onChange={(e) => set(key, e.target.value)} />
+      </div>
+    )
+  }
 
   return (
     <Modal
@@ -134,18 +137,18 @@ export function ProfileEditor({ onClose }: Props) {
       maxWidth="max-w-md"
       footer={
         <div className="space-y-2">
-          {error && <p className="text-xs text-red-500 dark:text-red-400">{error}</p>}
+          {error && <p role="alert" className="text-xs text-red-600 dark:text-red-400">{error}</p>}
           <div className="flex gap-2">
             <button
               onClick={onClose}
-              className="flex-1 py-2 text-sm rounded-xl border border-gray-200 dark:border-amoled-border text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-amoled-elevated transition-colors"
+              className="flex-1 py-2 touch:min-h-11 text-sm rounded-xl border border-gray-200 dark:border-amoled-border text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-amoled-elevated transition-colors"
             >
               {t('auth.profile.cancel')}
             </button>
             <button
               onClick={handleSave}
               disabled={saving || loading}
-              className="flex-1 py-2 text-sm rounded-xl bg-purple-700 hover:bg-purple-600 active:bg-purple-800 text-white font-medium transition-colors disabled:opacity-50"
+              className="flex-1 py-2 touch:min-h-11 text-sm rounded-xl bg-purple-700 hover:bg-purple-600 active:bg-purple-800 text-white font-medium transition-colors disabled:opacity-50"
             >
               {saving ? t('auth.profile.saving') : t('auth.profile.save')}
             </button>
@@ -153,25 +156,28 @@ export function ProfileEditor({ onClose }: Props) {
         </div>
       }
     >
-      <div className="space-y-4">
+      <div className="p-5 space-y-4">
         {/* Banner + avatar */}
         <div className="relative">
-          <div
-            className="h-24 w-full rounded-xl bg-gray-100 dark:bg-amoled-elevated bg-cover bg-center cursor-pointer overflow-hidden"
+          <button
+            type="button"
+            className="block h-24 w-full rounded-xl bg-gray-100 dark:bg-amoled-elevated bg-cover bg-center cursor-pointer overflow-hidden focus:outline-none focus:ring-2 focus:ring-primary"
             style={fields.banner ? { backgroundImage: `url(${fields.banner})` } : undefined}
             onClick={() => bannerInputRef.current?.click()}
             title={t('auth.profile.banner')}
+            aria-label={t('auth.profile.banner')}
           >
             {uploading === 'banner' && (
-              <div className="h-full flex items-center justify-center text-xs text-gray-500 dark:text-gray-400">{t('auth.profile.loading')}</div>
+              <span className="h-full flex items-center justify-center text-xs text-gray-500 dark:text-gray-400">{t('auth.profile.loading')}</span>
             )}
-          </div>
+          </button>
           <button
             type="button"
             onClick={() => pictureInputRef.current?.click()}
-            className="absolute -bottom-6 left-4 w-16 h-16 rounded-full border-4 border-white dark:border-amoled-surface bg-gray-200 dark:bg-amoled-elevated bg-cover bg-center overflow-hidden"
+            className="absolute -bottom-6 left-4 w-16 h-16 rounded-full border-4 border-white dark:border-amoled-surface bg-gray-200 dark:bg-amoled-elevated bg-cover bg-center overflow-hidden flex items-center justify-center focus:outline-none focus:ring-2 focus:ring-primary"
             style={fields.picture ? { backgroundImage: `url(${fields.picture})` } : undefined}
             title={t('auth.profile.avatar')}
+            aria-label={t('auth.profile.avatar')}
           >
             {uploading === 'picture'
               ? <span className="text-[10px] text-gray-500 dark:text-gray-400">…</span>
@@ -187,8 +193,8 @@ export function ProfileEditor({ onClose }: Props) {
           {field(t('auth.profile.field.displayName'), 'display_name', t('auth.profile.field.displayName.ph'))}
           {field(t('auth.profile.field.username'), 'name', t('auth.profile.field.username.ph'))}
           <div className="space-y-1">
-            <label className="text-xs font-medium text-gray-500 dark:text-gray-400">{t('auth.profile.field.bio')}</label>
-            <textarea className={inputClass + ' resize-none'} rows={3} value={fields.about}
+            <label htmlFor="profile-field-about" className="text-xs font-medium text-gray-500 dark:text-gray-400">{t('auth.profile.field.bio')}</label>
+            <textarea id="profile-field-about" className={inputClass + ' resize-none'} rows={3} value={fields.about}
               placeholder={t('auth.profile.field.bio.ph')} onChange={(e) => set('about', e.target.value)} />
           </div>
           {field(t('auth.profile.field.avatarUrl'), 'picture', t('auth.profile.placeholder.url'))}

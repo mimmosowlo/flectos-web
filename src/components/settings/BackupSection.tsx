@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, type ReactNode } from 'react'
 import { Icon } from '../ui/Icon'
+import { SettingRow, SettingSwitch } from './SettingControls'
 import { useAuthStore } from '../../store/authStore'
 import { useBackupStore } from '../../store/backupStore'
 import { driveKeyAvailable } from '../../lib/drive/driveDbKey'
@@ -187,20 +188,17 @@ export function BackupSection() {
             </button>
           )}
 
-          <label className="flex items-center justify-between cursor-pointer select-none gap-4 pt-1">
-            <div className="min-w-0">
-              <span className="text-sm text-gray-700 dark:text-gray-300">{t('settings.backup.auto.title')}</span>
-              <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">{t('settings.backup.auto.subtitle')}</p>
-            </div>
-            <div
-              onClick={() => setAutoEnabled(!autoEnabled)}
-              className={`w-10 h-5 rounded-full transition-colors relative cursor-pointer shrink-0 ${
-                autoEnabled ? 'bg-gradient-to-br from-primary-light to-purple-500' : 'bg-gray-300 dark:bg-gray-600'
-              }`}
-            >
-              <div className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform ${autoEnabled ? 'translate-x-5' : 'translate-x-0.5'}`} />
-            </div>
-          </label>
+          <SettingRow
+            title={t('settings.backup.auto.title')}
+            description={t('settings.backup.auto.subtitle')}
+            control={
+              <SettingSwitch
+                label={t('settings.backup.auto.title')}
+                checked={autoEnabled}
+                onChange={setAutoEnabled}
+              />
+            }
+          />
 
           <p className="text-[11px] text-gray-500 dark:text-gray-400 leading-relaxed">
             <Trans k="settings.backup.note" code={Bold} />

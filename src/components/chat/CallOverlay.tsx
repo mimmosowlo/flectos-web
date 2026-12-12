@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Icon } from '../ui/Icon'
 import { Avatar } from '../ui/Avatar'
+import { useDialogFocus } from '../ui/useDialogFocus'
 import { useCallStore } from '../../store/callStore'
 import { useProfileStore } from '../../store/profileStore'
 import { useSettingsStore } from '../../store/settingsStore'
@@ -163,6 +164,24 @@ function AudioOutputPicker({ uscita }: { uscita: ReturnType<typeof useAudioOutpu
   )
 }
 
+/** Shell dialog a schermo intero con focus trap (senza chiusura su Esc). */
+function CallDialogShell({ label, children }: { label: string; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null)
+  useDialogFocus(ref)
+  return (
+    <div
+      ref={ref}
+      role="dialog"
+      aria-modal="true"
+      aria-label={label}
+      tabIndex={-1}
+      className="fixed inset-0 z-[60] bg-gray-900 dark:bg-amoled-bg flex flex-col focus:outline-none"
+    >
+      {children}
+    </div>
+  )
+}
+
 export function CallOverlay() {
   const { t } = useTranslation()
   const status = useCallStore((s) => s.status)
@@ -228,7 +247,7 @@ export function CallOverlay() {
       : formatElapsed(elapsed)
 
   return createPortal(
-    <div className="fixed inset-0 z-[60] bg-gray-900 dark:bg-amoled-bg flex flex-col">
+    <CallDialogShell label={nome}>
       {/* I guasti locali durante una chiamata vanno mostrati QUI. Il banner
           acceso in ChatWindow esiste da prima, ma l'overlay copre la chat: un
           errore emesso a chiamata in corso (fotocamera che non si accende,
@@ -236,6 +255,7 @@ export function CallOverlay() {
           letto. */}
       {errore && (
         <div
+          role="alert"
           className="shrink-0 px-4 py-2 bg-red-950/80 border-b border-red-900/60 flex items-center justify-between gap-2"
           style={{ paddingTop: 'calc(0.5rem + env(safe-area-inset-top, 0px))' }}
         >
@@ -313,6 +333,7 @@ export function CallOverlay() {
           onClick={toggleMic}
           title={micMuted ? t('calls.overlay.micOn') : t('calls.overlay.micOff')}
           aria-label={micMuted ? t('calls.overlay.micOn') : t('calls.overlay.micOff')}
+          aria-pressed={micMuted}
           className={`w-12 h-12 rounded-full flex items-center justify-center transition-colors ${
             micMuted ? 'bg-white text-gray-900' : 'bg-white/10 text-white hover:bg-white/20'
           }`}
@@ -350,7 +371,7 @@ export function CallOverlay() {
           <Icon name="phoneOff" className="w-6 h-6" />
         </button>
       </div>
-    </div>,
+    </CallDialogShell>,
     document.body,
   )
 }

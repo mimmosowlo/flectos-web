@@ -252,7 +252,7 @@ function IdentitySearchPanel({ onSelectResult, onSelectGroup, onClose }: Props) 
                     <span className="text-xs font-semibold text-gray-700 dark:text-gray-300 group-hover:text-purple-700 dark:group-hover:text-purple-400 transition-colors truncate">
                       {displayName}
                       {isGroup && (
-                        <span className="ml-1.5 text-xs text-purple-400 font-normal">{t('search.groupBadge')}</span>
+                        <span className="ml-1.5 text-xs text-purple-600 dark:text-purple-400 font-normal">{t('search.groupBadge')}</span>
                       )}
                     </span>
                     <span className="ml-auto text-xs text-gray-500 dark:text-gray-400 bg-gray-100 dark:bg-amoled-muted rounded-full px-2 py-0.5 shrink-0">

@@ -287,7 +287,7 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
             )}
 
             {permissionStatus === 'denied' && (
-              <p className="text-xs text-red-400 mb-2">
+              <p role="alert" className="text-xs text-red-600 dark:text-red-400 mb-2">
                 {t('settings.notifications.denied')}
               </p>
             )}

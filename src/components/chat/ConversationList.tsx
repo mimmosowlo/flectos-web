@@ -269,11 +269,11 @@ function IdentityConversationList({ onSelect, onSelectGroup, nostrClient, onNewC
         <button
           onClick={() => toggleCollapsed(id)}
           aria-expanded={!isCollapsed}
-          className="flex items-center gap-1.5 text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider hover:text-gray-600 dark:hover:text-gray-400 transition-colors"
+          className="flex items-center gap-1.5 text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
         >
           <span className={`inline-block transition-transform ${isCollapsed ? '' : 'rotate-90'}`} aria-hidden="true">›</span>
           {label}
-          <span className="font-normal text-gray-300 dark:text-gray-700">{count}</span>
+          <span className="font-normal text-gray-500 dark:text-gray-400">{count}</span>
         </button>
         {bothSections && (
           <button
@@ -327,9 +327,9 @@ function IdentityConversationList({ onSelect, onSelectGroup, nostrClient, onNewC
         {pendingGroupInvites.length > 0 && (
           <>
             <li className="flex items-center justify-between px-4 py-1.5 bg-amber-50 dark:bg-amber-950/20 border-b border-amber-100 dark:border-amber-900/40">
-              <span className="text-xs font-semibold text-amber-600 dark:text-amber-400 uppercase tracking-wider">
+              <span className="text-xs font-semibold text-amber-700 dark:text-amber-400 uppercase tracking-wider">
                 {t('chat.invites.title')}
-                <span className="ml-1 font-normal text-amber-400 dark:text-amber-600">{pendingGroupInvites.length}</span>
+                <span className="ml-1 font-normal text-amber-700 dark:text-amber-300">{pendingGroupInvites.length}</span>
               </span>
             </li>
             {pendingGroupInvites.map(inv => {
