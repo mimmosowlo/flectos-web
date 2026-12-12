@@ -310,7 +310,7 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
         {isOwn && (
           <button
             onClick={handleOptionsButton}
-            className="self-center mr-1 w-6 h-6 rounded-md flex items-center justify-center text-gray-400 dark:text-gray-600 opacity-0 group-hover:opacity-100 focus:opacity-100 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-all shrink-0"
+            className="self-center mr-1 w-6 h-6 touch:w-9 touch:h-9 rounded-md flex items-center justify-center text-gray-400 dark:text-gray-500 opacity-0 group-hover:opacity-100 focus:opacity-100 touch:opacity-60 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-all shrink-0"
             aria-label={t('chat.bubble.options')}
             aria-haspopup="true"
             aria-expanded={!!menuPos}
@@ -544,7 +544,7 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
         {!isOwn && (
           <button
             onClick={handleOptionsButton}
-            className="self-center ml-1 w-6 h-6 rounded-md flex items-center justify-center text-gray-400 dark:text-gray-600 opacity-0 group-hover:opacity-100 focus:opacity-100 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-all shrink-0"
+            className="self-center ml-1 w-6 h-6 touch:w-9 touch:h-9 rounded-md flex items-center justify-center text-gray-400 dark:text-gray-500 opacity-0 group-hover:opacity-100 focus:opacity-100 touch:opacity-60 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-all shrink-0"
             aria-label={t('chat.bubble.options')}
             aria-haspopup="true"
             aria-expanded={!!menuPos}
@@ -565,8 +565,8 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
           ref={menuRef}
           className="fixed z-50 bg-white dark:bg-amoled-elevated border border-gray-200 dark:border-amoled-border rounded-xl shadow-xl py-1 min-w-[180px]"
           style={{
-            left: Math.min(menuPos.x, window.innerWidth - 196),
-            top: Math.min(menuPos.y, window.innerHeight - menuHeight),
+            left: Math.max(8, Math.min(menuPos.x, window.innerWidth - 196)),
+            top: Math.max(8, Math.min(menuPos.y, window.innerHeight - menuHeight)),
           }}
         >
           {hasReact && (

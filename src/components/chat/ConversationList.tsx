@@ -496,7 +496,7 @@ function IdentityConversationList({ onSelect, onSelectGroup, nostrClient, onNewC
               <button
                 onClick={() => onSelect(conv.contactPubkey)}
                 onContextMenu={(e) => handleContextMenu(e, conv.contactPubkey)}
-                className={`w-full flex items-center gap-3 px-4 py-3 pr-10 text-left hover:bg-gray-50 dark:hover:bg-amoled-elevated transition-colors border-b border-gray-50 dark:border-amoled-border ${
+                className={`w-full flex items-center gap-3 px-4 py-3 pr-10 touch:pr-14 text-left hover:bg-gray-50 dark:hover:bg-amoled-elevated transition-colors border-b border-gray-50 dark:border-amoled-border ${
                   isActive ? 'bg-purple-50 dark:bg-purple-950/30 border-l-2 border-l-purple-600' : ''
                 }`}
               >
@@ -541,10 +541,10 @@ function IdentityConversationList({ onSelect, onSelectGroup, nostrClient, onNewC
                 </div>
               </button>
 
-              {/* Bottone opzioni, accessibile da tastiera e hover */}
+              {/* Bottone opzioni: su touch sempre visibile e con bersaglio 44px (W-UX-7). */}
               <button
                 onClick={(e) => handleOptionsButton(e, conv.contactPubkey)}
-                className="absolute right-2 top-1/2 -translate-y-1/2 w-6 h-6 rounded-md flex items-center justify-center text-gray-500 dark:text-gray-400 opacity-0 group-hover:opacity-100 focus:opacity-100 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-all"
+                className="absolute right-2 touch:right-1 top-1/2 -translate-y-1/2 w-6 h-6 touch:w-11 touch:h-11 rounded-md flex items-center justify-center text-gray-500 dark:text-gray-400 opacity-0 group-hover:opacity-100 focus:opacity-100 touch:opacity-100 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-all"
                 aria-label={t('chat.conv.options', { name: displayName })}
                 aria-haspopup="true"
                 aria-expanded={ctxMenu?.pubkey === conv.contactPubkey}
@@ -623,8 +623,8 @@ function IdentityConversationList({ onSelect, onSelectGroup, nostrClient, onNewC
           ref={menuRef}
           className="fixed z-50 bg-white dark:bg-amoled-elevated border border-gray-200 dark:border-amoled-border rounded-xl shadow-xl py-1 min-w-[200px]"
           style={{
-            left: Math.min(ctxMenu.x, window.innerWidth - 216),
-            top: Math.min(ctxMenu.y, window.innerHeight - 100),
+            left: Math.max(8, Math.min(ctxMenu.x, window.innerWidth - 216)),
+            top: Math.max(8, Math.min(ctxMenu.y, window.innerHeight - 100)),
           }}
         >
           {confirmDeleteFor === ctxMenu.pubkey ? (

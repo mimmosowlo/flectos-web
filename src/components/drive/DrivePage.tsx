@@ -398,7 +398,7 @@ export function DrivePage() {
 
   return (
     <main
-      className="flex flex-col h-[100dvh] bg-gray-50 dark:bg-amoled-bg dark:text-gray-100"
+      className="flex flex-col h-full bg-gray-50 dark:bg-amoled-bg dark:text-gray-100"
       // Safe-area iOS (vedi ChatLayout): tiene header e azioni sotto lo status bar.
       style={{
         paddingTop: 'env(safe-area-inset-top)',
@@ -658,7 +658,7 @@ export function DrivePage() {
                 >
                   <Icon name="check" className="w-3.5 h-3.5" />
                 </button>
-                <button onClick={() => doShare(f)} aria-label={t('drive.share')} className="absolute top-1.5 right-1.5 w-7 h-7 touch:before:absolute touch:before:-inset-2 touch:before:content-[''] rounded-md bg-white/80 dark:bg-black/50 text-gray-500 dark:text-gray-300 flex items-center justify-center opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100">
+                <button onClick={() => doShare(f)} aria-label={t('drive.share')} className="absolute top-1.5 right-1.5 w-7 h-7 touch:before:absolute touch:before:-inset-2 touch:before:content-[''] rounded-md bg-white/80 dark:bg-black/50 text-gray-500 dark:text-gray-300 flex items-center justify-center opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100 touch:opacity-100">
                   <Icon name="link" className="w-3.5 h-3.5" />
                 </button>
               </div>
@@ -693,10 +693,10 @@ export function DrivePage() {
                   {/* /allegati è una cartella di sistema: non si rinomina né elimina. */}
                   {!isAtt && (
                     <>
-                      <button onClick={() => doRenameFolder(path, sf)} aria-label={t('drive.renameFolder')} className="w-9 h-9 sm:w-8 sm:h-8 touch:w-11 touch:h-11 rounded-lg flex items-center justify-center text-gray-400 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100 hover:bg-gray-200 dark:hover:bg-amoled-muted hover:text-gray-700 dark:hover:text-gray-300">
+                      <button onClick={() => doRenameFolder(path, sf)} aria-label={t('drive.renameFolder')} className="w-9 h-9 sm:w-8 sm:h-8 touch:w-11 touch:h-11 rounded-lg flex items-center justify-center text-gray-400 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100 touch:opacity-100 hover:bg-gray-200 dark:hover:bg-amoled-muted hover:text-gray-700 dark:hover:text-gray-300">
                         <Icon name="edit" className="w-4 h-4" />
                       </button>
-                      <button onClick={() => doDeleteFolder(path, sf)} aria-label={t('drive.deleteFolder')} className="w-9 h-9 sm:w-8 sm:h-8 touch:w-11 touch:h-11 rounded-lg flex items-center justify-center text-gray-400 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100 hover:bg-red-500/10 hover:text-red-500">
+                      <button onClick={() => doDeleteFolder(path, sf)} aria-label={t('drive.deleteFolder')} className="w-9 h-9 sm:w-8 sm:h-8 touch:w-11 touch:h-11 rounded-lg flex items-center justify-center text-gray-400 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100 touch:opacity-100 hover:bg-red-500/10 hover:text-red-500">
                         <Icon name="trash" className="w-4 h-4" />
                       </button>
                     </>
@@ -814,7 +814,10 @@ export function DrivePage() {
 
       {/* footer: spazio + condivisioni */}
       {available && (
-        <div className="px-4 py-2 border-t border-gray-100 dark:border-amoled-border shrink-0 flex items-center justify-center gap-4">
+        <div
+          className="px-4 py-2 border-t border-gray-100 dark:border-amoled-border shrink-0 flex items-center justify-center gap-4"
+          style={{ paddingBottom: 'calc(0.5rem + var(--safe-bottom, env(safe-area-inset-bottom, 0px)))' }}
+        >
           <button onClick={() => useUpgradeStore.getState().show()} className="touch:min-h-11 touch:px-2 text-xs text-primary dark:text-purple-300 hover:underline">
             {t('drive.upgradeStorage')}
           </button>
@@ -942,7 +945,10 @@ export function DrivePage() {
       )}
 
       {undoable && undoable.length > 0 && (
-        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-40 flex items-center gap-3 px-4 py-2.5 rounded-xl bg-gray-900 dark:bg-amoled-elevated text-white dark:text-gray-100 shadow-lg text-sm">
+        <div
+          className="fixed left-1/2 -translate-x-1/2 z-40 flex items-center gap-3 px-4 py-2.5 rounded-xl bg-gray-900 dark:bg-amoled-elevated text-white dark:text-gray-100 shadow-lg text-sm"
+          style={{ bottom: 'calc(1.5rem + var(--safe-bottom, env(safe-area-inset-bottom, 0px)))' }}
+        >
           <span>{t('drive.undoDeleted', { count: undoable.length })}</span>
           <button onClick={() => void undoDelete()} className="font-semibold text-primary-light dark:text-purple-300 hover:underline">{t('drive.undo')}</button>
         </div>

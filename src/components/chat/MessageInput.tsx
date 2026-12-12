@@ -207,8 +207,8 @@ export function MessageInput({ onSend, onSendMedia, onSendLocation, disabled, st
 
   return (
     <div
-      className="px-4 py-3 bg-white dark:bg-amoled-surface border-t border-gray-200 dark:border-amoled-border flex flex-col gap-1 shrink-0"
-      style={{ paddingBottom: 'calc(0.75rem + env(safe-area-inset-bottom, 0px))' }}
+      className="px-2.5 sm:px-4 py-3 bg-white dark:bg-amoled-surface border-t border-gray-200 dark:border-amoled-border flex flex-col gap-1 shrink-0"
+      style={{ paddingBottom: 'calc(0.75rem + var(--safe-bottom, env(safe-area-inset-bottom, 0px)))' }}
     >
       {replyTo && replyToSenderLabel && (
         <div className="flex items-center gap-2 px-1 pb-1">
@@ -240,7 +240,7 @@ export function MessageInput({ onSend, onSendMedia, onSendLocation, disabled, st
           </button>
         </div>
       )}
-      <div className="flex items-end gap-2">
+      <div className="flex items-end gap-1.5 sm:gap-2">
         <input
           ref={fileInputRef}
           type="file"
@@ -295,6 +295,9 @@ export function MessageInput({ onSend, onSendMedia, onSendLocation, disabled, st
           style={{ height: '42px', maxHeight: '128px' }}
         />
 
+        {/* W-UX-9: su schermi stretti (360px) microfono e Invia si alternano
+            nello stesso slot (48px di testo in più e niente tap accidentali
+            fra microfono e invio). */}
         {uploading ? (
           <div
             className="w-10 h-10 flex items-center justify-center shrink-0"
@@ -303,22 +306,22 @@ export function MessageInput({ onSend, onSendMedia, onSendLocation, disabled, st
           >
             <span className="w-4 h-4 border-2 border-gray-400 border-t-transparent rounded-full animate-spin" />
           </div>
+        ) : text.trim().length > 0 ? (
+          <button
+            onClick={handleSend}
+            // Evita che il tap sul bottone tolga il focus alla textarea: così la
+            // tastiera non si chiude tra un messaggio e l'altro (iOS + Android).
+            // Insieme al focus() in handleSend rende l'invio multiplo fluido.
+            onMouseDown={(e) => e.preventDefault()}
+            disabled={disabled || uploading}
+            className="w-10 h-10 rounded-full bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg flex items-center justify-center hover:brightness-110 transition disabled:opacity-40 shrink-0"
+            aria-label={t('chat.input.send')}
+          >
+            <Icon name="send" className="w-[18px] h-[18px]" />
+          </button>
         ) : (
           <VoiceRecorder onRecordingComplete={handleRecordingComplete} onError={setUploadError} />
         )}
-
-        <button
-          onClick={handleSend}
-          // Evita che il tap sul bottone tolga il focus alla textarea: così la
-          // tastiera non si chiude tra un messaggio e l'altro (iOS + Android).
-          // Insieme al focus() in handleSend rende l'invio multiplo fluido.
-          onMouseDown={(e) => e.preventDefault()}
-          disabled={disabled || !text.trim() || uploading}
-          className="w-10 h-10 rounded-full bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg flex items-center justify-center hover:brightness-110 transition disabled:opacity-40 shrink-0"
-          aria-label={t('chat.input.send')}
-        >
-          <Icon name="send" className="w-[18px] h-[18px]" />
-        </button>
       </div>
 
       {showLocation && onSendLocation && (
