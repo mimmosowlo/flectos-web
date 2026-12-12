@@ -13,6 +13,7 @@ import type { DriveEntry, DriveChunk } from './manifest'
 import { t } from '../../i18n'
 
 const SHARE_TYPE = 'application/vnd.flectos.drive-share'
+const HEX64 = /^[0-9a-f]{64}$/i
 export const SHARE_VERSION = 2 // v2: chiave di share dedicata; il descriptor porta la chiave del file
 
 export interface ShareDescriptor {
@@ -63,15 +64,24 @@ export async function revokeShare(sha: string, server: string): Promise<void> {
  */
 export async function resolveShare(sha: string, keyUrl: string, server: string): Promise<{ desc: ShareDescriptor; keyB64: string }> {
   // Parametri dal link non fidati: valida forma dell'hash e scheme del server.
-  if (!/^[0-9a-f]{64}$/i.test(sha) || !/^https:\/\//i.test(server)) throw new Error(t('drive.error.shareLinkInvalid'))
+  if (!HEX64.test(sha) || !/^https:\/\//i.test(server)) throw new Error(t('drive.error.shareLinkInvalid'))
   const shareKey = await importKeyB64(urlToB64(keyUrl))
   // `no-referrer`: oltre a non dire DA DOVE arriva la richiesta, non manda il
   // percorso del link (che contiene la share-key nel FRAGMENT: i browser non lo
   // trasmettono, ma un `Referer` mal calcolato da un proxy non deve poterlo fare).
   const res = await fetch(`${server.replace(/\/+$/, '')}/${sha}`, { referrerPolicy: 'no-referrer' })
   if (!res.ok) throw new Error('Condivisione non trovata o revocata.')
-  const desc = await decryptJson<ShareDescriptor>(new Uint8Array(await res.arrayBuffer()), shareKey)
-  if (!desc || desc.v !== SHARE_VERSION || !Array.isArray(desc.chunks) || typeof desc.name !== 'string' || typeof desc.fileKey !== 'string') {
+  const raw = new Uint8Array(await res.arrayBuffer())
+  if (bytesToHex(sha256(raw)) !== sha.toLowerCase()) throw new Error(t('drive.error.shareInvalid'))
+  const desc = await decryptJson<ShareDescriptor>(raw, shareKey)
+  if (
+    !desc ||
+    desc.v !== SHARE_VERSION ||
+    !Array.isArray(desc.chunks) ||
+    typeof desc.name !== 'string' ||
+    typeof desc.fileKey !== 'string' ||
+    desc.chunks.some((c) => !c || typeof c.sha256 !== 'string' || !HEX64.test(c.sha256) || typeof c.size !== 'number' || !Number.isFinite(c.size) || c.size < 0)
+  ) {
     throw new Error(t('drive.error.shareInvalid'))
   }
   return { desc, keyB64: desc.fileKey } // keyB64 = chiave del file, per i chunk

@@ -424,10 +424,18 @@ export async function uploadFileBlob(
   }
 }
 
+const HEX64 = /^[0-9a-f]{64}$/i
+
 async function fetchDecryptChunk(server: string, sha: string, key: CryptoKey): Promise<Uint8Array> {
-  const res = await fetch(`${server.replace(/\/+$/, '')}/${sha}`)
+  // W-SEC-7: l'hash del chunk va validato prima di comporre l'URL (niente path
+  // traversal sul server Blossom) e verificato sui byte cifrati scaricati prima
+  // della decifratura (un server ostile non può scambiare o riordinare chunk).
+  if (!HEX64.test(sha)) throw new Error(t('drive.error.downloadFailed'))
+  const res = await fetch(`${server.replace(/\/+$/, '')}/${sha}`, { referrerPolicy: 'no-referrer' })
   if (!res.ok) throw new Error(t('drive.error.downloadFailed'))
-  return decryptBytes(new Uint8Array(await res.arrayBuffer()), key)
+  const ct = new Uint8Array(await res.arrayBuffer())
+  if (bytesToHex(sha256(ct)) !== sha.toLowerCase()) throw new Error(t('drive.error.downloadFailed'))
+  return decryptBytes(ct, key)
 }
 
 /**
@@ -491,9 +499,13 @@ async function downloadChatEntry(entry: DriveEntry): Promise<Blob> {
     return decryptMediaToBlob(url, c.key, c.nonce, c.sha256, entry.mime)
   }
   // Allegato in chiaro (gruppi legacy): download diretto, nessuna decifratura.
-  const res = await fetch(url)
+  // W-SEC-7: solo URL HTTP(S), senza referrer, e MIME sanitizzato per evitare
+  // che un host ostile serva HTML/SVG come Blob attivo.
+  if (!/^https?:\/\//i.test(url)) throw new Error(t('drive.error.downloadFailed'))
+  const res = await fetch(url, { referrerPolicy: 'no-referrer' })
   if (!res.ok) throw new Error(t('drive.error.downloadFailed'))
-  return res.blob()
+  const rawType = res.headers.get('content-type')?.split(';')[0]?.trim() || entry.mime
+  return new Blob([await res.arrayBuffer()], { type: safeBlobMime(rawType) })
 }
 
 /** Scarica e decifra un file del Drive (chunk) o un allegato chat (blob singolo). */
