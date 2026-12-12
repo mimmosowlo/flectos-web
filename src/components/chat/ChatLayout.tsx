@@ -82,7 +82,7 @@ import { SettingsPanel } from '../settings/SettingsPanel'
 import { useTranslation } from '../../i18n'
 import { SearchPanel } from '../search/SearchPanel'
 import { Icon } from '../ui/Icon'
-import { RelayStatusBar } from '../ui/RelayStatusBar'
+import { RelayStatusBar, MobileOfflineBanner } from '../ui/RelayStatusBar'
 import { RestoreKeyBanner } from '../auth/RestoreKeyBanner'
 import { InstallBanner } from '../ui/InstallBanner'
 import { NotificationBanner } from '../ui/NotificationBanner'
@@ -1889,17 +1889,18 @@ export function ChatLayout() {
     setShowSidebar(false)
   }
 
-  const handleSelectConversation = (pubkey: string) => {
+  const handleSelectConversation = (pubkey: string, messageId?: string) => {
     const conv = conversations.find(c => c.contactPubkey === pubkey)
-    setInitialUnreadCount(conv?.unreadCount ?? 0)
+    setInitialUnreadCount(messageId ? 0 : (conv?.unreadCount ?? 0))
+    setScrollToMessageId(messageId ?? null)
     setActiveGroup(null)
     setActiveConversation(pubkey)
     markConversationRead(pubkey)
     setShowSidebar(false)
   }
 
-  const handleSelectGroup = (groupId: string) => {
-    setScrollToMessageId(null)
+  const handleSelectGroup = (groupId: string, messageId?: string) => {
+    setScrollToMessageId(messageId ?? null)
     clearActiveConversation()
     setActiveGroup(groupId)
     markGroupRead(groupId)
@@ -2060,6 +2061,7 @@ export function ChatLayout() {
         `}
       >
         <div className="md:hidden">
+          <MobileOfflineBanner />
           <InboxQuotaNotice />
           <AtRestQueueNotice onOpenSettings={() => setShowSettings(true)} />
         </div>

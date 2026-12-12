@@ -1766,6 +1766,8 @@ export const it: Record<TranslationKey, TranslationValue> = {
   'ui.relay.configured': 'Relay configurati',
   'ui.relay.services': 'Servizi',
   'ui.relay.inbox': 'Flectos Inbox',
+  'ui.relay.offline': 'Sei offline — impossibile inviare o ricevere messaggi',
+  'ui.relay.allDown': 'Nessun relay connesso — riconnessione…',
 
   // ── Pannello di debug ─────────────────────────────────────────────────────
   'debug.title': '🐞 Debug ricezione (BUG-20)',

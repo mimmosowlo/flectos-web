@@ -1955,6 +1955,8 @@ export const en = {
   'ui.relay.configured': 'Configured relays',
   'ui.relay.services': 'Services',
   'ui.relay.inbox': 'Flectos Inbox',
+  'ui.relay.offline': 'You are offline — messages cannot be sent or received',
+  'ui.relay.allDown': 'No relays connected — reconnecting…',
 
   // ── Pannello di debug ─────────────────────────────────────────────────────
   // Pannello diagnostico mostrato dentro l'app. `BUG-20` e i nomi dei relay

@@ -109,3 +109,47 @@ export function RelayStatusBar() {
     </div>
   )
 }
+
+// Banner compatto per mobile (dove la sidebar con RelayStatusBar è nascosta
+// quando una chat è aperta): avvisa se il browser è offline o tutti i relay
+// configurati sono caduti (escluso lo stato iniziale 'connecting' per evitare
+// falsi lampeggi all'avvio).
+export function MobileOfflineBanner() {
+  const { t } = useTranslation()
+  const relays = useRelayStore((s) => s.relays)
+  const managed = useSettingsStore((s) => s.dmRelayExtras)
+  const statuses = useRelayStatusStore((s) => s.statuses)
+  const [online, setOnline] = useState(() =>
+    typeof navigator === 'undefined' ? true : navigator.onLine !== false,
+  )
+
+  useEffect(() => {
+    const onOnline = () => setOnline(true)
+    const onOffline = () => setOnline(false)
+    window.addEventListener('online', onOnline)
+    window.addEventListener('offline', onOffline)
+    return () => {
+      window.removeEventListener('online', onOnline)
+      window.removeEventListener('offline', onOffline)
+    }
+  }, [])
+
+  const allUrls = [...relays, ...managed]
+  const total = allUrls.length
+  const connected = allUrls.filter((u) => statuses[u] === 'connected').length
+  const anyConnectingOrInit = allUrls.some((u) => statuses[u] === 'connecting' || statuses[u] === undefined)
+  const allRelaysDown = total > 0 && connected === 0 && !anyConnectingOrInit
+
+  if (online && !allRelaysDown) return null
+
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className="flex items-center gap-2 px-3 py-1.5 bg-amber-50 dark:bg-amber-950/40 border-b border-amber-200/80 dark:border-amber-900/50 text-amber-800 dark:text-amber-300 text-xs"
+    >
+      <span className="w-2 h-2 rounded-full bg-red-500 shrink-0 animate-pulse" aria-hidden="true" />
+      <span className="truncate">{online ? t('ui.relay.allDown') : t('ui.relay.offline')}</span>
+    </div>
+  )
+}

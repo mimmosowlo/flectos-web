@@ -6,6 +6,7 @@ import { useNicknameStore } from '../../store/nicknameStore'
 import { resolveDisplayName } from '../../lib/displayName'
 import { useGroupStore } from '../../store/groupStore'
 import { useAuthStore } from '../../store/authStore'
+import { useBlockStore } from '../../store/blockStore'
 import { Avatar } from '../ui/Avatar'
 import { formatDistanceToNow } from 'date-fns'
 import { enUS as dataEn, it as dataIt } from 'date-fns/locale'
@@ -28,14 +29,29 @@ interface GroupedResult {
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
-function highlight(text: string, query: string): React.ReactNode {
-  if (!query.trim()) return text
-  const regex = new RegExp(`(${query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'gi')
+export function highlightSearchText(text: string, query: string): React.ReactNode {
+  const q = query.trim()
+  if (!q) return text
+  const regex = new RegExp(`(${q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'gi')
+  // split con gruppo di cattura mette sempre i match agli indici dispari:
+  // evitare regex.test() con flag /g che avanza lastIndex e salta i match alterni.
   const parts = text.split(regex)
   return parts.map((part, i) =>
-    regex.test(part)
-      ? <mark key={i} className="bg-yellow-200 text-yellow-900 rounded px-0.5">{part}</mark>
+    i % 2 === 1
+      ? <mark key={i} className="bg-yellow-200 text-yellow-900 dark:bg-yellow-300 dark:text-yellow-950 rounded px-0.5">{part}</mark>
       : part
+  )
+}
+
+export function filterVisibleSearchResults(
+  messages: DecryptedMessage[],
+  blockedPubkeys: readonly string[],
+  activeGroupIds: ReadonlySet<string>,
+): DecryptedMessage[] {
+  return messages.filter((m) =>
+    UUID_RE.test(m.conversationId)
+      ? activeGroupIds.has(m.conversationId)
+      : !blockedPubkeys.includes(m.conversationId),
   )
 }
 
@@ -70,6 +86,9 @@ function IdentitySearchPanel({ onSelectResult, onSelectGroup, onClose }: Props) 
   const profiles = useProfileStore((s) => s.profiles)
   const getNickname = useNicknameStore((s) => s.getNickname)
   const groups = useGroupStore((s) => s.groups)
+  const owner = useAuthStore((s) => s.publicKey)
+  const blockedByOwner = useBlockStore((s) => s.blocked)
+  const blocked = owner ? (blockedByOwner[owner] ?? []) : []
 
   useEffect(() => {
     inputRef.current?.focus()
@@ -101,7 +120,9 @@ function IdentitySearchPanel({ onSelectResult, onSelectGroup, onClose }: Props) 
     }
   }, [runner])
 
-  const grouped = groupByConversation(results)
+  const activeGroupIds = useMemo(() => new Set(groups.map((g) => g.groupId)), [groups])
+  const visibleResults = filterVisibleSearchResults(results, blocked, activeGroupIds)
+  const grouped = groupByConversation(visibleResults)
 
   const getDmDisplayName = (pubkey: string) =>
     resolveDisplayName(getNickname(pubkey), profiles[pubkey], pubkey)
@@ -184,7 +205,7 @@ function IdentitySearchPanel({ onSelectResult, onSelectGroup, onClose }: Props) 
 
         {failed && <p role="alert" className="p-4 text-sm text-red-600">{t('search.error')}</p>}
 
-        {!isSearching && hasSearched && !failed && results.length === 0 && (
+        {!isSearching && hasSearched && !failed && visibleResults.length === 0 && (
           <div className="flex flex-col items-center justify-center h-full text-center px-6 pb-8">
             <div className="w-14 h-14 rounded-2xl bg-gray-100 dark:bg-amoled-elevated text-gray-400 dark:text-gray-600 flex items-center justify-center mb-3">
               <Icon name="search" className="w-7 h-7" />
@@ -196,12 +217,12 @@ function IdentitySearchPanel({ onSelectResult, onSelectGroup, onClose }: Props) 
           </div>
         )}
 
-        {!isSearching && results.length > 0 && (
+        {!isSearching && visibleResults.length > 0 && (
           <>
             <div className="px-4 py-2">
               <span className="text-xs text-gray-500 dark:text-gray-400 font-medium">
                 {t('search.count', {
-                  results: t('search.results', { count: results.length }),
+                  results: t('search.results', { count: visibleResults.length }),
                   conversations: t('search.conversations', { count: grouped.length }),
                 })}
               </span>
@@ -246,7 +267,7 @@ function IdentitySearchPanel({ onSelectResult, onSelectGroup, onClose }: Props) 
                       className="w-full flex flex-col px-4 py-2.5 hover:bg-purple-50 dark:hover:bg-purple-950/30 transition-colors border-l-2 border-transparent hover:border-purple-400 dark:hover:border-purple-600 text-left"
                     >
                       <p className="text-xs text-gray-700 dark:text-gray-300 leading-relaxed line-clamp-2">
-                        {highlight(msg.content, query)}
+                        {highlightSearchText(msg.content, query)}
                       </p>
                       <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
                         {msg.isOwn ? `${t('search.ownPrefix')} ` : ''}
