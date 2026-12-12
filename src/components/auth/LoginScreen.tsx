@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { copyText } from '../../lib/clipboard'
 import { qrDataUrl } from '../../lib/qr'
 import { useAuthStore } from '../../store/authStore'
@@ -34,7 +34,7 @@ const BTN_PRIMARY =
 
 const CARD =
   'w-full max-w-md bg-white dark:bg-amoled-surface border border-transparent dark:border-amoled-border ' +
-  'rounded-3xl shadow-[0_20px_45px_-25px_rgba(60,30,110,0.45)] dark:shadow-none p-8'
+  'rounded-3xl shadow-[0_20px_45px_-25px_rgba(60,30,110,0.45)] dark:shadow-none p-5 sm:p-8'
 
 const FIELD =
   'w-full px-4 py-3 rounded-xl text-base border border-[#e6dcf7] dark:border-amoled-border ' +
@@ -356,25 +356,40 @@ export function LoginScreen() {
     setTimeout(() => setCopiedUri(false), 2000)
   }
 
+  const nip46AttemptRef = useRef(0)
+
+  const cancelNostrConnect = () => {
+    nip46AttemptRef.current += 1
+    setNip46Waiting(false)
+    setNip46Uri(null)
+    setNip46Qr(null)
+    setError(null)
+  }
+
   // NIP-46, flusso nostrconnect:// (flectos genera l'URI, il signer si collega).
   const handleNostrConnect = async () => {
+    const attempt = ++nip46AttemptRef.current
     setError(null)
     setNip46Waiting(true)
     try {
       const { uri, connected } = startNostrConnect()
+      if (nip46AttemptRef.current !== attempt) return
       setNip46Uri(uri)
       try {
         // qrcode caricato on-demand: tenuto fuori dal bundle iniziale del login (#12)
-        setNip46Qr(await qrDataUrl(uri))
+        const qr = await qrDataUrl(uri)
+        if (nip46AttemptRef.current === attempt) setNip46Qr(qr)
       } catch { /* QR opzionale */ }
       const pubkey = await connected
+      if (nip46AttemptRef.current !== attempt) return
       await setAuth({ publicKey: pubkey, privateKey: null, loginMethod: 'nip46' })
     } catch (e: unknown) {
+      if (nip46AttemptRef.current !== attempt) return
       setError(daErrore(e, 'auth.remote.connectFailedNostr'))
       setNip46Uri(null)
       setNip46Qr(null)
     } finally {
-      setNip46Waiting(false)
+      if (nip46AttemptRef.current === attempt) setNip46Waiting(false)
     }
   }
 
@@ -402,7 +417,7 @@ export function LoginScreen() {
         <ThemeToggle />
       </div>
 
-      <div className="relative z-[1] min-h-full flex items-center justify-center gap-10 p-4">
+      <div className="relative z-[1] min-h-full flex items-center justify-center gap-10 px-4 pt-16 pb-6 sm:p-4">
 
       {/* Pannello brand, solo desktop (≥md): riempie lo spazio vuoto e rinforza il
           value-prop al momento dell'accesso. Su mobile resta solo la card. */}
@@ -554,9 +569,8 @@ export function LoginScreen() {
                 <button
                   type="button"
                   onClick={() => setNsecVisible(v => !v)}
-                  tabIndex={-1}
                   aria-label={nsecVisible ? t('auth.backup.hideKey') : t('auth.backup.showKey')}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 transition-colors"
                 >
                   <Icon name={nsecVisible ? 'eyeOff' : 'eye'} className="w-5 h-5" />
                 </button>
@@ -678,6 +692,13 @@ export function LoginScreen() {
                     <span className="inline-block w-3 h-3 border-2 border-gray-400 border-t-transparent rounded-full animate-spin" />
                     {t('auth.remote.waiting')}
                   </p>
+                  <button
+                    type="button"
+                    onClick={cancelNostrConnect}
+                    className="w-full py-2 touch:min-h-11 rounded-lg border border-gray-200 dark:border-amoled-border text-sm text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-amoled-elevated transition-colors"
+                  >
+                    {t('auth.profile.cancel')}
+                  </button>
                 </div>
               )}
             </div>

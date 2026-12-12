@@ -656,7 +656,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
   }
 
   const replyToSenderLabel = replyTo
-    ? (replyTo.isOwn ? 'Tu' : effectiveName)
+    ? (replyTo.isOwn ? t('chat.you') : effectiveName)
     : null
 
   const saveNickname = () => {
@@ -786,7 +786,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
           message={msg}
           replyToSenderLabel={
             msg.replyToContent != null && msg.replyToIsOwn != null
-              ? (msg.replyToIsOwn ? 'Tu' : effectiveName)
+              ? (msg.replyToIsOwn ? t('chat.you') : effectiveName)
               : undefined
           }
           // FL-23: si mostrano solo le reazioni di QUESTA conversazione.
@@ -816,7 +816,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
         {onBack && (
           <button
             onClick={onBack}
-            className="md:hidden w-8 h-8 rounded-lg text-gray-500 dark:text-gray-400 flex items-center justify-center hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors shrink-0"
+            className="md:hidden w-8 h-8 touch:w-11 touch:h-11 rounded-lg text-gray-500 dark:text-gray-400 flex items-center justify-center hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors shrink-0"
             aria-label={t('chat.backToList')}
           >
             <Icon name="back" className="w-5 h-5" />
@@ -840,7 +840,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
                 if (e.key === 'Enter') saveNickname()
                 if (e.key === 'Escape') setEditingNickname(false)
               }}
-              placeholder={profile?.display_name || profile?.name || 'Nickname…'}
+              placeholder={profile?.display_name || profile?.name || t('chat.nickname.placeholder')}
               className="text-base font-semibold bg-transparent border-b border-purple-400 outline-none text-gray-900 dark:text-gray-100 w-full"
             />
           ) : (
@@ -954,7 +954,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
                   className="w-full flex items-center gap-2.5 text-left px-3 min-h-[44px] text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-amoled-muted transition-colors disabled:opacity-50"
                 >
                   <Icon name="video" className="w-4 h-4 shrink-0 text-gray-400" />
-                  Videochiamata
+                  {t('chat.videoCall')}
                 </button>
               )}
 

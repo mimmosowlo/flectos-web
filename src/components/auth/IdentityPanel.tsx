@@ -210,7 +210,9 @@ export function IdentityPanel({ onClose, onOpenNip05 }: Props) {
                 ? t('auth.identity.method.generated')
                 : loginMethod === 'nsec'
                   ? t('auth.identity.method.nsec')
-                  : t('auth.identity.method.nip07'),
+                  : loginMethod === 'nip46'
+                    ? t('auth.identity.method.nip46')
+                    : t('auth.identity.method.nip07'),
             })}
           </span>
           <button

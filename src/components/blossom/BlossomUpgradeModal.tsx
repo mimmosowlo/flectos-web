@@ -1,8 +1,7 @@
 import { pendingTierFromError } from '../../lib/api/errori'
 import { useEffect, useState } from 'react'
-import { copyText } from '../../lib/clipboard'
-import { qrDataUrl } from '../../lib/qr'
 import { Modal } from '../ui/Modal'
+import { EntitlementInvoice } from '../ui/EntitlementInvoice'
 import { RinunciaRecesso } from '../ui/RinunciaRecesso'
 import { Icon } from '../ui/Icon'
 import { useAuthStore } from '../../store/authStore'
@@ -52,9 +51,8 @@ export function BlossomUpgradeModal({ onClose, onActivated }: Props) {
   const [busy, setBusy] = useState(false)
   const [pendingTier, setPendingTier] = useState<string | null>(null)
   const [flow, setFlow] = useState<{ res: ReserveEntitlementResult; tier: string } | null>(null)
-  const [qr, setQr] = useState<string | null>(null)
   const [activated, setActivated] = useState(false)
-  const [copied, setCopied] = useState(false)
+  const [expired, setExpired] = useState(false)
 
   useEffect(() => {
     fetchCatalog('blossom')
@@ -73,27 +71,68 @@ export function BlossomUpgradeModal({ onClose, onActivated }: Props) {
 
   const bolt11 = flow?.res.payment?.bolt11 ?? null
 
-  // Dopo reserve/renew con invoice reale: QR + polling.
+  // Dopo reserve/renew con invoice reale: polling con scadenza (ferma il loop se l'invoice scade).
   useEffect(() => {
     if (!flow || !bolt11 || activated) return
-    qrDataUrl(bolt11.toUpperCase()).then(setQr).catch(() => setQr(null))
+    setExpired(false)
+    const suppliedDeadline = flow.res.reserved_until
+    const deadline = typeof suppliedDeadline === 'number' && Number.isFinite(suppliedDeadline)
+      ? suppliedDeadline
+      : Math.floor(Date.now() / 1000) + 15 * 60
+    const isExpired = () => Date.now() >= deadline * 1000
+    const abort = new AbortController()
     let stop = false
+    let pollTimer: ReturnType<typeof setTimeout> | undefined
+    let expiryTimer: ReturnType<typeof setTimeout> | undefined
+
+    const markExpired = () => {
+      if (stop) return
+      stop = true
+      clearTimeout(pollTimer)
+      clearTimeout(expiryTimer)
+      abort.abort()
+      setExpired(true)
+    }
+
+    if (isExpired()) {
+      markExpired()
+      return
+    }
+
+    const scheduleExpiry = () => {
+      if (stop) return
+      if (isExpired()) { markExpired(); return }
+      expiryTimer = setTimeout(scheduleExpiry, Math.min(deadline * 1000 - Date.now(), 2_147_483_647))
+    }
+    scheduleExpiry()
+
     const poll = async () => {
+      if (stop) return
+      if (isExpired()) { markExpired(); return }
       try {
-        const s = await getEntitlementStatus({ service: 'blossom', loginMethod })
-        if (!stop && s.active && s.tier === flow.tier) {
+        const s = await getEntitlementStatus({ service: 'blossom', loginMethod, signal: abort.signal })
+        if (stop) return
+        if (isExpired()) { markExpired(); return }
+        const target = flow.res.would_paid_until
+        const credited = target == null || (s.paid_until != null && s.paid_until >= target)
+        if (s.active && s.tier === flow.tier && credited) {
+          stop = true
+          clearTimeout(expiryTimer)
           setActivated(true)
           onActivated?.()
+          return
         }
       } catch {
         /* riprova */
       }
+      if (!stop) pollTimer = setTimeout(() => { void poll() }, 3000)
     }
-    const id = setInterval(poll, 3000)
-    poll()
+    void poll()
     return () => {
       stop = true
-      clearInterval(id)
+      clearTimeout(pollTimer)
+      clearTimeout(expiryTimer)
+      abort.abort()
     }
   }, [flow, bolt11, activated, loginMethod, onActivated])
 
@@ -168,33 +207,16 @@ export function BlossomUpgradeModal({ onClose, onActivated }: Props) {
             <button onClick={onClose} className="w-full py-2.5 touch:min-h-11 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium">{t('upgrade.done')}</button>
           </div>
         ) : flow && bolt11 ? (
-          <div className="space-y-3">
-            <p className="text-sm text-gray-500 dark:text-gray-400 text-center">
-              {t('upgrade.space.payInvoice', {
-                amount: flow.res.payment?.amount_sat
-                  ? ` (${fmtSats(flow.res.payment.amount_sat, locale)})`
-                  : '',
-                label: boughtLabel,
-              })}
-            </p>
-            {qr && (
-              <a href={`lightning:${bolt11}`} aria-label={t('upgrade.openWalletAria')} className="block w-fit mx-auto rounded-lg">
-                <img src={qr} alt={t('upgrade.qrAlt')} className="w-56 h-56 rounded-lg bg-white p-2" />
-              </a>
-            )}
-            <button
-              onClick={async () => {
-                if (await copyText(bolt11)) { setCopied(true); setTimeout(() => setCopied(false), 2000) }
-              }}
-              className={`w-full py-2 touch:min-h-11 rounded-xl text-xs font-mono break-all transition-colors ${copied ? 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300' : 'bg-gray-100 dark:bg-amoled-elevated text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-amoled-muted'}`}
-            >
-              {copied ? <span className="font-sans font-medium inline-flex items-center gap-1.5"><Icon name="check" className="w-4 h-4" /> {t('upgrade.invoiceCopied')}</span> : <>{t('upgrade.invoiceShort', { short: bolt11.slice(0, 28) })}</>}
-            </button>
-            <div className="flex items-center justify-center gap-2 text-sm text-gray-500 dark:text-gray-400">
-              <div className="w-4 h-4 border-2 border-purple-600 border-t-transparent rounded-full animate-spin" aria-hidden />
-              <span>{t('upgrade.waiting')}</span>
-            </div>
-          </div>
+          <EntitlementInvoice
+            bolt11={bolt11}
+            expired={expired}
+            description={t('upgrade.space.payInvoice', {
+              amount: flow.res.payment?.amount_sat
+                ? ` (${fmtSats(flow.res.payment.amount_sat, locale)})`
+                : '',
+              label: boughtLabel,
+            })}
+          />
         ) : loadErr ? (
           <p className="text-sm text-gray-500 dark:text-gray-400">{t('upgrade.space.loadErr')}</p>
         ) : !pricing ? (

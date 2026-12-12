@@ -17,5 +17,14 @@
       && window.matchMedia('(prefers-color-scheme: dark)').matches;
     var dark = isManual ? theme === 'dark' : preferDark;
     if (dark) document.documentElement.classList.add('dark');
+    var color = dark ? '#000000' : '#F9FAFB';
+    var setThemeColor = function () {
+      var meta = document.querySelector('meta[name="theme-color"]');
+      if (meta) meta.setAttribute('content', color);
+    };
+    setThemeColor();
+    if (!document.querySelector('meta[name="theme-color"]')) {
+      document.addEventListener('DOMContentLoaded', setThemeColor, { once: true });
+    }
   } catch (e) { /* localStorage non disponibile: resta il tema light di default */ }
 })();

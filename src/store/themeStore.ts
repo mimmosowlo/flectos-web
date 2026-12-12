@@ -16,6 +16,8 @@ interface ThemeStore {
 
 function applyTheme(theme: Theme) {
   document.documentElement.classList.toggle('dark', theme === 'dark')
+  const meta = document.querySelector('meta[name="theme-color"]')
+  if (meta) meta.setAttribute('content', theme === 'dark' ? '#000000' : '#F9FAFB')
 }
 
 export const useThemeStore = create<ThemeStore>()(
