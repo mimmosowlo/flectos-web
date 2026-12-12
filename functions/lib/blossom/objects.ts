@@ -29,15 +29,37 @@ export async function abandonBlobUpload(db: D1Database, upload: BlobUpload): Pro
 export async function publishBlobUpload(
   db: D1Database,
   upload: BlobUpload,
-  args: { size: number; type: string | null; now: number; isFree: boolean; repairKey?: string },
+  args: {
+    size: number
+    type: string | null
+    now: number
+    isFree: boolean
+    repairKey?: string
+    /** W-SEC-8: se valorizzati, quota per-utente e cap globale free vengono
+     *  riverificati atomicamente nella stessa transazione di pubblicazione. */
+    quotaBytes?: number
+    freeCapBytes?: number
+  },
 ): Promise<boolean> {
+  const quotaLim = args.quotaBytes ?? null
+  const freeLim = args.isFree && args.freeCapBytes !== undefined ? args.freeCapBytes : null
+  const budgetGuard =
+    `(? IS NULL OR EXISTS(SELECT 1 FROM blobs WHERE sha256=? AND pubkey_hex=?)
+       OR COALESCE((SELECT SUM(size) FROM blobs WHERE pubkey_hex=?), 0) + ? <= ?)
+     AND (? IS NULL OR EXISTS(SELECT 1 FROM blobs WHERE sha256=?)
+       OR COALESCE((SELECT v FROM blossom_meta WHERE k='free_bytes'), 0) + ? <= ?)`
+  const budgetArgs = [
+    quotaLim, upload.sha256, upload.pubkey, upload.pubkey, args.size, quotaLim ?? 0,
+    freeLim, upload.sha256, args.size, freeLim ?? 0,
+  ]
   const result = await db.batch([
     db.prepare(
       `INSERT INTO blob_heads(sha256,object_key)
        SELECT sha256,object_key FROM blob_objects
        WHERE object_key=? AND state='staging' AND staging_pubkey=?
-         AND NOT EXISTS(SELECT 1 FROM blob_heads WHERE sha256=?)`,
-    ).bind(upload.key, upload.pubkey, upload.sha256),
+         AND NOT EXISTS(SELECT 1 FROM blob_heads WHERE sha256=?)
+         AND ${budgetGuard}`,
+    ).bind(upload.key, upload.pubkey, upload.sha256, ...budgetArgs),
     // A verified re-upload must also repair an R2 object lost out-of-band.
     // Fence the replacement against the exact missing generation we observed.
     db.prepare(
@@ -50,9 +72,11 @@ export async function publishBlobUpload(
          AND o.state IN ('staging','live')
          AND EXISTS(SELECT 1 FROM blob_heads h JOIN blob_objects live ON live.object_key=h.object_key
                     WHERE h.sha256=? AND live.state='live')
+         AND ${budgetGuard}
        ON CONFLICT(sha256,pubkey_hex) DO NOTHING`,
-    ).bind(upload.sha256, upload.pubkey, args.size, args.type, args.now, upload.key, upload.pubkey, upload.sha256),
-    // Concurrent upload winner already has a head; the unused candidate is GC.
+    ).bind(upload.sha256, upload.pubkey, args.size, args.type, args.now, upload.key, upload.pubkey, upload.sha256, ...budgetArgs),
+    // Concurrent upload winner already has a head (or quota rejected this upload);
+    // the unused staging candidate is retired for GC.
     db.prepare(
       "UPDATE blob_objects SET state='retired',staging_pubkey=NULL,next_attempt_at=0 WHERE object_key=? AND state='staging'",
     ).bind(upload.key),
@@ -68,7 +92,7 @@ export async function publishBlobUpload(
 
 export async function publishStoredBlobUpload(
   db: D1Database, bucket: R2Bucket, upload: BlobUpload,
-  args: { size: number; type: string | null; now: number; isFree: boolean },
+  args: { size: number; type: string | null; now: number; isFree: boolean; quotaBytes?: number; freeCapBytes?: number },
 ): Promise<boolean> {
   const current = await blobObjectKey(db, upload.sha256)
   const repairKey = current && !(await bucket.head(current)) ? current : undefined

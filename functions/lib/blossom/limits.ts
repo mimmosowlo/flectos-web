@@ -107,20 +107,28 @@ export async function checkAndRecordUploadRate(
 ): Promise<UploadRateVerdict> {
   const since = now - windowSec
   await db.prepare('DELETE FROM blossom_upload_log WHERE pubkey_hex = ? AND ts < ?').bind(pubkey, since).run()
+  // W-SEC-8: conteggio e inserimento in UNA sola istruzione SQL (come ratelimit.ts,
+  // FL-16), così richieste concorrenti non possono leggere tutte lo stesso COUNT e
+  // superare `max`. Solo in caso di rifiuto si legge `MIN(ts)` per `Retry-After`.
+  const inserted = await db
+    .prepare(
+      `INSERT INTO blossom_upload_log (pubkey_hex, ts)
+       SELECT ?, ?
+       WHERE (SELECT COUNT(*) FROM blossom_upload_log WHERE pubkey_hex = ? AND ts >= ?) < ?`,
+    )
+    .bind(pubkey, now, pubkey, since, max)
+    .run()
+  if ((inserted.meta?.changes ?? 0) > 0) return { ok: true }
   const row = await db
-    .prepare('SELECT COUNT(*) AS n, MIN(ts) AS oldest FROM blossom_upload_log WHERE pubkey_hex = ? AND ts >= ?')
+    .prepare('SELECT MIN(ts) AS oldest FROM blossom_upload_log WHERE pubkey_hex = ? AND ts >= ?')
     .bind(pubkey, since)
-    .first<{ n: number; oldest: number | null }>()
-  if ((row?.n ?? 0) >= max) {
-    // Il primo slot si libera quando la riga più VECCHIA esce dalla finestra:
-    // aspettare la fine della finestra intera farebbe perdere fino a un'ora per
-    // niente. Con `oldest` assente (finestra vuota ma conteggio al tetto: non
-    // dovrebbe accadere) si ripiega sulla finestra piena, che è prudente.
-    const oldest = row?.oldest ?? now
-    return { ok: false, retryAfterSec: Math.max(1, Math.ceil(oldest + windowSec - now)) }
-  }
-  await db.prepare('INSERT INTO blossom_upload_log (pubkey_hex, ts) VALUES (?, ?)').bind(pubkey, now).run()
-  return { ok: true }
+    .first<{ oldest: number | null }>()
+  // Il primo slot si libera quando la riga più VECCHIA esce dalla finestra:
+  // aspettare la fine della finestra intera farebbe perdere fino a un'ora per
+  // niente. Con `oldest` assente (finestra vuota ma conteggio al tetto: non
+  // dovrebbe accadere) si ripiega sulla finestra piena, che è prudente.
+  const oldest = row?.oldest ?? now
+  return { ok: false, retryAfterSec: Math.max(1, Math.ceil(oldest + windowSec - now)) }
 }
 
 // --- Cap globale del free tier -----------------------------------------------

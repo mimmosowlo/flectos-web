@@ -13,6 +13,7 @@ import { nowSec, type Env } from '../lib/db'
 import { HEX64, MAX_BLOB_BYTES, preflight, serverHostOf, withCors } from '../lib/blossom/http'
 import { verifyBlossomAuth } from '../lib/blossom/auth'
 import { resolveBlossomQuota, getBlobUsage, ownsBlob } from '../lib/blossom/blobs'
+import { globalFreeCapBytes } from '../lib/blossom/limits'
 import { blobUploadAllowance, blobUploadRate, blobFreePoolFull } from '../lib/blossom/uploadPolicy'
 import { beginBlobUpload, abandonBlobUpload, publishStoredBlobUpload } from '../lib/blossom/objects'
 import { safeBlobMime } from '../lib/blossom/mime'
@@ -154,8 +155,26 @@ async function putUpload(request: Request, env: Env): Promise<Response> {
   await drained
 
   const size = obj.size
-  const published = await publishStoredBlobUpload(env.DB, bucket, upload, { size, type: contentType, now, isFree })
-  if (!published) return json({ error: 'upload_expired' }, 503, 'retry_upload')
+  const published = await publishStoredBlobUpload(env.DB, bucket, upload, {
+    size,
+    type: contentType,
+    now,
+    isFree,
+    quotaBytes: alreadyOwns ? undefined : quotaBytes,
+    freeCapBytes: isFree ? globalFreeCapBytes(env) : undefined,
+  })
+  if (!published) {
+    if (!alreadyOwns) {
+      const usedNow = await getBlobUsage(env.DB, pubkey)
+      if (usedNow + size > quotaBytes) {
+        return json({ error: 'quota_exceeded', quota: quotaBytes, used: usedNow }, 402, 'quota_exceeded')
+      }
+      if (await blobFreePoolFull(env.DB, env, xHash, isFree, size)) {
+        return json(corpoErrore(CODICI.BLOSSOM_FREE_TIER_FULL), 507, 'free_tier_full')
+      }
+    }
+    return json({ error: 'upload_expired' }, 503, 'retry_upload')
+  }
 
   const origin = new URL(request.url).origin
   return json(

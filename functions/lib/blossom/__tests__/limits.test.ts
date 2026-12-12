@@ -30,13 +30,15 @@ function fakeDb(righe: Riga[] = []) {
       }
       return { changes: 1 }
     }
-    if (norm.startsWith('SELECT COUNT(*) AS n, MIN(ts) AS oldest')) {
+    if (norm.startsWith('SELECT MIN(ts) AS oldest')) {
       const [pubkey, since] = args as [string, number]
       const dentro = log.filter((r) => r.pubkey_hex === pubkey && r.ts >= since)
-      return { n: dentro.length, oldest: dentro.length ? Math.min(...dentro.map((r) => r.ts)) : null }
+      return { oldest: dentro.length ? Math.min(...dentro.map((r) => r.ts)) : null }
     }
     if (norm.startsWith('INSERT INTO blossom_upload_log')) {
-      const [pubkey, ts] = args as [string, number]
+      const [pubkey, ts, checkPubkey, since, max] = args as [string, number, string, number, number]
+      const count = log.filter((r) => r.pubkey_hex === checkPubkey && r.ts >= since).length
+      if (count >= max) return { changes: 0 }
       log.push({ pubkey_hex: pubkey, ts })
       return { changes: 1 }
     }
@@ -49,7 +51,7 @@ function fakeDb(righe: Riga[] = []) {
         bind(...args: unknown[]) {
           const r = esegui(sql, args)
           return {
-            first: async () => (r as { n?: number }).n === undefined ? null : r,
+            first: async () => ('oldest' in r ? r : null),
             run: async () => ({ meta: { changes: (r as { changes?: number }).changes ?? 0 } }),
           }
         },
