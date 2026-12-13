@@ -8,6 +8,8 @@ export interface IosViewportInput {
 
 export interface IosViewportState {
   kbOpen: boolean
+  /** Vero se la tastiera è chiusa ma WebKit ha lasciato `vv.offsetTop > 1` (pan residuo). */
+  vvPan: boolean
   appHeightPx: number | null
   appTopPx: number | null
 }
@@ -48,7 +50,7 @@ export function computeIosViewportState(input: IosViewportInput): IosViewportSta
   const { innerHeight, vvHeight, vvOffsetTop, vvScale, editableFocused } = input
   // Durante un pinch-zoom utente non interferiamo con il pan della pagina.
   if (!Number.isFinite(vvHeight) || vvHeight <= 0 || vvScale > 1.01) {
-    return { kbOpen: false, appHeightPx: null, appTopPx: null }
+    return { kbOpen: false, vvPan: false, appHeightPx: null, appTopPx: null }
   }
   const delta = innerHeight - vvHeight
   // La tastiera iOS è aperta solo se un campo modificabile ha focus E il viewport
@@ -58,14 +60,25 @@ export function computeIosViewportState(input: IosViewportInput): IosViewportSta
   if (kbOpen) {
     return {
       kbOpen: true,
+      vvPan: false,
       appHeightPx: Math.max(200, Math.round(vvHeight)),
       appTopPx: Math.max(0, Math.round(vvOffsetTop)),
     }
   }
-  // Tastiera chiusa: nessuna altezza JS inline. Su iOS `#root` torna subito a
-  // `position: fixed; inset: 0; height: auto` così riempie sempre il 100% dello
-  // schermo senza poter restare bloccato su un `vv.height` stantio o a metà animazione.
-  return { kbOpen: false, appHeightPx: null, appTopPx: null }
+  // Se WebKit ha chiuso la tastiera ma ha lasciato il visualViewport traslato
+  // (`vvOffsetTop > 1`), continuiamo a coprire il rettangolo visibile reale
+  // mentre `scrollTo(0, 0)` lo riporta a 0, evitando fasce vuote in fondo.
+  if (vvOffsetTop > 1) {
+    return {
+      kbOpen: false,
+      vvPan: true,
+      appHeightPx: Math.max(200, Math.round(vvHeight)),
+      appTopPx: Math.round(vvOffsetTop),
+    }
+  }
+  // Tastiera chiusa e nessun pan residuo: in Safari `#root` usa `inset: 0`,
+  // in PWA standalone usa `100lvh` (piena altezza fisica dello schermo).
+  return { kbOpen: false, vvPan: false, appHeightPx: null, appTopPx: null }
 }
 
 export function installIosVisualViewportSync(
@@ -77,6 +90,12 @@ export function installIosVisualViewportSync(
 
   const root = doc.documentElement
   root.dataset.ios = '1'
+  const isStandalone =
+    (typeof win.matchMedia === 'function' && win.matchMedia('(display-mode: standalone)').matches) ||
+    Boolean((win.navigator as { standalone?: boolean } | undefined)?.standalone)
+  if (isStandalone) {
+    root.dataset.iosStandalone = '1'
+  }
   let timers: number[] = []
   let wasKbOpen = false
 
@@ -103,19 +122,32 @@ export function installIosVisualViewportSync(
 
     if (state.kbOpen && state.appHeightPx != null && state.appTopPx != null) {
       root.dataset.kb = '1'
+      delete root.dataset.vvPan
       root.style.setProperty('--app-height', `${state.appHeightPx}px`)
       root.style.setProperty('--app-top', `${state.appTopPx}px`)
       wasKbOpen = true
+    } else if (state.vvPan && state.appHeightPx != null && state.appTopPx != null) {
+      delete root.dataset.kb
+      root.dataset.vvPan = '1'
+      root.style.setProperty('--app-height', `${state.appHeightPx}px`)
+      root.style.setProperty('--app-top', `${state.appTopPx}px`)
+      resetViewportScroll()
+      if (!editableFocused) wasKbOpen = false
     } else {
       delete root.dataset.kb
+      delete root.dataset.vvPan
       root.style.removeProperty('--app-top')
       root.style.removeProperty('--app-height')
-      // Su iOS Safari `window.scrollY` resta spesso 0 anche quando `vv.offsetTop`
-      // è bloccato > 0 dopo la chiusura della tastiera: `window.scrollTo(0, 0)`
-      // incondizionato forza WebKit a riallineare il visualViewport a top=0 e
-      // rimuovere la fascia bianca lasciata in fondo dalla tastiera.
+      // Su iOS Safari / PWA `window.scrollY` resta spesso 0 anche quando WebKit
+      // trattiene un offset o un viewport ridotto dopo la chiusura tastiera:
+      // `window.scrollTo(0, 0)` + reflow leggero forzano il riallineamento.
       if (wasKbOpen || forceScrollReset || vv.offsetTop > 0 || win.scrollY !== 0) {
         resetViewportScroll()
+        if (isStandalone) {
+          root.style.setProperty('min-height', '100lvh')
+          void root.offsetHeight
+          root.style.removeProperty('min-height')
+        }
       }
       if (!editableFocused) {
         wasKbOpen = false
@@ -142,8 +174,8 @@ export function installIosVisualViewportSync(
   const onFocusOut = () => {
     // Attende 50ms prima del primo sync (evita flicker quando "Invia" rifocalizza
     // subito il composer), poi riallinea per tutta la durata della chiusura iOS
-    // (250–500ms) anche se Safari non emette un ultimo evento `visualViewport.resize`.
-    scheduleSyncs([50, 200, 400, 650], true)
+    // (250–700ms) anche se WebKit non emette un ultimo evento `visualViewport.resize`.
+    scheduleSyncs([50, 200, 400, 700], true)
   }
 
   sync(false)

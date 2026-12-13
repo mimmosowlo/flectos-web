@@ -2,7 +2,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest'
 import { computeIosViewportState, installIosVisualViewportSync } from '../iosVisualViewport'
 
 describe('computeIosViewportState (iOS Safari keyboard & visualViewport)', () => {
-  it('tastiera chiusa: lascia inset:0 nativo e nessuna traslazione', () => {
+  it('tastiera chiusa: lascia inset:0 / 100lvh nativo e nessuna traslazione', () => {
     expect(
       computeIosViewportState({
         innerHeight: 844,
@@ -11,19 +11,31 @@ describe('computeIosViewportState (iOS Safari keyboard & visualViewport)', () =>
         vvScale: 1,
         editableFocused: false,
       }),
-    ).toEqual({ kbOpen: false, appHeightPx: null, appTopPx: null })
+    ).toEqual({ kbOpen: false, vvPan: false, appHeightPx: null, appTopPx: null })
   })
 
-  it('barra indirizzi Safari ri-espansa dopo chiusura tastiera (nessun campo focalizzato): non resta bloccato in stato tastiera né blocca --app-height', () => {
+  it('barra indirizzi Safari ri-espansa senza pan (nessun campo focalizzato): non resta bloccato in stato tastiera', () => {
     expect(
       computeIosViewportState({
         innerHeight: 844,
         vvHeight: 715,
-        vvOffsetTop: 129,
+        vvOffsetTop: 0,
         vvScale: 1,
         editableFocused: false,
       }),
-    ).toEqual({ kbOpen: false, appHeightPx: null, appTopPx: null })
+    ).toEqual({ kbOpen: false, vvPan: false, appHeightPx: null, appTopPx: null })
+  })
+
+  it('pan residuo WebKit dopo chiusura tastiera (offsetTop > 1 senza focus): segna vvPan per coprire il rettangolo visibile senza fascia vuota', () => {
+    expect(
+      computeIosViewportState({
+        innerHeight: 844,
+        vvHeight: 769,
+        vvOffsetTop: 75,
+        vvScale: 1,
+        editableFocused: false,
+      }),
+    ).toEqual({ kbOpen: false, vvPan: true, appHeightPx: 769, appTopPx: 75 })
   })
 
   it('barra indirizzi Safari che cambia altezza (~70px senza pan) anche con campo focalizzato non apre stato tastiera', () => {
@@ -35,7 +47,7 @@ describe('computeIosViewportState (iOS Safari keyboard & visualViewport)', () =>
         vvScale: 1,
         editableFocused: true,
       }),
-    ).toEqual({ kbOpen: false, appHeightPx: null, appTopPx: null })
+    ).toEqual({ kbOpen: false, vvPan: false, appHeightPx: null, appTopPx: null })
   })
 
   it('tastiera aperta su Safari con pan del visualViewport (offsetTop > 0): ancora #root al rettangolo visibile', () => {
@@ -47,7 +59,7 @@ describe('computeIosViewportState (iOS Safari keyboard & visualViewport)', () =>
         vvScale: 1,
         editableFocused: true,
       }),
-    ).toEqual({ kbOpen: true, appHeightPx: 464, appTopPx: 340 })
+    ).toEqual({ kbOpen: true, vvPan: false, appHeightPx: 464, appTopPx: 340 })
   })
 
   it('tastiera aperta in PWA standalone senza pan (offsetTop = 0): riduce solo altezza', () => {
@@ -59,7 +71,7 @@ describe('computeIosViewportState (iOS Safari keyboard & visualViewport)', () =>
         vvScale: 1,
         editableFocused: true,
       }),
-    ).toEqual({ kbOpen: true, appHeightPx: 464, appTopPx: 0 })
+    ).toEqual({ kbOpen: true, vvPan: false, appHeightPx: 464, appTopPx: 0 })
   })
 
   it('offsetTop negativo da rubber-band iOS viene bloccato a 0', () => {
@@ -71,7 +83,7 @@ describe('computeIosViewportState (iOS Safari keyboard & visualViewport)', () =>
         vvScale: 1,
         editableFocused: true,
       }),
-    ).toEqual({ kbOpen: true, appHeightPx: 464, appTopPx: 0 })
+    ).toEqual({ kbOpen: true, vvPan: false, appHeightPx: 464, appTopPx: 0 })
   })
 
   it('durante pinch-zoom utente (scale > 1) non interferisce con il viewport', () => {
@@ -83,7 +95,7 @@ describe('computeIosViewportState (iOS Safari keyboard & visualViewport)', () =>
         vvScale: 1.5,
         editableFocused: true,
       }),
-    ).toEqual({ kbOpen: false, appHeightPx: null, appTopPx: null })
+    ).toEqual({ kbOpen: false, vvPan: false, appHeightPx: null, appTopPx: null })
   })
 })
 
@@ -115,6 +127,7 @@ describe('installIosVisualViewportSync (reset dopo chiusura tastiera)', () => {
     const rootEl = {
       dataset: {} as Record<string, string>,
       scrollTop: 0,
+      offsetHeight: 844,
       style: {
         setProperty: (k: string, v: string) => styleMap.set(k, v),
         removeProperty: (k: string) => styleMap.delete(k),
@@ -128,6 +141,8 @@ describe('installIosVisualViewportSync (reset dopo chiusura tastiera)', () => {
       innerHeight: 844,
       scrollY: 0,
       visualViewport: vv,
+      navigator: { standalone: true },
+      matchMedia: () => ({ matches: true }),
       scrollTo,
       setTimeout: globalThis.setTimeout.bind(globalThis),
       clearTimeout: globalThis.clearTimeout.bind(globalThis),
@@ -155,6 +170,7 @@ describe('installIosVisualViewportSync (reset dopo chiusura tastiera)', () => {
 
     const cleanup = installIosVisualViewportSync(fakeWin, fakeDoc)
     expect(rootEl.dataset.ios).toBe('1')
+    expect(rootEl.dataset.iosStandalone).toBe('1')
     expect(rootEl.dataset.kb).toBeUndefined()
 
     // 1. Utente tocca il composer: tastiera aperta con pan Safari (offsetTop=340)
@@ -166,20 +182,28 @@ describe('installIosVisualViewportSync (reset dopo chiusura tastiera)', () => {
     expect(styleMap.get('--app-height')).toBe('464px')
     expect(styleMap.get('--app-top')).toBe('340px')
 
-    // 2. Utente chiude la tastiera: activeElement torna a body, ma Safari lascia
-    //    scrollY === 0 e non emette subito un resize finale (vv.height ancora stantio)
+    // 2. Utente chiude la tastiera: activeElement torna a body; se WebKit lascia
+    //    temporaneamente offsetTop=75, vvPan tiene coperto lo schermo mentre scrollTo(0,0) gira
     ;(fakeDoc as { activeElement: Element | null }).activeElement = bodyEl
+    vv.height = 769
+    vv.offsetTop = 75
     for (const fn of docListeners.get('focusout') ?? []) fn({} as FocusEvent)
 
     vi.advanceTimersByTime(50)
     expect(rootEl.dataset.kb).toBeUndefined()
-    expect(styleMap.has('--app-height')).toBe(false)
-    expect(styleMap.has('--app-top')).toBe(false)
+    expect(rootEl.dataset.vvPan).toBe('1')
+    expect(styleMap.get('--app-top')).toBe('75px')
+    expect(styleMap.get('--app-height')).toBe('769px')
     expect(scrollTo).toHaveBeenCalledWith(0, 0)
 
-    // Anche nei passaggi successivi (200/400/650ms) riallinea lo scroll a (0,0)
+    // 3. WebKit azzera offsetTop -> torna pulito a 100lvh senza --app-top/--app-height
+    vv.offsetTop = 0
+    vv.height = 844
     const callsAt50 = scrollTo.mock.calls.length
     vi.advanceTimersByTime(650)
+    expect(rootEl.dataset.vvPan).toBeUndefined()
+    expect(styleMap.has('--app-height')).toBe(false)
+    expect(styleMap.has('--app-top')).toBe(false)
     expect(scrollTo.mock.calls.length).toBeGreaterThan(callsAt50)
 
     cleanup()
