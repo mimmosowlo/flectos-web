@@ -207,8 +207,8 @@ export function MessageInput({ onSend, onSendMedia, onSendLocation, disabled, st
 
   return (
     <div
-      className="px-2.5 sm:px-4 py-3 bg-white dark:bg-amoled-surface border-t border-gray-200 dark:border-amoled-border flex flex-col gap-1 shrink-0"
-      style={{ paddingBottom: 'calc(0.75rem + var(--safe-bottom, env(safe-area-inset-bottom, 0px)))' }}
+      className="px-2.5 sm:px-4 py-2 bg-white dark:bg-amoled-surface border-t border-gray-200 dark:border-amoled-border flex flex-col gap-1 shrink-0"
+      style={{ paddingBottom: 'max(0.5rem, calc(var(--safe-bottom, env(safe-area-inset-bottom, 0px)) - 0.5rem))' }}
     >
       {replyTo && replyToSenderLabel && (
         <div className="flex items-center gap-2 px-1 pb-1">
