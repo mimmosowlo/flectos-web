@@ -108,15 +108,37 @@ describe('passkey discoverable (compatibilità gestori esterni)', () => {
     vi.unstubAllGlobals()
   })
 
-  it('unlockWithPasskey usa allowCredentials: [] e hints client-device anche se in localStorage c\'è una passkey precedente', async () => {
+  it('unlockWithPasskey su device vergine usa allowCredentials: [] senza hints (compatibile Brave + Proton Pass)', async () => {
+    credGet.mockResolvedValue(makeAssertion(CRED_NEW_BYTES, PK_A))
+    const remoteBlob = {
+      v: 2,
+      credentialId: CRED_NEW_B64,
+      iv: btoa('abcdefghijkl'),
+      ct: btoa('ct-proton'),
+      kdfSalt: btoa('fedcba9876543210'),
+      loginMethod: 'generated',
+    }
+    mockPoolGet.mockResolvedValue({ content: JSON.stringify(remoteBlob) })
+
+    const res = await unlockWithPasskey()
+    expect(res).toEqual({ pubkey: PK_A, loginMethod: 'generated' })
+    const opts = credGet.mock.calls[0][0].publicKey
+    expect(opts.allowCredentials).toEqual([])
+    expect(opts.hints).toBeUndefined()
+    expect(mockPoolGet).toHaveBeenCalledTimes(1)
+    expect(mockUnwrap).toHaveBeenCalledTimes(1)
+  })
+
+  it('unlockWithPasskey con passkey locale la passa in allowCredentials senza hints', async () => {
     seedLocalBlob(PK_A, CRED_OLD_B64)
     credGet.mockResolvedValue(makeAssertion(CRED_OLD_BYTES, PK_A))
 
     const res = await unlockWithPasskey()
     expect(res).toEqual({ pubkey: PK_A, loginMethod: 'generated' })
     const opts = credGet.mock.calls[0][0].publicKey
-    expect(opts.allowCredentials).toEqual([])
-    expect(opts.hints).toEqual(['client-device'])
+    expect(opts.allowCredentials).toHaveLength(1)
+    expect(new Uint8Array(opts.allowCredentials[0].id)).toEqual(CRED_OLD_BYTES)
+    expect(opts.hints).toBeUndefined()
     expect(mockPoolGet).not.toHaveBeenCalled()
     expect(mockUnwrap).toHaveBeenCalledTimes(1)
   })
@@ -142,25 +164,24 @@ describe('passkey discoverable (compatibilità gestori esterni)', () => {
     expect(cached.credentialId).toBe(CRED_NEW_B64)
   })
 
-  it('unlockWithPasskeyFor usa allowCredentials: [] + hints client-device e rifiuta una pubkey diversa PRIMA di toccare il worker', async () => {
-    seedLocalBlob(PK_A, CRED_OLD_B64)
+  it('unlockWithPasskeyFor rifiuta una pubkey diversa PRIMA di toccare il worker', async () => {
     credGet.mockResolvedValue(makeAssertion(CRED_NEW_BYTES, PK_B))
 
     await expect(unlockWithPasskeyFor(PK_A)).rejects.toThrow()
     const opts = credGet.mock.calls[0][0].publicKey
     expect(opts.allowCredentials).toEqual([])
-    expect(opts.hints).toEqual(['client-device'])
+    expect(opts.hints).toBeUndefined()
     expect(mockUnwrap).not.toHaveBeenCalled()
     expect(mockPoolGet).not.toHaveBeenCalled()
   })
 
-  it('sealWithPasskey usa allowCredentials: [] + hints client-device, mentre openWithPasskey punta alla credenziale che ha cifrato il segreto', async () => {
+  it('sealWithPasskey usa le passkey locali se presenti (senza hints) e openWithPasskey punta alla credenziale che ha cifrato il segreto', async () => {
     seedLocalBlob(PK_A, CRED_OLD_B64)
     credGet.mockResolvedValue(makeAssertion(CRED_NEW_BYTES, PK_A, 0x55))
 
     const sealed = await sealWithPasskey('sessione-segreta')
-    expect(credGet.mock.calls[0][0].publicKey.allowCredentials).toEqual([])
-    expect(credGet.mock.calls[0][0].publicKey.hints).toEqual(['client-device'])
+    expect(credGet.mock.calls[0][0].publicKey.allowCredentials).toHaveLength(1)
+    expect(credGet.mock.calls[0][0].publicKey.hints).toBeUndefined()
     expect(sealed.credentialId).toBe(CRED_NEW_B64)
 
     const opened = await openWithPasskey(sealed)

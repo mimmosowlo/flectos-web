@@ -143,11 +143,12 @@ export interface PasskeySealed {
  * chiaro non tocca mai il disco: il chiamante persiste solo il PasskeySealed.
  * Lancia se il device non espone il PRF (il chiamante deve avere un fallback).
  */
-export async function sealWithPasskey(plaintext: string, _pubkey?: string): Promise<PasskeySealed> {
+export async function sealWithPasskey(plaintext: string, pubkey?: string): Promise<PasskeySealed> {
   if (!isPasskeySupported()) throw new Error(t('auth.error.prfUnsupported'))
-  // Discoverable (allowCredentials omesso): su Android 14+ evita che una vecchia
-  // passkey locale di Google Password Manager blocchi la scelta di un gestore esterno.
-  const got = await getPrf([])
+  const allow = pubkey
+    ? listPasskeys().filter((p) => p.pubkey === pubkey).map((p) => b64ToBytes(p.credentialId))
+    : listPasskeys().map((p) => b64ToBytes(p.credentialId))
+  const got = await getPrf(allow)
   if (!got) throw new Error(t('auth.error.prfUnsupported'))
   const aesKey = await deriveAesKey(got.prf, HKDF_INFO_SECRET)
   const iv = randomBytes(12)
@@ -231,12 +232,11 @@ export async function enrollPasskey(
         // sincronizza sui device dello stesso Apple ID.
         authenticatorAttachment: 'platform',
         residentKey: 'required', // discoverable → login cross-device e a sessione fredda
-        requireResidentKey: true, // compatibilità WebAuthn L1 (alcuni dispositivi Android)
         userVerification: 'required', // forza il biometrico
       },
-      hints: ['client-device'],
-      extensions: { prf: { eval: { first: PRF_SALT } } },
-    } as PublicKeyCredentialCreationOptions,
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      extensions: { prf: { eval: { first: PRF_SALT } } } as any,
+    },
   })) as PublicKeyCredential | null
   if (!cred) throw new Error('Creazione passkey annullata')
 
@@ -366,22 +366,20 @@ async function fetchBackup(pubkey: string): Promise<PasskeyBlob | null> {
 async function getPrf(
   allowIds: BufferSource[]
 ): Promise<{ prf: ArrayBuffer; credId: string; userHandle?: string } | undefined> {
-  const publicKey = {
-    challenge: randomBytes(32),
-    // Array esplicito (anche vuoto `[]` per get discoverable): alcuni wrapper
-    // Android Credential Manager / Play Services richiedono la chiave presente
-    // come array anziché omessa, mentre i gestori esterni e GPM vengono comunque
-    // interrogati tutti liberamente con `[]`.
-    allowCredentials: allowIds.map((id) => ({ type: 'public-key' as const, id })),
-    userVerification: 'required' as const,
-    // WebAuthn L3 `hints`: privilegia le passkey del dispositivo (Google Password
-    // Manager e gestori esterni registrati in Android Credential Manager, oltre a
-    // iCloud Keychain), evitando che Android salti dritto ai dispositivi esterni
-    // (QR / chiave USB) che peraltro raramente espongono l'estensione PRF.
-    hints: ['client-device'],
-    extensions: { prf: { eval: { first: PRF_SALT } } },
-  } as PublicKeyCredentialRequestOptions
-  const assertion = (await navigator.credentials.get({ publicKey })) as PublicKeyCredential | null
+  // NB: nessun `hints: ['client-device']` e `allowCredentials` sempre presente
+  // come array (vuoto `[]` su device vergine, o con le credenziali locali se
+  // presenti). Su Brave Android + Proton Pass (Credential Manager), omettere
+  // `allowCredentials` o aggiungere `hints: ['client-device']` faceva scattare
+  // NoCredentialException ("Accedi in un altro modo · Visualizza opzioni").
+  const assertion = (await navigator.credentials.get({
+    publicKey: {
+      challenge: randomBytes(32),
+      allowCredentials: allowIds.map((id) => ({ type: 'public-key' as const, id })),
+      userVerification: 'required',
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      extensions: { prf: { eval: { first: PRF_SALT } } } as any,
+    },
+  })) as PublicKeyCredential | null
   if (!assertion) return undefined
   const prf = readPrf(assertion)
   if (!prf) return undefined
@@ -390,23 +388,14 @@ async function getPrf(
   return { prf, credId: abToB64(assertion.rawId), userHandle }
 }
 
-// Sblocco discoverable condiviso fra login generico (`unlockWithPasskey`) e
-// sblocco di un'identità specifica (`unlockWithPasskeyFor`).
-//
-// Passare `allowCredentials` con le passkey in localStorage forzava Android/Chrome
-// sul vecchio provider (es. Google Password Manager) impedendo di scegliere una
-// passkey salvata su un gestore esterno (Bitwarden, Proton Pass, 1Password, ecc.).
-// Le passkey Flectos sono tutte `residentKey: 'required'` con `user.id = pubkey`:
-// la get discoverable lascia scegliere liberamente il gestore, e `expectedPubkey`
-// viene verificata PRIMA di toccare il crypto worker.
-async function unlockPasskeyDiscoverable(expectedPubkey?: string): Promise<{
-  pubkey: string
-  loginMethod: LoginMethod
-}> {
+async function unlockPasskeyWithAllow(
+  allowIds: BufferSource[],
+  expectedPubkey?: string,
+): Promise<{ pubkey: string; loginMethod: LoginMethod }> {
   if (!isPasskeySupported()) throw new Error(t('auth.error.prfUnsupported'))
 
   const local = listPasskeys()
-  const got = await getPrf([])
+  const got = await getPrf(allowIds)
   if (!got) throw new Error(t('auth.error.prfUnsupported'))
 
   // Identità: dallo userHandle (cross-device) o dalla credenziale locale che ha risposto.
@@ -439,7 +428,8 @@ async function unlockPasskeyDiscoverable(expectedPubkey?: string): Promise<{
 
 // Sblocca una SPECIFICA identità protetta da passkey (per lo switch multi-account
 // o il ripristino sessione: l'utente conferma col biometrico l'account scelto, non
-// uno qualsiasi).
+// uno qualsiasi). Se il blob locale esiste punta alla sua credenziale, altrimenti
+// get discoverable (`allowCredentials: []`) e verifica `expectedPubkey` prima del worker.
 //
 // FL-07: la chiave NON torna al chiamante. Il blob si decifra dentro il crypto
 // worker, che la custodisce e la usa per firmare: da qui escono la pubkey e il
@@ -448,7 +438,9 @@ export async function unlockWithPasskeyFor(pubkey: string): Promise<{
   pubkey: string
   loginMethod: LoginMethod
 }> {
-  return unlockPasskeyDiscoverable(pubkey)
+  const blob = readBlob(pubkey)
+  const allow = blob ? [b64ToBytes(blob.credentialId)] : []
+  return unlockPasskeyWithAllow(allow, pubkey)
 }
 
 // Sblocca una identità protetta da passkey (l'utente sceglie col biometrico).
@@ -459,7 +451,8 @@ export async function unlockWithPasskey(): Promise<{
   pubkey: string
   loginMethod: LoginMethod
 }> {
-  return unlockPasskeyDiscoverable()
+  const local = listPasskeys()
+  return unlockPasskeyWithAllow(local.map((p) => b64ToBytes(p.credentialId)))
 }
 
 /**
