@@ -1,5 +1,7 @@
 User-agent: *
 Allow: /
 Disallow: /assets/
+Disallow: /beta
+Disallow: /api/android/
 
 Sitemap: https://flectos.com/sitemap.xml

@@ -10,6 +10,10 @@ export interface Env {
   // su Production E Preview. Opzionale nel tipo: gli endpoint Blossom rispondono
   // 503 se assente (finché il bucket non è configurato).
   BLOSSOM_BUCKET?: R2Bucket
+  // Binding R2 dedicato alle release Android direct (directPlay / directFoss)
+  // per la pagina non indicizzata /beta e il self-updater in-app. Separato da
+  // BLOSSOM_BUCKET così gli APK ufficiali non condividono lo spazio coi blob utente.
+  ANDROID_RELEASES_BUCKET?: R2Bucket
   // NB: NON esiste un segreto del webhook Lightning, ed è deliberato. Il webhook
   // porta solo un payment hash; l'autenticità la stabilisce settle.ts
   // ri-chiedendo a phoenixd se quella invoice è pagata, per quanto e con quale

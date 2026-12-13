@@ -79,7 +79,13 @@ async function rispondi(context: Contesto): Promise<Response> {
     (context.request.method === 'GET' || context.request.method === 'HEAD') &&
     combacia(url.pathname)
   ) {
-    return Response.redirect(`${url.origin}/#${url.pathname}${url.search}`, 302)
+    const res = Response.redirect(`${url.origin}/#${url.pathname}${url.search}`, 302)
+    if (url.pathname === '/beta' || url.pathname.startsWith('/beta/')) {
+      const headers = new Headers(res.headers)
+      headers.set('X-Robots-Tag', 'noindex, nofollow')
+      return new Response(null, { status: 302, headers })
+    }
+    return res
   }
 
   const lingua = linguaDaPercorso(url.pathname)

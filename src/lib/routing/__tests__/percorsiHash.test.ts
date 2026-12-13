@@ -103,7 +103,7 @@ describe('il middleware usa la stessa lista', () => {
 })
 
 describe('il riconoscimento del percorso', () => {
-  it.each(['/privacy', '/terms', '/security', '/login', '/drive', '/nip05', '/admin/reminders'])(
+  it.each(['/privacy', '/terms', '/security', '/beta', '/login', '/drive', '/nip05', '/admin/reminders'])(
     'riconosce %s',
     (p) => expect(combacia(p)).toBe(true),
   )

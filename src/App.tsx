@@ -35,6 +35,8 @@ const TermsPage=lazy(()=>import('./components/legal/TermsPage').then(m=>({defaul
 
 const SecurityPage=lazy(()=>import('./components/legal/SecurityPage').then(m=>({default:m.SecurityPage})))
 
+const BetaPage=lazy(()=>import('./components/beta/BetaPage').then(m=>({default:m.BetaPage})))
+
 const LoginScreen=lazy(()=>import('./components/auth/LoginScreen').then(m=>({default:m.LoginScreen})))
 
 const GroupJoinPage=lazy(()=>import('./components/group/GroupJoinPage').then(m=>({default:m.GroupJoinPage})))
@@ -94,6 +96,8 @@ export default function App() {
       {/* Politica di divulgazione: e' il bersaglio del campo `Policy` di
           security.txt (RFC 9116), che prima non c'era. */}
       <Route path="/security" element={<Suspense fallback={RouteSpinner}><SecurityPage /></Suspense>} />
+      {/* Download diretto beta Android (non indicizzato): directPlay / directFoss */}
+      <Route path="/beta" element={<Suspense fallback={RouteSpinner}><BetaPage /></Suspense>} />
       <Route
         path="/*"
         element={

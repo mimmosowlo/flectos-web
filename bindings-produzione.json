@@ -16,6 +16,12 @@
         "nota": "I byte dei blob E2EE (Blossom). Opzionale nel tipo ma non nella pratica: senza, gli endpoint /blossom rispondono 503 e la quota storage non ha dove vivere."
       },
       {
+        "nome": "ANDROID_RELEASES_BUCKET",
+        "tipo": "r2",
+        "richiesto": false,
+        "nota": "Manifest e APK delle release Android direct (directPlay/directFoss) per /api/android/* e /beta. Separato da BLOSSOM_BUCKET; se assente risponde 503."
+      },
+      {
         "nome": "ASSETS",
         "tipo": "asset",
         "richiesto": true,
