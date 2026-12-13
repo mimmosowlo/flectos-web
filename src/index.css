@@ -134,15 +134,20 @@
     overflow: hidden;
   }
 
-  /* W-UX-5 (iOS Safari/PWA): html e body restano all'altezza del layout viewport,
-     mentre #root è ancorato in `position: fixed` al rettangolo esatto del
-     visualViewport (`--app-top` + `--app-height`). Così quando Safari fa pan
-     verso il basso aprendo la tastiera (`vv.offsetTop > 0`), header, messaggi
-     e composer restano incollati al viewport visibile senza vuoto sopra la tastiera. */
+  /* W-UX-5 (iOS Safari/PWA): a tastiera chiusa `#root` è ancorato in `inset: 0`
+     al layout viewport (copre l'intero schermo fino al bordo della barra Safari
+     senza dipendere da `100dvh` o da misure JS potenzialmente stantie dopo la
+     chiusura tastiera). Solo mentre la tastiera è aperta (`data-kb="1"`) viene
+     agganciato al rettangolo esatto del visualViewport (`--app-top` +
+     `--app-height`) per seguire il pan di Safari senza vuoti sopra la tastiera. */
   html[data-ios="1"] #root {
     position: fixed;
-    left: 0;
-    right: 0;
+    inset: 0;
+    height: auto;
+  }
+
+  html[data-ios="1"][data-kb="1"] #root {
+    bottom: auto;
     top: var(--app-top, 0px);
     height: var(--app-height, 100dvh);
   }
@@ -224,6 +229,15 @@ summary::-webkit-details-marker {
   background-color: #7c3aed40;
   color: #c4b5fd;
   border-radius: 2px;
+}
+
+/* Modali/backdrop su iOS a tastiera aperta: sostituisce `inset-0` (Tailwind
+   utility layer) per agganciare il backdrop al rettangolo esatto sopra la
+   tastiera. Fuori da `@layer` così vince sempre su `inset-0`. */
+html[data-ios="1"][data-kb="1"] .ios-viewport-fixed {
+  bottom: auto;
+  top: var(--app-top, 0px);
+  height: var(--app-height, 100dvh);
 }
 
 /* Scrollbar sottile su AMOLED */

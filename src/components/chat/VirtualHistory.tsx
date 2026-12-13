@@ -47,7 +47,7 @@ export function VirtualHistory({items,scrollRef,focus,followBottom}: {
     const update=()=>setViewport(v=>({top:Math.max(0,scroll.scrollTop-origin(container,scroll)),height:scroll.clientHeight,revision:v.revision}))
     const onResize=()=>{
       const nextHeight = scroll.clientHeight
-      if (follow.current && nextHeight < lastClientHeight) {
+      if (follow.current && nextHeight !== lastClientHeight) {
         scroll.scrollTop = scroll.scrollHeight
       }
       lastClientHeight = nextHeight
