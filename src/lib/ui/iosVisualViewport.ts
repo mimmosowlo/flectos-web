@@ -135,7 +135,7 @@ export function installIosVisualViewportSync(
   const onFocusIn = (e: FocusEvent) => {
     if (isEditableElement(e.target as Element | null)) {
       // L'animazione di apertura tastiera iOS può spostare `offsetTop` dopo `resize`.
-      scheduleSyncs([120, 350], false)
+      scheduleSyncs([50, 150, 350], false)
     }
   }
 

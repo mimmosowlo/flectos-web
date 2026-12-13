@@ -1,16 +1,20 @@
 import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 
-const ESTIMATE=90, OVERSCAN=600
+const ESTIMATE=90, OVERSCAN=600, RESIZE_BOTTOM_TOLERANCE_PX=80
 const origin=(container:HTMLElement,scroll:HTMLElement)=>container.getBoundingClientRect().top-scroll.getBoundingClientRect().top+scroll.scrollTop
 /** Variable-height, bounded viewport. A resize above the visible anchor adjusts
  * scrollTop by its delta, including images that finish loading later.
  */
-export function VirtualHistory({items,scrollRef,focus,followBottom}: {
+export function VirtualHistory({items,scrollRef,focus,followBottom,keepBottomOnResize}: {
   items:{key:string;node:ReactNode}[];scrollRef:RefObject<HTMLDivElement>
   focus:{key?:string;revision:number}
   /** In fondo e in coda alla conversazione: una bolla che cresce (immagine
    * caricata, altezza misurata) non deve staccare la vista dall'ultimo messaggio. */
   followBottom?:boolean
+  /** Consente alla lista di accompagnare l'apertura/chiusura della tastiera
+   * mobile quando l'utente era già in fondo, anche se `followBottom` è
+   * temporaneamente spento (es. prima apertura con pochi non-letti già visibili). */
+  keepBottomOnResize?:boolean
 }) {
   const root=useRef<HTMLDivElement>(null)
   const heights=useRef(new Map<string,number>())
@@ -23,6 +27,7 @@ export function VirtualHistory({items,scrollRef,focus,followBottom}: {
   while (end<items.length && offsets[end]<viewport.top+viewport.height+OVERSCAN) end++
   const state=useRef({items,offsets,start,total}); state.current={items,offsets,start,total}
   const follow=useRef(followBottom); follow.current=followBottom
+  const keepOnResize=useRef(keepBottomOnResize ?? followBottom); keepOnResize.current=keepBottomOnResize ?? followBottom
   const previous=useRef<{keys:string[];offsets:number[];focus:number}>()
   useLayoutEffect(()=> {
     const scroll=scrollRef.current,container=root.current,old=previous.current
@@ -44,18 +49,49 @@ export function VirtualHistory({items,scrollRef,focus,followBottom}: {
     const scroll=scrollRef.current,container=root.current
     if (!scroll || !container) return
     let lastClientHeight = scroll.clientHeight
+    let wasAtBottom = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight <= RESIZE_BOTTOM_TOLERANCE_PX
+    let pinRaf: number | null = null
     const update=()=>setViewport(v=>({top:Math.max(0,scroll.scrollTop-origin(container,scroll)),height:scroll.clientHeight,revision:v.revision}))
+    const pinToBottom = () => {
+      scroll.scrollTop = scroll.scrollHeight
+      if (pinRaf !== null) cancelAnimationFrame(pinRaf)
+      pinRaf = requestAnimationFrame(() => {
+        pinRaf = null
+        if (wasAtBottom && (follow.current || keepOnResize.current)) {
+          scroll.scrollTop = scroll.scrollHeight
+        }
+      })
+    }
     const onResize=()=>{
       const nextHeight = scroll.clientHeight
-      if (follow.current && nextHeight !== lastClientHeight) {
-        scroll.scrollTop = scroll.scrollHeight
+      if (nextHeight !== lastClientHeight) {
+        const prevFromBottom = scroll.scrollHeight - scroll.scrollTop - lastClientHeight
+        const anchoredBottom = follow.current || (keepOnResize.current && (wasAtBottom || prevFromBottom <= RESIZE_BOTTOM_TOLERANCE_PX))
+        lastClientHeight = nextHeight
+        if (anchoredBottom) {
+          wasAtBottom = true
+          pinToBottom()
+        } else {
+          wasAtBottom = scroll.scrollHeight - scroll.scrollTop - nextHeight <= RESIZE_BOTTOM_TOLERANCE_PX
+        }
       }
-      lastClientHeight = nextHeight
       update()
     }
-    scroll.addEventListener('scroll',update,{passive:true})
+    const onScroll=()=>{
+      if (scroll.clientHeight !== lastClientHeight) {
+        onResize()
+        return
+      }
+      wasAtBottom = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight <= RESIZE_BOTTOM_TOLERANCE_PX
+      update()
+    }
+    scroll.addEventListener('scroll',onScroll,{passive:true})
     const resize=new ResizeObserver(onResize);resize.observe(scroll);update()
-    return ()=>{scroll.removeEventListener('scroll',update);resize.disconnect()}
+    return ()=>{
+      if (pinRaf !== null) cancelAnimationFrame(pinRaf)
+      scroll.removeEventListener('scroll',onScroll)
+      resize.disconnect()
+    }
   },[scrollRef])
   useLayoutEffect(()=> {
     const scroll=scrollRef.current,container=root.current

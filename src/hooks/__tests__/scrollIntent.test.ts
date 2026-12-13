@@ -49,6 +49,16 @@ describe('createScrollIntent', () => {
     expect(intent.isUser()).toBe(false)
   })
 
+  it('clear azzera subito la finestra d\'inerzia (es. tap sul composer dopo uno scroll)', () => {
+    const c = clock(); const el = new EventTarget()
+    const intent = createScrollIntent(el, c.now)
+    el.dispatchEvent(new Event('touchstart'))
+    el.dispatchEvent(new Event('touchend'))
+    expect(intent.isUser()).toBe(true)
+    intent.clear()
+    expect(intent.isUser()).toBe(false)
+  })
+
   it('dispose toglie gli ascoltatori', () => {
     const c = clock(); const el = new EventTarget()
     const intent = createScrollIntent(el, c.now)

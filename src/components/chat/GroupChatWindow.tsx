@@ -151,7 +151,22 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
     }
   }, [showTimerMenu])
   const bottomRef = useRef<HTMLDivElement>(null)
+  const lastScrollClientHeightRef = useRef<number | null>(null)
   const [isAtBottom, setIsAtBottom] = useState(true)
+
+  useEffect(() => {
+    lastScrollClientHeightRef.current = null
+  }, [groupId])
+
+  const scrollToBottom = (behavior: ScrollBehavior = 'auto') => {
+    const el = scrollRef.current
+    if (!el) return
+    if (behavior === 'smooth' && typeof el.scrollTo === 'function') {
+      el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
+    } else {
+      el.scrollTop = el.scrollHeight
+    }
+  }
 
   const group = groups.find(g => g.groupId === groupId)
   const msgs=history.page.messages
@@ -208,13 +223,23 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
 
   // Scroll al fondo quando arrivano nuovi messaggi
   useLayoutEffect(() => {
-    if (isAtBottom && !history.page.hasNewer) bottomRef.current?.scrollIntoView({ behavior: 'auto' })
+    if (isAtBottom && !history.page.hasNewer) scrollToBottom('auto')
   }, [msgs[msgs.length-1]?.id, isAtBottom])
 
   // Come ChatWindow: solo un gesto vero stacca la vista dagli ultimi messaggi,
   // e vicino ai bordi la finestra della cronologia scorre da sola.
   const handleScroll = (e: React.UIEvent<HTMLDivElement>) => {
     const el = e.currentTarget
+    const prevHeight = lastScrollClientHeightRef.current
+    lastScrollClientHeightRef.current = el.clientHeight
+    if (prevHeight !== null && prevHeight !== el.clientHeight) {
+      const prevFromBottom = el.scrollHeight - el.scrollTop - prevHeight
+      if (!history.page.hasNewer && (isAtBottom || prevFromBottom < 80)) {
+        scrollToBottom('auto')
+        setIsAtBottom(true)
+        return
+      }
+    }
     const d = scrollDecision({ user: isUserScroll(), scrollTop: el.scrollTop, fromBottom: el.scrollHeight - el.scrollTop - el.clientHeight,
       bottomThreshold: 60, edge: HISTORY_EDGE_PX, loading: history.loading, hasOlder: history.page.hasOlder, hasNewer: history.page.hasNewer })
     setIsAtBottom(d.atBottom)
@@ -721,7 +746,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
           </div>
         ) : (
           <>
-            <VirtualHistory scrollRef={scrollRef} focus={history.focus} followBottom={isAtBottom && !history.page.hasNewer} items={msgs.map((msg, i) => {
+            <VirtualHistory scrollRef={scrollRef} focus={history.focus} followBottom={isAtBottom && !history.page.hasNewer} keepBottomOnResize={!history.page.hasNewer} items={msgs.map((msg, i) => {
               const prev = msgs[i - 1]
               const showDate = !prev || !isSameDay(new Date(messageTime(msg) * 1000), new Date(messageTime(prev) * 1000))
               const senderProfile = msg.isOwn ? null : getProfile(msg.senderPubkey)
@@ -786,7 +811,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
       </div>
       {!isAtBottom && !loading && msgs.length > 0 && (
         <button
-          onClick={() => {if (history.page.hasNewer) history.navigate('latest');else bottomRef.current?.scrollIntoView({ behavior: 'smooth' })}}
+          onClick={() => {if (history.page.hasNewer) history.navigate('latest');else scrollToBottom('smooth')}}
           className="absolute bottom-4 right-4 z-10 w-9 h-9 touch:w-11 touch:h-11 rounded-full bg-white dark:bg-amoled-elevated shadow-md border border-gray-200 dark:border-amoled-border flex items-center justify-center text-gray-500 dark:text-gray-400 hover:text-purple-600 dark:hover:text-purple-400 transition-colors"
           title={t('chat.scroll.latest')}
           aria-label={t('chat.scroll.latest')}

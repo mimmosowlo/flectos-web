@@ -158,6 +158,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
   const {loading}=history
   const convMessages=history.page.messages
   const scrollRef=useRef<HTMLDivElement>(null)
+  const lastScrollClientHeightRef=useRef<number | null>(null)
   const isUserScroll=useUserScrollIntent(scrollRef)
   const npub = nip19.npubEncode(contactPubkey)
   const cambioIdentita = useIdentityChangeStore((st) => st.pending[contactPubkey]) ?? null
@@ -177,6 +178,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
     openedConversations.add(publicKey+':'+contactPubkey)
     utenteHaScorsoRef.current = false
     landedRef.current = false
+    lastScrollClientHeightRef.current = null
   }, [contactPubkey]) // eslint-disable-line
 
   // Reset highlight al cambio di conversazione
@@ -191,6 +193,25 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
   const performProgrammaticScroll = (el: HTMLElement, options?: ScrollIntoViewOptions) => {
     programmaticScrollInProgressRef.current = true
     el.scrollIntoView(options)
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        programmaticScrollInProgressRef.current = false
+      })
+    })
+  }
+
+  // Scroll in fondo sul solo container dei messaggi: a differenza di
+  // `bottomRef.scrollIntoView()`, su iOS Safari non risale mai fino al
+  // visualViewport / window evitando pan spuri all'invio di un messaggio.
+  const scrollToBottom = (behavior: ScrollBehavior = 'instant') => {
+    const el = scrollRef.current
+    if (!el) return
+    programmaticScrollInProgressRef.current = true
+    if (behavior === 'smooth' && typeof el.scrollTo === 'function') {
+      el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
+    } else {
+      el.scrollTop = el.scrollHeight
+    }
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
         programmaticScrollInProgressRef.current = false
@@ -235,7 +256,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
       // lista ha gia' centrato il primo non letto e il prossimo giro corregge.
       if (firstUnreadRef.current) performProgrammaticScroll(firstUnreadRef.current, { behavior: 'instant', block: 'start' })
     } else if (bottomRef.current) {
-      performProgrammaticScroll(bottomRef.current, { behavior: 'instant' })
+      scrollToBottom('instant')
     }
   }, [loading, contactPubkey, scrollToMessageId, convMessages.length]) // eslint-disable-line
 
@@ -254,23 +275,36 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
   useEffect(() => {
     if (loading) return
     if (!history.page.hasNewer && (optimisticText || isAtBottom)) {
-      if (bottomRef.current) performProgrammaticScroll(bottomRef.current, { behavior: 'smooth' })
+      scrollToBottom('smooth')
     }
   }, [convMessages[convMessages.length-1]?.id, optimisticText]) // eslint-disable-line
 
   const handleScroll = (e: React.UIEvent<HTMLDivElement>) => {
     // Solo gli scroll EFFETTIVAMENTE dell'utente devono segnare "congelato".
     // Se `programmaticScrollInProgressRef.current === true`, l'evento deriva da
-    // un nostro `scrollIntoView` (o dal momentum residuo di iOS): non e' input
+    // un nostro scroll programmatico (o dal momentum residuo di iOS): non e' input
     // utente. Senza questo check, il PRIMO programmatic scroll disattiverebbe
     // ogni futuro re-anchor.
     //
     // Anche le correzioni della lista virtuale (altezze misurate, immagini
     // caricate) muovono lo scroll senza passare da qui: per questo conta come
     // dell'utente solo uno scroll vicino a un gesto vero (useUserScrollIntent).
+    const el = e.currentTarget
+    const prevHeight = lastScrollClientHeightRef.current
+    lastScrollClientHeightRef.current = el.clientHeight
+    if (prevHeight !== null && prevHeight !== el.clientHeight) {
+      // Resize del contenitore (es. tastiera mobile): se eravamo già in fondo
+      // senza pagine più recenti, accompagna il fondo invece di staccare `isAtBottom`.
+      const prevFromBottom = el.scrollHeight - el.scrollTop - prevHeight
+      if (!history.page.hasNewer && (isAtBottom || prevFromBottom < 80)) {
+        scrollToBottom('instant')
+        setIsAtBottom(true)
+        setUnreadBelow(0)
+        return
+      }
+    }
     const user = !programmaticScrollInProgressRef.current && isUserScroll()
     if (user) utenteHaScorsoRef.current = true
-    const el = e.currentTarget
     const d = scrollDecision({ user, scrollTop: el.scrollTop, fromBottom: el.scrollHeight - el.scrollTop - el.clientHeight,
       bottomThreshold: 80, edge: HISTORY_EDGE_PX, loading: history.loading, hasOlder: history.page.hasOlder, hasNewer: history.page.hasNewer })
     setIsAtBottom(d.atBottom)
@@ -1032,7 +1066,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
               </p>
             </div>
           ) : (
-            <VirtualHistory scrollRef={scrollRef} focus={history.focus} followBottom={isAtBottom && !history.page.hasNewer && !(primaAperturaRef.current && firstUnreadIndex >= 0 && !utenteHaScorsoRef.current)} items={messageNodes.map((node,index)=>({key:isValidElement(node)?String(node.key ?? index):String(index),node}))} />
+            <VirtualHistory scrollRef={scrollRef} focus={history.focus} followBottom={isAtBottom && !history.page.hasNewer && !(primaAperturaRef.current && firstUnreadIndex >= 0 && !utenteHaScorsoRef.current)} keepBottomOnResize={!history.page.hasNewer} items={messageNodes.map((node,index)=>({key:isValidElement(node)?String(node.key ?? index):String(index),node}))} />
           )}
           {/* Bolla ottimistica: nascosta appena convMessages contiene il rumorId
               atteso, sia che arrivi via echo relay sia via persistAndDispatch. */}
@@ -1053,7 +1087,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
         {/* Bottone scroll-in-fondo, assoluto sopra l'area scrollabile */}
         {!isAtBottom && (
           <button
-            onClick={() => {if (history.page.hasNewer) history.navigate('latest');else bottomRef.current?.scrollIntoView({ behavior: 'smooth' })}}
+            onClick={() => {if (history.page.hasNewer) history.navigate('latest');else scrollToBottom('smooth')}}
             className="absolute bottom-4 right-4 z-10 w-9 h-9 touch:w-11 touch:h-11 rounded-full bg-white dark:bg-amoled-elevated shadow-md border border-gray-200 dark:border-amoled-border flex items-center justify-center text-gray-500 dark:text-gray-400 hover:text-purple-600 dark:hover:text-purple-400 transition-colors"
             title={
               unreadBelow > 0
