@@ -231,7 +231,7 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
   }
 
   return (
-    <Modal onClose={onClose} title={t('settings.title')} maxWidth="max-w-md" minHeight="min-h-[70dvh]">
+    <Modal onClose={onClose} title={t('settings.title')} maxWidth="max-w-md" minHeight="min-h-[70%]">
       {/* Tab segmentati: raggruppano le sezioni → scroll per pagina più corto */}
       <div className="px-5 pt-3">
         {/* Cinque tab su uno schermo da 360px non ci stanno comprimendole: le

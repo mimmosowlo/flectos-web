@@ -492,7 +492,7 @@ export function DrivePage() {
             value={sort}
             onChange={(e) => setSort(e.target.value as 'name' | 'date' | 'size')}
             aria-label={t('drive.sortBy')}
-            className="h-10 sm:h-auto touch:h-11 py-1.5 px-2 rounded-lg text-sm border border-gray-200 dark:border-amoled-border bg-transparent text-gray-600 dark:text-gray-400"
+            className="h-10 sm:h-auto touch:h-11 py-1.5 px-2 rounded-lg text-sm border border-gray-200 dark:border-amoled-border bg-white dark:bg-amoled-surface text-gray-600 dark:text-gray-300"
             title={t('drive.sortBy')}
           >
             <option value="name">{t('drive.sort.name')}</option>
