@@ -231,11 +231,12 @@ export async function enrollPasskey(
         // sincronizza sui device dello stesso Apple ID.
         authenticatorAttachment: 'platform',
         residentKey: 'required', // discoverable → login cross-device e a sessione fredda
+        requireResidentKey: true, // compatibilità WebAuthn L1 (alcuni dispositivi Android)
         userVerification: 'required', // forza il biometrico
       },
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      extensions: { prf: { eval: { first: PRF_SALT } } } as any,
-    },
+      hints: ['client-device'],
+      extensions: { prf: { eval: { first: PRF_SALT } } },
+    } as PublicKeyCredentialCreationOptions,
   })) as PublicKeyCredential | null
   if (!cred) throw new Error('Creazione passkey annullata')
 
@@ -365,18 +366,21 @@ async function fetchBackup(pubkey: string): Promise<PasskeyBlob | null> {
 async function getPrf(
   allowIds: BufferSource[]
 ): Promise<{ prf: ArrayBuffer; credId: string; userHandle?: string } | undefined> {
-  const publicKey: PublicKeyCredentialRequestOptions = {
+  const publicKey = {
     challenge: randomBytes(32),
-    // Con allowIds vuoto omettiamo `allowCredentials` (get discoverable pura):
-    // Android Credential Manager / iOS / desktop mostrano le passkey di TUTTI i
-    // gestori attivi (non solo il provider della vecchia credenziale locale).
-    ...(allowIds.length > 0
-      ? { allowCredentials: allowIds.map((id) => ({ type: 'public-key' as const, id })) }
-      : {}),
-    userVerification: 'required',
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    extensions: { prf: { eval: { first: PRF_SALT } } } as any,
-  }
+    // Array esplicito (anche vuoto `[]` per get discoverable): alcuni wrapper
+    // Android Credential Manager / Play Services richiedono la chiave presente
+    // come array anziché omessa, mentre i gestori esterni e GPM vengono comunque
+    // interrogati tutti liberamente con `[]`.
+    allowCredentials: allowIds.map((id) => ({ type: 'public-key' as const, id })),
+    userVerification: 'required' as const,
+    // WebAuthn L3 `hints`: privilegia le passkey del dispositivo (Google Password
+    // Manager e gestori esterni registrati in Android Credential Manager, oltre a
+    // iCloud Keychain), evitando che Android salti dritto ai dispositivi esterni
+    // (QR / chiave USB) che peraltro raramente espongono l'estensione PRF.
+    hints: ['client-device'],
+    extensions: { prf: { eval: { first: PRF_SALT } } },
+  } as PublicKeyCredentialRequestOptions
   const assertion = (await navigator.credentials.get({ publicKey })) as PublicKeyCredential | null
   if (!assertion) return undefined
   const prf = readPrf(assertion)
