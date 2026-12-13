@@ -43,9 +43,18 @@ export function VirtualHistory({items,scrollRef,focus,followBottom}: {
   useLayoutEffect(()=> {
     const scroll=scrollRef.current,container=root.current
     if (!scroll || !container) return
+    let lastClientHeight = scroll.clientHeight
     const update=()=>setViewport(v=>({top:Math.max(0,scroll.scrollTop-origin(container,scroll)),height:scroll.clientHeight,revision:v.revision}))
+    const onResize=()=>{
+      const nextHeight = scroll.clientHeight
+      if (follow.current && nextHeight < lastClientHeight) {
+        scroll.scrollTop = scroll.scrollHeight
+      }
+      lastClientHeight = nextHeight
+      update()
+    }
     scroll.addEventListener('scroll',update,{passive:true})
-    const resize=new ResizeObserver(update);resize.observe(scroll);update()
+    const resize=new ResizeObserver(onResize);resize.observe(scroll);update()
     return ()=>{scroll.removeEventListener('scroll',update);resize.disconnect()}
   },[scrollRef])
   useLayoutEffect(()=> {

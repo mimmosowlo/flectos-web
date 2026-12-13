@@ -130,11 +130,21 @@
     /* dvh: dynamic viewport height, si aggiorna quando la tastiera Android appare/sparisce */
     /* Fallback a 100% per browser vecchi che non supportano dvh */
     height: 100dvh;
-    /* Su iOS Safari/PWA `100dvh` non si riduce con la tastiera: `--app-height`
-       viene aggiornato da visualViewport in main.tsx (W-UX-5). */
-    height: var(--app-height, 100dvh);
     margin: 0;
     overflow: hidden;
+  }
+
+  /* W-UX-5 (iOS Safari/PWA): html e body restano all'altezza del layout viewport,
+     mentre #root è ancorato in `position: fixed` al rettangolo esatto del
+     visualViewport (`--app-top` + `--app-height`). Così quando Safari fa pan
+     verso il basso aprendo la tastiera (`vv.offsetTop > 0`), header, messaggi
+     e composer restano incollati al viewport visibile senza vuoto sopra la tastiera. */
+  html[data-ios="1"] #root {
+    position: fixed;
+    left: 0;
+    right: 0;
+    top: var(--app-top, 0px);
+    height: var(--app-height, 100dvh);
   }
 
   body {

@@ -19,7 +19,7 @@ export function UpdateBanner() {
       className="fixed left-1/2 -translate-x-1/2 z-50 w-[calc(100%-2rem)] max-w-md
         flex items-center justify-between gap-3 px-4 py-3 rounded-xl shadow-lg
         bg-amoled-surface text-gray-100 border border-amoled-border"
-      style={{ top: 'calc(0.75rem + env(safe-area-inset-top, 0px))' }}
+      style={{ top: 'calc(var(--app-top, 0px) + 0.75rem + env(safe-area-inset-top, 0px))' }}
     >
       <span className="text-sm leading-tight">{t('ui.update.available')}</span>
       <div className="flex items-center gap-2 shrink-0">

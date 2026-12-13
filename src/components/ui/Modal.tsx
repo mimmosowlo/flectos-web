@@ -54,7 +54,8 @@ export function Modal({ onClose, title, children, footer, maxWidth = 'max-w-sm',
   // (es. l'header sticky con backdrop-blur che confinava il DonateModal). #P1
   return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 dark:bg-black/70 p-0 sm:p-4"
+      className="fixed left-0 right-0 z-50 flex items-end sm:items-center justify-center bg-black/40 dark:bg-black/70 p-0 sm:p-4"
+      style={{ top: 'var(--app-top, 0px)', height: 'var(--app-height, 100dvh)' }}
       onClick={onClose}
     >
       <div
@@ -64,7 +65,7 @@ export function Modal({ onClose, title, children, footer, maxWidth = 'max-w-sm',
         aria-labelledby={title != null ? titleId : undefined}
         tabIndex={-1}
         className={`
-          flex flex-col focus:outline-none w-full ${maxWidth} max-h-[92dvh] ${minHeight}
+          flex flex-col focus:outline-none w-full ${maxWidth} max-h-[92%] ${minHeight}
           bg-white dark:bg-amoled-surface
           dark:border dark:border-amoled-border
           shadow-xl dark:shadow-none

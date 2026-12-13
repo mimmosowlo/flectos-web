@@ -19,6 +19,7 @@ import { t } from './i18n'
 // L'elenco dei percorsi sta in un file suo perche' un test possa confrontarlo
 // con `public/_redirects`: erano due elenchi scritti a mano, e hanno finito per divergere.
 import { combacia } from './lib/routing/percorsiHash'
+import { installIosVisualViewportSync } from './lib/ui/iosVisualViewport'
 
 import React from 'react'
 import ReactDOM from 'react-dom/client'
@@ -65,26 +66,11 @@ if (viewportMeta && !isIOS) {
 }
 
 // W-UX-5: su iOS Safari/PWA `interactive-widget=resizes-content` è ignorato e
-// `100dvh` non si riduce quando si apre la tastiera virtuale: l'header della
-// chat scivolava fuori schermo e il composer teneva 34px di safe-area-bottom
-// inutili sopra la tastiera. Sincronizziamo `--app-height` e `data-kb` con
-// `visualViewport`.
+// `100dvh` non si riduce quando si apre la tastiera virtuale, mentre Safari
+// sposta il visualViewport con `offsetTop > 0`. Ancoriamo `#root` al rettangolo
+// esatto del visualViewport (`--app-top`, `--app-height`, `data-kb`).
 if (isIOS && window.visualViewport) {
-  const vv = window.visualViewport
-  const syncVisualViewport = () => {
-    const h = Math.round(vv.height)
-    document.documentElement.style.setProperty('--app-height', `${h}px`)
-    const kbOpen = window.innerHeight - vv.height > 120
-    if (kbOpen) {
-      document.documentElement.dataset.kb = '1'
-      if (vv.offsetTop > 0) window.scrollTo(0, 0)
-    } else {
-      delete document.documentElement.dataset.kb
-    }
-  }
-  syncVisualViewport()
-  vv.addEventListener('resize', syncVisualViewport)
-  vv.addEventListener('scroll', syncVisualViewport)
+  installIosVisualViewportSync(window, document)
 }
 
 // Anti-FOUC: applica il tema prima del render per evitare flash of unstyled content.
