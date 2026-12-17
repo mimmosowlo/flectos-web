@@ -37,6 +37,8 @@ const SecurityPage=lazy(()=>import('./components/legal/SecurityPage').then(m=>({
 
 const BetaPage=lazy(()=>import('./components/beta/BetaPage').then(m=>({default:m.BetaPage})))
 
+const InvitePage=lazy(()=>import('./components/invite/InvitePage').then(m=>({default:m.InvitePage})))
+
 const LoginScreen=lazy(()=>import('./components/auth/LoginScreen').then(m=>({default:m.LoginScreen})))
 
 const GroupJoinPage=lazy(()=>import('./components/group/GroupJoinPage').then(m=>({default:m.GroupJoinPage})))
@@ -98,6 +100,8 @@ export default function App() {
       <Route path="/security" element={<Suspense fallback={RouteSpinner}><SecurityPage /></Suspense>} />
       {/* Download diretto beta Android (non indicizzato): directPlay / directFoss */}
       <Route path="/beta" element={<Suspense fallback={RouteSpinner}><BetaPage /></Suspense>} />
+      {/* Link personale di invito chat (non indicizzato): apre chat o onboarding */}
+      <Route path="/c/:npub" element={<Suspense fallback={RouteSpinner}><InvitePage /></Suspense>} />
       <Route
         path="/*"
         element={

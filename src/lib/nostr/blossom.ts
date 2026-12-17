@@ -151,14 +151,85 @@ export function retryAfterSecondi(res: Response, def = 60): number {
  * https del blob (content-addressed per SHA-256). Usato per i media E2EE: il file
  * passato è già ciphertext.
  */
+function parseRetryAfterHeader(raw: string | null, def = 60): number {
+  const trimmed = raw?.trim()
+  if (!trimmed) return def
+  if (/^\d+$/.test(trimmed)) return Math.max(1, Number(trimmed))
+  const quando = Date.parse(trimmed)
+  if (Number.isFinite(quando)) return Math.max(1, Math.ceil((quando - Date.now()) / 1000))
+  return def
+}
+
+function putBlobWithProgress(
+  endpoint: string,
+  authHeader: string,
+  file: File,
+  onProgress: (percent: number) => void,
+): Promise<{ ok: boolean; status: number; text: string; retryAfter: string | null }> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest()
+    xhr.open('PUT', endpoint, true)
+    xhr.setRequestHeader('Authorization', authHeader)
+    xhr.setRequestHeader('Content-Type', file.type || 'application/octet-stream')
+    let lastPct = -1
+    xhr.upload.onprogress = (ev) => {
+      if (!ev.lengthComputable || ev.total <= 0) return
+      const pct = Math.max(0, Math.min(100, Math.round((ev.loaded / ev.total) * 100)))
+      if (pct !== lastPct) {
+        lastPct = pct
+        onProgress(pct)
+      }
+    }
+    xhr.onload = () => {
+      if (lastPct < 100) onProgress(100)
+      resolve({
+        ok: xhr.status >= 200 && xhr.status < 300,
+        status: xhr.status,
+        text: xhr.responseText ?? '',
+        retryAfter: xhr.getResponseHeader('Retry-After'),
+      })
+    }
+    xhr.onerror = () => reject(new BlossomUploadError('Network error', null))
+    xhr.onabort = () => reject(new BlossomUploadError('Upload aborted', null))
+    xhr.send(file)
+  })
+}
+
 export async function uploadBlobBlossom(
   file: File,
   server: string,
-  loginMethod: LoginMethod
+  loginMethod: LoginMethod,
+  onProgress?: (percent: number) => void,
 ): Promise<string> {
   const xHash = await sha256Hex(file)
   const authHeader = await buildAuthHeader('upload', xHash, loginMethod, server)
   const endpoint = server.replace(/\/+$/, '') + '/upload'
+
+  if (onProgress && typeof XMLHttpRequest !== 'undefined') {
+    onProgress(0)
+    const res = await putBlobWithProgress(endpoint, authHeader, file, onProgress)
+    if (!res.ok) {
+      const messaggio = messaggioBlossom(res.text, res.status, 'blossom.error.uploadFailed')
+      throw new BlossomUploadError(
+        messaggio,
+        res.status,
+        res.status === 429 ? parseRetryAfterHeader(res.retryAfter) : undefined,
+      )
+    }
+    let data: { url?: unknown } | null = null
+    try {
+      data = JSON.parse(res.text) as { url?: unknown }
+    } catch {
+      data = null
+    }
+    if (!isHttpsUrl(data?.url)) {
+      throw new BlossomUploadError(
+        t('blossom.error.noValidUrl', { body: res.text.slice(0, 200) }),
+        res.status,
+      )
+    }
+    return data.url
+  }
 
   let res: Response
   try {

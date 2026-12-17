@@ -80,6 +80,24 @@ export function parseContactInput(raw: string): ContactInput | null {
   const invite = groupInviteQuery(text)
   if (invite) return { kind: 'groupInvite', query: invite }
 
+  // Link personale di invito Flectos: https://flectos.com/c/<npub> (o /#/c/<npub>)
+  try {
+    const u = new URL(text)
+    if (trustedOrigins().includes(u.origin)) {
+      const candidate = u.pathname.startsWith('/c/')
+        ? u.pathname.slice(3).replace(/\/+$/, '')
+        : u.hash.startsWith('#/c/')
+          ? u.hash.slice(4).replace(/\/+$/, '')
+          : null
+      if (candidate && candidate.toLowerCase().startsWith('npub1')) {
+        const pubkey = decodeBech32(candidate.toLowerCase())
+        if (pubkey && HEX64.test(pubkey)) return { kind: 'pubkey', pubkey: pubkey.toLowerCase() }
+      }
+    }
+  } catch {
+    /* non e' un URL */
+  }
+
   // NIP-21: `nostr:` davanti a un identificatore bech32.
   const value = text.replace(/^nostr:/i, '')
   const lower = value.toLowerCase()

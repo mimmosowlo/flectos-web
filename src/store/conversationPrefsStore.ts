@@ -6,10 +6,14 @@ interface ConversationPrefsState {
   pinned: Record<string, string[]>
   /** Per-identity muted conversation/group IDs (ownerPubkey -> id[]). */
   muted: Record<string, string[]>
+  /** Per-identity manually verified contact pubkeys (ownerPubkey -> pubkey[]). */
+  verified: Record<string, string[]>
   togglePin: (owner: string, id: string) => void
   toggleMute: (owner: string, id: string) => void
+  toggleVerified: (owner: string, pubkey: string) => void
   isPinned: (owner: string, id: string) => boolean
   isMuted: (owner: string, id: string) => boolean
+  isVerified: (owner: string, pubkey: string) => boolean
   clearOwner: (owner: string) => void
 }
 
@@ -41,6 +45,7 @@ export const useConversationPrefsStore = create<ConversationPrefsState>()(
     (set, get) => ({
       pinned: {},
       muted: {},
+      verified: {},
       togglePin: (owner, id) => {
         if (!owner || !id) return
         set((s) => ({ pinned: toggleInMap(s.pinned, owner, id) }))
@@ -49,15 +54,22 @@ export const useConversationPrefsStore = create<ConversationPrefsState>()(
         if (!owner || !id) return
         set((s) => ({ muted: toggleInMap(s.muted, owner, id) }))
       },
+      toggleVerified: (owner, pubkey) => {
+        if (!owner || !pubkey) return
+        set((s) => ({ verified: toggleInMap(s.verified, owner, pubkey.toLowerCase()) }))
+      },
       isPinned: (owner, id) => Boolean(owner && get().pinned[owner]?.includes(id)),
       isMuted: (owner, id) => Boolean(owner && get().muted[owner]?.includes(id)),
+      isVerified: (owner, pubkey) => Boolean(owner && get().verified[owner]?.includes(pubkey.toLowerCase())),
       clearOwner: (owner) =>
         set((s) => {
           const pinned = { ...s.pinned }
           const muted = { ...s.muted }
+          const verified = { ...s.verified }
           delete pinned[owner]
           delete muted[owner]
-          return { pinned, muted }
+          delete verified[owner]
+          return { pinned, muted, verified }
         }),
     }),
     { name: 'nostr-conversation-prefs' },

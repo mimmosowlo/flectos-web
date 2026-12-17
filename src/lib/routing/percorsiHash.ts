@@ -41,6 +41,7 @@ export const PERCORSI_HASH = [
   '/security',
   '/beta',
   '/s/',
+  '/c/',
 ] as const
 
 /**

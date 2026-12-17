@@ -7,7 +7,8 @@ import { Icon } from '../ui/Icon'
 import { useProfile } from '../../hooks/useProfile'
 import { getProfileMeta, type ProfileMeta } from '../../lib/nostr/profilePublish'
 import { resolveDisplayName } from '../../lib/displayName'
-import { safetyNumber } from '../../lib/nostr/safetyNumber'
+import { safetyNumber, safetyEmojis } from '../../lib/nostr/safetyNumber'
+import { useConversationPrefsStore } from '../../store/conversationPrefsStore'
 import { descriviCambio } from '../../lib/nostr/profileChange'
 import { useIdentityChangeStore } from '../../store/identityChangeStore'
 import { copyText } from '../../lib/clipboard'
@@ -36,6 +37,8 @@ export function ProfileModal({ pubkey, nostrClient, onClose }: Props) {
   const contactsByOwner = useContactsStore((s) => s.contacts)
   const addContact = useContactsStore((s) => s.addContact)
   const removeContact = useContactsStore((s) => s.removeContact)
+  const verifiedByOwner = useConversationPrefsStore((s) => s.verified)
+  const toggleVerified = useConversationPrefsStore((s) => s.toggleVerified)
 
   const [meta, setMeta] = useState<ProfileMeta | null>(null)
   const [copied, setCopied] = useState(false)
@@ -43,10 +46,12 @@ export function ProfileModal({ pubkey, nostrClient, onClose }: Props) {
 
   const isSelf = pubkey === publicKey
   const isContact = publicKey ? (contactsByOwner[publicKey] ?? []).includes(pubkey) : false
+  const isVerified = publicKey ? (verifiedByOwner[publicKey] ?? []).includes(pubkey.toLowerCase()) : false
   const npub = nip19.npubEncode(pubkey)
   // null se una delle due chiavi manca (non ancora loggati): meglio non
   // mostrare nulla che un'impronta che l'utente confronterebbe in buona fede.
   const impronta = publicKey ? safetyNumber(publicKey, pubkey) : null
+  const emojis = publicKey ? safetyEmojis(publicKey, pubkey) : null
   const cambio = useIdentityChangeStore((s) => s.pending[pubkey]) ?? null
   const riconosci = useIdentityChangeStore((s) => s.riconosci)
   const name = resolveDisplayName(getNickname(pubkey), cached, pubkey)
@@ -163,7 +168,14 @@ export function ProfileModal({ pubkey, nostrClient, onClose }: Props) {
           )}
 
           {impronta && (
-            <div className="w-full px-3 py-2 rounded-lg bg-gray-50 dark:bg-amoled-elevated space-y-1">
+            <div className="w-full px-3 py-2.5 rounded-lg bg-gray-50 dark:bg-amoled-elevated space-y-2">
+              {emojis && (
+                <div className="flex items-center justify-center gap-2 py-1 text-xl tracking-widest select-none" aria-label={t('chat.profileModal.safetyEmojis')}>
+                  {emojis.map((em, i) => (
+                    <span key={i}>{em}</span>
+                  ))}
+                </div>
+              )}
               <div className="flex items-center gap-2">
                 <span className="text-xs text-gray-500 dark:text-gray-400 shrink-0">{t('chat.profileModal.safetyLabel')}</span>
                 <span className="text-xs font-mono tracking-wider text-gray-700 dark:text-gray-200 flex-1">
@@ -188,6 +200,20 @@ export function ProfileModal({ pubkey, nostrClient, onClose }: Props) {
                   ? t('chat.profileModal.safetySelf')
                   : t('chat.profileModal.safetyOther')}
               </p>
+              {!isSelf && publicKey && (
+                <button
+                  type="button"
+                  onClick={() => toggleVerified(publicKey, pubkey)}
+                  className={`w-full py-2 px-3 rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 ${
+                    isVerified
+                      ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20'
+                      : 'bg-primary/10 text-primary dark:text-purple-300 hover:bg-primary/15'
+                  }`}
+                >
+                  <Icon name="check" className="w-3.5 h-3.5" />
+                  {isVerified ? t('chat.profileModal.verifiedBadge') : t('chat.profileModal.markVerified')}
+                </button>
+              )}
             </div>
           )}
 

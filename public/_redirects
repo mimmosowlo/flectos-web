@@ -31,6 +31,7 @@
 /security          /index.html   200
 /beta              /index.html   200
 /s/:sha            /index.html   200
+/c/:npub           /index.html   200
 
 # Previous manifests used these URLs for byte-identical maskable icons.
 /icons/icon-192-maskable.png  /icons/icon-192.png  301

@@ -31,6 +31,7 @@ import { esportaAccount, eliminaAccount, scaricaJson } from '../../lib/nostr/acc
 import { Avatar } from '../ui/Avatar'
 import { DonateButton } from '../donate/DonateButton'
 import { nip19 } from 'nostr-tools'
+import { buildInviteUrl } from '../../lib/invite/pendingInvite'
 import { isRemoteLogin } from '../../lib/nostr/remoteSigner'
 import { useDebugStore } from '../../store/debugStore'
 import { useDriveStore } from '../../store/driveStore'
@@ -205,6 +206,7 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
   const { t } = useTranslation()
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('privacy')
   const [npubCopiato, setNpubCopiato] = useState(false)
+  const [invitoCopiato, setInvitoCopiato] = useState(false)
   const [wipeInCorso, setWipeInCorso] = useState(false)
   const [wipeEsito, setWipeEsito] = useMessaggio()
   const [accountBusy, setAccountBusy] = useState<'export' | 'delete' | null>(null)
@@ -893,6 +895,35 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
                   </button>
                 }
               />
+              {publicKey && (
+                <SettingRow
+                  title={t('settings.identity.inviteLink.title')}
+                  description={t('settings.identity.inviteLink.desc')}
+                  control={
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const url = buildInviteUrl(publicKey)
+                        if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+                          try {
+                            await navigator.share({ title: 'Flectos', text: t('settings.identity.inviteLink.shareText'), url })
+                            return
+                          } catch {
+                            /* user cancelled or share unsupported, fallback to copy */
+                          }
+                        }
+                        if (await copyText(url)) {
+                          setInvitoCopiato(true)
+                          setTimeout(() => setInvitoCopiato(false), 2500)
+                        }
+                      }}
+                      className="shrink-0 px-3 py-2 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-xs font-medium hover:brightness-110 transition"
+                    >
+                      {invitoCopiato ? t('settings.identity.inviteLink.copied') : t('settings.identity.inviteLink.action')}
+                    </button>
+                  }
+                />
+              )}
               <SettingRow
                 title={t('settings.identity.login.title')}
                 description={

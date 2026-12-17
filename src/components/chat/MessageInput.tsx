@@ -55,6 +55,7 @@ export function MessageInput({ onSend, onSendMedia, onSendLocation, disabled, st
     storageKey ? (sessionStorage.getItem(`draft:${storageKey}`) ?? '') : ''
   )
   const [uploading, setUploading] = useState(false)
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null)
   const [uploadError, setUploadError] = useMessaggio()
   const [showLocation, setShowLocation] = useState(false)
   const [pendingFile, setPendingFile] = useState<File | null>(null)
@@ -154,6 +155,7 @@ export function MessageInput({ onSend, onSendMedia, onSendLocation, disabled, st
   const handleUploadFile = async (file: File, compressOverride?: boolean) => {
     if (!canUpload) return
     setUploading(true)
+    setUploadProgress(0)
     setUploadError(null)
     try {
       const doCompress = compressOverride ?? compressPhotos
@@ -167,7 +169,12 @@ export function MessageInput({ onSend, onSendMedia, onSendLocation, disabled, st
         // Destinazione Blossom, NON NIP-96: i media host NIP-96 rifiutano il
         // ciphertext octet-stream, Blossom lo accetta (store di blob per hash).
         const { encryptedFile, meta } = await encryptFileForUpload(fileToUpload)
-        const url = await uploadBlobBlossom(encryptedFile, blossomServer, loginMethod)
+        const url = await uploadBlobBlossom(
+          encryptedFile,
+          blossomServer,
+          loginMethod,
+          (pct) => setUploadProgress(pct),
+        )
         onSendMedia(url, mediaType, meta)
       } else {
         const url = await uploadFileAny(fileToUpload, uploadServer, loginMethod)
@@ -201,6 +208,7 @@ export function MessageInput({ onSend, onSendMedia, onSendLocation, disabled, st
       console.error('upload error:', e)
     } finally {
       setUploading(false)
+      setUploadProgress(null)
     }
   }
 
@@ -251,6 +259,20 @@ export function MessageInput({ onSend, onSendMedia, onSendLocation, disabled, st
           >
             <Icon name="close" className="w-4 h-4" />
           </button>
+        </div>
+      )}
+      {uploading && (
+        <div className="px-1 pb-1 space-y-1" aria-live="polite">
+          <div className="flex items-center justify-between text-[11px] text-gray-500 dark:text-gray-400">
+            <span>{t('chat.input.uploadingShort')}</span>
+            {uploadProgress !== null && <span className="font-mono">{uploadProgress}%</span>}
+          </div>
+          <div className="w-full h-1 rounded-full bg-gray-200 dark:bg-amoled-muted overflow-hidden">
+            <div
+              className="h-full bg-gradient-to-r from-primary-light to-purple-500 transition-[width] duration-150"
+              style={{ width: `${uploadProgress ?? 15}%` }}
+            />
+          </div>
         </div>
       )}
       {uploadError && (

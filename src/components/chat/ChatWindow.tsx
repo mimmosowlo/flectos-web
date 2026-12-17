@@ -7,6 +7,7 @@ import { useAuthStore } from '../../store/authStore'
 import { useProfileStore } from '../../store/profileStore'
 import { useNicknameStore } from '../../store/nicknameStore'
 import { useContactsStore } from '../../store/contactsStore'
+import { useConversationPrefsStore } from '../../store/conversationPrefsStore'
 import { pushContactList } from '../../lib/nostr/nip51Contacts'
 import { pushNicknames } from '../../lib/nostr/nip51Nicknames'
 import { useReactionStore } from '../../store/reactionStore'
@@ -164,6 +165,10 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
   const lastScrollClientHeightRef=useRef<number | null>(null)
   const isUserScroll=useUserScrollIntent(scrollRef)
   const isSelfChat = Boolean(publicKey && contactPubkey === publicKey)
+  const verifiedByOwner = useConversationPrefsStore((s) => s.verified)
+  const isContactVerified = Boolean(
+    !isSelfChat && publicKey && (verifiedByOwner[publicKey] ?? []).includes(contactPubkey.toLowerCase()),
+  )
   const npub = nip19.npubEncode(contactPubkey)
   const rawCambioIdentita = useIdentityChangeStore((st) => st.pending[contactPubkey]) ?? null
   const cambioIdentita = isSelfChat ? null : rawCambioIdentita
@@ -910,6 +915,17 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
                     bg-amber-100 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400 text-[11px] font-bold"
                 >
                   !
+                </button>
+              )}
+              {isContactVerified && (
+                <button
+                  type="button"
+                  onClick={() => setProfilePubkey(contactPubkey)}
+                  title={t('chat.profileModal.verifiedBadge')}
+                  aria-label={t('chat.profileModal.verifiedBadge')}
+                  className="shrink-0 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[10px] font-semibold"
+                >
+                  <Icon name="check" className="w-3 h-3" />
                 </button>
               )}
             </p>

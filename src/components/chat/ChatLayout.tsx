@@ -69,6 +69,7 @@ import {
   type ConversationSummary
 } from '../../lib/db/database'
 import { showMessageNotification, shortPubkey } from '../../lib/notifications/notificationManager'
+import { consumePendingInvitePubkey } from '../../lib/invite/pendingInvite'
 import { useAutoBackup } from '../../hooks/useAutoBackup'
 import { useNavigate } from 'react-router'
 import { ConversationList } from './ConversationList'
@@ -463,6 +464,15 @@ export function ChatLayout() {
     window.addEventListener('nostr:open-conversation', handler)
     return () => window.removeEventListener('nostr:open-conversation', handler)
   }, [setActiveConversation])
+
+  // Apri automaticamente la chat arrivata da un link personale di invito (/c/<npub>).
+  useEffect(() => {
+    const invited = consumePendingInvitePubkey()
+    if (!invited) return
+    setActiveGroup(null)
+    setActiveConversation(invited)
+    setShowSidebar(false)
+  }, [setActiveConversation, setActiveGroup])
 
   // Aggiorna il ref ad ogni render, vede sempre lo state corrente
   onEventRef.current = async (event: Event) => {

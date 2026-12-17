@@ -40,13 +40,21 @@ const HEX64 = /^[0-9a-f]{64}$/i
 const BYTE_IMPRONTA = 10
 
 /**
- * Numero di sicurezza fra due pubkey, in gruppi di quattro cifre esadecimali.
- *
- * Restituisce `null` se una delle due chiavi non è una pubkey valida: meglio
- * non mostrare nulla che mostrare un'impronta calcolata su spazzatura, che
- * l'utente confronterebbe in buona fede.
+ * 64 emoji distinte (singolo codepoint Unicode, senza variation selector),
+ * identiche ad Android (`SafetyNumber.kt`) per il confronto rapido a voce/visivo.
  */
-export function safetyNumber(pubkeyA: string, pubkeyB: string): string | null {
+export const SAFETY_EMOJI_TABLE = [
+  '🐶', '🐱', '🦊', '🐻', '🐼', '🐨', '🦁', '🐸',
+  '🐵', '🦉', '🦋', '🐢', '🐙', '🐬', '🐳', '🦄',
+  '🌸', '🌻', '🌵', '🌴', '🍄', '🍀', '🍁', '🍎',
+  '🍋', '🍉', '🍓', '🍒', '🥑', '🍕', '🥨', '🍩',
+  '☕', '🍯', '🔥', '💧', '⚡', '🌙', '⭐', '🌈',
+  '🌞', '🪐', '🌊', '🌋', '🚀', '⛵', '🚲', '🚂',
+  '⚓', '🧭', '🔑', '🔒', '🔔', '💎', '👑', '🎸',
+  '🎺', '🎯', '🎲', '🧩', '💡', '📚', '🧲', '🔮',
+] as const
+
+function safetyDigest(pubkeyA: string, pubkeyB: string): Uint8Array | null {
   const a = pubkeyA?.toLowerCase()
   const b = pubkeyB?.toLowerCase()
   if (!HEX64.test(a ?? '') || !HEX64.test(b ?? '')) return null
@@ -54,7 +62,30 @@ export function safetyNumber(pubkeyA: string, pubkeyB: string): string | null {
   // Ordine lessicografico: entrambi i lati devono ottenere lo stesso valore
   // senza scambiarsi nulla.
   const [primo, secondo] = a <= b ? [a, b] : [b, a]
-  const digest = sha256(new Uint8Array([...hexToBytes(primo), ...hexToBytes(secondo)]))
+  return sha256(new Uint8Array([...hexToBytes(primo), ...hexToBytes(secondo)]))
+}
+
+/**
+ * Numero di sicurezza fra due pubkey, in gruppi di quattro cifre esadecimali.
+ *
+ * Restituisce `null` se una delle due chiavi non è una pubkey valida: meglio
+ * non mostrare nulla che mostrare un'impronta calcolata su spazzatura, che
+ * l'utente confronterebbe in buona fede.
+ */
+export function safetyNumber(pubkeyA: string, pubkeyB: string): string | null {
+  const digest = safetyDigest(pubkeyA, pubkeyB)
+  if (!digest) return null
   const hex = bytesToHex(digest.slice(0, BYTE_IMPRONTA))
   return (hex.match(/.{4}/g) ?? []).join(' ').toUpperCase()
+}
+
+/** 6 emoji deterministiche derivate dallo stesso digest SHA-256 (parità Android). */
+export function safetyEmojis(pubkeyA: string, pubkeyB: string): string[] | null {
+  const digest = safetyDigest(pubkeyA, pubkeyB)
+  if (!digest) return null
+  const out: string[] = []
+  for (let i = 0; i < 6; i++) {
+    out.push(SAFETY_EMOJI_TABLE[digest[i] & 0x3f])
+  }
+  return out
 }

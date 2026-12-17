@@ -5,7 +5,7 @@
 // di uno strumento che funziona. Il falso allarme costa quanto il falso negativo.
 
 import { describe, it, expect } from 'vitest'
-import { safetyNumber } from '../safetyNumber'
+import { safetyNumber, safetyEmojis, SAFETY_EMOJI_TABLE } from '../safetyNumber'
 
 const A = 'a'.repeat(64)
 const B = 'b'.repeat(64)
@@ -74,5 +74,13 @@ describe('vettori condivisi con Android', () => {
 
   it.each(vettori)('%s + %s', (a, b, atteso) => {
     expect(safetyNumber(a, b)).toBe(atteso)
+  })
+
+  it('safetyEmojis produce 6 emoji deterministiche identiche ad Android', () => {
+    expect(SAFETY_EMOJI_TABLE).toHaveLength(64)
+    expect(new Set(SAFETY_EMOJI_TABLE).size).toBe(64)
+    expect(safetyEmojis('a'.repeat(64), 'b'.repeat(64))).toEqual(['🔥', '🍋', '🦄', '🎺', '🍎', '🌸'])
+    expect(safetyEmojis('b'.repeat(64), 'a'.repeat(64))).toEqual(['🔥', '🍋', '🦄', '🎺', '🍎', '🌸'])
+    expect(safetyEmojis('', 'b'.repeat(64))).toBeNull()
   })
 })
