@@ -20,6 +20,7 @@ import { t } from './i18n'
 // con `public/_redirects`: erano due elenchi scritti a mano, e hanno finito per divergere.
 import { combacia } from './lib/routing/percorsiHash'
 import { installIosVisualViewportSync } from './lib/ui/iosVisualViewport'
+import { isBrowserInjectedGlobalError } from './lib/ui/browserInjectedError'
 
 import React from 'react'
 import ReactDOM from 'react-dom/client'
@@ -162,14 +163,22 @@ function tryRecoverFromChunkError(): boolean {
 }
 
 window.addEventListener('error', (e) => {
-  // "Script error." con filename vuoto e nessun error object è la firma
-  // dell'errore CROSS-ORIGIN mascherato dal browser: arriva da uno script di
-  // origine diversa (estensioni Safari, content blocker, script iniettati).
-  // Con CSP script-src 'self' e moduli same-origin con crossorigin, un nostro
-  // errore NON verrebbe mai mascherato → questo è rumore esterno, non azionabile
-  // e non fatale. Non sequestriamo l'app con la schermata d'errore: logghiamo e basta.
-  if (!e.filename && !e.error && /^Script error\.?$/.test(e.message || '')) {
-    console.debug('[global error] ignorato errore cross-origin mascherato (estensione/3rd-party)')
+  // Errori provenienti da script iniettati dal browser/estensioni (es. Brave/Firefox
+  // iOS `window.__firefox__.reader`, Chrome iOS `__gCrWeb`, estensioni, "Script error.",
+  // `ResizeObserver loop`): non appartengono a Flectos e non devono mai sostituire
+  // l'app viva con la schermata rossa d'errore.
+  if (
+    isBrowserInjectedGlobalError({
+      message: e.message || '',
+      filename: e.filename || '',
+      lineno: e.lineno || 0,
+      stack: String(e.error?.stack ?? ''),
+      hasErrorObject: Boolean(e.error),
+      isSyntaxError: e.error instanceof SyntaxError,
+      origin: location.origin,
+    })
+  ) {
+    console.debug('[global error] ignorato errore iniettato dal browser/estensione:', e.message)
     return
   }
 
