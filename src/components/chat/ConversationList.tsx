@@ -18,6 +18,7 @@ import { formatDistanceToNow } from 'date-fns'
 // l'interfaccia in inglese: un difetto che nessun test sul testo poteva vedere.
 import { enUS as dataEn, it as dataIt } from 'date-fns/locale'
 import { Avatar } from '../ui/Avatar'
+import { SavedMessagesAvatar } from '../ui/SavedMessagesAvatar'
 import { Icon } from '../ui/Icon'
 import { getCachedDecryptedMediaUrl } from '../../lib/media/mediaCrypto'
 import { useTranslation, type TranslationKey } from '../../i18n'
@@ -200,11 +201,13 @@ function IdentityConversationList({ onSelect, onSelectGroup, nostrClient, onNewC
     : conversations
 
   const q = search.trim().toLowerCase()
+  const savedTitle = t('chat.savedMessages.title')
   const filtered = q
     ? visibleConversations.filter(conv => {
+        const isSelf = Boolean(publicKey && conv.contactPubkey === publicKey)
         const profile = getProfile(conv.contactPubkey)
         const nickname = getNickname(conv.contactPubkey)
-        const name = resolveDisplayName(nickname, profile, conv.contactPubkey).toLowerCase()
+        const name = (isSelf ? savedTitle : resolveDisplayName(nickname, profile, conv.contactPubkey)).toLowerCase()
         const npub = nip19.npubEncode(conv.contactPubkey).toLowerCase()
         return name.includes(q) || npub.includes(q)
       })
@@ -242,15 +245,26 @@ function IdentityConversationList({ onSelect, onSelectGroup, nostrClient, onNewC
             {t('chat.empty.body')}
           </p>
         </div>
-        {onNewChat && (
-          <button
-            onClick={onNewChat}
-            className="inline-flex items-center gap-1.5 px-5 py-2 touch:min-h-11 bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium rounded-xl hover:brightness-110 transition"
-          >
-            <Icon name="plus" className="w-4 h-4" />
-            {t('chat.empty.start')}
-          </button>
-        )}
+        <div className="flex flex-col sm:flex-row items-center gap-2.5">
+          {onNewChat && (
+            <button
+              onClick={onNewChat}
+              className="inline-flex items-center gap-1.5 px-5 py-2 touch:min-h-11 bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium rounded-xl hover:brightness-110 transition"
+            >
+              <Icon name="plus" className="w-4 h-4" />
+              {t('chat.empty.start')}
+            </button>
+          )}
+          {publicKey && (
+            <button
+              onClick={() => onSelect(publicKey)}
+              className="inline-flex items-center gap-1.5 px-4 py-2 touch:min-h-11 border border-gray-200 dark:border-amoled-border bg-white dark:bg-amoled-surface text-gray-700 dark:text-gray-200 text-sm font-medium rounded-xl hover:bg-gray-50 dark:hover:bg-amoled-elevated transition"
+            >
+              <Icon name="bookmark" className="w-4 h-4 text-primary dark:text-purple-400" />
+              {savedTitle}
+            </button>
+          )}
+        </div>
       </div>
     )
   }
@@ -456,9 +470,10 @@ function IdentityConversationList({ onSelect, onSelectGroup, nostrClient, onNewC
             <Fragment key="private">
               {sectionHeader('private', t('chat.section.private'), filtered.length)}
               {!collapsed.private && filtered.map((conv) => {
+          const isSelf = Boolean(publicKey && conv.contactPubkey === publicKey)
           const profile = getProfile(conv.contactPubkey)
-          const nickname = getNickname(conv.contactPubkey)
-          const displayName = resolveDisplayName(nickname, profile, conv.contactPubkey)
+          const nickname = isSelf ? undefined : getNickname(conv.contactPubkey)
+          const displayName = isSelf ? savedTitle : resolveDisplayName(nickname, profile, conv.contactPubkey)
           const isActive = activeConversation === conv.contactPubkey
           const hasUnread = conv.unreadCount > 0
           const lastText = showConversationPreview ? (conv.lastMessage?.content ?? '') : ''
@@ -498,12 +513,16 @@ function IdentityConversationList({ onSelect, onSelectGroup, nostrClient, onNewC
                   isActive ? 'bg-purple-50 dark:bg-purple-950/30 border-l-2 border-l-purple-600' : ''
                 }`}
               >
-                <Avatar
-                  pubkey={conv.contactPubkey}
-                  picture={profile?.picture}
-                  name={profile?.display_name ?? profile?.name}
-                  size="md"
-                />
+                {isSelf ? (
+                  <SavedMessagesAvatar size="md" />
+                ) : (
+                  <Avatar
+                    pubkey={conv.contactPubkey}
+                    picture={profile?.picture}
+                    name={profile?.display_name ?? profile?.name}
+                    size="md"
+                  />
+                )}
                 <div className="flex-1 min-w-0">
                   <div className="flex justify-between items-baseline">
                     <span className={`text-sm truncate ${hasUnread ? 'font-semibold text-gray-900 dark:text-gray-100' : 'font-medium text-gray-900 dark:text-gray-100'}`}>
@@ -568,11 +587,14 @@ function IdentityConversationList({ onSelect, onSelectGroup, nostrClient, onNewC
             </li>
             {hitGroups.map(({ key, isGroup, msgs }) => {
               const first = msgs[0]
+              const isSelfHit = !isGroup && Boolean(publicKey && key === publicKey)
               const dmProfile = isGroup ? undefined : getProfile(key)
               const g = isGroup ? groups.find(gr => gr.groupId === key) : undefined
               const name = isGroup
                 ? (g?.name ?? key.slice(0, 8) + '…')
-                : resolveDisplayName(getNickname(key), dmProfile, key)
+                : isSelfHit
+                  ? savedTitle
+                  : resolveDisplayName(getNickname(key), dmProfile, key)
               return (
                 <li key={`hit:${key}`}>
                   <button
@@ -581,6 +603,8 @@ function IdentityConversationList({ onSelect, onSelectGroup, nostrClient, onNewC
                   >
                     {isGroup ? (
                       <GroupAvatar name={name} picture={g?.picture} size="lg" />
+                    ) : isSelfHit ? (
+                      <SavedMessagesAvatar size="md" />
                     ) : (
                       <Avatar pubkey={key} picture={dmProfile?.picture} name={dmProfile?.display_name ?? dmProfile?.name} size="md" />
                     )}
@@ -650,13 +674,15 @@ function IdentityConversationList({ onSelect, onSelectGroup, nostrClient, onNewC
             </div>
           ) : (
             <>
-              <button
-                onClick={() => handleBlock(ctxMenu.pubkey)}
-                className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-amoled-muted transition-colors text-left"
-              >
-                <Icon name="ban" className="w-4 h-4 shrink-0" />
-                <span>{t('chat.conv.block')}</span>
-              </button>
+              {ctxMenu.pubkey !== publicKey && (
+                <button
+                  onClick={() => handleBlock(ctxMenu.pubkey)}
+                  className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-amoled-muted transition-colors text-left"
+                >
+                  <Icon name="ban" className="w-4 h-4 shrink-0" />
+                  <span>{t('chat.conv.block')}</span>
+                </button>
+              )}
               <button
                 onClick={() => setConfirmDeleteFor(ctxMenu.pubkey)}
                 className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors text-left"

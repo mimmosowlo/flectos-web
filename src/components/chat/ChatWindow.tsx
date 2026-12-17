@@ -37,6 +37,7 @@ import { isRemoteLogin } from '../../lib/nostr/remoteSigner'
 import { useDebugStore } from '../../store/debugStore'
 import { useProfile } from '../../hooks/useProfile'
 import { Avatar } from '../ui/Avatar'
+import { SavedMessagesAvatar } from '../ui/SavedMessagesAvatar'
 import { useTranslation, type TranslationKey } from '../../i18n'
 import { useMessaggio } from '../../i18n/messaggio'
 import { Trans } from '../../i18n/Trans'
@@ -160,10 +161,13 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
   const scrollRef=useRef<HTMLDivElement>(null)
   const lastScrollClientHeightRef=useRef<number | null>(null)
   const isUserScroll=useUserScrollIntent(scrollRef)
+  const isSelfChat = Boolean(publicKey && contactPubkey === publicKey)
   const npub = nip19.npubEncode(contactPubkey)
-  const cambioIdentita = useIdentityChangeStore((st) => st.pending[contactPubkey]) ?? null
-  const nickname = getNickname(contactPubkey)
-  const effectiveName = resolveDisplayName(nickname, profile, contactPubkey)
+  const rawCambioIdentita = useIdentityChangeStore((st) => st.pending[contactPubkey]) ?? null
+  const cambioIdentita = isSelfChat ? null : rawCambioIdentita
+  const rawNickname = getNickname(contactPubkey)
+  const nickname = isSelfChat ? undefined : rawNickname
+  const effectiveName = isSelfChat ? t('chat.savedMessages.title') : resolveDisplayName(nickname, profile, contactPubkey)
 
   // Reset UI state locale al cambio di conversazione (il componente viene riusato,
   // non rimontato, quindi il modal di inoltro o il nick editor resterebbero aperti)
@@ -856,13 +860,17 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
             <Icon name="back" className="w-5 h-5" />
           </button>
         )}
-        <Avatar
-          pubkey={contactPubkey}
-          picture={profile?.picture}
-          name={profile?.display_name ?? profile?.name}
-          size="md"
-          onClick={() => setProfilePubkey(contactPubkey)}
-        />
+        {isSelfChat ? (
+          <SavedMessagesAvatar size="md" />
+        ) : (
+          <Avatar
+            pubkey={contactPubkey}
+            picture={profile?.picture}
+            name={profile?.display_name ?? profile?.name}
+            size="md"
+            onClick={() => setProfilePubkey(contactPubkey)}
+          />
+        )}
         <div className="flex-1 min-w-0">
           {editingNickname ? (
             <input
@@ -904,7 +912,11 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
               )}
             </p>
           )}
-          {profile?.nip05 ? (
+          {isSelfChat ? (
+            <p className="text-xs text-gray-500 dark:text-gray-400 truncate">
+              {t('chat.savedMessages.subtitle')}
+            </p>
+          ) : profile?.nip05 ? (
             <p className="text-xs truncate flex items-center gap-1">
               <span
                 className={
@@ -944,7 +956,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
             Rubrica, soprannome e messaggi effimeri sono occasionali e stanno nel
             menu. Prima erano sei bersagli in fila accanto ad avatar e nome, su
             un telefono, troppi per centrarne uno al primo tentativo. */}
-        <CallButtons peerPubkey={contactPubkey} />
+        {!isSelfChat && <CallButtons peerPubkey={contactPubkey} />}
         <div ref={timerMenuRef} className="relative shrink-0">
           <button
             onClick={() => setShowTimerMenu(v => !v)}
@@ -965,43 +977,47 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
               role="menu"
               className="absolute right-0 mt-1 z-50 bg-white dark:bg-amoled-elevated border border-gray-200 dark:border-amoled-border rounded-xl shadow-xl py-1 min-w-[220px]"
             >
-              <button
-                role="menuitem"
-                onClick={() => {
-                  setShowTimerMenu(false)
-                  if (!publicKey) return
-                  if (isContact) removeContact(publicKey, contactPubkey)
-                  else addContact(publicKey, contactPubkey)
-                  pushContactList(publicKey, loginMethod ?? 'generated')
-                }}
-                className="w-full flex items-center gap-2.5 text-left px-3 min-h-[44px] text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-amoled-muted transition-colors"
-              >
-                <Icon name="star" className={`w-4 h-4 shrink-0 ${isContact ? 'text-amber-400 fill-current' : 'text-gray-400'}`} />
-                {t(isContact ? 'chat.contact.remove' : 'chat.contact.save')}
-              </button>
+              {!isSelfChat && (
+                <>
+                  <button
+                    role="menuitem"
+                    onClick={() => {
+                      setShowTimerMenu(false)
+                      if (!publicKey) return
+                      if (isContact) removeContact(publicKey, contactPubkey)
+                      else addContact(publicKey, contactPubkey)
+                      pushContactList(publicKey, loginMethod ?? 'generated')
+                    }}
+                    className="w-full flex items-center gap-2.5 text-left px-3 min-h-[44px] text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-amoled-muted transition-colors"
+                  >
+                    <Icon name="star" className={`w-4 h-4 shrink-0 ${isContact ? 'text-amber-400 fill-current' : 'text-gray-400'}`} />
+                    {t(isContact ? 'chat.contact.remove' : 'chat.contact.save')}
+                  </button>
 
-              {videoCallsEnabled && callsEnabled && (
-                <button
-                  role="menuitem"
-                  disabled={callInCorso}
-                  onClick={() => { setShowTimerMenu(false); void startCall(contactPubkey, 'video') }}
-                  className="w-full flex items-center gap-2.5 text-left px-3 min-h-[44px] text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-amoled-muted transition-colors disabled:opacity-50"
-                >
-                  <Icon name="video" className="w-4 h-4 shrink-0 text-gray-400" />
-                  {t('chat.videoCall')}
-                </button>
+                  {videoCallsEnabled && callsEnabled && (
+                    <button
+                      role="menuitem"
+                      disabled={callInCorso}
+                      onClick={() => { setShowTimerMenu(false); void startCall(contactPubkey, 'video') }}
+                      className="w-full flex items-center gap-2.5 text-left px-3 min-h-[44px] text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-amoled-muted transition-colors disabled:opacity-50"
+                    >
+                      <Icon name="video" className="w-4 h-4 shrink-0 text-gray-400" />
+                      {t('chat.videoCall')}
+                    </button>
+                  )}
+
+                  <button
+                    role="menuitem"
+                    onClick={() => { setShowTimerMenu(false); startEditNickname() }}
+                    className="w-full flex items-center gap-2.5 text-left px-3 min-h-[44px] text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-amoled-muted transition-colors"
+                  >
+                    <Icon name="edit" className="w-4 h-4 shrink-0 text-gray-400" />
+                    {t('chat.nickname.set')}
+                  </button>
+                </>
               )}
 
-              <button
-                role="menuitem"
-                onClick={() => { setShowTimerMenu(false); startEditNickname() }}
-                className="w-full flex items-center gap-2.5 text-left px-3 min-h-[44px] text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-amoled-muted transition-colors"
-              >
-                <Icon name="edit" className="w-4 h-4 shrink-0 text-gray-400" />
-                {t('chat.nickname.set')}
-              </button>
-
-              <p className="px-3 pt-2 pb-1 text-xs text-gray-500 dark:text-gray-400 border-t border-gray-100 dark:border-amoled-border mt-1">
+              <p className={`px-3 pt-2 pb-1 text-xs text-gray-500 dark:text-gray-400 ${!isSelfChat ? 'border-t border-gray-100 dark:border-amoled-border mt-1' : ''}`}>
                 {t('chat.timer.title')}
               </p>
               {EPHEMERAL_OPTIONS.map(opt => (
@@ -1054,13 +1070,19 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
           ) : convMessages.length === 0 && calls.length === 0 ? (
             <div className="flex flex-col items-center justify-center h-full gap-3 text-gray-500 dark:text-gray-400 px-8">
               <div className="w-14 h-14 rounded-2xl bg-[#f3eeff] dark:bg-purple-500/10 text-primary dark:text-purple-300 flex items-center justify-center">
-                <Icon name="chat" className="w-7 h-7" />
+                <Icon name={isSelfChat ? 'bookmark' : 'chat'} className="w-7 h-7" />
               </div>
-              <p className="text-sm text-center text-gray-600 dark:text-gray-300">
-                {t('chat.empty.noMessages')}
-                <br />
-                {t('chat.empty.startConversation')}
-              </p>
+              {isSelfChat ? (
+                <p className="text-sm text-center text-gray-600 dark:text-gray-300 max-w-sm leading-relaxed">
+                  {t('chat.savedMessages.empty')}
+                </p>
+              ) : (
+                <p className="text-sm text-center text-gray-600 dark:text-gray-300">
+                  {t('chat.empty.noMessages')}
+                  <br />
+                  {t('chat.empty.startConversation')}
+                </p>
+              )}
               <p className="text-xs text-center inline-flex items-center gap-1.5 text-gray-500 dark:text-gray-400">
                 <Icon name="lock" className="w-3.5 h-3.5" /> {t('chat.empty.e2e')}
               </p>
@@ -1173,7 +1195,20 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
       {forwardContent !== null && (
         <Modal onClose={() => setForwardContent(null)} title={t('chat.forward.title')}>
           <div>
-            {conversations.filter(c => c.contactPubkey !== contactPubkey).length === 0 &&
+            {!isSelfChat && publicKey && (
+              <button
+                onClick={() => handleSendForward(publicKey)}
+                className="w-full flex items-center gap-3 px-4 py-3 hover:bg-gray-50 dark:hover:bg-amoled-elevated transition-colors text-left border-b border-gray-100 dark:border-amoled-border"
+              >
+                <SavedMessagesAvatar size="sm" />
+                <span className="text-sm font-medium text-gray-900 dark:text-gray-100 truncate">
+                  {t('chat.savedMessages.title')}
+                </span>
+              </button>
+            )}
+
+            {isSelfChat &&
+              conversations.filter(c => c.contactPubkey !== contactPubkey).length === 0 &&
               groups.filter(g => !g.removed && !g.unconfirmed).length === 0 && (
               <p className="text-sm text-gray-500 dark:text-gray-400 text-center py-8">
                 {t('chat.forward.empty')}
@@ -1198,12 +1233,12 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
               </button>
             ))}
 
-            {conversations.filter(c => c.contactPubkey !== contactPubkey).length > 0 && (
+            {conversations.filter(c => c.contactPubkey !== contactPubkey && c.contactPubkey !== publicKey).length > 0 && (
               <p className="px-4 pt-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">
                 {t('chat.contacts.title')}
               </p>
             )}
-            {conversations.filter(c => c.contactPubkey !== contactPubkey).map(conv => {
+            {conversations.filter(c => c.contactPubkey !== contactPubkey && c.contactPubkey !== publicKey).map(conv => {
               const p = getProfile(conv.contactPubkey)
               const nick = getNickname(conv.contactPubkey)
               const name = resolveDisplayName(nick, p, conv.contactPubkey)

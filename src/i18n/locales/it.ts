@@ -2251,6 +2251,16 @@ export const it: Record<TranslationKey, TranslationValue> = {
   'beta.steps.two': 'Apri il file scaricato e consenti l’installazione dal browser quando Android te lo chiede.',
   'beta.steps.three': 'Fatto: dalla versione successiva Flectos ti avvisa direttamente in-app e verifica lo SHA-256 prima di aggiornare.',
   'beta.requirements': 'Richiede Android 8.0+ (64 bit arm64-v8a). Entrambe le varianti usano la stessa firma e lo stesso ID app.',
+  'beta.ios.title': 'Su iPhone o iPad?',
+  'beta.ios.body': 'iOS non consente l’installazione diretta di app fuori dall’App Store. Puoi già usare Flectos come Web App (PWA) con notifiche push e aggiornamenti istantanei:',
+  'beta.ios.step': 'Apri Flectos in Safari, tocca Condividi e poi «Aggiungi alla schermata Home».',
+  'beta.ios.openWeb': 'Apri Flectos Web App',
+
+  // ── Messaggi salvati (note a sé stessi) ───────────────────────────────────
+  'chat.savedMessages.title': 'Messaggi salvati',
+  'chat.savedMessages.subtitle': 'Note private · sincronizzate tra i tuoi dispositivi',
+  'chat.savedMessages.shortDesc': 'Appunti, link e file cifrati per te stesso',
+  'chat.savedMessages.empty': 'Scrivi appunti, salva link o invia file a te stesso: tutto è cifrato end-to-end e sincronizzato tra i tuoi dispositivi.',
 }
 
 /**

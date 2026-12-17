@@ -229,4 +229,28 @@ describe('FL-17: id non ricalcolato, e l\'AEAD che regge al posto suo', () => {
     expect(riaperto.senderPubkey).toBe(pkA)
     expect(riaperto.content).toBe('iniettato')
   })
+
+  it('Messaggi salvati (self-DM): produce un solo wrap e una sola firma', async () => {
+    const skA = generateSecretKey()
+    const pkA = getPublicKey(skA)
+    let signCalls = 0
+    const base = signerDi(skA)
+    const A: NostrSigner = {
+      ...base,
+      signEvent: async (t) => {
+        signCalls++
+        return base.signEvent(t)
+      },
+    }
+
+    const wraps = await createGiftWrapsNip07('nota privata', pkA, pkA, A)
+    expect(wraps.toRecipient.id).toBe(wraps.toSelf.id)
+    expect(signCalls).toBe(1)
+
+    const unwrapped = await unwrapGiftWrapNip07(wraps.toSelf, A)
+    expect(unwrapped.senderPubkey).toBe(pkA)
+    expect(unwrapped.recipientPubkey).toBe(pkA)
+    expect(unwrapped.content).toBe('nota privata')
+    expect(unwrapped.rumorId).toBe(wraps.rumorId)
+  })
 })

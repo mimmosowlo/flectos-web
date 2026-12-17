@@ -3,6 +3,8 @@ import { useNavigate } from 'react-router'
 import { nip19 } from 'nostr-tools'
 import { Modal } from '../ui/Modal'
 import { Icon } from '../ui/Icon'
+import { SavedMessagesAvatar } from '../ui/SavedMessagesAvatar'
+import { useAuthStore } from '../../store/authStore'
 import { lookupNip05 } from '../../lib/nostr/nip05'
 import { NewGroupModal } from './NewGroupModal'
 import type { NostrClient } from '../../lib/nostr/client'
@@ -36,6 +38,7 @@ function Mono({ children }: { children: React.ReactNode }) {
 
 export function NewChatModal({ onClose, onStart, onGroupCreated, nostrClient }: Props) {
   const { t } = useTranslation()
+  const publicKey = useAuthStore((s) => s.publicKey)
   const [tab, setTab] = useState<'dm' | 'group'>('dm')
   const [input, setInput] = useState('')
   const [error, setError] = useMessaggio()
@@ -185,6 +188,24 @@ export function NewChatModal({ onClose, onStart, onGroupCreated, nostrClient }: 
           </div>
         )}
         {error && <p className="text-xs text-red-500 dark:text-red-400">{error}</p>}
+
+        {publicKey && (
+          <button
+            type="button"
+            onClick={() => onStart(publicKey)}
+            className="w-full flex items-center gap-3 p-3 rounded-xl border border-gray-200 dark:border-amoled-border hover:bg-gray-50 dark:hover:bg-amoled-elevated transition-colors text-left"
+          >
+            <SavedMessagesAvatar size="sm" />
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-medium text-gray-900 dark:text-gray-100 truncate">
+                {t('chat.savedMessages.title')}
+              </p>
+              <p className="text-xs text-gray-500 dark:text-gray-400 truncate">
+                {t('chat.savedMessages.shortDesc')}
+              </p>
+            </div>
+          </button>
+        )}
       </div>
     </Modal>
   )

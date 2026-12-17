@@ -604,6 +604,15 @@ export class NostrClient {
   // nessuna latenza in invio); la cache si popola in background per il prossimo invio.
   // Fallback: senza DM-relay noti, entrambi ai propri relay (comportamento pre-#1).
   async publishDmPair(toRecipient: Event, toSelf: Event, recipientPubkey: string): Promise<void> {
+    // Self-DM ("Messaggi salvati"): toRecipient e toSelf coincidono, quindi un solo
+    // publish sui propri relay + la propria inbox (dmRelayExtras) per la sync multi-device.
+    if (toRecipient.id === toSelf.id) {
+      const ownTargets = [...new Set([...this.relays, ...useSettingsStore.getState().dmRelayExtras])]
+      const t0 = performance.now()
+      await this.publish(toSelf, ownTargets)
+      registraLatenzaConsegna(performance.now() - t0)
+      return
+    }
     // Rispetta la scadenza: leggendo la Map direttamente si usava anche una voce
     // vecchia di giorni, e non c'era modo di uscirne.
     const cached = this.cachedDmRelays(recipientPubkey) ?? []

@@ -200,6 +200,12 @@ export async function createGiftWraps(
   const rumorJson = JSON.stringify(rumor)
   const wrapTags = expirationWrapTags(expiration)
 
+  if (recipientPubkeyHex === senderPubkey) {
+    // Messaggi salvati (self-DM): un solo gift wrap verso sé stessi, niente doppione.
+    const toSelf = await createSingleGiftWrapWorker(rumorJson, senderPubkey, wrapTags)
+    return { toRecipient: toSelf, toSelf, rumorId: rumor.id }
+  }
+
   const [toRecipient, toSelf] = await Promise.all([
     createSingleGiftWrapWorker(rumorJson, recipientPubkeyHex, wrapTags),
     createSingleGiftWrapWorker(rumorJson, senderPubkey, wrapTags)
@@ -341,6 +347,11 @@ export async function createGiftWrapsNip07(
   const rumorJson = JSON.stringify(rumor)
   const wrapTags = expirationWrapTags(expiration)
 
+  if (recipientPubkeyHex === senderPubkey) {
+    const toSelf = await createSingleGiftWrapNip07(rumorJson, senderPubkey, signer, wrapTags)
+    return { toRecipient: toSelf, toSelf, rumorId: rumor.id }
+  }
+
   const [toRecipient, toSelf] = await Promise.all([
     createSingleGiftWrapNip07(rumorJson, recipientPubkeyHex, signer, wrapTags),
     createSingleGiftWrapNip07(rumorJson, senderPubkey, signer, wrapTags)
@@ -368,6 +379,11 @@ async function createGiftWrapsNip46(
   const rumor = buildRumor(content, senderPubkey, recipientPubkeyHex, replyToId, file, rumorCreatedAt)
   const rumorJson = JSON.stringify(rumor)
   const wrapTags = expirationWrapTags(expiration)
+
+  if (recipientPubkeyHex === senderPubkey) {
+    const toSelf = await createSingleGiftWrapNip07(rumorJson, senderPubkey, signer, wrapTags)
+    return { toRecipient: toSelf, toSelf, rumorId: rumor.id }
+  }
 
   const toRecipient = await createSingleGiftWrapNip07(rumorJson, recipientPubkeyHex, signer, wrapTags)
   const toSelf = await createSingleGiftWrapNip07(rumorJson, senderPubkey, signer, wrapTags)
@@ -414,10 +430,18 @@ export async function createControlGiftWrapsAny(params: {
 
   if (isRemoteLogin(loginMethod)) {
     const signer = loginMethod === 'nip46' ? await getFreshNip46Signer() : getSigner(loginMethod)
+    if (recipientPubkeyHex === senderPubkey) {
+      const toSelf = await createSingleGiftWrapNip07(rumorJson, senderPubkey, signer)
+      return { toRecipient: toSelf, toSelf, rumorId: rumor.id }
+    }
     // Sequenziale per NIP-46 (vedi nota in createGiftWrapsNip46); per NIP-07 va bene comunque.
     const toRecipient = await createSingleGiftWrapNip07(rumorJson, recipientPubkeyHex, signer)
     const toSelf = await createSingleGiftWrapNip07(rumorJson, senderPubkey, signer)
     return { toRecipient, toSelf, rumorId: rumor.id }
+  }
+  if (recipientPubkeyHex === senderPubkey) {
+    const toSelf = await createSingleGiftWrapWorker(rumorJson, senderPubkey)
+    return { toRecipient: toSelf, toSelf, rumorId: rumor.id }
   }
   const [toRecipient, toSelf] = await Promise.all([
     createSingleGiftWrapWorker(rumorJson, recipientPubkeyHex),
