@@ -16,6 +16,7 @@ import { useDeletedMessagesStore } from '../../store/deletedMessagesStore'
 import { useHiddenMessagesStore } from '../../store/hiddenMessagesStore'
 import { nip19 } from 'nostr-tools'
 import { MessageBubble } from './MessageBubble'
+import { ChatMediaGalleryModal } from './ChatMediaGalleryModal'
 import { CallButtons } from './CallButtons'
 import { CallHistoryBubble } from './CallHistoryBubble'
 import { useCallStore } from '../../store/callStore'
@@ -112,6 +113,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
   // path vince la gara.
   const [optimisticRumorId, setOptimisticRumorId] = useState<string | null>(null)
   const [showTimerMenu, setShowTimerMenu] = useState(false)
+  const [showMediaGallery, setShowMediaGallery] = useState(false)
   // La videochiamata sta nel menu, non nell'header: su un telefono tre pulsanti
   // da 44px accanto ad avatar e nome lasciano al nome uno spazio irrisorio.
   const callsEnabled = useSettingsStore((s) => s.callsEnabled)
@@ -977,6 +979,15 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
               role="menu"
               className="absolute right-0 mt-1 z-50 bg-white dark:bg-amoled-elevated border border-gray-200 dark:border-amoled-border rounded-xl shadow-xl py-1 min-w-[220px]"
             >
+              <button
+                role="menuitem"
+                onClick={() => { setShowTimerMenu(false); setShowMediaGallery(true) }}
+                className="w-full flex items-center gap-2.5 text-left px-3 min-h-[44px] text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-amoled-muted transition-colors"
+              >
+                <Icon name="image" className="w-4 h-4 shrink-0 text-gray-400" />
+                {t('chat.gallery.title')}
+              </button>
+
               {!isSelfChat && (
                 <>
                   <button
@@ -1255,6 +1266,15 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
             })}
           </div>
         </Modal>
+      )}
+
+      {showMediaGallery && (
+        <ChatMediaGalleryModal
+          conversationId={contactPubkey}
+          loadedMessages={convMessages}
+          onClose={() => setShowMediaGallery(false)}
+          onJumpToMessage={(id) => { void history.jump(id) }}
+        />
       )}
 
       {profilePubkey && (

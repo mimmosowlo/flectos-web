@@ -3,6 +3,7 @@ import { useState, useRef, useEffect } from 'react'
 import { Icon } from '../ui/Icon'
 import { VoiceRecorder } from './VoiceRecorder'
 import { LocationShareModal } from './LocationShareModal'
+import { AttachmentPreviewModal } from './AttachmentPreviewModal'
 import { uploadFileAny } from '../../lib/nostr/nip96'
 import { uploadBlobBlossom } from '../../lib/nostr/blossom'
 import { encryptFileForUpload } from '../../lib/media/mediaCrypto'
@@ -56,6 +57,7 @@ export function MessageInput({ onSend, onSendMedia, onSendLocation, disabled, st
   const [uploading, setUploading] = useState(false)
   const [uploadError, setUploadError] = useMessaggio()
   const [showLocation, setShowLocation] = useState(false)
+  const [pendingFile, setPendingFile] = useState<File | null>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
@@ -63,6 +65,7 @@ export function MessageInput({ onSend, onSendMedia, onSendLocation, disabled, st
 
   // Restore draft when conversation changes
   useEffect(() => {
+    setPendingFile(null)
     const draft = storageKey ? (sessionStorage.getItem(`draft:${storageKey}`) ?? '') : ''
     setText(draft)
     if (textareaRef.current) {
@@ -148,12 +151,13 @@ export function MessageInput({ onSend, onSendMedia, onSendLocation, disabled, st
     })
   }
 
-  const handleUploadFile = async (file: File) => {
+  const handleUploadFile = async (file: File, compressOverride?: boolean) => {
     if (!canUpload) return
     setUploading(true)
     setUploadError(null)
     try {
-      const fileToUpload = shouldCompressImage(file.type, compressPhotos)
+      const doCompress = compressOverride ?? compressPhotos
+      const fileToUpload = shouldCompressImage(file.type, doCompress)
         ? await compressImageFile(file)
         : file
       const mediaType = getMediaType(fileToUpload)
@@ -206,7 +210,24 @@ export function MessageInput({ onSend, onSendMedia, onSendLocation, disabled, st
     const file = e.target.files?.[0]
     if (!file) return
     e.target.value = ''
-    handleUploadFile(file)
+    setPendingFile(file)
+  }
+
+  const handlePaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    if (disabled || uploading || !canUpload) return
+    const items = e.clipboardData?.items
+    if (!items) return
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i]
+      if (item.kind === 'file' && item.type.startsWith('image/')) {
+        const file = item.getAsFile()
+        if (file) {
+          e.preventDefault()
+          setPendingFile(file)
+          return
+        }
+      }
+    }
   }
 
   return (
@@ -281,6 +302,7 @@ export function MessageInput({ onSend, onSendMedia, onSendLocation, disabled, st
           value={text}
           onChange={handleChange}
           onKeyDown={handleKeyDown}
+          onPaste={handlePaste}
           rows={1}
           placeholder={
             disabled ? t('chat.input.placeholderLocked') : t('chat.input.placeholder')
@@ -332,6 +354,19 @@ export function MessageInput({ onSend, onSendMedia, onSendLocation, disabled, st
         <LocationShareModal
           onClose={() => setShowLocation(false)}
           onConfirm={onSendLocation}
+        />
+      )}
+
+      {pendingFile && (
+        <AttachmentPreviewModal
+          file={pendingFile}
+          defaultCompress={compressPhotos}
+          onCancel={() => setPendingFile(null)}
+          onSend={(compress) => {
+            const f = pendingFile
+            setPendingFile(null)
+            void handleUploadFile(f, compress)
+          }}
         />
       )}
     </div>

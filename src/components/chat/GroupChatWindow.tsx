@@ -17,6 +17,7 @@ import { MessageInput } from './MessageInput'
 import { Avatar } from '../ui/Avatar'
 import { Icon } from '../ui/Icon'
 import { ProfileModal } from './ProfileModal'
+import { ChatMediaGalleryModal } from './ChatMediaGalleryModal'
 import { GroupInfoPanel } from './GroupInfoPanel'
 import { Modal } from '../ui/Modal'
 import { isSameDay } from 'date-fns'
@@ -131,6 +132,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
   const [optimisticText, setOptimisticText] = useState<string | null>(null)
   const [optimisticRumorId, setOptimisticRumorId] = useState<string | null>(null)
   const [showInfo, setShowInfo] = useState(false)
+  const [showMediaGallery, setShowMediaGallery] = useState(false)
   const [showTimerMenu, setShowTimerMenu] = useState(false)
   const timerMenuRef = useRef<HTMLDivElement>(null)
   const [profilePubkey, setProfilePubkey] = useState<string | null>(null)
@@ -679,6 +681,14 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
             })}
           </p>
         </div>
+        <button
+          onClick={() => setShowMediaGallery(true)}
+          className="w-8 h-8 touch:w-10 touch:h-10 shrink-0 flex items-center justify-center rounded-lg text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors"
+          title={t('chat.gallery.title')}
+          aria-label={t('chat.gallery.title')}
+        >
+          <Icon name="image" className="w-4 h-4" />
+        </button>
         <div ref={timerMenuRef} className="relative shrink-0">
           <button
             onClick={() => setShowTimerMenu(v => !v)}
@@ -948,6 +958,15 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
             })}
           </div>
         </Modal>
+      )}
+
+      {showMediaGallery && (
+        <ChatMediaGalleryModal
+          conversationId={groupId}
+          loadedMessages={msgs}
+          onClose={() => setShowMediaGallery(false)}
+          onJumpToMessage={(id) => { void history.jump(id) }}
+        />
       )}
 
       {profilePubkey && (

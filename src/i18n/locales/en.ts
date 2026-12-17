@@ -1537,6 +1537,20 @@ export const en = {
   'chat.input.uploading': 'Uploading',
   'chat.input.uploadingShort': 'Uploading…',
   'chat.input.send': 'Send',
+  'chat.attachPreview.title': 'Send attachment',
+  'chat.attachPreview.compress': 'Compress photo',
+  'chat.attachPreview.compressOn': '1920 px max, JPEG, removes EXIF metadata',
+  'chat.attachPreview.compressOff': 'Original resolution and size',
+  'chat.attachPreview.send': 'Send',
+  'chat.attachPreview.cancel': 'Cancel',
+  'chat.gallery.title': 'Media & files',
+  'chat.gallery.photos': 'Photos',
+  'chat.gallery.audioVideo': 'Audio & video',
+  'chat.gallery.files': 'Files',
+  'chat.gallery.emptyPhotos': 'No photos shared in this chat yet.',
+  'chat.gallery.emptyAudioVideo': 'No voice notes or videos shared yet.',
+  'chat.gallery.emptyFiles': 'No files shared in this chat yet.',
+  'chat.gallery.jumpToMessage': 'Show in chat',
 
   // ── Chat: lista conversazioni, inviti e ricerca ───────────────────────────
   // Le etichette dei media in maiuscolo, per la riga di anteprima: fanno coppia
@@ -1590,6 +1604,12 @@ export const en = {
   'chat.conv.deleteShort': 'Delete',
   'chat.conv.cancel': 'Cancel',
   'chat.conv.block': 'Block user',
+  'chat.conv.pin': 'Pin to top',
+  'chat.conv.unpin': 'Unpin',
+  'chat.conv.pinned': 'Pinned',
+  'chat.conv.mute': 'Mute notifications',
+  'chat.conv.unmute': 'Unmute notifications',
+  'chat.conv.muted': 'Muted',
 
   // ── Chat: bolla del messaggio, media e menu ───────────────────────────────
   // Le etichette di caricamento cifrato sono una chiave per tipo e non una

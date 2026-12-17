@@ -9,6 +9,7 @@ import { useProfileStore } from '../../store/profileStore'
 import { useNicknameStore } from '../../store/nicknameStore'
 import { useSettingsStore } from '../../store/settingsStore'
 import { useListLayoutStore, type SectionId } from '../../store/listLayoutStore'
+import { useConversationPrefsStore, sortWithPinned } from '../../store/conversationPrefsStore'
 import { deleteMessagesByConversation, searchMessages } from '../../lib/db/database'
 import { fetchAndStoreProfile } from '../../lib/nostr/profile'
 import { nip19 } from 'nostr-tools'
@@ -78,7 +79,8 @@ interface Props {
 interface CtxMenu {
   x: number
   y: number
-  pubkey: string
+  id: string
+  isGroup: boolean
 }
 
 export function ConversationList(props: Props) {
@@ -102,6 +104,18 @@ function IdentityConversationList({ onSelect, onSelectGroup, nostrClient, onNewC
   const { getNickname } = useNicknameStore()
   const { showConversationPreview } = useSettingsStore()
   const { collapsed, order, toggleCollapsed, moveSection } = useListLayoutStore()
+  const pinnedByOwner = useConversationPrefsStore((s) => s.pinned)
+  const mutedByOwner = useConversationPrefsStore((s) => s.muted)
+  const togglePin = useConversationPrefsStore((s) => s.togglePin)
+  const toggleMute = useConversationPrefsStore((s) => s.toggleMute)
+  const pinnedSet = useMemo(
+    () => new Set(publicKey ? pinnedByOwner[publicKey] ?? [] : []),
+    [publicKey, pinnedByOwner],
+  )
+  const mutedSet = useMemo(
+    () => new Set(publicKey ? mutedByOwner[publicKey] ?? [] : []),
+    [publicKey, mutedByOwner],
+  )
   const [ctxMenu, setCtxMenu] = useState<CtxMenu | null>(null)
   const [confirmDeleteFor, setConfirmDeleteFor] = useState<string | null>(null)
   const [search, setSearch] = useState('')
@@ -159,20 +173,20 @@ function IdentityConversationList({ onSelect, onSelectGroup, nostrClient, onNewC
     return () => document.removeEventListener('mousedown', handler)
   }, [ctxMenu])
 
-  const openCtxMenu = (x: number, y: number, pubkey: string) => {
-    setCtxMenu({ x, y, pubkey })
+  const openCtxMenu = (x: number, y: number, id: string, isGroup = false) => {
+    setCtxMenu({ x, y, id, isGroup })
     setConfirmDeleteFor(null)
   }
 
-  const handleContextMenu = (e: React.MouseEvent, pubkey: string) => {
+  const handleContextMenu = (e: React.MouseEvent, id: string, isGroup = false) => {
     e.preventDefault()
-    openCtxMenu(e.clientX, e.clientY, pubkey)
+    openCtxMenu(e.clientX, e.clientY, id, isGroup)
   }
 
-  const handleOptionsButton = (e: React.MouseEvent<HTMLButtonElement>, pubkey: string) => {
+  const handleOptionsButton = (e: React.MouseEvent<HTMLButtonElement>, id: string, isGroup = false) => {
     e.stopPropagation()
     const rect = e.currentTarget.getBoundingClientRect()
-    openCtxMenu(rect.left, rect.bottom + 4, pubkey)
+    openCtxMenu(rect.left, rect.bottom + 4, id, isGroup)
   }
 
   const handleDeleteConversation = async (pubkey: string) => {
@@ -203,7 +217,7 @@ function IdentityConversationList({ onSelect, onSelectGroup, nostrClient, onNewC
 
   const q = search.trim().toLowerCase()
   const savedTitle = t('chat.savedMessages.title')
-  const filtered = q
+  const filteredRaw = q
     ? visibleConversations.filter(conv => {
         const isSelf = Boolean(publicKey && conv.contactPubkey === publicKey)
         const profile = getProfile(conv.contactPubkey)
@@ -213,9 +227,11 @@ function IdentityConversationList({ onSelect, onSelectGroup, nostrClient, onNewC
         return name.includes(q) || npub.includes(q)
       })
     : visibleConversations
-  const filteredGroups = q
+  const filtered = sortWithPinned(filteredRaw, (c) => c.contactPubkey, pinnedSet)
+  const filteredGroupsRaw = q
     ? groups.filter(g => g.name.toLowerCase().includes(q))
     : groups
+  const filteredGroups = sortWithPinned(filteredGroupsRaw, (g) => g.groupId, pinnedSet)
 
   // Risultati della ricerca per contenuto, raggruppati per conversazione. Escludiamo
   // i DM bloccati e i gruppi non più presenti nella lista (es. abbandonati), coerente
@@ -409,14 +425,17 @@ function IdentityConversationList({ onSelect, onSelectGroup, nostrClient, onNewC
                 {!collapsed.groups && filteredGroups.map(group => {
               const isActive = activeGroup === group.groupId
               const hasUnread = group.unreadCount > 0
+              const isPinned = pinnedSet.has(group.groupId)
+              const isMuted = mutedSet.has(group.groupId)
               const lastTime = group.lastMessageAt > 0
                 ? formatDistanceToNow(group.lastMessageAt * 1000, { addSuffix: true, locale: dataLocale })
                 : ''
               return (
-                <li key={group.groupId} className="relative">
+                <li key={group.groupId} className="relative group">
                   <button
                     onClick={() => onSelectGroup?.(group.groupId)}
-                    className={`w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-gray-50 dark:hover:bg-amoled-elevated transition-colors border-b border-gray-50 dark:border-amoled-border ${
+                    onContextMenu={(e) => handleContextMenu(e, group.groupId, true)}
+                    className={`w-full flex items-center gap-3 px-4 py-3 pr-10 touch:pr-14 text-left hover:bg-gray-50 dark:hover:bg-amoled-elevated transition-colors border-b border-gray-50 dark:border-amoled-border ${
                       isActive ? 'bg-purple-50 dark:bg-purple-950/30 border-l-2 border-l-purple-600' : ''
                     }`}
                   >
@@ -436,8 +455,20 @@ function IdentityConversationList({ onSelect, onSelectGroup, nostrClient, onNewC
                             <Icon name={group.groupType === 'small' ? 'contacts' : 'key'} className="w-3.5 h-3.5" />
                           </span>
                         </span>
-                        <span className={`text-xs shrink-0 ml-2 ${hasUnread ? 'text-purple-600 dark:text-purple-400 font-medium' : 'text-gray-500 dark:text-gray-400'}`}>
-                          {lastTime}
+                        <span className="flex items-center gap-1 shrink-0 ml-2">
+                          {isPinned && (
+                            <span className="text-primary dark:text-purple-400" title={t('chat.conv.pinned')}>
+                              <Icon name="pin" className="w-3 h-3" />
+                            </span>
+                          )}
+                          {isMuted && (
+                            <span className="text-gray-400 dark:text-gray-500" title={t('chat.conv.muted')}>
+                              <Icon name="bellOff" className="w-3 h-3" />
+                            </span>
+                          )}
+                          <span className={`text-xs ${hasUnread ? 'text-purple-600 dark:text-purple-400 font-medium' : 'text-gray-500 dark:text-gray-400'}`}>
+                            {lastTime}
+                          </span>
                         </span>
                       </div>
                       <div className="flex items-center justify-between gap-2 mt-0.5">
@@ -453,14 +484,25 @@ function IdentityConversationList({ onSelect, onSelectGroup, nostrClient, onNewC
                         </p>
                         {hasUnread && (
                           <span className="relative shrink-0 inline-flex items-center justify-center">
-                            <span className="animate-ping absolute w-full h-full rounded-full bg-purple-400 opacity-40" />
-                            <span className="relative min-w-[18px] h-[18px] px-1 rounded-full bg-purple-600 text-white text-xs font-bold flex items-center justify-center leading-none">
+                            {!isMuted && <span className="animate-ping absolute w-full h-full rounded-full bg-purple-400 opacity-40" />}
+                            <span className={`relative min-w-[18px] h-[18px] px-1 rounded-full text-xs font-bold flex items-center justify-center leading-none ${
+                              isMuted ? 'bg-gray-300 dark:bg-gray-700 text-gray-700 dark:text-gray-200' : 'bg-purple-600 text-white'
+                            }`}>
                               {group.unreadCount > 99 ? '99+' : group.unreadCount}
                             </span>
                           </span>
                         )}
                       </div>
                     </div>
+                  </button>
+                  <button
+                    onClick={(e) => handleOptionsButton(e, group.groupId, true)}
+                    className="absolute right-2 touch:right-1 top-1/2 -translate-y-1/2 w-6 h-6 touch:w-11 touch:h-11 rounded-md flex items-center justify-center text-gray-500 dark:text-gray-400 opacity-0 group-hover:opacity-100 focus:opacity-100 touch:opacity-100 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-all"
+                    aria-label={t('chat.conv.options', { name: group.name })}
+                    aria-haspopup="true"
+                    aria-expanded={ctxMenu?.id === group.groupId}
+                  >
+                    ⋯
                   </button>
                 </li>
               )
@@ -481,6 +523,8 @@ function IdentityConversationList({ onSelect, onSelectGroup, nostrClient, onNewC
           const displayName = isSelf ? savedTitle : resolveDisplayName(nickname, profile, conv.contactPubkey)
           const isActive = activeConversation === conv.contactPubkey
           const hasUnread = conv.unreadCount > 0
+          const isPinned = pinnedSet.has(conv.contactPubkey)
+          const isMuted = mutedSet.has(conv.contactPubkey)
           const lastText = showConversationPreview ? (conv.lastMessage?.content ?? '') : ''
           const lastMedia = showConversationPreview && !conv.lastMessage?.content ? conv.lastMessage?.mediaType : undefined
           const lastMediaKey = lastMedia ? MEDIA_LABEL_KEY[lastMedia] : undefined
@@ -536,8 +580,20 @@ function IdentityConversationList({ onSelect, onSelectGroup, nostrClient, onNewC
                         <span className="ml-1 text-xs text-purple-500 dark:text-purple-400 font-normal">{t('chat.nicknameBadge')}</span>
                       )}
                     </span>
-                    <span className={`text-xs shrink-0 ml-2 ${hasUnread ? 'text-purple-600 dark:text-purple-400 font-medium' : 'text-gray-500 dark:text-gray-400'}`}>
-                      {lastTime}
+                    <span className="flex items-center gap-1 shrink-0 ml-2">
+                      {isPinned && (
+                        <span className="text-primary dark:text-purple-400" title={t('chat.conv.pinned')}>
+                          <Icon name="pin" className="w-3 h-3" />
+                        </span>
+                      )}
+                      {isMuted && (
+                        <span className="text-gray-400 dark:text-gray-500" title={t('chat.conv.muted')}>
+                          <Icon name="bellOff" className="w-3 h-3" />
+                        </span>
+                      )}
+                      <span className={`text-xs ${hasUnread ? 'text-purple-600 dark:text-purple-400 font-medium' : 'text-gray-500 dark:text-gray-400'}`}>
+                        {lastTime}
+                      </span>
                     </span>
                   </div>
                   <div className="flex items-center justify-between gap-2 mt-0.5">
@@ -553,8 +609,10 @@ function IdentityConversationList({ onSelect, onSelectGroup, nostrClient, onNewC
                     </span>
                     {hasUnread && (
                       <span className="relative shrink-0 inline-flex items-center justify-center">
-                        <span className="animate-ping absolute w-full h-full rounded-full bg-purple-400 opacity-40" />
-                        <span className="relative min-w-[18px] h-[18px] px-1 rounded-full bg-purple-600 text-white text-xs font-bold flex items-center justify-center leading-none">
+                        {!isMuted && <span className="animate-ping absolute w-full h-full rounded-full bg-purple-400 opacity-40" />}
+                        <span className={`relative min-w-[18px] h-[18px] px-1 rounded-full text-xs font-bold flex items-center justify-center leading-none ${
+                          isMuted ? 'bg-gray-300 dark:bg-gray-700 text-gray-700 dark:text-gray-200' : 'bg-purple-600 text-white'
+                        }`}>
                           {conv.unreadCount > 99 ? '99+' : conv.unreadCount}
                         </span>
                       </span>
@@ -569,7 +627,7 @@ function IdentityConversationList({ onSelect, onSelectGroup, nostrClient, onNewC
                 className="absolute right-2 touch:right-1 top-1/2 -translate-y-1/2 w-6 h-6 touch:w-11 touch:h-11 rounded-md flex items-center justify-center text-gray-500 dark:text-gray-400 opacity-0 group-hover:opacity-100 focus:opacity-100 touch:opacity-100 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-all"
                 aria-label={t('chat.conv.options', { name: displayName })}
                 aria-haspopup="true"
-                aria-expanded={ctxMenu?.pubkey === conv.contactPubkey}
+                aria-expanded={ctxMenu?.id === conv.contactPubkey}
               >
                 ⋯
               </button>
@@ -656,15 +714,15 @@ function IdentityConversationList({ onSelect, onSelectGroup, nostrClient, onNewC
           className="fixed z-50 bg-white dark:bg-amoled-elevated border border-gray-200 dark:border-amoled-border rounded-xl shadow-xl py-1 min-w-[200px]"
           style={{
             left: Math.max(8, Math.min(ctxMenu.x, window.innerWidth - 216)),
-            top: Math.max(8, Math.min(ctxMenu.y, window.innerHeight - 100)),
+            top: Math.max(8, Math.min(ctxMenu.y, window.innerHeight - 180)),
           }}
         >
-          {confirmDeleteFor === ctxMenu.pubkey ? (
+          {!ctxMenu.isGroup && confirmDeleteFor === ctxMenu.id ? (
             <div className="px-4 py-3 space-y-2">
               <p className="text-xs text-gray-500 dark:text-gray-400">{t('chat.conv.deleteConfirm')}</p>
               <div className="flex gap-2">
                 <button
-                  onClick={() => handleDeleteConversation(ctxMenu.pubkey)}
+                  onClick={() => handleDeleteConversation(ctxMenu.id)}
                   className="flex-1 py-1.5 text-xs rounded-lg bg-red-500 text-white hover:bg-red-600 active:bg-red-700 transition-colors font-medium"
                 >
                   {t('chat.conv.deleteShort')}
@@ -679,22 +737,48 @@ function IdentityConversationList({ onSelect, onSelectGroup, nostrClient, onNewC
             </div>
           ) : (
             <>
-              {ctxMenu.pubkey !== publicKey && (
+              {publicKey && (
+                <>
+                  <button
+                    onClick={() => {
+                      togglePin(publicKey, ctxMenu.id)
+                      setCtxMenu(null)
+                    }}
+                    className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-amoled-muted transition-colors text-left"
+                  >
+                    <Icon name="pin" className="w-4 h-4 shrink-0" />
+                    <span>{pinnedSet.has(ctxMenu.id) ? t('chat.conv.unpin') : t('chat.conv.pin')}</span>
+                  </button>
+                  <button
+                    onClick={() => {
+                      toggleMute(publicKey, ctxMenu.id)
+                      setCtxMenu(null)
+                    }}
+                    className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-amoled-muted transition-colors text-left"
+                  >
+                    <Icon name={mutedSet.has(ctxMenu.id) ? 'bell' : 'bellOff'} className="w-4 h-4 shrink-0" />
+                    <span>{mutedSet.has(ctxMenu.id) ? t('chat.conv.unmute') : t('chat.conv.mute')}</span>
+                  </button>
+                </>
+              )}
+              {!ctxMenu.isGroup && ctxMenu.id !== publicKey && (
                 <button
-                  onClick={() => handleBlock(ctxMenu.pubkey)}
+                  onClick={() => handleBlock(ctxMenu.id)}
                   className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-amoled-muted transition-colors text-left"
                 >
                   <Icon name="ban" className="w-4 h-4 shrink-0" />
                   <span>{t('chat.conv.block')}</span>
                 </button>
               )}
-              <button
-                onClick={() => setConfirmDeleteFor(ctxMenu.pubkey)}
-                className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors text-left"
-              >
-                <Icon name="trash" className="w-4 h-4 shrink-0" />
-                <span>{t('chat.conv.delete')}</span>
-              </button>
+              {!ctxMenu.isGroup && (
+                <button
+                  onClick={() => setConfirmDeleteFor(ctxMenu.id)}
+                  className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors text-left"
+                >
+                  <Icon name="trash" className="w-4 h-4 shrink-0" />
+                  <span>{t('chat.conv.delete')}</span>
+                </button>
+              )}
             </>
           )}
         </div>

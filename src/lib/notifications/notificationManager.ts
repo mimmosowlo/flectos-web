@@ -1,5 +1,7 @@
 // src/lib/notifications/notificationManager.ts
 import { useNotificationStore } from '../../store/notificationStore'
+import { useAuthStore } from '../../store/authStore'
+import { useConversationPrefsStore } from '../../store/conversationPrefsStore'
 import { t } from '../../i18n'
 
 export type NotificationPayload = {
@@ -156,6 +158,8 @@ export function showMessageNotification(payload: NotificationPayload): void {
   if (!canNotify()) return
 
   const { senderPubkey, displayName, messagePreview, conversationId } = payload
+  const owner = useAuthStore.getState().publicKey
+  if (owner && useConversationPrefsStore.getState().isMuted(owner, conversationId)) return
 
   // Fix SEC-9: rispetta la preferenza utente sulla visibilità del contenuto.
   // Se showPreview è false, mostra solo "Nuovo messaggio", il testo non appare

@@ -1,0 +1,290 @@
+import { useEffect, useMemo, useState } from 'react'
+import { Modal } from '../ui/Modal'
+import { Icon } from '../ui/Icon'
+import { decryptMediaToObjectUrl } from '../../lib/media/mediaCrypto'
+import { getMediaMessages } from '../../lib/db/database'
+import type { DecryptedMessage } from '../../types/nostr'
+import { useTranslation } from '../../i18n'
+
+export type GalleryTab = 'photos' | 'audioVideo' | 'files'
+
+export interface ClassifiedMedia {
+  photos: DecryptedMessage[]
+  audioVideo: DecryptedMessage[]
+  files: DecryptedMessage[]
+}
+
+export function classifySharedMedia(messages: readonly DecryptedMessage[]): ClassifiedMedia {
+  const byId = new Map<string, DecryptedMessage>()
+  for (const m of messages) {
+    if (!m.mediaUrl) continue
+    byId.set(m.id, m)
+  }
+  const sorted = Array.from(byId.values()).sort((a, b) => b.createdAt - a.createdAt)
+  const photos: DecryptedMessage[] = []
+  const audioVideo: DecryptedMessage[] = []
+  const files: DecryptedMessage[] = []
+  for (const m of sorted) {
+    if (m.mediaType === 'image') photos.push(m)
+    else if (m.mediaType === 'audio' || m.mediaType === 'video') audioVideo.push(m)
+    else files.push(m)
+  }
+  return { photos, audioVideo, files }
+}
+
+function formatDateTime(tsSec: number, locale: string): string {
+  try {
+    return new Intl.DateTimeFormat(locale, {
+      day: '2-digit',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+    }).format(new Date(tsSec * 1000))
+  } catch {
+    return ''
+  }
+}
+
+function PhotoTile({
+  message,
+  onSelect,
+}: {
+  message: DecryptedMessage
+  onSelect: (msg: DecryptedMessage, url: string | null) => void
+}) {
+  const [url, setUrl] = useState<string | null>(null)
+  const [failed, setFailed] = useState(false)
+
+  useEffect(() => {
+    let active = true
+    const mUrl = message.mediaUrl
+    if (!mUrl) return
+    if (message.mediaKey && message.mediaNonce) {
+      decryptMediaToObjectUrl(
+        mUrl,
+        message.mediaKey,
+        message.mediaNonce,
+        message.mediaHash ?? '',
+        message.mediaMime ?? 'image/jpeg',
+      )
+        .then((objUrl) => { if (active) setUrl(objUrl) })
+        .catch(() => { if (active) setFailed(true) })
+    } else {
+      setUrl(mUrl)
+    }
+    return () => { active = false }
+  }, [message])
+
+  return (
+    <button
+      type="button"
+      onClick={() => onSelect(message, url)}
+      className="relative aspect-square rounded-xl overflow-hidden bg-gray-100 dark:bg-amoled-elevated border border-gray-100 dark:border-amoled-border flex items-center justify-center hover:opacity-90 transition-opacity"
+    >
+      {url ? (
+        <img
+          src={url}
+          alt=""
+          referrerPolicy="no-referrer"
+          className="w-full h-full object-cover"
+          loading="lazy"
+        />
+      ) : failed ? (
+        <Icon name="image" className="w-6 h-6 text-gray-400" />
+      ) : (
+        <span className="w-4 h-4 border-2 border-primary border-t-transparent rounded-full animate-spin" />
+      )}
+    </button>
+  )
+}
+
+interface Props {
+  conversationId: string
+  loadedMessages: readonly DecryptedMessage[]
+  onClose: () => void
+  onJumpToMessage: (messageId: string) => void
+}
+
+export function ChatMediaGalleryModal({
+  conversationId,
+  loadedMessages,
+  onClose,
+  onJumpToMessage,
+}: Props) {
+  const { t, locale } = useTranslation()
+  const [tab, setTab] = useState<GalleryTab>('photos')
+  const [allMedia, setAllMedia] = useState<DecryptedMessage[]>(() => [...loadedMessages])
+  const [preview, setPreview] = useState<{ msg: DecryptedMessage; url: string } | null>(null)
+
+  useEffect(() => {
+    let active = true
+    getMediaMessages()
+      .then((rows) => {
+        if (!active) return
+        const forConv = rows.filter((m) => m.conversationId === conversationId)
+        setAllMedia([...loadedMessages, ...forConv])
+      })
+      .catch(() => {
+        /* fallback to loadedMessages */
+      })
+    return () => { active = false }
+  }, [conversationId, loadedMessages])
+
+  const classified = useMemo(() => classifySharedMedia(allMedia), [allMedia])
+
+  const jump = (id: string) => {
+    setPreview(null)
+    onClose()
+    onJumpToMessage(id)
+  }
+
+  return (
+    <Modal title={t('chat.gallery.title')} onClose={onClose} maxWidth="max-w-lg">
+      <div className="flex flex-col max-h-[75vh]">
+        <div className="flex border-b border-gray-100 dark:border-amoled-border px-3 pt-1 gap-1 shrink-0">
+          {([
+            ['photos', t('chat.gallery.photos'), classified.photos.length],
+            ['audioVideo', t('chat.gallery.audioVideo'), classified.audioVideo.length],
+            ['files', t('chat.gallery.files'), classified.files.length],
+          ] as const).map(([key, label, count]) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setTab(key)}
+              className={`flex-1 py-2.5 text-xs font-medium border-b-2 transition-colors ${
+                tab === key
+                  ? 'border-primary text-primary'
+                  : 'border-transparent text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200'
+              }`}
+            >
+              {label}
+              {count > 0 && <span className="ml-1 opacity-75">({count})</span>}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex-1 overflow-y-auto p-4">
+          {tab === 'photos' && (
+            classified.photos.length === 0 ? (
+              <p className="py-10 text-center text-sm text-gray-500 dark:text-gray-400">
+                {t('chat.gallery.emptyPhotos')}
+              </p>
+            ) : (
+              <div className="grid grid-cols-3 gap-2">
+                {classified.photos.map((msg) => (
+                  <PhotoTile
+                    key={msg.id}
+                    message={msg}
+                    onSelect={(m, url) => {
+                      if (url) setPreview({ msg: m, url })
+                      else jump(m.id)
+                    }}
+                  />
+                ))}
+              </div>
+            )
+          )}
+
+          {tab === 'audioVideo' && (
+            classified.audioVideo.length === 0 ? (
+              <p className="py-10 text-center text-sm text-gray-500 dark:text-gray-400">
+                {t('chat.gallery.emptyAudioVideo')}
+              </p>
+            ) : (
+              <div className="space-y-1.5">
+                {classified.audioVideo.map((msg) => (
+                  <button
+                    key={msg.id}
+                    type="button"
+                    onClick={() => jump(msg.id)}
+                    className="w-full flex items-center gap-3 p-3 rounded-xl hover:bg-gray-50 dark:hover:bg-amoled-elevated border border-gray-100 dark:border-amoled-border text-left transition-colors"
+                  >
+                    <span className="w-9 h-9 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                      <Icon name={msg.mediaType === 'audio' ? 'mic' : 'video'} className="w-4 h-4" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-medium text-gray-900 dark:text-gray-100 truncate">
+                        {t(msg.mediaType === 'audio' ? 'chat.media.audio' : 'chat.media.video')}
+                      </p>
+                      <p className="text-xs text-gray-500 dark:text-gray-400">
+                        {formatDateTime(msg.createdAt, locale)}
+                      </p>
+                    </div>
+                    <span className="text-xs text-primary font-medium shrink-0">
+                      {t('chat.gallery.jumpToMessage')}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )
+          )}
+
+          {tab === 'files' && (
+            classified.files.length === 0 ? (
+              <p className="py-10 text-center text-sm text-gray-500 dark:text-gray-400">
+                {t('chat.gallery.emptyFiles')}
+              </p>
+            ) : (
+              <div className="space-y-1.5">
+                {classified.files.map((msg) => (
+                  <button
+                    key={msg.id}
+                    type="button"
+                    onClick={() => jump(msg.id)}
+                    className="w-full flex items-center gap-3 p-3 rounded-xl hover:bg-gray-50 dark:hover:bg-amoled-elevated border border-gray-100 dark:border-amoled-border text-left transition-colors"
+                  >
+                    <span className="w-9 h-9 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                      <Icon name="clip" className="w-4 h-4" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-medium text-gray-900 dark:text-gray-100 truncate">
+                        {msg.content.trim() || msg.mediaMime || t('chat.attachment')}
+                      </p>
+                      <p className="text-xs text-gray-500 dark:text-gray-400">
+                        {formatDateTime(msg.createdAt, locale)}
+                      </p>
+                    </div>
+                    <span className="text-xs text-primary font-medium shrink-0">
+                      {t('chat.gallery.jumpToMessage')}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )
+          )}
+        </div>
+      </div>
+
+      {preview && (
+        <div
+          className="fixed inset-0 z-50 bg-black/85 flex flex-col items-center justify-center p-4"
+          onClick={() => setPreview(null)}
+        >
+          <img
+            src={preview.url}
+            alt=""
+            referrerPolicy="no-referrer"
+            className="max-h-[75vh] max-w-full object-contain rounded-xl"
+            onClick={(e) => e.stopPropagation()}
+          />
+          <div className="mt-4 flex items-center gap-3" onClick={(e) => e.stopPropagation()}>
+            <button
+              type="button"
+              onClick={() => jump(preview.msg.id)}
+              className="px-4 py-2 rounded-xl bg-primary text-white text-sm font-medium hover:brightness-110 transition"
+            >
+              {t('chat.gallery.jumpToMessage')}
+            </button>
+            <button
+              type="button"
+              onClick={() => setPreview(null)}
+              className="px-4 py-2 rounded-xl bg-white/15 text-white text-sm font-medium hover:bg-white/25 transition"
+            >
+              {t('chat.attachPreview.cancel')}
+            </button>
+          </div>
+        </div>
+      )}
+    </Modal>
+  )
+}

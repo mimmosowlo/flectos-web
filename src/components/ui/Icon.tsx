@@ -11,7 +11,7 @@ type IconName =
   | 'fingerprint' | 'puzzle' | 'link' | 'plus' | 'eye' | 'copy' | 'alert' | 'back' | 'check'
   | 'gear' | 'search' | 'contacts' | 'dots' | 'clip' | 'mic' | 'send' | 'checks' | 'chat' | 'pin'
   | 'trash' | 'ban' | 'reply' | 'forward' | 'edit' | 'star' | 'timer' | 'chevronDown'
-  | 'close' | 'plug' | 'bell' | 'image'
+  | 'close' | 'plug' | 'bell' | 'bellOff' | 'image'
   | 'user' | 'download' | 'unlock' | 'refresh' | 'camera' | 'music' | 'video' | 'play'
   | 'phone' | 'phoneOff' | 'qr' | 'bookmark'
 
@@ -171,6 +171,15 @@ const PATHS: Record<IconName, React.ReactNode> = {
   close: <path d="M6 6l12 12M18 6 6 18" />,
   plug: <path d="M9 2v5M15 2v5M7 7h10v3a5 5 0 0 1-10 0zM12 15v7" />,
   bell: <path d="M6 9a6 6 0 1 1 12 0c0 5 2 6 2 6H4s2-1 2-6M10.5 20a1.8 1.8 0 0 0 3 0" />,
+  bellOff: (
+    <>
+      <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+      <path d="M18.63 13A17.89 17.89 0 0 1 18 8" />
+      <path d="M6.26 6.26A5.86 5.86 0 0 0 6 8c0 7-3 9-3 9h14" />
+      <path d="M18 8a6 6 0 0 0-9.33-5" />
+      <path d="M2 2l20 20" />
+    </>
+  ),
   image: (
     <>
       <rect x="3" y="4" width="18" height="16" rx="2" />
