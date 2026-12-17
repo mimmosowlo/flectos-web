@@ -129,6 +129,9 @@ interface SettingsState {
   relayDiscovery: boolean
   // Giorni di conservazione degli allegati chat in /allegati. 0 = mai (persistito).
   attachmentRetentionDays: number
+  // Compressione opzionale delle foto prima della cifratura E2EE (default OFF:
+  // chi vuole inviare le foto a qualità originale non viene toccato).
+  compressPhotos: boolean
   // ── Chiamate voce/video (NIP-AC) ───────────────────────────────────────────
   // Chiamate voce. DEFAULT OFF, ed è una scelta di privacy, non di prudenza:
   // finché è spento nessuno può far squillare il tuo device, e quindi nessuno
@@ -187,6 +190,7 @@ interface SettingsState {
   setEncryptAtRestRemote: (v: boolean) => void
   setRelayDiscovery: (v: boolean) => void
   setAttachmentRetentionDays: (days: number) => void
+  setCompressPhotos: (v: boolean) => void
   setCallsEnabled: (v: boolean) => void
   setVideoCallsEnabled: (v: boolean) => void
   setCallsAllowFrom: (v: 'contacts' | 'everyone') => void
@@ -211,6 +215,7 @@ export const useSettingsStore = create<SettingsState>()(
       encryptAtRestRemote: true,
       relayDiscovery: false,
       attachmentRetentionDays: DEFAULT_ATTACHMENT_RETENTION_DAYS,
+      compressPhotos: false,
       callsEnabled: false,
       videoCallsEnabled: false,
       callsAllowFrom: 'contacts',
@@ -239,6 +244,7 @@ export const useSettingsStore = create<SettingsState>()(
       // Clamp: interi >= 0. 0 = mai; NaN/negativi ricadono sul default.
       setAttachmentRetentionDays: (days) =>
         set({ attachmentRetentionDays: Number.isFinite(days) && days >= 0 ? Math.floor(days) : DEFAULT_ATTACHMENT_RETENTION_DAYS }),
+      setCompressPhotos: (compressPhotos) => set({ compressPhotos }),
       // Spegnere le chiamate spegne anche il video: lasciare `videoCallsEnabled`
       // acceso sotto un interruttore generale spento è uno stato che mente.
       setCallsEnabled: (callsEnabled) =>

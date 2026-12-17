@@ -39,6 +39,41 @@ interface Props {
   grouped?: boolean
 }
 
+const AUDIO_SPEEDS = [1, 1.5, 2] as const
+
+function VoiceAudioPlayer({ src, speedLabel }: { src: string; speedLabel: string }) {
+  const audioRef = useRef<HTMLAudioElement>(null)
+  const [speedIdx, setSpeedIdx] = useState(0)
+  const speed = AUDIO_SPEEDS[speedIdx]
+
+  const cycleSpeed = () => {
+    const nextIdx = (speedIdx + 1) % AUDIO_SPEEDS.length
+    setSpeedIdx(nextIdx)
+    if (audioRef.current) audioRef.current.playbackRate = AUDIO_SPEEDS[nextIdx]
+  }
+
+  return (
+    <div className="mb-2 flex items-center gap-1.5 w-full max-w-full">
+      <audio
+        ref={audioRef}
+        controls
+        src={src}
+        onPlay={(e) => { e.currentTarget.playbackRate = speed }}
+        className="flex-1 min-w-0"
+      />
+      <button
+        type="button"
+        onClick={cycleSpeed}
+        aria-label={speedLabel}
+        title={speedLabel}
+        className="shrink-0 px-2 py-1 rounded-full text-[11px] font-semibold tabular-nums bg-black/10 dark:bg-white/15 hover:bg-black/20 dark:hover:bg-white/25 transition"
+      >
+        {speed}×
+      </button>
+    </div>
+  )
+}
+
 // Set di emoji del picker rapido delle reazioni.
 const QUICK_REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏']
 
@@ -410,7 +445,7 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
           {/* Audio */}
           {safeMediaUrl && mediaType === 'audio' && (
             mediaConsented ? (
-              <audio controls src={safeMediaUrl} className="mb-2 w-full max-w-full" />
+              <VoiceAudioPlayer src={safeMediaUrl} speedLabel={t('chat.bubble.audioSpeed')} />
             ) : (
               <button
                 onClick={() => setMediaConsented(true)}

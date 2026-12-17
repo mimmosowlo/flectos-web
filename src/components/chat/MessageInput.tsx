@@ -6,6 +6,7 @@ import { LocationShareModal } from './LocationShareModal'
 import { uploadFileAny } from '../../lib/nostr/nip96'
 import { uploadBlobBlossom } from '../../lib/nostr/blossom'
 import { encryptFileForUpload } from '../../lib/media/mediaCrypto'
+import { compressImageFile, shouldCompressImage } from '../../lib/media/compressImage'
 import type { FileMeta } from '../../lib/nostr/nip17'
 import { useAuthStore } from '../../store/authStore'
 import { isRemoteLogin } from '../../lib/nostr/remoteSigner'
@@ -48,7 +49,7 @@ function scriviBozza(key: string, text: string) {
 export function MessageInput({ onSend, onSendMedia, onSendLocation, disabled, storageKey, replyTo, replyToSenderLabel, onCancelReply, encryptMedia }: Props) {
   const { t } = useTranslation()
   const { hasKey, loginMethod } = useAuthStore()
-  const { uploadServer, blossomServer } = useSettingsStore()
+  const { uploadServer, blossomServer, compressPhotos } = useSettingsStore()
   const [text, setText] = useState(() =>
     storageKey ? (sessionStorage.getItem(`draft:${storageKey}`) ?? '') : ''
   )
@@ -152,17 +153,20 @@ export function MessageInput({ onSend, onSendMedia, onSendLocation, disabled, st
     setUploading(true)
     setUploadError(null)
     try {
-      const mediaType = getMediaType(file)
+      const fileToUpload = shouldCompressImage(file.type, compressPhotos)
+        ? await compressImageFile(file)
+        : file
+      const mediaType = getMediaType(fileToUpload)
       if (encryptMedia && onSendMedia) {
         // Media E2EE: cifra il file, carica SOLO il ciphertext; chiave/nonce/hash
         // viaggeranno nei tag del rumor kind:15 (cifrato), mai al server.
         // Destinazione Blossom, NON NIP-96: i media host NIP-96 rifiutano il
         // ciphertext octet-stream, Blossom lo accetta (store di blob per hash).
-        const { encryptedFile, meta } = await encryptFileForUpload(file)
+        const { encryptedFile, meta } = await encryptFileForUpload(fileToUpload)
         const url = await uploadBlobBlossom(encryptedFile, blossomServer, loginMethod)
         onSendMedia(url, mediaType, meta)
       } else {
-        const url = await uploadFileAny(file, uploadServer, loginMethod)
+        const url = await uploadFileAny(fileToUpload, uploadServer, loginMethod)
         if (onSendMedia) {
           onSendMedia(url, mediaType)
         } else {

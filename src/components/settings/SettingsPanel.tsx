@@ -215,7 +215,7 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
   const [accountEsito, setAccountEsito] = useMessaggio()
   const { enabled, setEnabled, showPreview, setShowPreview } = useNotificationStore()
   const { permissionStatus, requestPermission, canNotify } = useNotifications()
-  const { showExternalAvatars, setShowExternalAvatars, showConversationPreview, setShowConversationPreview, uploadServer, setUploadServer, resetUploadServer, blossomServer, setBlossomServer, resetBlossomServer, syncBlocks, setSyncBlocks, syncContacts, setSyncContacts, syncNicknames, setSyncNicknames, encryptAtRestRemote, setEncryptAtRestRemote, relayDiscovery, setRelayDiscovery, attachmentRetentionDays, setAttachmentRetentionDays } = useSettingsStore()
+  const { showExternalAvatars, setShowExternalAvatars, showConversationPreview, setShowConversationPreview, uploadServer, setUploadServer, resetUploadServer, blossomServer, setBlossomServer, resetBlossomServer, syncBlocks, setSyncBlocks, syncContacts, setSyncContacts, syncNicknames, setSyncNicknames, encryptAtRestRemote, setEncryptAtRestRemote, relayDiscovery, setRelayDiscovery, attachmentRetentionDays, setAttachmentRetentionDays, compressPhotos, setCompressPhotos } = useSettingsStore()
   const { loginMethod, publicKey } = useAuthStore()
   const [uploadServerInput, setUploadServerInput] = useState(uploadServer)
   const [blossomServerInput, setBlossomServerInput] = useState(blossomServer)
@@ -699,6 +699,23 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
           {settingsTab === 'spazio' && (
           <div className="border-t border-gray-100 dark:border-amoled-border pt-5">
             <SectionHead icon="image" label={t('settings.media.title')} />
+            <div className="mb-4 pb-3 border-b border-gray-100 dark:border-amoled-border">
+              <SettingRow
+                title={t('settings.media.compress.title')}
+                description={
+                  compressPhotos
+                    ? t('settings.media.compress.on')
+                    : t('settings.media.compress.off')
+                }
+                control={
+                  <SettingSwitch
+                    label={t('settings.media.compress.switch')}
+                    checked={compressPhotos}
+                    onChange={setCompressPhotos}
+                  />
+                }
+              />
+            </div>
             {/* È l'unico posto dell'app dove qualcosa esce NON cifrato, e finora
                 non era segnalato in alcun modo. Marcato solo quando il server è
                 di terzi: chi se lo self-hosta carica comunque in chiaro, ma verso

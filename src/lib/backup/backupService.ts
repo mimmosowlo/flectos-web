@@ -39,6 +39,25 @@ import { t } from '../../i18n'
 // storage" (la discovery vera è il puntatore §3).
 const BACKUP_BLOB_TYPE = 'application/vnd.flectos.backup'
 
+function promptKey(pubkey: string): string {
+  return `flectos-backup-prompt:${pubkey.slice(0, 16).toLowerCase()}`
+}
+
+/** Ultimo sha256 di backup già ripristinato, creato o ignorato su questo dispositivo. */
+export function getBackupPromptHandled(pubkey: string): string | null {
+  try {
+    return typeof localStorage !== 'undefined' ? localStorage.getItem(promptKey(pubkey)) : null
+  } catch {
+    return null
+  }
+}
+
+export function markBackupPromptHandled(pubkey: string, sha256Hex: string): void {
+  try {
+    if (typeof localStorage !== 'undefined') localStorage.setItem(promptKey(pubkey), sha256Hex.toLowerCase())
+  } catch { /* ignore storage quota/privacy errors */ }
+}
+
 /** Server Blossom per il backup: la STESSA setting dei media (default Flectos),
  *  così storage media e backup sono unificati e cambiabili in un solo posto. */
 export function defaultBackupServer(): string {
@@ -93,6 +112,7 @@ export async function doBackup(server: string = defaultBackupServer()): Promise<
   if (old && shouldCleanupOldBlob(old.sha256, hash)) {
     deleteBlobBlossom(old.sha256, old.server, loginMethod).catch(() => {})
   }
+  markBackupPromptHandled(publicKey, hash)
 
   return { sha256: hash, size }
 }
@@ -196,6 +216,7 @@ export async function doRestore(): Promise<RestoreResult> {
         group_keys: snap.tables.group_keys,
       })
       mergeCanonicalStores(publicKey, snap.tables)
+      markBackupPromptHandled(publicKey, pointer.sha256)
       if (!c.canonical && canonicalKey) {
         await rekeyCanonical(snap, canonicalKey, pointer, loginMethod).catch(() => { /* best-effort */ })
       }
@@ -222,6 +243,7 @@ export async function doRestore(): Promise<RestoreResult> {
       const v = validateSnapshot(obj, publicKey)
       if (!v.ok) return { restored: false, reason: v.reason }
       await restoreTables(v.snapshot.tables)
+      markBackupPromptHandled(publicKey, pointer.sha256)
       return {
         restored: true,
         counts: {

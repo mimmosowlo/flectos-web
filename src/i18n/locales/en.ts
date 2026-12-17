@@ -248,6 +248,12 @@ export const en = {
 
   // ── Media (tab Storage) ───────────────────────────────────────────────────
   'settings.media.title': 'Media',
+  'settings.media.compress.title': 'Compress photos before sending',
+  'settings.media.compress.on':
+    'Resizes photos up to 1920 px and removes EXIF metadata before encryption (GIFs and files stay untouched).',
+  'settings.media.compress.off':
+    'Off: photos are sent at original resolution and size.',
+  'settings.media.compress.switch': 'Compress photos before sending',
   'settings.media.upload.label': 'Server for public media',
   'settings.media.upload.note':
     'Group photos and avatars go up [[in the clear]]. Chat attachments do not: those are encrypted and go to Blossom.',
@@ -480,6 +486,10 @@ export const en = {
     'Linking the same push endpoint to several pubkeys tells the gateway that those identities share a device. It is the only place where separate identities become linkable by an outside observer.',
   'settings.push.all.note':
     'The other identities will start notifying after you have switched to them at least once: the registration must be signed with their key.',
+  'settings.push.test.action': 'Send test notification (in 5s)',
+  'settings.push.test.sending': 'Scheduling test…',
+  'settings.push.test.scheduled': 'Test scheduled in 5s: you can close or background the app now.',
+  'settings.push.test.failed': 'Could not send test notification. Try toggling notifications off and on.',
 
   // ── Info: identità, garanzie, sostegno ────────────────────────────────────
   'settings.identity.title': 'Your identity',
@@ -1540,6 +1550,9 @@ export const en = {
   'chat.empty.title': 'No conversations',
   'chat.empty.body': 'Share your QR code or paste a contact’s npub',
   'chat.empty.start': 'Start a chat',
+  'chat.backupBanner.title': 'Encrypted backup found',
+  'chat.backupBanner.body': 'Saved {when}. Restore your full chat and group history on this device.',
+  'chat.backupBanner.dismiss': 'Not now',
   // Il nome della sezione entra col segnaposto: «Move down» da solo non si può
   // tradurre, perché in italiano il nome va DENTRO la frase.
   'chat.sections.moveDown': 'Move {label} down',
@@ -1586,6 +1599,7 @@ export const en = {
   'chat.bubble.imageRemoved': '[image removed]',
   'chat.bubble.loadImage': 'Load image',
   'chat.bubble.loadAudio': 'Load audio',
+  'chat.bubble.audioSpeed': 'Playback speed',
   'chat.bubble.loadVideo': 'Load video',
   'chat.bubble.loadEncrypted.image': 'Load image (encrypted)',
   'chat.bubble.loadEncrypted.audio': 'Load audio (encrypted)',

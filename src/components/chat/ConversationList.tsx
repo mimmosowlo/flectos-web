@@ -19,6 +19,7 @@ import { formatDistanceToNow } from 'date-fns'
 import { enUS as dataEn, it as dataIt } from 'date-fns/locale'
 import { Avatar } from '../ui/Avatar'
 import { SavedMessagesAvatar } from '../ui/SavedMessagesAvatar'
+import { BackupRestoreBanner } from './BackupRestoreBanner'
 import { Icon } from '../ui/Icon'
 import { getCachedDecryptedMediaUrl } from '../../lib/media/mediaCrypto'
 import { useTranslation, type TranslationKey } from '../../i18n'
@@ -265,6 +266,9 @@ function IdentityConversationList({ onSelect, onSelectGroup, nostrClient, onNewC
             </button>
           )}
         </div>
+        <div className="w-full max-w-xs">
+          <BackupRestoreBanner />
+        </div>
       </div>
     )
   }
@@ -309,6 +313,7 @@ function IdentityConversationList({ onSelect, onSelectGroup, nostrClient, onNewC
 
   return (
     <>
+      <BackupRestoreBanner />
       {/* Barra di ricerca, visibile solo con almeno una conversazione */}
       <div className="px-3 py-2 border-b border-gray-100 dark:border-amoled-border shrink-0">
         <div className="relative">

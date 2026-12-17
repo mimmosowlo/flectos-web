@@ -208,6 +208,12 @@ export const it: Record<TranslationKey, TranslationValue> = {
 
   // ── Media (tab Spazio) ────────────────────────────────────────────────────
   'settings.media.title': 'Media',
+  'settings.media.compress.title': 'Comprimi foto prima dell’invio',
+  'settings.media.compress.on':
+    'Ridimensiona le foto fino a 1920 px e rimuove i metadati EXIF prima della cifratura (GIF e documenti restano invariati).',
+  'settings.media.compress.off':
+    'Spento: le foto vengono inviate alla risoluzione e dimensione originali.',
+  'settings.media.compress.switch': 'Comprimi foto prima dell’invio',
   'settings.media.upload.label': 'Server per i media pubblici',
   'settings.media.upload.note':
     'Foto dei gruppi e avatar salgono [[in chiaro]]. Gli allegati delle chat no: quelli sono cifrati e vanno su Blossom.',
@@ -444,6 +450,10 @@ export const it: Record<TranslationKey, TranslationValue> = {
     'Legare lo stesso endpoint push a più pubkey dice al gateway che quelle identità condividono un dispositivo. È l’unico posto in cui identità separate diventano collegabili da un osservatore esterno.',
   'settings.push.all.note':
     'Le altre identità cominceranno a notificare dopo che ci sarai passato almeno una volta: la registrazione va firmata con la loro chiave.',
+  'settings.push.test.action': 'Invia notifica di test (tra 5s)',
+  'settings.push.test.sending': 'Invio test…',
+  'settings.push.test.scheduled': 'Test programmato tra 5s: puoi chiudere o mettere in background l’app ora.',
+  'settings.push.test.failed': 'Impossibile inviare il test. Prova a spegnere e riaccendere le notifiche.',
 
   // ── Info: identità, garanzie, sostegno ────────────────────────────────────
   'settings.identity.title': 'La tua identità',
@@ -1417,6 +1427,9 @@ export const it: Record<TranslationKey, TranslationValue> = {
   'chat.empty.title': 'Nessuna conversazione',
   'chat.empty.body': 'Condividi il tuo QR o incolla la npub di un contatto',
   'chat.empty.start': 'Inizia una chat',
+  'chat.backupBanner.title': 'Backup cifrato trovato',
+  'chat.backupBanner.body': 'Salvato {when}. Ripristina tutte le tue chat e i gruppi su questo dispositivo.',
+  'chat.backupBanner.dismiss': 'Non ora',
   'chat.sections.moveDown': 'Sposta {label} in basso',
   'chat.sections.moveUp': 'Sposta {label} in alto',
   'chat.sections.moveDownShort': 'Sposta in basso',
@@ -1452,6 +1465,7 @@ export const it: Record<TranslationKey, TranslationValue> = {
   'chat.bubble.imageRemoved': '[immagine rimossa]',
   'chat.bubble.loadImage': 'Carica immagine',
   'chat.bubble.loadAudio': 'Carica audio',
+  'chat.bubble.audioSpeed': 'Velocità di riproduzione',
   'chat.bubble.loadVideo': 'Carica video',
   'chat.bubble.loadEncrypted.image': 'Carica immagine (cifrata)',
   'chat.bubble.loadEncrypted.audio': 'Carica audio (cifrato)',

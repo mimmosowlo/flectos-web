@@ -105,6 +105,21 @@ export async function unsubscribeFromPush(loginMethod: LoginMethod): Promise<voi
 }
 
 /**
+ * Invia una notifica push di test al dispositivo corrente tramite il gateway.
+ * Con `delaySec > 0` il server risponde subito 202 e manda il ping dopo il ritardo
+ * scelto, così l'utente può chiudere o mettere in background la PWA.
+ */
+export async function sendTestPush(loginMethod: LoginMethod, delaySec = 5): Promise<'scheduled' | 'sent' | 'not_registered' | 'failed'> {
+  const endpoint = await currentEndpoint()
+  if (!endpoint) return 'not_registered'
+  const res = await signedFetch('/api/push/test', 'POST', { endpoint, delaySec }, loginMethod)
+  if (res.status === 202) return 'scheduled'
+  if (res.ok) return 'sent'
+  if (res.status === 404) return 'not_registered'
+  return 'failed'
+}
+
+/**
  * Endpoint della subscription attiva su questo browser, o null.
  *
  * `getRegistration()` e non `serviceWorker.ready`: `ready` resta in attesa per

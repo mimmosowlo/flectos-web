@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useAuthStore } from '../../store/authStore'
 import { useSettingsStore } from '../../store/settingsStore'
-import { isPushSupported, isSubscribed, subscribeToPush, unsubscribeFromPush } from '../../lib/push/pushClient'
+import { isPushSupported, isSubscribed, sendTestPush, subscribeToPush, unsubscribeFromPush } from '../../lib/push/pushClient'
 import { SettingRow, SettingSwitch } from './SettingControls'
 import { useTranslation } from '../../i18n'
 import { useMessaggio } from '../../i18n/messaggio'
@@ -18,6 +18,8 @@ export function PushToggle() {
   const [supported] = useState(isPushSupported())
   const [on, setOn] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [testing, setTesting] = useState(false)
+  const [testNote, setTestNote] = useMessaggio()
   const [note, setNote] = useMessaggio()
 
   useEffect(() => {
@@ -91,6 +93,32 @@ export function PushToggle() {
               {t('settings.push.all.note')}
             </p>
           )}
+          <div className="mt-3 flex flex-col items-start gap-1.5">
+            <button
+              type="button"
+              disabled={testing || busy}
+              onClick={() => {
+                setTesting(true)
+                setTestNote(null)
+                void sendTestPush(loginMethod, 5)
+                  .then((outcome) => {
+                    if (outcome === 'scheduled' || outcome === 'sent') {
+                      setTestNote({ chiave: 'settings.push.test.scheduled' })
+                    } else {
+                      setTestNote({ chiave: 'settings.push.test.failed' })
+                    }
+                  })
+                  .catch(() => setTestNote({ chiave: 'settings.push.test.failed' }))
+                  .finally(() => setTesting(false))
+              }}
+              className="px-3 py-1.5 rounded-lg text-xs font-medium border border-gray-300 dark:border-amoled-border text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-amoled-elevated disabled:opacity-50 transition"
+            >
+              {testing ? t('settings.push.test.sending') : t('settings.push.test.action')}
+            </button>
+            {testNote && (
+              <p className="text-xs text-gray-500 dark:text-gray-400">{testNote}</p>
+            )}
+          </div>
         </div>
       )}
     </div>

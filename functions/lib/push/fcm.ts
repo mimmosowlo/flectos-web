@@ -130,8 +130,8 @@ export async function sendFcmWake(
       message: {
         token,
         // Solo "data": niente blocco "notification", che Google mostrerebbe da
-        // solo col SUO testo. `t` dice all'app se far squillare (c) o no (m).
-        data: { t: topic === 'flectos-call' ? 'c' : 'm' },
+        // solo col SUO testo. `t` dice all'app se far squillare (c), test (test) o messaggio (m).
+        data: { t: topic === 'flectos-call' ? 'c' : topic === 'flectos-test' ? 'test' : 'm' },
         android: {
           // HIGH sveglia il telefono anche in Doze, come Urgency: high nel Web Push.
           priority: 'HIGH',
