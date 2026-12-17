@@ -42,7 +42,7 @@
 # Digital Asset Links per Passkey Android (Credential Manager, RP ID flectos.com).
 /.well-known/assetlinks.json
   Content-Type: application/json; charset=utf-8
-  Cache-Control: public, max-age=3600
+  Cache-Control: public, max-age=300
 
 # NIP-05: nostr.json è ora servito dalla Pages Function dinamica
 # (functions/.well-known/nostr.json.ts, da D1), che imposta da sé CORS,

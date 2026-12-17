@@ -1,11 +1,12 @@
 [
   {
     "relation": [
+      "delegate_permission/common.handle_all_urls",
       "delegate_permission/common.get_login_creds"
     ],
     "target": {
       "namespace": "android_app",
-      "package_name": "com.flectos",
+      "package_name": "com.flectos.app",
       "sha256_cert_fingerprints": [
         "4D:2B:C5:8A:9B:2D:A3:31:9E:2C:87:D5:5A:F7:76:E6:F1:99:BE:23:3C:90:F6:7A:07:28:D6:FB:55:AF:8F:5F"
       ]
