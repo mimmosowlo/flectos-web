@@ -614,6 +614,11 @@ export class CallSession {
       await this.drainRemoteCandidates()
       const answer = await this.pc!.createAnswer()
       await this.pc!.setLocalDescription(answer)
+      // DOPO setLocalDescription: per chi risponde a una videochiamata, e'
+      // l'applicazione della propria answer a fissare currentDirection sul
+      // transceiver video remoto. Senza questa chiamata, remoteVideo restava
+      // false e chi rispondeva vedeva solo l'avatar.
+      this.refreshRemoteVideo()
       this.setState('connecting')
       await this.sendSignal(
         buildAnswer({
@@ -1075,10 +1080,29 @@ export class CallSession {
     }
 
     pc.ontrack = (ev) => {
-      const remote = ev.streams[0] ?? new MediaStream([ev.track])
-      if (this.remoteStream === remote) return
-      this.remoteStream = remote
-      this.events.onRemoteStream?.(remote)
+      // Accumula tutte le tracce remote (audio + video) in un unico MediaStream
+      // persistente: se un peer (es. Android o rinegoziazione streamless) invia
+      // tracce senza stream, una nuova traccia video non deve sostituire lo
+      // stream audio esistente.
+      const incomingTracks = ev.streams[0]?.getTracks() ?? [ev.track]
+      if (!this.remoteStream) {
+        this.remoteStream = ev.streams[0] ?? new MediaStream(incomingTracks)
+        this.events.onRemoteStream?.(this.remoteStream)
+        return
+      }
+      let changed = false
+      for (const t of incomingTracks) {
+        if (!this.remoteStream.getTracks().includes(t)) {
+          this.remoteStream.addTrack(t)
+          changed = true
+        }
+      }
+      if (changed) {
+        // Nuovo riferimento per forzare il re-bind su <audio>/<video> in React.
+        const combined = new MediaStream(this.remoteStream.getTracks().filter((t) => t.readyState !== 'ended'))
+        this.remoteStream = combined
+        this.events.onRemoteStream?.(combined)
+      }
     }
 
     pc.oniceconnectionstatechange = () => this.onIceStateChange()

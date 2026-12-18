@@ -1651,15 +1651,27 @@ export function ChatLayout() {
       subRef.current = null
       groupSubRef.current?.close()
       groupSubRef.current = null
+      callSubRef.current?.close()
+      callSubRef.current = null
       const since = Math.floor(Date.now() / 1000) - 48 * 3600
-      clientRef.current
+      const reconnectClient = clientRef.current
+      reconnectClient
         .subscribeToMessages(publicKey, onEventStable, since)
-        .then(sub => { subRef.current = sub })
+        .then(sub => { if (clientRef.current === reconnectClient) subRef.current = sub; else sub.close() })
         .catch(err => console.warn('[ChatLayout] reconnect periodico fallito:', err))
+      reconnectClient
+        .subscribeToCallSignaling(publicKey, (event) => {
+          void useCallStore.getState().handleWrap(event)
+        })
+        .then(callSub => { if (clientRef.current === reconnectClient) callSubRef.current = callSub; else callSub.close() })
+        .catch(err => console.warn('[ChatLayout] reconnect chiamate fallito:', err))
       const reconnectGroupIds = useGroupStore.getState().groups.map(g => g.groupId)
       if (reconnectGroupIds.length > 0) {
-        clientRef.current.subscribeToGroupMessages(reconnectGroupIds, onEventStable, since)
-          .then(groupSub => { if (groupSub) groupSubRef.current = groupSub })
+        reconnectClient.subscribeToGroupMessages(reconnectGroupIds, onEventStable, since)
+          .then(groupSub => {
+            if (!groupSub) return
+            if (clientRef.current === reconnectClient) groupSubRef.current = groupSub; else groupSub.close()
+          })
           .catch(err => console.warn('[ChatLayout] reconnect gruppo fallito:', err))
       }
     }, RECONNECT_MS)
@@ -1686,10 +1698,17 @@ export function ChatLayout() {
       subRef.current = null
       groupSubRef.current?.close()
       groupSubRef.current = null
+      callSubRef.current?.close()
+      callSubRef.current = null
       const since = Math.floor(Date.now() / 1000) - 48 * 3600
       client.subscribeToMessages(publicKey, onEventStable, since)
         .then(sub => { if (clientRef.current === client) subRef.current = sub; else sub.close() })
         .catch(err => console.warn('[ChatLayout] recupero relay fallito:', err))
+      client.subscribeToCallSignaling(publicKey, (event) => {
+        void useCallStore.getState().handleWrap(event)
+      })
+        .then(callSub => { if (clientRef.current === client) callSubRef.current = callSub; else callSub.close() })
+        .catch(err => console.warn('[ChatLayout] recupero relay chiamate fallito:', err))
       const groupIds = useGroupStore.getState().groups.map(g => g.groupId)
       if (groupIds.length > 0) {
         client.subscribeToGroupMessages(groupIds, onEventStable, since)
@@ -1808,44 +1827,65 @@ export function ChatLayout() {
   useEffect(() => {
     let cancelledReopen = false
 
-    const handleVisibilityChange = () => {
-      if (document.visibilityState !== 'visible') return
-      if (!clientRef.current || !publicKey) return
+    const reopenSubscriptions = (reason: string) => {
+      const client = clientRef.current
+      if (!client || !publicKey) return
       if (!isRemoteLogin(loginMethod ?? 'generated') && !hasKey) return
 
-      console.debug('[ChatLayout] foreground recovery, riapertura subscription')
+      console.debug(`[ChatLayout] ${reason}, riapertura subscription`)
       subRef.current?.close()
       subRef.current = null
       groupSubRef.current?.close()
       groupSubRef.current = null
+      callSubRef.current?.close()
+      callSubRef.current = null
       cancelledReopen = false
 
       // Per la recovery usiamo since = now - 48h: NIP-59 randomizza il created_at
       // del Gift Wrap fino a 48h nel passato, quindi con only 30min si perdevano
       // messaggi il cui timestamp casuale era più vecchio di 30 minuti.
       const sinceRecovery = Math.floor(Date.now() / 1000) - 48 * 3600
-      clientRef.current.subscribeToMessages(publicKey, onEventStable, sinceRecovery).then((sub) => {
-        if (cancelledReopen) { sub.close(); return }
+      client.subscribeToMessages(publicKey, onEventStable, sinceRecovery).then((sub) => {
+        if (cancelledReopen || clientRef.current !== client) { sub.close(); return }
         subRef.current = sub
         console.debug('[ChatLayout] subscription riaperta dopo foreground')
       }).catch((err) => {
         console.warn('[ChatLayout] foreground recovery fallita:', err)
       })
+      client.subscribeToCallSignaling(publicKey, (event) => {
+        void useCallStore.getState().handleWrap(event)
+      }).then((callSub) => {
+        if (cancelledReopen || clientRef.current !== client) { callSub.close(); return }
+        callSubRef.current = callSub
+      }).catch((err) => {
+        console.warn('[ChatLayout] foreground recovery chiamate fallita:', err)
+      })
       const recoveryGroupIds = useGroupStore.getState().groups.map(g => g.groupId)
       if (recoveryGroupIds.length > 0) {
-        clientRef.current.subscribeToGroupMessages(recoveryGroupIds, onEventStable, sinceRecovery)
+        client.subscribeToGroupMessages(recoveryGroupIds, onEventStable, sinceRecovery)
           .then(recoveryGroupSub => {
-            if (cancelledReopen) { recoveryGroupSub?.close(); return }
+            if (cancelledReopen || clientRef.current !== client) { recoveryGroupSub?.close(); return }
             if (recoveryGroupSub) groupSubRef.current = recoveryGroupSub
           })
           .catch(err => console.warn('[ChatLayout] foreground recovery gruppo fallita:', err))
       }
     }
 
+    const handleVisibilityChange = () => {
+      if (document.visibilityState !== 'visible') return
+      reopenSubscriptions('foreground recovery')
+    }
+    const handleOnline = () => {
+      if (document.visibilityState !== 'visible') return
+      reopenSubscriptions('online recovery')
+    }
+
     document.addEventListener('visibilitychange', handleVisibilityChange)
+    window.addEventListener('online', handleOnline)
     return () => {
       cancelledReopen = true
       document.removeEventListener('visibilitychange', handleVisibilityChange)
+      window.removeEventListener('online', handleOnline)
     }
   }, [publicKey, hasKey, loginMethod, onEventStable]) // eslint-disable-line
 

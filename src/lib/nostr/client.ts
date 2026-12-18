@@ -855,9 +855,25 @@ export class NostrClient {
    * appena UN relay accetta, rigetta solo se falliscono tutti.
    */
   async publishCallSignal(wrap: Event, peerPubkey: string): Promise<void> {
-    const cached = this.cachedDmRelays(peerPubkey) ?? []
+    const cachedRaw = this.cachedDmRelays(peerPubkey)
+    const cached = cachedRaw ?? []
     const targets = [...new Set([...this._allRelays(), ...cached])]
     const results = this.pool.publish(targets, wrap)
+
+    // Se la cache DM-relay del peer e' ancora fredda (es. prima chiamata della
+    // sessione), scopre i suoi relay (inclusa la sua inbox) in background e
+    // ripubblica lo STESSO wrap firmato (idempotente per event.id) sui relay
+    // non ancora raggiunti, senza ritardare l'invio immediato.
+    if (cachedRaw === null) {
+      void this.fetchDmRelays(peerPubkey)
+        .then((discovered) => {
+          const extra = discovered.filter((u) => !targets.includes(u))
+          if (extra.length === 0) return
+          const extraResults = this.pool.publish(extra, wrap)
+          void Promise.allSettled(extraResults)
+        })
+        .catch(() => {})
+    }
 
     // Consuma anche i rifiuti tardivi: senza, ogni relay lento produrrebbe una
     // unhandled rejection dopo che Promise.any ha già risolto.

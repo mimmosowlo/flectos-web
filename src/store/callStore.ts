@@ -308,7 +308,9 @@ export const useCallStore = create<CallStore>((set, get) => {
    */
   async function iceDaVerificare(allowDirect?: boolean) {
     if (allowDirect || !config || !useSettingsStore.getState().callsForceRelay) return undefined
-    return resolveIceServers(config.loginMethod)
+    // Se in cache c'e' solo un vecchio stun-only (es. rete appena tornata o piano
+    // appena attivato), forza un nuovo controllo prima di bloccare la chiamata.
+    return resolveIceServers(config.loginMethod, { retryIfNoRelay: true })
   }
 
   function sessionDeps(peerPubkey: string) {

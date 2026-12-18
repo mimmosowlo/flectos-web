@@ -274,8 +274,11 @@ export function CallOverlay() {
         {/* Il grande è il video DEL PEER: si mostra se sta mandando lui, non se
             stiamo mandando noi. Con la nostra fotocamera accesa e la sua spenta
             resta l'avatar, ed è giusto, non c'è niente di suo da guardare. */}
+        {/* muted sul <video> remoto: l'audio esce sempre da <RemoteAudio> qui
+            sotto, così accendere o spegnere il video a metà chiamata non
+            interrompe l'audio né incappa nelle policy autoplay di Safari. */}
         {remoteVideo && remoteStream ? (
-          <Video stream={remoteStream} className="w-full h-full object-cover" sinkId={uscita.selected} />
+          <Video stream={remoteStream} muted className="w-full h-full object-cover" />
         ) : (
           <div className="flex flex-col items-center gap-4">
             <Avatar pubkey={peerPubkey} picture={profile?.picture} name={nome} size="lg" />
@@ -283,9 +286,8 @@ export function CallOverlay() {
           </div>
         )}
 
-        {/* Senza il video del peer non c'è nessun elemento che ne suoni l'audio:
-            l'elemento dedicato serve esattamente in quel caso. */}
-        {!remoteVideo && <RemoteAudio stream={remoteStream} sinkId={uscita.selected} />}
+        {/* Audio remoto sempre montato per tutta la durata della chiamata. */}
+        <RemoteAudio stream={remoteStream} sinkId={uscita.selected} />
 
         {localVideo && localStream && (
           <div className="absolute bottom-4 right-4 w-28 aspect-[3/4] rounded-xl overflow-hidden border border-white/20 shadow-lg bg-black">

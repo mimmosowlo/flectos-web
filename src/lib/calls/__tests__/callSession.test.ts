@@ -1211,3 +1211,30 @@ describe('diagnosi: nessun indirizzo pubblico', () => {
     expect(h.errors[h.errors.length - 1]).toBe(t('calls.error.noPublicPath'))
   })
 })
+
+describe('regressioni videochiamate: accept e tracce remote senza stream', () => {
+  it('accept di una videochiamata in arrivo aggiorna subito remoteVideo = true', async () => {
+    const h = harness()
+    const videoStates: Array<{ local: boolean; remote: boolean }> = []
+    h.events.onVideoStateChange = (v) => videoStates.push(v)
+    const baseCreate = h.deps.createPeerConnection!
+    h.deps.createPeerConnection = (cfg) => {
+      const pc = baseCreate(cfg) as unknown as FakePeerConnection
+      pc.remoteSendsVideo = true
+      return pc as unknown as RTCPeerConnection
+    }
+
+    const s = CallSession.fromIncomingOffer(h.deps, h.events, {
+      kind: KIND_CALL_OFFER,
+      callId: 'video-in-001',
+      senderPubkey: ALTA,
+      recipientPubkey: BASSA,
+      createdAt: Math.floor(Date.now() / 1000),
+      callType: 'video',
+      sdp: SDP_OFFER,
+    })
+    await s.accept()
+
+    expect(videoStates.some((v) => v.remote === true)).toBe(true)
+  })
+})

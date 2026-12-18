@@ -288,9 +288,10 @@ function stunOnly(reason: IceReason = 'offline'): IceConfig {
  */
 export async function resolveIceServers(
   loginMethod: LoginMethod,
-  opts: { force?: boolean } = {},
+  opts: { force?: boolean; retryIfNoRelay?: boolean } = {},
 ): Promise<IceConfig> {
-  if (!opts.force && cache && Date.now() < cache.expiresAt) return cache
+  const skipCache = opts.force || (opts.retryIfNoRelay && cache !== null && !cache.hasRelay)
+  if (!skipCache && cache && Date.now() < cache.expiresAt) return cache
 
   // L'override dell'utente ha la precedenza e non tocca la rete: chi si è messo il
   // proprio TURN non deve vedere una richiesta al nostro endpoint a ogni chiamata.
