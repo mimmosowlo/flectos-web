@@ -15,8 +15,8 @@
 // Vive in `functions/lib/` e non in `scripts/` perché è codice che legge la
 // tabella SEO: stando accanto a lei, un cambio di `canonical` si porta dietro
 // la sitemap senza che nessuno debba ricordarsene.
-import { LINGUE_SEO } from './lingua'
-import { SEO } from './seo'
+import { LINGUE_SEO } from './lingua.ts'
+import { SEO } from './seo.ts'
 
 /** `lastmod` valido per la specifica sitemap: la forma `YYYY-MM-DD` (W3C Datetime). */
 const DATA_VALIDA = /^\d{4}-\d{2}-\d{2}$/

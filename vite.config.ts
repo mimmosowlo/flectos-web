@@ -6,8 +6,8 @@ import { defineConfig, type Plugin } from 'vite'
 import { configDefaults } from 'vitest/config'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
-import { generaSitemap } from './functions/lib/sitemap'
-import { bloccoDeploy } from './src/lib/legal/titolare'
+import { generaSitemap } from './functions/lib/sitemap.ts'
+import { bloccoDeploy } from './src/lib/legal/titolare.ts'
 import { newestSourceMtimeMs } from './scripts/lib/source-mtime.mjs'
 
 // Imprime nella build un `buildId` univoco (meta tag nell'HTML).

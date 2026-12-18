@@ -55,14 +55,9 @@ export const useAtRestStore = create<AtRestState>((set) => ({
   setPlaintextOptIn: (v) => set({ plaintextOptIn: v }),
   setInCoda: (n) => set({ inCoda: n }),
   setRichiesta: (v) => {
-    const cambia = useAtRestStore.getState().richiesta !== v
     set({ richiesta: v })
-    // Se la cifratura NON è (più) richiesta, le scritture rinviate possono
-    // finalmente essere eseguite in chiaro: è il comportamento voluto, non un
-    // degrado. L'import è dinamico per non creare un ciclo a livello di modulo
-    // (atRestPolicy importa questo store).
-    if (cambia && !v) {
-      void import('../lib/db/atRestPolicy').then((m) => m.flushDeferredWrites())
-    }
+    // Quando `richiesta` passa da true a false, `atRestPolicy.ts` osserva la
+    // transizione tramite `useAtRestStore.subscribe` e svuota le scritture
+    // rinviate senza introdurre dipendenze circolari né import dinamici inefficaci.
   },
 }))

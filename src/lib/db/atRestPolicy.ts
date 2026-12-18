@@ -187,3 +187,13 @@ export function drainDeferredWritesForTest(): void {
   generation++
   updateCount()
 }
+
+// Quando la cifratura at-rest non è più richiesta (transizione true → false),
+// le scritture rinviate possono finalmente essere eseguite in chiaro.
+// Sottoscrivere lo store da qui evita sia il ciclo di import sia un import()
+// dinamico inefficace in bundle.
+useAtRestStore.subscribe((state, prev) => {
+  if (prev.richiesta && !state.richiesta) {
+    void flushDeferredWrites()
+  }
+})

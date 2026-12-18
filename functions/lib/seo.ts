@@ -13,7 +13,7 @@
 // Gli inglesi NON li ho riscritti: sono letti da index.html e sono qui perché
 // servono come chiave di ricerca. Gli italiani sono il testo che c'era prima di
 // tradurre, non una ritraduzione.
-import type { LinguaSeo } from './lingua'
+import type { LinguaSeo } from './lingua.ts'
 
 export interface HeadLocalizzata {
   lang: string
