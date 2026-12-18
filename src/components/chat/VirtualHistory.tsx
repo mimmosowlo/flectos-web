@@ -28,6 +28,8 @@ export function VirtualHistory({items,scrollRef,focus,followBottom,keepBottomOnR
   const state=useRef({items,offsets,start,total}); state.current={items,offsets,start,total}
   const follow=useRef(followBottom); follow.current=followBottom
   const keepOnResize=useRef(keepBottomOnResize ?? followBottom); keepOnResize.current=keepBottomOnResize ?? followBottom
+  const pendingFocusKeyRef=useRef<string|null>(null)
+  const explicitTargetRef=useRef(false)
   const previous=useRef<{keys:string[];offsets:number[];focus:number}>()
   useLayoutEffect(()=> {
     const scroll=scrollRef.current,container=root.current,old=previous.current
@@ -83,6 +85,7 @@ export function VirtualHistory({items,scrollRef,focus,followBottom,keepBottomOnR
         return
       }
       wasAtBottom = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight <= RESIZE_BOTTOM_TOLERANCE_PX
+      if (wasAtBottom && !pendingFocusKeyRef.current) explicitTargetRef.current = false
       update()
     }
     scroll.addEventListener('scroll',onScroll,{passive:true})
@@ -93,16 +96,55 @@ export function VirtualHistory({items,scrollRef,focus,followBottom,keepBottomOnR
       resize.disconnect()
     }
   },[scrollRef])
+  const findItemEl=(container:HTMLElement,key:string):HTMLElement|null=>{
+    for (const child of container.children) {
+      if ((child as HTMLElement).dataset?.historyKey===key) return child as HTMLElement
+    }
+    return null
+  }
+  const centerElement=(scroll:HTMLElement,el:HTMLElement)=>{
+    const elTop=el.getBoundingClientRect().top-scroll.getBoundingClientRect().top+scroll.scrollTop
+    const targetTop=elTop-scroll.clientHeight/2+el.offsetHeight/2
+    scroll.scrollTop=Math.max(0,targetTop)
+  }
+
   useLayoutEffect(()=> {
     const scroll=scrollRef.current,container=root.current
     if (!scroll || !container || !items.length) return
     const index=focus.key ? items.findIndex(i=>i.key===focus.key) : items.length-1
     if (index<0) return
-    // L'ultimo messaggio va in fondo allo schermo, non a meta'.
-    scroll.scrollTop=index===items.length-1 ? scroll.scrollHeight
-      : origin(container,scroll)+offsets[index]-scroll.clientHeight/2
+    explicitTargetRef.current=Boolean(focus.key)
+    if (focus.key) {
+      const existingEl=findItemEl(container,focus.key)
+      if (existingEl) {
+        pendingFocusKeyRef.current=null
+        centerElement(scroll,existingEl)
+      } else {
+        pendingFocusKeyRef.current=focus.key
+        scroll.scrollTop=Math.max(0,origin(container,scroll)+offsets[index]-scroll.clientHeight/2)
+      }
+    } else {
+      pendingFocusKeyRef.current=null
+      // L'ultimo messaggio va in fondo allo schermo, non a meta'.
+      scroll.scrollTop=index===items.length-1 ? scroll.scrollHeight
+        : Math.max(0,origin(container,scroll)+offsets[index]-scroll.clientHeight/2)
+    }
     setViewport(v=>({...v,top:Math.max(0,scroll.scrollTop-origin(container,scroll)),height:scroll.clientHeight}))
   },[focus.revision]) // explicit navigation only, never a live arrival
+
+  // Se il target di un salto era fuori dalla finestra virtualizzata, appena il
+  // suo nodo entra nel DOM lo centriamo con precisione reale (non stimata).
+  useLayoutEffect(()=> {
+    const key=pendingFocusKeyRef.current
+    const scroll=scrollRef.current,container=root.current
+    if (!key || !scroll || !container) return
+    const el=findItemEl(container,key)
+    if (!el) return
+    pendingFocusKeyRef.current=null
+    centerElement(scroll,el)
+    setViewport(v=>({...v,top:Math.max(0,scroll.scrollTop-origin(container,scroll)),height:scroll.clientHeight}))
+  },[items,start,end,scrollRef])
+
   useLayoutEffect(()=> {
     const container=root.current,scroll=scrollRef.current
     if (!container || !scroll) return
@@ -118,7 +160,7 @@ export function VirtualHistory({items,scrollRef,focus,followBottom,keepBottomOnR
         if (index>=0 && s.offsets[index]+old<scroll.scrollTop-origin(container,scroll)) correction+=measured-old
         heights.current.set(key,measured);changed=true
       }
-      if (follow.current && changed) scroll.scrollTop=scroll.scrollHeight
+      if (follow.current && !explicitTargetRef.current && changed) scroll.scrollTop=scroll.scrollHeight
       else if (correction) scroll.scrollTop+=correction
       if (changed) setViewport(v=>({...v,revision:v.revision+1}))
     })

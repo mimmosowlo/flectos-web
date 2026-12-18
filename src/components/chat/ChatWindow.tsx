@@ -148,6 +148,16 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
   const [isAtBottom, setIsAtBottom] = useState(true)
   const [unreadBelow, setUnreadBelow] = useState(initialUnreadCount)
   const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(null)
+  const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(() => () => { if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current) }, [])
+  const jumpAndHighlight = (id: string) => {
+    utenteHaScorsoRef.current = true
+    landedRef.current = true
+    setHighlightedMessageId(id)
+    if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current)
+    highlightTimerRef.current = setTimeout(() => setHighlightedMessageId(null), 2200)
+    void history.jump(id)
+  }
   // Questa apertura e' la prima in sessione per questa conversazione? Deciso una
   // volta all'ingresso e tenuto in un ref, perche' il ri-ancoraggio gira piu'
   // volte mentre i messaggi arrivano e non deve cambiare bersaglio a meta'.
@@ -864,7 +874,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
           myPubkey={publicKey ?? undefined}
           onForward={handleForward}
           onDelete={handleDeleteMessage}
-          onOpenReply={msg.replyToId ? ()=>history.jump(msg.replyToId!) : undefined}
+          onOpenReply={msg.replyToId ? () => jumpAndHighlight(msg.replyToId!) : undefined}
           onReply={handleSetReplyTo}
           onReact={msg.rumorId ? (emoji) => handleReact(msg, emoji) : undefined}
           onDeleteForEveryone={msg.isOwn && msg.rumorId ? () => handleDeleteForEveryone(msg) : undefined}
@@ -1105,7 +1115,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
       {showInChatSearch && (
         <ChatSearchBar
           conversationId={contactPubkey}
-          onJumpToMessage={(id) => { void history.jump(id) }}
+          onJumpToMessage={jumpAndHighlight}
           onQueryChange={setInChatSearchQuery}
           onClose={() => { setShowInChatSearch(false); setInChatSearchQuery('') }}
         />
@@ -1158,7 +1168,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
               </p>
             </div>
           ) : (
-            <VirtualHistory scrollRef={scrollRef} focus={history.focus} followBottom={isAtBottom && !history.page.hasNewer && !(primaAperturaRef.current && firstUnreadIndex >= 0 && !utenteHaScorsoRef.current)} keepBottomOnResize={!history.page.hasNewer} items={messageNodes.map((node,index)=>({key:isValidElement(node)?String(node.key ?? index):String(index),node}))} />
+            <VirtualHistory scrollRef={scrollRef} focus={history.focus} followBottom={!showInChatSearch && isAtBottom && !history.page.hasNewer && !(primaAperturaRef.current && firstUnreadIndex >= 0 && !utenteHaScorsoRef.current)} keepBottomOnResize={!showInChatSearch && !history.page.hasNewer} items={messageNodes.map((node,index)=>({key:isValidElement(node)?String(node.key ?? index):String(index),node}))} />
           )}
           {/* Bolla ottimistica: nascosta appena convMessages contiene il rumorId
               atteso, sia che arrivi via echo relay sia via persistAndDispatch. */}
@@ -1332,7 +1342,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
           conversationId={contactPubkey}
           loadedMessages={convMessages}
           onClose={() => setShowMediaGallery(false)}
-          onJumpToMessage={(id) => { void history.jump(id) }}
+          onJumpToMessage={jumpAndHighlight}
         />
       )}
 

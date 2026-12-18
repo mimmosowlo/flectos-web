@@ -136,7 +136,16 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
   const [showMediaGallery, setShowMediaGallery] = useState(false)
   const [showInChatSearch, setShowInChatSearch] = useState(false)
   const [inChatSearchQuery, setInChatSearchQuery] = useState('')
-  useEffect(() => { setShowInChatSearch(false); setInChatSearchQuery('') }, [groupId])
+  const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(null)
+  const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(() => () => { if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current) }, [])
+  const jumpAndHighlight = (id: string) => {
+    setHighlightedMessageId(id)
+    if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current)
+    highlightTimerRef.current = setTimeout(() => setHighlightedMessageId(null), 2200)
+    void history.jump(id)
+  }
+  useEffect(() => { setShowInChatSearch(false); setInChatSearchQuery(''); setHighlightedMessageId(null) }, [groupId])
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f') {
@@ -759,7 +768,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
       {showInChatSearch && (
         <ChatSearchBar
           conversationId={groupId}
-          onJumpToMessage={(id) => { void history.jump(id) }}
+          onJumpToMessage={jumpAndHighlight}
           onQueryChange={setInChatSearchQuery}
           onClose={() => { setShowInChatSearch(false); setInChatSearchQuery('') }}
         />
@@ -790,7 +799,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
           </div>
         ) : (
           <>
-            <VirtualHistory scrollRef={scrollRef} focus={history.focus} followBottom={isAtBottom && !history.page.hasNewer} keepBottomOnResize={!history.page.hasNewer} items={msgs.map((msg, i) => {
+            <VirtualHistory scrollRef={scrollRef} focus={history.focus} followBottom={!showInChatSearch && isAtBottom && !history.page.hasNewer} keepBottomOnResize={!showInChatSearch && !history.page.hasNewer} items={msgs.map((msg, i) => {
               const prev = msgs[i - 1]
               const showDate = !prev || !isSameDay(new Date(messageTime(msg) * 1000), new Date(messageTime(prev) * 1000))
               const senderProfile = msg.isOwn ? null : getProfile(msg.senderPubkey)
@@ -799,7 +808,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
               // top squadrato + nome mostrato una sola volta per gruppo). Parità col 1:1.
               const grouped = !!prev && !showDate && prev.senderPubkey === msg.senderPubkey && (msg.createdAt - prev.createdAt) < 300
               return {key:msg.id,node:(
-                <div>
+                <div className={`rounded-xl -mx-1 px-1 transition-colors duration-500 ${highlightedMessageId === msg.id ? 'bg-purple-100 dark:bg-purple-900/30' : ''}`}>
                   {showDate && <MessageDateSeparator timestamp={msg.createdAt} />}
                   {/* Nome mittente per messaggi altrui, una volta per gruppo */}
                   {senderName && !grouped && (
@@ -826,7 +835,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
                         // FL-23: si mostrano solo le reazioni di QUESTO gruppo.
                         reactions={emojiMap(reazioniNelContesto(reactionsByRumor[reactionTargetId(msg) ?? ''], contestoGruppo(groupId)))}
                         myPubkey={publicKey ?? undefined}
-                        onOpenReply={msg.replyToId ? ()=>history.jump(msg.replyToId!) : undefined}
+                        onOpenReply={msg.replyToId ? () => jumpAndHighlight(msg.replyToId!) : undefined}
                         onReply={group?.groupType === 'small' ? () => setReplyTo(msg) : undefined}
                         onDelete={() => handleDeleteMessage(msg)}
                         // Inoltro non implementato nei gruppi: undefined e non una
@@ -1000,7 +1009,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
           conversationId={groupId}
           loadedMessages={msgs}
           onClose={() => setShowMediaGallery(false)}
-          onJumpToMessage={(id) => { void history.jump(id) }}
+          onJumpToMessage={jumpAndHighlight}
         />
       )}
 

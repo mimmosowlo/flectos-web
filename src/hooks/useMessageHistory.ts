@@ -21,7 +21,10 @@ export function useMessageHistory(id: string, owner: string|null, initialUnread=
     if (c.loading && !navigate) {c.pending=true;return}
     const token=++c.generation
     c.query=query; c.loading=true
-    if (navigate) setLoading(true)
+    // Mostra lo spinner (che smonta la lista virtuale) SOLO al caricamento
+    // iniziale senza messaggi; durante un salto in-chat manteniamo la lista
+    // montata e le altezze misurate per uno scorrimento immediato senza flash.
+    if (navigate && c.page.messages.length===0) setLoading(true)
     const valid=()=>c.active && context.current===c && token===c.generation && useAuthStore.getState().publicKey===owner
     try {
       const [next,meta]=await Promise.all([getMessageHistoryPage(id,query),getConversationHistoryBoundary(id,initialUnread)])
@@ -86,6 +89,13 @@ export function useMessageHistory(id: string, owner: string|null, initialUnread=
   return {page:selected?page:empty,boundary:selected?boundary:undefined,loading:!selected||loading,error:selected&&error,focus,navigate,extend,setFollowing,
     jump:async(wireId:string)=> {
       const c=context.current
+      // Percorso veloce: se il messaggio è già nella finestra caricata, centra
+      // direttamente senza ricaricare la pagina dal DB né smontare la lista.
+      const inPage=c.page.messages.find(m=>m.id===wireId || m.rumorId===wireId)
+      if (inPage && c.active && useAuthStore.getState().publicKey===owner) {
+        setFocus(f=>({key:inPage.id,revision:f.revision+1}))
+        return
+      }
       try {
         const messageId=await getHistoryMessageId(id,wireId)
         if (context.current!==c || !c.active || useAuthStore.getState().publicKey!==owner) return
