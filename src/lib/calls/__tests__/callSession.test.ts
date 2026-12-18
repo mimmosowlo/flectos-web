@@ -17,6 +17,9 @@ import {
   takeGlobalCandidates,
   resetGlobalCandidateBuffer,
   RING_TIMEOUT_MS,
+  ICE_DISCONNECT_RECOVERY_MS,
+  ICE_DISCONNECT_GRACE_MS,
+  ICE_RECOVERY_COOLDOWN_MS,
   CONNECT_RECOVERY_MS,
   CONNECT_GIVEUP_MS,
   CONNECT_NO_PATH_GIVEUP_MS,
@@ -1236,5 +1239,86 @@ describe('regressioni videochiamate: accept e tracce remote senza stream', () =>
     await s.accept()
 
     expect(videoStates.some((v) => v.remote === true)).toBe(true)
+  })
+})
+
+describe('chiamate lunghe: recovery su disconnected e rinnovo TURN proattivo', () => {
+  it('su ICE disconnected avvia ICE restart dopo 3s e sopravvive al rientro', async () => {
+    vi.useFakeTimers()
+    const h = harness({ hasRelay: true })
+    const s = await CallSession.startOutgoing(h.deps, h.events, ALTA, 'voice')
+    await s.handleSignal(forSession(s, { kind: KIND_CALL_ANSWER, sdp: SDP_ANSWER }))
+    h.pcs[0].setIceState('connected')
+    h.sent.length = 0
+
+    h.pcs[0].setIceState('disconnected')
+    await vi.advanceTimersByTimeAsync(ICE_DISCONNECT_RECOVERY_MS + 10)
+    expect(h.sent.some((e) => e.kind === KIND_CALL_RENEGOTIATE)).toBe(true)
+    expect(h.ended).toHaveLength(0)
+
+    // Rientra connessa prima del timeout finale: la chiamata continua.
+    h.pcs[0].setIceState('connected')
+    await vi.advanceTimersByTimeAsync(ICE_DISCONNECT_GRACE_MS + 1_000)
+    expect(h.ended).toHaveLength(0)
+    expect(s.getState()).toBe('connected')
+  })
+
+  it('regge più cambi rete consecutivi dopo il cooldown di recovery', async () => {
+    vi.useFakeTimers()
+    let now = 1_000_000
+    const h = harness({ hasRelay: true })
+    h.deps.now = () => now
+    const s = await CallSession.startOutgoing(h.deps, h.events, ALTA, 'voice')
+    await s.handleSignal(forSession(s, { kind: KIND_CALL_ANSWER, sdp: SDP_ANSWER }))
+    h.pcs[0].setIceState('connected')
+    h.sent.length = 0
+
+    // Primo cambio rete (e il peer risponde alla rinegoziazione riportando signalingState='stable')
+    h.pcs[0].setIceState('failed')
+    await vi.waitFor(() => expect(h.sent.filter((e) => e.kind === KIND_CALL_RENEGOTIATE)).toHaveLength(1))
+    await s.handleSignal(forSession(s, { kind: KIND_CALL_ANSWER, sdp: SDP_ANSWER }))
+    h.pcs[0].setIceState('connected')
+
+    // Passano 20s (> ICE_RECOVERY_COOLDOWN_MS) e arriva un secondo cambio rete
+    now += ICE_RECOVERY_COOLDOWN_MS + 5_000
+    h.pcs[0].setIceState('failed')
+    await vi.waitFor(() => expect(h.sent.filter((e) => e.kind === KIND_CALL_RENEGOTIATE)).toHaveLength(2))
+    expect(h.ended).toHaveLength(0)
+  })
+
+  it('rinnova proattivamente le credenziali TURN effimere prima della scadenza', async () => {
+    vi.useFakeTimers()
+    let now = 2_000_000
+    let turnGeneration = 0
+    const forceFlags: Array<boolean | undefined> = []
+    const h = harness({ hasRelay: true })
+    h.deps.now = () => now
+    h.deps.resolveIce = async (opts) => {
+      forceFlags.push(opts?.force)
+      turnGeneration++
+      return {
+        iceServers: [
+          { urls: ['stun:esempio:3478'] },
+          { urls: [`turn:esempio:3478`], username: `u${turnGeneration}`, credential: `c${turnGeneration}` },
+        ],
+        hasRelay: true,
+        source: 'flectos',
+        expiresAt: now + 60_000,
+      }
+    }
+
+    const s = await CallSession.startOutgoing(h.deps, h.events, ALTA, 'voice')
+    await s.handleSignal(forSession(s, { kind: KIND_CALL_ANSWER, sdp: SDP_ANSWER }))
+    h.pcs[0].setIceState('connected')
+    h.sent.length = 0
+
+    // Avanza fino alla finestra di rinnovo (60s)
+    now += 60_000
+    await vi.advanceTimersByTimeAsync(60_000)
+
+    expect(forceFlags[forceFlags.length - 1]).toBe(true)
+    expect(h.pcs[0].reconfigured).toBe(1)
+    expect(h.sent.some((e) => e.kind === KIND_CALL_RENEGOTIATE)).toBe(true)
+    expect(h.ended).toHaveLength(0)
   })
 })

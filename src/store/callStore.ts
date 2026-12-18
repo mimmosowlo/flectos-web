@@ -325,7 +325,7 @@ export const useCallStore = create<CallStore>((set, get) => {
       selfPubkey: cfg.selfPubkey,
       loginMethod: cfg.loginMethod,
       publishSignal: cfg.publishSignal,
-      resolveIce: () => resolveIceServers(cfg.loginMethod),
+      resolveIce: (opts?: { force?: boolean }) => resolveIceServers(cfg.loginMethod, opts),
       forceRelay: () => {
         const s = useSettingsStore.getState()
         if (s.callsForceRelay) return true

@@ -477,21 +477,47 @@ export function subscribeInbox(
   const SUB = 'inbox'
   const SUB_CALLS = 'inbox-calls'
   let ws: WebSocket | null = null
+  let reconnectTimer: ReturnType<typeof setTimeout> | null = null
   let closed = false
   let authed = false
+  let hiddenAt = 0
 
   // Stato mostrato nella lista relay (RelayStatusBar / RelayManager). "connected"
   // significa AUTHENTICATO (non solo WS aperta): un inbox con AUTH fallita è inutile.
   const setStatus = useRelayStatusStore.getState().setStatus
 
+  function clearReconnectTimer() {
+    if (reconnectTimer) {
+      clearTimeout(reconnectTimer)
+      reconnectTimer = null
+    }
+  }
+
+  function detachAndClose(socket: WebSocket | null) {
+    if (!socket) return
+    socket.onopen = null
+    socket.onmessage = null
+    socket.onclose = null
+    socket.onerror = null
+    try {
+      socket.close()
+    } catch {
+      /* già chiusa */
+    }
+  }
+
   function connect() {
     if (closed) return
+    clearReconnectTimer()
+    detachAndClose(ws)
     authed = false
     setStatus(url, 'connecting')
     console.debug('[inbox] connessione a', url)
-    ws = new WebSocket(url)
-    ws.onopen = () => console.debug('[inbox] WS aperta')
-    ws.onmessage = async (ev) => {
+    const socket = new WebSocket(url)
+    ws = socket
+    socket.onopen = () => console.debug('[inbox] WS aperta')
+    socket.onmessage = async (ev) => {
+      if (ws !== socket) return
       let msg: unknown
       try {
         msg = JSON.parse(typeof ev.data === 'string' ? ev.data : '')
@@ -510,11 +536,13 @@ export function subscribeInbox(
             { kind: 22242, content: '', created_at: Math.floor(Date.now() / 1000), tags: [['relay', url], ['challenge', msg[1]]] },
             loginMethod,
           )
-          ws?.send(JSON.stringify(['AUTH', auth]))
+          if (ws === socket && socket.readyState === WebSocket.OPEN) {
+            socket.send(JSON.stringify(['AUTH', auth]))
+          }
         } catch (e) {
           // Senza AUTH questa connessione e' inutile: il relay non manda nulla
           // e noi non possiamo chiedere niente. Lasciarla APERTA era il guasto:
-          // niente `onclose`, quindi nessuna riconnessione e nessun rosso - 
+          // niente `onclose`, quindi nessuna riconnessione e nessun rosso -
           // lo stato restava `connecting` per sempre. E la sfida NIP-42 arriva
           // una volta sola, all'apertura, quindi nemmeno sbloccando piu' tardi
           // succedeva niente: il lettore dell'inbox restava zitto fino al
@@ -525,17 +553,17 @@ export function subscribeInbox(
           // fallisce. Chiudendo, `onclose` programma il riaggancio fra 5s, e
           // appena la chiave c'e' l'AUTH riesce.
           console.warn('[inbox] AUTH non firmabile, richiudo per riprovare', e)
-          try { ws?.close() } catch { /* gia' chiusa */ }
+          try { socket.close() } catch { /* gia' chiusa */ }
         }
       } else if (msg[0] === 'OK' && msg[2] === true && !authed) {
         authed = true // auth riuscita → apri la richiesta dei propri gift wrap
         setStatus(url, 'connected')
         console.debug('[inbox] AUTH ok → REQ gift wrap')
-        ws?.send(JSON.stringify(['REQ', SUB, { kinds: [1059], '#p': [pubkey] }]))
+        socket.send(JSON.stringify(['REQ', SUB, { kinds: [1059], '#p': [pubkey] }]))
         // REQ separata: i due flussi hanno destinazioni diverse e mescolarli
         // manderebbe il signaling nella pipeline dei messaggi, che proverebbe a
         // scartarlo come gift wrap malformato.
-        if (onCallSignal) ws?.send(JSON.stringify(['REQ', SUB_CALLS, { kinds: [21059], '#p': [pubkey] }]))
+        if (onCallSignal) socket.send(JSON.stringify(['REQ', SUB_CALLS, { kinds: [21059], '#p': [pubkey] }]))
       } else if (msg[0] === 'EVENT' && msg[1] === SUB && msg[2]) {
         console.debug('[inbox] EVENT ricevuto', (msg[2] as Event).id?.slice(0, 8))
         onEvent(msg[2] as Event)
@@ -545,28 +573,67 @@ export function subscribeInbox(
         console.warn('[inbox] CLOSED', msg[2])
       }
     }
-    ws.onclose = () => {
-      if (!closed) {
+    socket.onclose = () => {
+      if (!closed && ws === socket) {
         setStatus(url, 'error') // disconnesso: rosso finché non riconnette
-        setTimeout(connect, 5000) // riconnessione
+        clearReconnectTimer()
+        reconnectTimer = setTimeout(connect, 5000) // riconnessione
       }
     }
-    ws.onerror = () => {
+    socket.onerror = () => {
       try {
-        ws?.close()
+        socket.close()
       } catch {
         /* già chiuso */
       }
     }
   }
+
+  // Su iOS Safari/PWA e browser mobili, andare in background congela la TCP
+  // WebSocket in silenzio senza emettere `onclose`: al ritorno in primo piano
+  // la socket dell'inbox restava "zombie" perdendo i kind:21059 bufferizzati
+  // nei 75s per le chiamate in arrivo. Riconnettiamo subito su ritorno visibile
+  // (dopo almeno 2s in background o se non autenticata) e su `online`.
+  const onVisibilityChange = () => {
+    if (closed) return
+    if (document.visibilityState === 'hidden') {
+      hiddenAt = Date.now()
+      return
+    }
+    if (document.visibilityState !== 'visible') return
+    const awayMs = hiddenAt > 0 ? Date.now() - hiddenAt : 0
+    hiddenAt = 0
+    const healthy = ws !== null && ws.readyState === WebSocket.OPEN && authed
+    if (!healthy || awayMs >= 2_000) {
+      console.debug('[inbox] ritorno in primo piano, riconnessione immediata')
+      connect()
+    }
+  }
+  const onOnline = () => {
+    if (closed) return
+    console.debug('[inbox] rete tornata online, riconnessione immediata')
+    connect()
+  }
+
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', onVisibilityChange)
+  }
+  if (typeof window !== 'undefined') {
+    window.addEventListener('online', onOnline)
+  }
+
   connect()
   return () => {
     closed = true
-    useRelayStatusStore.getState().remove(url) // stop: niente voce stantia
-    try {
-      ws?.close()
-    } catch {
-      /* già chiuso */
+    clearReconnectTimer()
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', onVisibilityChange)
     }
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('online', onOnline)
+    }
+    useRelayStatusStore.getState().remove(url) // stop: niente voce stantia
+    detachAndClose(ws)
+    ws = null
   }
 }

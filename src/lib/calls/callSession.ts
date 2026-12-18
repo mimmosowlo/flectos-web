@@ -47,7 +47,14 @@ import { t, type TranslationKey } from '../../i18n'
 export const RING_TIMEOUT_MS = 60_000
 // Una disconnessione ICE spesso rientra da sola (cambio rete, Wi-Fi→dati): si
 // aspetta prima di dichiarare fallita la chiamata.
-export const ICE_DISCONNECT_GRACE_MS = 10_000
+/** Quanto si aspetta su ICE 'disconnected' prima di tentare un ICE restart. */
+export const ICE_DISCONNECT_RECOVERY_MS = 3_000
+/** Quanto si aspetta in totale su ICE 'disconnected' prima di dichiarare caduta la chiamata. */
+export const ICE_DISCONNECT_GRACE_MS = 18_000
+/** Intervallo minimo fra due ICE restart automatici su chiamate lunghe (anti-loop). */
+export const ICE_RECOVERY_COOLDOWN_MS = 15_000
+/** Attesa prima di ritentare un rinnovo proattivo TURN fallito in modo transitorio. */
+const TURN_RENEW_RETRY_MS = 30_000
 
 /**
  * Ogni quanto si rigenera il 25053 tenuto pronto per una chiusura improvvisa.
@@ -226,7 +233,7 @@ export interface CallSessionDeps {
   selfPubkey: string
   loginMethod: LoginMethod
   publishSignal: (wrap: Event, peerPubkey: string) => Promise<void>
-  resolveIce: () => Promise<IceConfig>
+  resolveIce: (opts?: { force?: boolean }) => Promise<IceConfig>
   /** Stato del toggle "sempre relay" al momento della chiamata. */
   forceRelay: () => boolean
   // Iniettabili per i test: in produzione restano i default del browser.
@@ -421,6 +428,9 @@ export class CallSession {
 
   private ringTimer: ReturnType<typeof setTimeout> | null = null
   private disconnectTimer: ReturnType<typeof setTimeout> | null = null
+  private disconnectRecoveryTimer: ReturnType<typeof setTimeout> | null = null
+  private turnRenewTimer: ReturnType<typeof setTimeout> | null = null
+  private lastRecoveryAt = 0
   /**
    * Un 25053 gia' cifrato e firmato, pronto da spedire senza attendere nulla.
    *
@@ -1206,6 +1216,9 @@ export class CallSession {
     const st = this.pc?.iceConnectionState
     if (st === 'connected' || st === 'completed') {
       this.clearDisconnectTimer()
+      // La connessione è viva: riapre la possibilità di recupero per futuri cambi
+      // rete (Wi-Fi ↔ 4G/5G) durante chiamate lunghe; il cooldown impedisce loop.
+      this.iceRestartTried = false
       if (this.state !== 'connected') {
         this.connectedAt = this.nowMs()
         this.setState('connected')
@@ -1219,10 +1232,21 @@ export class CallSession {
       // può essere cambiato da diretto a relay o viceversa.
       void this.refreshRelayIndicator()
       this.startRelayWatch()
+      this.armTurnRenewal()
       return
     }
     if (st === 'disconnected') {
-      // Spesso rientra da sola: si concede una finestra prima di dichiarare guasto.
+      // Prima si concede una finestra breve per rientro spontaneo, poi si tenta
+      // attivamente un ICE restart (con credenziali TURN fresche se scadute)
+      // invece di lasciar morire la chiamata senza provarci.
+      if (!this.disconnectRecoveryTimer && !this.iceRestartTried && this.canAttemptRecoveryNow()) {
+        this.disconnectRecoveryTimer = setTimeout(() => {
+          this.disconnectRecoveryTimer = null
+          if (!this.ended && this.pc?.iceConnectionState === 'disconnected' && !this.iceRestartTried) {
+            this.attemptRecovery()
+          }
+        }, ICE_DISCONNECT_RECOVERY_MS)
+      }
       if (!this.disconnectTimer) {
         this.disconnectTimer = setTimeout(() => this.fail(t('calls.error.connectionLost')), ICE_DISCONNECT_GRACE_MS)
       }
@@ -1230,7 +1254,7 @@ export class CallSession {
     }
     if (st === 'failed') {
       this.clearDisconnectTimer()
-      if (!this.iceRestartTried) {
+      if (!this.iceRestartTried && this.canAttemptRecoveryNow()) {
         this.attemptRecovery()
         return
       }
@@ -1238,17 +1262,20 @@ export class CallSession {
     }
   }
 
+  private canAttemptRecoveryNow(): boolean {
+    return this.lastRecoveryAt === 0 || this.nowMs() - this.lastRecoveryAt >= ICE_RECOVERY_COOLDOWN_MS
+  }
+
   /**
-   * Un solo tentativo di recupero, da qualunque parte arrivi la constatazione
-   * che il percorso non c'è: lo stato 'failed' di ICE, o la scadenza del
-   * watchdog quando quello stato non arriva mai.
+   * Tentativo di recupero quando ICE fallisce, resta disconnesso o scade il watchdog.
    *
-   * Se siamo partiti senza TURN (il caso normale di chi risponde) non basta un
-   * ICE restart: si ritenterebbe esattamente la strada che ha già fallito.
+   * Se siamo partiti senza TURN — o se le credenziali TURN effimere sono ormai
+   * scadute — ricarica una configurazione ICE fresca prima di rinegoziare.
    */
   private attemptRecovery(): void {
     if (this.iceRestartTried) return
     this.iceRestartTried = true
+    this.lastRecoveryAt = this.nowMs()
     // Il restart raccoglie da capo: la diagnosi va rifatta sui candidate nuovi,
     // che con il TURN appena messo in configurazione possono essere tutt'altri.
     this.localCandidateTypes = new Set()
@@ -1256,27 +1283,33 @@ export class CallSession {
     this.armStunEscalation()
     // Il restart richiede tempo suo: si riapre la finestra prima di arrendersi.
     if (this.state === 'connecting') this.armConnectTimeout(CONNECT_GIVEUP_MS)
-    void (this.relayInConfig ? this.renegotiate({ iceRestart: true }) : this.addRelayAndRestart())
+    const turnExpired =
+      this.relayInConfig &&
+      this.iceBase?.source === 'flectos' &&
+      this.nowMs() >= this.iceBase.expiresAt
+    void (this.relayInConfig && !turnExpired
+      ? this.renegotiate({ iceRestart: true })
+      : this.addRelayAndRestart(turnExpired))
   }
 
   /**
-   * Recupero per chi era partito senza TURN: rimette i server relay nella
-   * configurazione e rinegozia con ICE restart. È la rete di sicurezza che
-   * permette di NON allocare un relay per default senza perdere chiamate.
+   * Recupero per chi era partito senza TURN o con credenziali TURN scadute:
+   * aggiorna i server relay nella configurazione e rinegozia con ICE restart.
    */
-  private async addRelayAndRestart(): Promise<void> {
+  private async addRelayAndRestart(forceRefresh = false): Promise<void> {
     if (!this.pc) return
     try {
-      const ice = await this.deps.resolveIce()
+      const ice = await this.deps.resolveIce(forceRefresh ? { force: true } : undefined)
       if (ice.hasRelay) {
         // Il gradino STUN raggiunto finora si tiene: la configurazione nuova
         // porta il TURN, non riporta indietro gli STUN già scartati.
         this.iceBase = ice
         this.pc.setConfiguration({
           iceServers: withStunRung(ice, this.stunRung).iceServers,
-          iceTransportPolicy: 'all',
+          iceTransportPolicy: this.relayForced ? 'relay' : 'all',
         })
         this.relayInConfig = true
+        this.armTurnRenewal()
       }
       // Anche senza TURN il restart si fa comunque: la rete può essere cambiata
       // sotto i piedi (Wi-Fi→dati) e i candidate nuovi possono bastare. Meglio un
@@ -1285,6 +1318,59 @@ export class CallSession {
     } catch (e) {
       this.fail(t('calls.error.recoveryFailed', { reason: String(e) }))
     }
+  }
+
+  /**
+   * Rinnovo proattivo delle credenziali TURN effimere su chiamate molto lunghe.
+   *
+   * `expiresAt` include già il margine di anticipo rispetto alla scadenza reale
+   * su Cloudflare: al timer si chiedono nuove credenziali, si aggiorna la
+   * PeerConnection e si avvia un ICE restart morbido prima che il relay rifiuti
+   * il Refresh.
+   */
+  private armTurnRenewal(): void {
+    this.clearTurnRenewal()
+    if (this.ended || this.state !== 'connected') return
+    if (!this.relayInConfig || !this.iceBase || this.iceBase.source !== 'flectos') return
+    const delayMs = Math.max(1_000, this.iceBase.expiresAt - this.nowMs())
+    this.turnRenewTimer = setTimeout(() => {
+      this.turnRenewTimer = null
+      void this.renewTurnCredentials()
+    }, delayMs)
+  }
+
+  private async renewTurnCredentials(): Promise<void> {
+    if (this.ended || this.state !== 'connected' || !this.pc) return
+    try {
+      const ice = await this.deps.resolveIce({ force: true })
+      if (this.ended || !this.pc) return
+      if (ice.hasRelay) {
+        this.iceBase = ice
+        this.pc.setConfiguration({
+          iceServers: withStunRung(ice, this.stunRung).iceServers,
+          iceTransportPolicy: this.relayForced ? 'relay' : 'all',
+        })
+        this.armTurnRenewal()
+        await this.renegotiate({ iceRestart: true })
+      } else {
+        this.scheduleTurnRenewRetry()
+      }
+    } catch {
+      this.scheduleTurnRenewRetry()
+    }
+  }
+
+  private scheduleTurnRenewRetry(): void {
+    if (this.ended || this.state !== 'connected' || this.turnRenewTimer) return
+    this.turnRenewTimer = setTimeout(() => {
+      this.turnRenewTimer = null
+      void this.renewTurnCredentials()
+    }, TURN_RENEW_RETRY_MS)
+  }
+
+  private clearTurnRenewal(): void {
+    if (this.turnRenewTimer) clearTimeout(this.turnRenewTimer)
+    this.turnRenewTimer = null
   }
 
   private async renegotiate(options: { iceRestart?: boolean } = {}): Promise<void> {
@@ -1688,6 +1774,8 @@ export class CallSession {
   private clearDisconnectTimer(): void {
     if (this.disconnectTimer) clearTimeout(this.disconnectTimer)
     this.disconnectTimer = null
+    if (this.disconnectRecoveryTimer) clearTimeout(this.disconnectRecoveryTimer)
+    this.disconnectRecoveryTimer = null
   }
 
   // ── Sorveglianza del microfono ─────────────────────────────────────────────
@@ -1842,6 +1930,7 @@ export class CallSession {
     this.clearConnectTimeout()
     this.clearStunEscalation()
     this.clearRelayWatch()
+    this.clearTurnRenewal()
     this.clearHangupArming()
     // La sorveglianza del microfono muore con la sessione: un listener che
     // sopravvive terrebbe in vita la sessione intera (e il suo microfono) anche

@@ -23,6 +23,7 @@
 import { consumeAuthEvent, nowSec, type Env as BaseEnv } from '../../lib/db'
 import { verifyNip98 } from '../../lib/nip98'
 import { checkEntitlement } from '../../lib/pay/entitlement'
+import { getService } from '../../lib/pay/services'
 import { checkAndRecordRate, posInt } from '../../lib/ratelimit'
 import { CODICI } from '../../lib/codici'
 import { corpoErrore } from '../../lib/errore'
@@ -38,8 +39,29 @@ interface Env extends BaseEnv {
   TURN_RATE_WINDOW_SEC?: string
 }
 
-/** Durata delle credenziali. Il client le rinnova da solo prima della scadenza. */
-const TTL_SEC = 600
+/**
+ * Durata massima delle credenziali TURN (4 ore).
+ *
+ * Prima era 600 s (10 minuti), ma in WebRTC un'allocazione TURN non può cambiare
+ * credenziali senza `setConfiguration` + ICE restart: dopo ~10–15 min Cloudflare
+ * rifiutava il Refresh e la chiamata cadeva. 4 ore (ben sotto il tetto 24h di
+ * Cloudflare Realtime TURN) coprono tutte le chiamate normali senza interruzioni,
+ * restano cappate alla scadenza reale dell'abbonamento (`paid_until`) e sono
+ * affiancate dal rinnovo proattivo sul client per chiamate ancora più lunghe.
+ */
+export const MAX_TTL_SEC = 14_400
+export const MIN_TTL_SEC = 60
+
+/** Calcola il TTL TURN effettivo in secondi, senza mai superare `paid_until + grace`. */
+export function computeTurnTtlSec(
+  paidUntil: number | undefined,
+  graceSec: number,
+  now: number,
+): number {
+  if (paidUntil == null) return MAX_TTL_SEC
+  const remaining = Math.floor(paidUntil + graceSec - now)
+  return Math.min(MAX_TTL_SEC, Math.max(MIN_TTL_SEC, remaining))
+}
 
 // STUN pubblico servito anche a chi non ha l'entitlement. Cloudflare perché
 // l'app parla già con la sua infrastruttura: nessun osservatore nuovo.
@@ -60,7 +82,7 @@ function json(body: unknown, status: number): Response {
 }
 
 function stunOnly(reason: 'not_entitled' | 'not_configured' | 'upstream_error'): Response {
-  return json({ iceServers: [{ urls: PUBLIC_STUN }], ttl: TTL_SEC, entitled: false, reason }, 200)
+  return json({ iceServers: [{ urls: PUBLIC_STUN }], ttl: MAX_TTL_SEC, entitled: false, reason }, 200)
 }
 
 export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
@@ -76,10 +98,10 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   const fresh = await consumeAuthEvent(env.DB, auth.event.id, now)
   if (!fresh) return json(corpoErrore(CODICI.AUTH_REPLAY), 401)
 
-  // Freno a monte della chiamata upstream: una pubkey legittima rinnova ogni
-  // ~10 min (TTL_SEC), quindi il default è largo rispetto all'uso reale e
-  // stretto rispetto a un abuso. Il soggetto è la pubkey firmante, non l'IP:
-  // l'IP dietro NAT è condiviso e taglierebbe fuori utenti innocenti.
+  // Freno a monte della chiamata upstream: con TTL fino a 4h una pubkey
+  // legittima fa poche richieste l'ora, quindi 30/ora resta larghissimo per
+  // chiamate e cambi rete ma stretto contro un abuso. Il soggetto è la pubkey
+  // firmante, non l'IP: l'IP dietro NAT è condiviso e taglierebbe fuori utenti innocenti.
   const consentito = await checkAndRecordRate(
     env.DB,
     {
@@ -103,6 +125,8 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
     return stunOnly('not_configured')
   }
 
+  const ttlSec = computeTurnTtlSec(check.paid_until, getService('calls').graceSec, now)
+
   let upstream: Response
   try {
     upstream = await fetch(
@@ -113,7 +137,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
           Authorization: `Bearer ${env.TURN_KEY_API_TOKEN}`,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ ttl: TTL_SEC }),
+        body: JSON.stringify({ ttl: ttlSec }),
       },
     )
   } catch {
@@ -134,5 +158,5 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
     return stunOnly('upstream_error')
   }
 
-  return json({ iceServers: data.iceServers, ttl: TTL_SEC, entitled: true, tier: check.tier ?? null }, 200)
+  return json({ iceServers: data.iceServers, ttl: ttlSec, entitled: true, tier: check.tier ?? null }, 200)
 }

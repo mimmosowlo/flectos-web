@@ -63,10 +63,10 @@ export const STUN_LADDER: readonly string[] = [FALLBACK_STUN, FILTERED_NET_STUN]
 
 const DEFAULT_STUN: RTCIceServer[] = [{ urls: [STUN_LADDER[0]] }]
 
-// Margine di sicurezza sulle credenziali effimere: si rinnovano un minuto prima
-// della scadenza reale, così una chiamata che parte sul filo non nasce con
-// credenziali già scadute.
-const RENEW_MARGIN_MS = 60_000
+// Margine di sicurezza sulle credenziali effimere: si rinnovano due minuti prima
+// della scadenza reale (o a metà per TTL molto corti), così sia le chiamate nuove
+// sia il rinnovo proattivo a chiamata in corso hanno margine per rinegoziare.
+const RENEW_MARGIN_MS = 120_000
 // Quando il TURN non è disponibile si riprova presto: l'utente può aver appena
 // attivato l'entitlement o essere rientrato online.
 const STUN_ONLY_RETRY_MS = 5 * 60_000
@@ -247,7 +247,7 @@ async function fetchFlectosTurn(loginMethod: LoginMethod): Promise<IceConfig | n
       // invece di dire "non disponibile" e basta.
       source: hasRelay ? 'flectos' : 'stun-only',
       reason: hasRelay ? undefined : (typeof data.reason === 'string' ? (data.reason as IceReason) : 'upstream_error'),
-      expiresAt: Date.now() + (hasRelay ? Math.max(ttlSec * 1000 - RENEW_MARGIN_MS, 30_000) : STUN_ONLY_RETRY_MS),
+      expiresAt: Date.now() + (hasRelay ? Math.max(ttlSec * 1000 - Math.min(RENEW_MARGIN_MS, Math.floor((ttlSec * 1000) / 2)), 30_000) : STUN_ONLY_RETRY_MS),
     }
   } catch {
     // Endpoint assente (non ancora deployato) o offline: si degrada a STUN e si
