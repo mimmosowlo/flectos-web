@@ -177,6 +177,65 @@ function startsAsMarkup(bytes: Uint8Array): boolean {
   return bytes[i] === 0x3c // '<'
 }
 
+/** Errore di download HTTP con status preservato per distinguere 404/410 definitivi da errori transitori. */
+export class MediaDownloadError extends Error {
+  readonly status: number
+  constructor(status: number, message: string) {
+    super(message)
+    this.name = 'MediaDownloadError'
+    this.status = status
+  }
+}
+
+export function isMediaDefinitelyGoneError(err: unknown): boolean {
+  return err instanceof MediaDownloadError && (err.status === 404 || err.status === 410)
+}
+
+export type MediaAvailability = 'exists' | 'missing' | 'unknown'
+
+const PROBE_TIMEOUT_MS = 4_000
+
+/**
+ * Verifica leggera (HEAD, zero body, no-referrer, no-store) se un blob media
+ * esiste ancora sul server. Restituisce 'missing' SOLO su assenza definitiva
+ * (URL non https, HTTP 404 o 410); errori di rete/offline/CORS/405/5xx danno
+ * 'unknown' cosi' la galleria non nasconde mai media validi quando sei offline.
+ */
+export async function probeMediaExists(
+  url: string,
+  parentSignal?: AbortSignal,
+): Promise<MediaAvailability> {
+  try {
+    const parsed = new URL(url)
+    if (parsed.protocol !== 'https:') return 'missing'
+  } catch {
+    return 'missing'
+  }
+  const ac = new AbortController()
+  const onParentAbort = () => ac.abort()
+  if (parentSignal) {
+    if (parentSignal.aborted) return 'unknown'
+    parentSignal.addEventListener('abort', onParentAbort, { once: true })
+  }
+  const timer = setTimeout(() => ac.abort(), PROBE_TIMEOUT_MS)
+  try {
+    const res = await fetch(url, {
+      method: 'HEAD',
+      referrerPolicy: 'no-referrer',
+      cache: 'no-store',
+      signal: ac.signal,
+    })
+    if (res.ok) return 'exists'
+    if (res.status === 404 || res.status === 410) return 'missing'
+    return 'unknown'
+  } catch {
+    return 'unknown'
+  } finally {
+    clearTimeout(timer)
+    parentSignal?.removeEventListener('abort', onParentAbort)
+  }
+}
+
 /**
  * Scarica il ciphertext, ne verifica lo SHA-256 contro `expectedHash` (tag "x"),
  * lo decifra e restituisce un Blob con un MIME SANITIZZATO (vedi safeBlobMime:
@@ -193,7 +252,7 @@ export async function decryptMediaToBlob(
   mimeType: string
 ): Promise<Blob> {
   const res = await fetch(url, { referrerPolicy: 'no-referrer' })
-  if (!res.ok) throw new Error(t('media.error.downloadFailed', { status: res.status }))
+  if (!res.ok) throw new MediaDownloadError(res.status, t('media.error.downloadFailed', { status: res.status }))
   const ciphertext = await res.arrayBuffer()
 
   if (expectedHash) {
