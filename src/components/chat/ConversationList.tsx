@@ -120,6 +120,9 @@ function IdentityConversationList({ onSelect, onSelectGroup, nostrClient, onNewC
   const [confirmDeleteFor, setConfirmDeleteFor] = useState<string | null>(null)
   const [search, setSearch] = useState('')
   const [chatFilter, setChatFilter] = useState<'all' | 'unread' | 'groups'>('all')
+  useEffect(() => {
+    if (groups.length === 0 && chatFilter === 'groups') setChatFilter('all')
+  }, [groups.length, chatFilter])
   // Ricerca UNIFICATA: oltre a filtrare le conversazioni per nome/npub (sincrono,
   // sotto), cerchiamo anche nel CONTENUTO dei messaggi via searchMessages (async,
   // decifra at-rest). Debounce per non decifrare l'intero DB a ogni tasto.
@@ -303,10 +306,6 @@ function IdentityConversationList({ onSelect, onSelectGroup, nostrClient, onNewC
   const hasGroups = groups.length > 0
   const hasPrivate = visibleConversations.length > 0
   const bothSections = hasGroups && hasPrivate
-
-  useEffect(() => {
-    if (!hasGroups && chatFilter === 'groups') setChatFilter('all')
-  }, [hasGroups, chatFilter])
 
   // Intestazione di sezione: il titolo collassa/espande la sezione; la freccia
   // la sposta su/giù (mostrata solo se entrambe le sezioni sono presenti). #ux
