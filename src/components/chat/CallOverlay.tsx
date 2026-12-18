@@ -354,7 +354,7 @@ export function CallOverlay() {
                 sopra, così accendere o spegnere il video a metà chiamata o ridurre
                 l'overlay non interrompe l'audio né incappa nelle policy autoplay di Safari. */}
             {remoteVideo && remoteStream ? (
-              <Video stream={remoteStream} muted className="w-full h-full object-cover" />
+              <Video stream={remoteStream} muted className="w-full h-full object-contain bg-black" />
             ) : (
               <div className="flex flex-col items-center gap-4">
                 <Avatar pubkey={peerPubkey} picture={profile?.picture} name={nome} size="lg" />
@@ -363,13 +363,14 @@ export function CallOverlay() {
             )}
 
             {localVideo && localStream && (
-              <div className="absolute bottom-4 right-4 w-28 aspect-[3/4] rounded-xl overflow-hidden border border-white/20 shadow-lg bg-black">
+              <div className="absolute bottom-4 right-4 max-w-[8rem] max-h-[10rem] rounded-xl overflow-hidden border border-white/20 shadow-lg bg-black">
                 {/* muted sul proprio video: senza, si sente l'eco della propria voce.
-                    Specchiatura orizzontale solo per la camera frontale. */}
+                    Specchiatura orizzontale solo per la camera frontale; object-contain
+                    adatta il PiP sia a webcam orizzontali sia a telefoni ruotati. */}
                 <Video
                   stream={localStream}
                   muted
-                  className={`w-full h-full object-cover ${cameraFacing === 'user' ? '-scale-x-100' : ''}`}
+                  className={`block max-w-[8rem] max-h-[10rem] w-auto h-auto object-contain ${cameraFacing === 'user' ? '-scale-x-100' : ''}`}
                 />
               </div>
             )}
