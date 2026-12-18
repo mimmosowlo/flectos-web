@@ -714,7 +714,7 @@ function IdentityConversationList({ onSelect, onSelectGroup, nostrClient, onNewC
           className="fixed z-50 bg-white dark:bg-amoled-elevated border border-gray-200 dark:border-amoled-border rounded-xl shadow-xl py-1 min-w-[200px]"
           style={{
             left: Math.max(8, Math.min(ctxMenu.x, window.innerWidth - 216)),
-            top: Math.max(8, Math.min(ctxMenu.y, window.innerHeight - 180)),
+            top: Math.max(8, Math.min(ctxMenu.y, window.innerHeight - 236)),
           }}
         >
           {!ctxMenu.isGroup && confirmDeleteFor === ctxMenu.id ? (
@@ -723,13 +723,13 @@ function IdentityConversationList({ onSelect, onSelectGroup, nostrClient, onNewC
               <div className="flex gap-2">
                 <button
                   onClick={() => handleDeleteConversation(ctxMenu.id)}
-                  className="flex-1 py-1.5 text-xs rounded-lg bg-red-500 text-white hover:bg-red-600 active:bg-red-700 transition-colors font-medium"
+                  className="flex-1 py-1.5 touch:min-h-[40px] text-xs rounded-lg bg-red-500 text-white hover:bg-red-600 active:bg-red-700 transition-colors font-medium"
                 >
                   {t('chat.conv.deleteShort')}
                 </button>
                 <button
                   onClick={() => setConfirmDeleteFor(null)}
-                  className="flex-1 py-1.5 text-xs rounded-lg bg-gray-100 dark:bg-amoled-muted text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-amoled-border transition-colors"
+                  className="flex-1 py-1.5 touch:min-h-[40px] text-xs rounded-lg bg-gray-100 dark:bg-amoled-muted text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-amoled-border transition-colors"
                 >
                   {t('chat.conv.cancel')}
                 </button>
@@ -744,7 +744,7 @@ function IdentityConversationList({ onSelect, onSelectGroup, nostrClient, onNewC
                       togglePin(publicKey, ctxMenu.id)
                       setCtxMenu(null)
                     }}
-                    className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-amoled-muted transition-colors text-left"
+                    className="w-full flex items-center gap-3 px-4 py-2.5 touch:min-h-[44px] text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-amoled-muted transition-colors text-left"
                   >
                     <Icon name="pin" className="w-4 h-4 shrink-0" />
                     <span>{pinnedSet.has(ctxMenu.id) ? t('chat.conv.unpin') : t('chat.conv.pin')}</span>
@@ -754,7 +754,7 @@ function IdentityConversationList({ onSelect, onSelectGroup, nostrClient, onNewC
                       toggleMute(publicKey, ctxMenu.id)
                       setCtxMenu(null)
                     }}
-                    className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-amoled-muted transition-colors text-left"
+                    className="w-full flex items-center gap-3 px-4 py-2.5 touch:min-h-[44px] text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-amoled-muted transition-colors text-left"
                   >
                     <Icon name={mutedSet.has(ctxMenu.id) ? 'bell' : 'bellOff'} className="w-4 h-4 shrink-0" />
                     <span>{mutedSet.has(ctxMenu.id) ? t('chat.conv.unmute') : t('chat.conv.mute')}</span>
@@ -764,7 +764,7 @@ function IdentityConversationList({ onSelect, onSelectGroup, nostrClient, onNewC
               {!ctxMenu.isGroup && ctxMenu.id !== publicKey && (
                 <button
                   onClick={() => handleBlock(ctxMenu.id)}
-                  className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-amoled-muted transition-colors text-left"
+                  className="w-full flex items-center gap-3 px-4 py-2.5 touch:min-h-[44px] text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-amoled-muted transition-colors text-left"
                 >
                   <Icon name="ban" className="w-4 h-4 shrink-0" />
                   <span>{t('chat.conv.block')}</span>
@@ -773,7 +773,7 @@ function IdentityConversationList({ onSelect, onSelectGroup, nostrClient, onNewC
               {!ctxMenu.isGroup && (
                 <button
                   onClick={() => setConfirmDeleteFor(ctxMenu.id)}
-                  className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors text-left"
+                  className="w-full flex items-center gap-3 px-4 py-2.5 touch:min-h-[44px] text-sm text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors text-left"
                 >
                   <Icon name="trash" className="w-4 h-4 shrink-0" />
                   <span>{t('chat.conv.delete')}</span>

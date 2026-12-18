@@ -50,6 +50,10 @@ export function InvitePage() {
   }
 
   const shortNpub = npub && npub.length > 24 ? `${npub.slice(0, 14)}…${npub.slice(-8)}` : npub
+  const isIos =
+    typeof navigator !== 'undefined' &&
+    (/iP(hone|ad|od)/.test(navigator.userAgent) ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1))
 
   return (
     <div className="h-full overflow-y-auto bg-surface dark:bg-amoled-bg text-gray-900 dark:text-gray-100">
@@ -69,7 +73,10 @@ export function InvitePage() {
         </nav>
       </header>
 
-      <main className="max-w-lg mx-auto px-5 py-12">
+      <main
+        className="max-w-lg mx-auto px-5 py-12"
+        style={{ paddingBottom: 'calc(3rem + var(--safe-bottom, env(safe-area-inset-bottom, 0px)))' }}
+      >
         {!pubkey ? (
           <div className="rounded-2xl border border-amber-200 dark:border-amber-900/60 bg-amber-50 dark:bg-amber-950/30 p-6 text-center space-y-3">
             <h1 className="text-lg font-bold text-amber-900 dark:text-amber-100">
@@ -115,12 +122,14 @@ export function InvitePage() {
                 {t('invite.page.openWeb')}
               </button>
 
-              <Link
-                to="/beta"
-                className="w-full py-3 px-4 rounded-xl border border-gray-200 dark:border-amoled-border text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-amoled-elevated text-sm font-medium transition flex items-center justify-center gap-2"
-              >
-                {t('invite.page.downloadAndroid')}
-              </Link>
+              {!isIos && (
+                <Link
+                  to="/beta"
+                  className="w-full py-3 px-4 rounded-xl border border-gray-200 dark:border-amoled-border text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-amoled-elevated text-sm font-medium transition flex items-center justify-center gap-2"
+                >
+                  {t('invite.page.downloadAndroid')}
+                </Link>
+              )}
             </div>
 
             <p className="text-xs text-gray-500 dark:text-gray-400 leading-relaxed">

@@ -31,44 +31,55 @@ export function AttachmentPreviewModal({ file, defaultCompress, onCancel, onSend
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onCancel()
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        onCancel()
+      } else if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const active = document.activeElement
+        if (active instanceof HTMLButtonElement && active.dataset.previewAction === 'cancel') return
+        if (active instanceof HTMLButtonElement && active.getAttribute('role') === 'switch') return
+        e.preventDefault()
+        onSend(canCompress ? compress : false)
+      }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [onCancel])
+  }, [onCancel, onSend, canCompress, compress])
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-3 sm:p-4"
       onClick={onCancel}
       role="dialog"
       aria-modal="true"
       aria-label={t('chat.attachPreview.title')}
     >
       <div
-        className="w-full max-w-md rounded-2xl bg-white dark:bg-amoled-surface border border-gray-200 dark:border-amoled-border shadow-xl overflow-hidden flex flex-col"
+        className="w-full max-w-md max-h-[90dvh] rounded-2xl bg-white dark:bg-amoled-surface border border-gray-200 dark:border-amoled-border shadow-xl overflow-hidden flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between px-4 py-3 border-b border-gray-100 dark:border-amoled-border">
+        <div className="flex items-center justify-between px-4 py-2.5 border-b border-gray-100 dark:border-amoled-border shrink-0">
           <h3 className="text-sm font-semibold text-gray-900 dark:text-gray-100 truncate pr-2">
             {t('chat.attachPreview.title')}
           </h3>
           <button
+            type="button"
+            data-preview-action="cancel"
             onClick={onCancel}
-            className="w-8 h-8 rounded-full flex items-center justify-center text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors"
+            className="w-8 h-8 touch:w-11 touch:h-11 rounded-full flex items-center justify-center text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors"
             aria-label={t('chat.attachPreview.cancel')}
           >
             <Icon name="close" className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="p-4 flex flex-col gap-3">
+        <div className="p-4 flex flex-col gap-3 overflow-y-auto min-h-0">
           {isImage && previewUrl ? (
-            <div className="w-full flex items-center justify-center bg-gray-100 dark:bg-amoled-elevated rounded-xl overflow-hidden max-h-[45vh]">
+            <div className="w-full flex items-center justify-center bg-gray-100 dark:bg-amoled-elevated rounded-xl overflow-hidden max-h-[42dvh]">
               <img
                 src={previewUrl}
                 alt={file.name}
-                className="max-h-[45vh] max-w-full object-contain"
+                className="max-h-[42dvh] max-w-full object-contain"
               />
             </div>
           ) : (
@@ -95,7 +106,10 @@ export function AttachmentPreviewModal({ file, defaultCompress, onCancel, onSend
           )}
 
           {canCompress && (
-            <div className="flex items-center justify-between gap-3 rounded-xl bg-gray-50 dark:bg-amoled-elevated border border-gray-100 dark:border-amoled-border px-3.5 py-2.5">
+            <div
+              onClick={() => setCompress((v) => !v)}
+              className="flex items-center justify-between gap-3 rounded-xl bg-gray-50 dark:bg-amoled-elevated border border-gray-100 dark:border-amoled-border px-3.5 py-2.5 touch:min-h-[52px] cursor-pointer select-none"
+            >
               <div className="min-w-0">
                 <p className="text-sm font-medium text-gray-900 dark:text-gray-100">
                   {t('chat.attachPreview.compress')}
@@ -109,7 +123,10 @@ export function AttachmentPreviewModal({ file, defaultCompress, onCancel, onSend
                 role="switch"
                 aria-checked={compress}
                 aria-label={t('chat.attachPreview.compress')}
-                onClick={() => setCompress((v) => !v)}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  setCompress((v) => !v)
+                }}
                 className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors ${
                   compress ? 'bg-primary' : 'bg-gray-300 dark:bg-gray-600'
                 }`}
@@ -124,18 +141,19 @@ export function AttachmentPreviewModal({ file, defaultCompress, onCancel, onSend
           )}
         </div>
 
-        <div className="flex items-center justify-end gap-2 px-4 py-3 border-t border-gray-100 dark:border-amoled-border">
+        <div className="flex items-center justify-end gap-2 px-4 py-3 border-t border-gray-100 dark:border-amoled-border shrink-0">
           <button
             type="button"
+            data-preview-action="cancel"
             onClick={onCancel}
-            className="px-4 py-2 rounded-xl text-sm font-medium text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors"
+            className="px-4 py-2 touch:min-h-[44px] rounded-xl text-sm font-medium text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors"
           >
             {t('chat.attachPreview.cancel')}
           </button>
           <button
             type="button"
             onClick={() => onSend(canCompress ? compress : false)}
-            className="px-4 py-2 rounded-xl text-sm font-semibold bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg hover:brightness-110 transition flex items-center gap-1.5"
+            className="px-4 py-2 touch:min-h-[44px] rounded-xl text-sm font-semibold bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg hover:brightness-110 transition flex items-center gap-1.5"
           >
             <Icon name="send" className="w-4 h-4" />
             {t('chat.attachPreview.send')}

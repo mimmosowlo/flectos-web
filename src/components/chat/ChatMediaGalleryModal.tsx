@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Modal } from '../ui/Modal'
 import { Icon } from '../ui/Icon'
 import { decryptMediaToObjectUrl } from '../../lib/media/mediaCrypto'
@@ -130,6 +131,20 @@ export function ChatMediaGalleryModal({
     return () => { active = false }
   }, [conversationId, loadedMessages])
 
+  // Escape closes the fullscreen photo preview first, without closing the gallery underneath.
+  useEffect(() => {
+    if (!preview) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        e.stopImmediatePropagation()
+        setPreview(null)
+      }
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [preview])
+
   const classified = useMemo(() => classifySharedMedia(allMedia), [allMedia])
 
   const jump = (id: string) => {
@@ -139,152 +154,163 @@ export function ChatMediaGalleryModal({
   }
 
   return (
-    <Modal title={t('chat.gallery.title')} onClose={onClose} maxWidth="max-w-lg">
-      <div className="flex flex-col max-h-[75vh]">
-        <div className="flex border-b border-gray-100 dark:border-amoled-border px-3 pt-1 gap-1 shrink-0">
-          {([
-            ['photos', t('chat.gallery.photos'), classified.photos.length],
-            ['audioVideo', t('chat.gallery.audioVideo'), classified.audioVideo.length],
-            ['files', t('chat.gallery.files'), classified.files.length],
-          ] as const).map(([key, label, count]) => (
-            <button
-              key={key}
-              type="button"
-              onClick={() => setTab(key)}
-              className={`flex-1 py-2.5 text-xs font-medium border-b-2 transition-colors ${
-                tab === key
-                  ? 'border-primary text-primary'
-                  : 'border-transparent text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200'
-              }`}
-            >
-              {label}
-              {count > 0 && <span className="ml-1 opacity-75">({count})</span>}
-            </button>
-          ))}
+    <>
+      <Modal title={t('chat.gallery.title')} onClose={onClose} maxWidth="max-w-lg">
+        <div className="flex flex-col max-h-[75dvh]">
+          <div className="flex border-b border-gray-100 dark:border-amoled-border px-2 pt-1 gap-1 shrink-0">
+            {([
+              ['photos', t('chat.gallery.photos'), classified.photos.length],
+              ['audioVideo', t('chat.gallery.audioVideo'), classified.audioVideo.length],
+              ['files', t('chat.gallery.files'), classified.files.length],
+            ] as const).map(([key, label, count]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setTab(key)}
+                className={`flex-1 min-w-0 px-1.5 py-2.5 touch:min-h-[44px] text-xs font-medium border-b-2 transition-colors whitespace-nowrap truncate ${
+                  tab === key
+                    ? 'border-primary text-primary'
+                    : 'border-transparent text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200'
+                }`}
+              >
+                {label}
+                {count > 0 && <span className="ml-1 opacity-75">({count})</span>}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex-1 overflow-y-auto p-3 sm:p-4">
+            {tab === 'photos' && (
+              classified.photos.length === 0 ? (
+                <p className="py-10 text-center text-sm text-gray-500 dark:text-gray-400">
+                  {t('chat.gallery.emptyPhotos')}
+                </p>
+              ) : (
+                <div className="grid grid-cols-3 gap-2">
+                  {classified.photos.map((msg) => (
+                    <PhotoTile
+                      key={msg.id}
+                      message={msg}
+                      onSelect={(m, url) => {
+                        if (url) setPreview({ msg: m, url })
+                        else jump(m.id)
+                      }}
+                    />
+                  ))}
+                </div>
+              )
+            )}
+
+            {tab === 'audioVideo' && (
+              classified.audioVideo.length === 0 ? (
+                <p className="py-10 text-center text-sm text-gray-500 dark:text-gray-400">
+                  {t('chat.gallery.emptyAudioVideo')}
+                </p>
+              ) : (
+                <div className="space-y-1.5">
+                  {classified.audioVideo.map((msg) => (
+                    <button
+                      key={msg.id}
+                      type="button"
+                      onClick={() => jump(msg.id)}
+                      className="w-full flex items-center gap-3 p-3 touch:min-h-[56px] rounded-xl hover:bg-gray-50 dark:hover:bg-amoled-elevated border border-gray-100 dark:border-amoled-border text-left transition-colors"
+                    >
+                      <span className="w-9 h-9 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                        <Icon name={msg.mediaType === 'audio' ? 'mic' : 'video'} className="w-4 h-4" />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-medium text-gray-900 dark:text-gray-100 truncate">
+                          {t(msg.mediaType === 'audio' ? 'chat.media.audio' : 'chat.media.video')}
+                        </p>
+                        <p className="text-xs text-gray-500 dark:text-gray-400">
+                          {formatDateTime(msg.createdAt, locale)}
+                        </p>
+                      </div>
+                      <span className="text-xs text-primary font-medium shrink-0 whitespace-nowrap">
+                        <span className="hidden sm:inline">{t('chat.gallery.jumpToMessage')}</span>
+                        <span className="sm:hidden" aria-label={t('chat.gallery.jumpToMessage')}>→</span>
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )
+            )}
+
+            {tab === 'files' && (
+              classified.files.length === 0 ? (
+                <p className="py-10 text-center text-sm text-gray-500 dark:text-gray-400">
+                  {t('chat.gallery.emptyFiles')}
+                </p>
+              ) : (
+                <div className="space-y-1.5">
+                  {classified.files.map((msg) => (
+                    <button
+                      key={msg.id}
+                      type="button"
+                      onClick={() => jump(msg.id)}
+                      className="w-full flex items-center gap-3 p-3 touch:min-h-[56px] rounded-xl hover:bg-gray-50 dark:hover:bg-amoled-elevated border border-gray-100 dark:border-amoled-border text-left transition-colors"
+                    >
+                      <span className="w-9 h-9 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                        <Icon name="clip" className="w-4 h-4" />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-medium text-gray-900 dark:text-gray-100 truncate">
+                          {msg.content.trim() || msg.mediaMime || t('chat.attachment')}
+                        </p>
+                        <p className="text-xs text-gray-500 dark:text-gray-400">
+                          {formatDateTime(msg.createdAt, locale)}
+                        </p>
+                      </div>
+                      <span className="text-xs text-primary font-medium shrink-0 whitespace-nowrap">
+                        <span className="hidden sm:inline">{t('chat.gallery.jumpToMessage')}</span>
+                        <span className="sm:hidden" aria-label={t('chat.gallery.jumpToMessage')}>→</span>
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )
+            )}
+          </div>
         </div>
+      </Modal>
 
-        <div className="flex-1 overflow-y-auto p-4">
-          {tab === 'photos' && (
-            classified.photos.length === 0 ? (
-              <p className="py-10 text-center text-sm text-gray-500 dark:text-gray-400">
-                {t('chat.gallery.emptyPhotos')}
-              </p>
-            ) : (
-              <div className="grid grid-cols-3 gap-2">
-                {classified.photos.map((msg) => (
-                  <PhotoTile
-                    key={msg.id}
-                    message={msg}
-                    onSelect={(m, url) => {
-                      if (url) setPreview({ msg: m, url })
-                      else jump(m.id)
-                    }}
-                  />
-                ))}
-              </div>
-            )
-          )}
-
-          {tab === 'audioVideo' && (
-            classified.audioVideo.length === 0 ? (
-              <p className="py-10 text-center text-sm text-gray-500 dark:text-gray-400">
-                {t('chat.gallery.emptyAudioVideo')}
-              </p>
-            ) : (
-              <div className="space-y-1.5">
-                {classified.audioVideo.map((msg) => (
-                  <button
-                    key={msg.id}
-                    type="button"
-                    onClick={() => jump(msg.id)}
-                    className="w-full flex items-center gap-3 p-3 rounded-xl hover:bg-gray-50 dark:hover:bg-amoled-elevated border border-gray-100 dark:border-amoled-border text-left transition-colors"
-                  >
-                    <span className="w-9 h-9 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
-                      <Icon name={msg.mediaType === 'audio' ? 'mic' : 'video'} className="w-4 h-4" />
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <p className="text-sm font-medium text-gray-900 dark:text-gray-100 truncate">
-                        {t(msg.mediaType === 'audio' ? 'chat.media.audio' : 'chat.media.video')}
-                      </p>
-                      <p className="text-xs text-gray-500 dark:text-gray-400">
-                        {formatDateTime(msg.createdAt, locale)}
-                      </p>
-                    </div>
-                    <span className="text-xs text-primary font-medium shrink-0">
-                      {t('chat.gallery.jumpToMessage')}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            )
-          )}
-
-          {tab === 'files' && (
-            classified.files.length === 0 ? (
-              <p className="py-10 text-center text-sm text-gray-500 dark:text-gray-400">
-                {t('chat.gallery.emptyFiles')}
-              </p>
-            ) : (
-              <div className="space-y-1.5">
-                {classified.files.map((msg) => (
-                  <button
-                    key={msg.id}
-                    type="button"
-                    onClick={() => jump(msg.id)}
-                    className="w-full flex items-center gap-3 p-3 rounded-xl hover:bg-gray-50 dark:hover:bg-amoled-elevated border border-gray-100 dark:border-amoled-border text-left transition-colors"
-                  >
-                    <span className="w-9 h-9 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
-                      <Icon name="clip" className="w-4 h-4" />
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <p className="text-sm font-medium text-gray-900 dark:text-gray-100 truncate">
-                        {msg.content.trim() || msg.mediaMime || t('chat.attachment')}
-                      </p>
-                      <p className="text-xs text-gray-500 dark:text-gray-400">
-                        {formatDateTime(msg.createdAt, locale)}
-                      </p>
-                    </div>
-                    <span className="text-xs text-primary font-medium shrink-0">
-                      {t('chat.gallery.jumpToMessage')}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            )
-          )}
-        </div>
-      </div>
-
-      {preview && (
+      {preview && typeof document !== 'undefined' && createPortal(
         <div
-          className="fixed inset-0 z-50 bg-black/85 flex flex-col items-center justify-center p-4"
+          className="fixed inset-0 z-[70] bg-black/90 flex flex-col items-center justify-center p-4"
+          style={{
+            paddingTop: 'max(1rem, env(safe-area-inset-top, 0px))',
+            paddingBottom: 'max(1.25rem, var(--safe-bottom, env(safe-area-inset-bottom, 0px)))',
+          }}
           onClick={() => setPreview(null)}
+          role="dialog"
+          aria-modal="true"
         >
           <img
             src={preview.url}
             alt=""
             referrerPolicy="no-referrer"
-            className="max-h-[75vh] max-w-full object-contain rounded-xl"
+            className="max-h-[75dvh] max-w-full object-contain rounded-xl"
             onClick={(e) => e.stopPropagation()}
           />
           <div className="mt-4 flex items-center gap-3" onClick={(e) => e.stopPropagation()}>
             <button
               type="button"
               onClick={() => jump(preview.msg.id)}
-              className="px-4 py-2 rounded-xl bg-primary text-white text-sm font-medium hover:brightness-110 transition"
+              className="px-4 py-2.5 touch:min-h-[44px] rounded-xl bg-primary text-white text-sm font-medium hover:brightness-110 transition"
             >
               {t('chat.gallery.jumpToMessage')}
             </button>
             <button
               type="button"
               onClick={() => setPreview(null)}
-              className="px-4 py-2 rounded-xl bg-white/15 text-white text-sm font-medium hover:bg-white/25 transition"
+              className="px-4 py-2.5 touch:min-h-[44px] rounded-xl bg-white/15 text-white text-sm font-medium hover:bg-white/25 transition"
             >
               {t('chat.attachPreview.cancel')}
             </button>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
-    </Modal>
+    </>
   )
 }
