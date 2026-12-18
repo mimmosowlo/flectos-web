@@ -304,6 +304,10 @@ function IdentityConversationList({ onSelect, onSelectGroup, nostrClient, onNewC
   const hasPrivate = visibleConversations.length > 0
   const bothSections = hasGroups && hasPrivate
 
+  useEffect(() => {
+    if (!hasGroups && chatFilter === 'groups') setChatFilter('all')
+  }, [hasGroups, chatFilter])
+
   // Intestazione di sezione: il titolo collassa/espande la sezione; la freccia
   // la sposta su/giù (mostrata solo se entrambe le sezioni sono presenti). #ux
   const sectionHeader = (id: SectionId, label: string, count: number) => {

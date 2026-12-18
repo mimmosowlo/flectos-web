@@ -32,3 +32,30 @@ it('a delayed first page cannot replace a newer explicit jump',async()=>{
   jump.resolve(page('target'));await settle();old.resolve(page('old'));await settle()
   expect(runtime.states[0].messages).toEqual([{id:'target'}]);expect(runtime.states[2]).toBe(false);mounted.unmount()
 })
+it('jumping to a message already in the current page bumps focus without reloading or flashing loading',async()=>{
+  const initial={messages:[{id:'m1'},{id:'m2'},{id:'m3'}],first:{id:'m1',time:1},last:{id:'m3',time:3},hasOlder:false,hasNewer:false}
+  runtime.read.mockResolvedValueOnce(initial)
+  const mounted=mount();await settle()
+  expect(runtime.read).toHaveBeenCalledTimes(1)
+  const prevRev=runtime.states[4].revision
+  await mounted.history.jump('m1')
+  expect(runtime.read).toHaveBeenCalledTimes(1)
+  expect(runtime.states[2]).toBe(false)
+  expect(runtime.states[4]).toEqual({key:'m1',revision:prevRev+1})
+  mounted.unmount()
+})
+it('jumping to a message outside the current page preserves mounted list without flashing loading',async()=>{
+  const initial={messages:[{id:'m2'},{id:'m3'}],first:{id:'m2',time:2},last:{id:'m3',time:3},hasOlder:true,hasNewer:false}
+  const older=deferred<any>()
+  runtime.read.mockResolvedValueOnce(initial).mockReturnValueOnce(older.promise)
+  const mounted=mount();await settle()
+  const jumpPromise=mounted.history.jump('m0')
+  await Promise.resolve()
+  // Lista rimane montata durante il salto a pagina storica (niente loading=true).
+  expect(runtime.states[2]).toBe(false)
+  older.resolve(page('m0'))
+  await jumpPromise
+  expect(runtime.states[0].messages).toEqual([{id:'m0'}])
+  expect(runtime.states[4].key).toBe('m0')
+  mounted.unmount()
+})
