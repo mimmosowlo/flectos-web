@@ -285,6 +285,12 @@ export default defineConfig(({ mode }) => ({
   build: {
     target: ['es2020', 'safari14'],
     rollupOptions: {
+      onwarn(warning) {
+        // Guardrail: qualsiasi warning del bundler (import dinamici inefficaci,
+        // dipendenze circolari, export mancanti) ferma subito la build invece di
+        // accumularsi silenziosamente nei log CI.
+        throw new Error(`[vite build warning] ${warning.code ?? 'WARN'}: ${warning.message}`)
+      },
       output: {
         // Rolldown (Vite 8) richiede manualChunks come funzione, non oggetto.
         manualChunks: (id: string) => {
