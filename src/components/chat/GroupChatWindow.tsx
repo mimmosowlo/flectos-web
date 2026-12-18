@@ -136,6 +136,17 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
   const [showMediaGallery, setShowMediaGallery] = useState(false)
   const [showInChatSearch, setShowInChatSearch] = useState(false)
   useEffect(() => { setShowInChatSearch(false) }, [groupId])
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f') {
+        e.preventDefault()
+        setShowInChatSearch(true)
+        queueMicrotask(() => document.querySelector<HTMLInputElement>('[data-chat-search-input]')?.focus())
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
   const [showTimerMenu, setShowTimerMenu] = useState(false)
   const timerMenuRef = useRef<HTMLDivElement>(null)
   const [profilePubkey, setProfilePubkey] = useState<string | null>(null)

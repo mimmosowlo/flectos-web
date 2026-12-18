@@ -144,6 +144,8 @@ interface CallStore {
    */
   localVideo: boolean
   remoteVideo: boolean
+  /** Fotocamera attiva ('user' frontale, 'environment' posteriore). */
+  cameraFacing: 'user' | 'environment'
   /** Il tocco sul bottone fotocamera è in volo: il bottone si disabilita. */
   videoBusy: boolean
   /** Il media sta passando dal NOSTRO relay. */
@@ -170,6 +172,8 @@ interface CallStore {
   toggleMic: () => void
   /** Accende o spegne la NOSTRA fotocamera a chiamata in corso, rinegoziando. */
   toggleCamera: () => Promise<void>
+  /** Alterna fotocamera frontale e posteriore a chiamata video in corso. */
+  switchCamera: () => Promise<void>
   dismissError: () => void
   /** "Chiama/Rispondi lo stesso": procede senza relay, l'indirizzo sarà visibile. */
   proceedWithoutRelay: () => Promise<void>
@@ -250,6 +254,7 @@ const IDLE = {
   micMuted: false,
   localVideo: false,
   remoteVideo: false,
+  cameraFacing: 'user' as 'user' | 'environment',
   videoBusy: false,
   relayActive: false,
   addressExposed: false,
@@ -571,6 +576,19 @@ export const useCallStore = create<CallStore>((set, get) => {
       set({ videoBusy: true })
       try {
         await session.setLocalVideo(!localVideo)
+        if (localVideo) set({ cameraFacing: 'user' })
+      } finally {
+        set({ videoBusy: false })
+      }
+    },
+
+    switchCamera: async () => {
+      const { session, localVideo, videoBusy } = get()
+      if (!session || !localVideo || videoBusy) return
+      set({ videoBusy: true })
+      try {
+        const next = await session.switchCamera()
+        if (next) set({ cameraFacing: next })
       } finally {
         set({ videoBusy: false })
       }

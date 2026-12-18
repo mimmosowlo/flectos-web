@@ -118,6 +118,17 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
   const [showMediaGallery, setShowMediaGallery] = useState(false)
   const [showInChatSearch, setShowInChatSearch] = useState(false)
   useEffect(() => { setShowInChatSearch(false) }, [contactPubkey])
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f') {
+        e.preventDefault()
+        setShowInChatSearch(true)
+        queueMicrotask(() => document.querySelector<HTMLInputElement>('[data-chat-search-input]')?.focus())
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
   // La videochiamata sta nel menu, non nell'header: su un telefono tre pulsanti
   // da 44px accanto ad avatar e nome lasciano al nome uno spazio irrisorio.
   const callsEnabled = useSettingsStore((s) => s.callsEnabled)
@@ -774,7 +785,16 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
   function pushCallsUpTo(ts: number): boolean {
     let pushed = false
     while (callCursor < calls.length && calls[callCursor].startedAt <= ts) {
-      messageNodes.push(<CallHistoryBubble key={`call-${calls[callCursor].callId}`} call={calls[callCursor]} />)
+      const rec = calls[callCursor]
+      const canCallBack = callsEnabled && !callInCorso && !isSelfChat
+      const mediaType = rec.media === 'video' && videoCallsEnabled ? 'video' : 'voice'
+      messageNodes.push(
+        <CallHistoryBubble
+          key={`call-${rec.callId}`}
+          call={rec}
+          onCallBack={canCallBack ? () => void startCall(contactPubkey, mediaType) : undefined}
+        />,
+      )
       callCursor++
       pushed = true
     }

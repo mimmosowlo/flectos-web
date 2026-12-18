@@ -2007,6 +2007,10 @@ export const it: Record<TranslationKey, TranslationValue> = {
   'calls.overlay.cameraOn': 'Spegni fotocamera',
   'calls.overlay.cameraOff': 'Attiva fotocamera',
   'calls.overlay.hangup': 'Termina chiamata',
+  'calls.overlay.switchCamera': 'Cambia fotocamera',
+  'calls.overlay.minimize': 'Riduci a icona',
+  'calls.overlay.expand': 'Torna alla chiamata',
+  'calls.history.callBack': 'Richiama',
   // ── Drive cifrato ─────────────────────────────────────────────────────────
   // Testo originale della pagina, non una ritraduzione dall'inglese.
   'drive.title': 'File',

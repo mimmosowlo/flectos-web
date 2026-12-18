@@ -52,7 +52,7 @@ function titoloRelay(call: CallRecord): string {
     : t('calls.history.relayHidden')
 }
 
-export function CallHistoryBubble({ call }: { call: CallRecord }) {
+export function CallHistoryBubble({ call, onCallBack }: { call: CallRecord; onCallBack?: () => void }) {
   // `locale` serve solo per l'ora, ma è anche ciò che iscrive il componente al
   // cambio di lingua: senza, le etichette composte da `label()` — che usa il
   // `t()` di modulo — non si aggiornerebbero.
@@ -65,24 +65,40 @@ export function CallHistoryBubble({ call }: { call: CallRecord }) {
     minute: '2-digit',
   })
 
+  const pillClasses = `inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs ${
+    persa
+      ? 'bg-red-500/10 text-red-600 dark:text-red-400'
+      : 'bg-gray-100 dark:bg-amoled-elevated text-gray-500 dark:text-gray-400'
+  }`
+
+  const content = (
+    <>
+      <Icon name={call.media === 'video' ? 'video' : 'phone'} className="w-3.5 h-3.5 shrink-0" />
+      <span>{label(call)}</span>
+      {call.relayUsed && (
+        <span title={titoloRelay(call)}>
+          <Icon name="shield" className="w-3.5 h-3.5 shrink-0 opacity-70" />
+        </span>
+      )}
+      <span className="opacity-60">{ora}</span>
+    </>
+  )
+
   return (
     <div className="flex justify-center my-2">
-      <div
-        className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs ${
-          persa
-            ? 'bg-red-500/10 text-red-600 dark:text-red-400'
-            : 'bg-gray-100 dark:bg-amoled-elevated text-gray-500 dark:text-gray-400'
-        }`}
-      >
-        <Icon name={call.media === 'video' ? 'video' : 'phone'} className="w-3.5 h-3.5 shrink-0" />
-        <span>{label(call)}</span>
-        {call.relayUsed && (
-          <span title={titoloRelay(call)}>
-            <Icon name="shield" className="w-3.5 h-3.5 shrink-0 opacity-70" />
-          </span>
-        )}
-        <span className="opacity-60">{ora}</span>
-      </div>
+      {onCallBack ? (
+        <button
+          type="button"
+          onClick={onCallBack}
+          title={t('calls.history.callBack')}
+          aria-label={`${label(call)} — ${t('calls.history.callBack')}`}
+          className={`${pillClasses} transition-opacity hover:opacity-80 active:opacity-70 cursor-pointer`}
+        >
+          {content}
+        </button>
+      ) : (
+        <div className={pillClasses}>{content}</div>
+      )}
     </div>
   )
 }

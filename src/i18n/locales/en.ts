@@ -2211,6 +2211,10 @@ export const en = {
   'calls.overlay.cameraOn': 'Turn the camera off',
   'calls.overlay.cameraOff': 'Turn the camera on',
   'calls.overlay.hangup': 'End call',
+  'calls.overlay.switchCamera': 'Switch camera',
+  'calls.overlay.minimize': 'Minimize',
+  'calls.overlay.expand': 'Return to call',
+  'calls.history.callBack': 'Call back',
   // ── Drive cifrato ─────────────────────────────────────────────────────────
   // La pagina dei file. Voce dell'interfaccia, non marketing: si traduce quello
   // che c'è, senza riscrivere.

@@ -474,6 +474,7 @@ export class CallSession {
    *  transceiver in più, e con lui una m-line in più a ogni ciclo. */
   private videoSender: RTCRtpSender | null = null
   private videoShown: VideoState = { local: false, remote: false }
+  private cameraFacing: 'user' | 'environment' = 'user'
   /** Monotono: una volta acceso non torna indietro. Va nello storico. */
   private videoEverActive = false
   /** Un cambio di stato video è già in volo: senza, due tocchi rapidi sul
@@ -777,6 +778,79 @@ export class CallSession {
       t.stop()
     }
     this.emitVideoState({ local: false })
+    this.cameraFacing = 'user'
+  }
+
+  /**
+   * Alterna fotocamera frontale e posteriore durante una videochiamata attiva.
+   * Usa `replaceTrack` sullo stesso sender: nessuna rinegoziazione SDP e audio
+   * mai interrotto. Gestisce anche i telefoni che non consentono di aprire due
+   * fotocamere contemporaneamente.
+   */
+  async switchCamera(): Promise<'user' | 'environment' | null> {
+    if (this.ended || !this.pc || !this.localStream || !this.videoShown.local || this.videoBusy) {
+      return null
+    }
+    this.videoBusy = true
+    const nextFacing: 'user' | 'environment' = this.cameraFacing === 'user' ? 'environment' : 'user'
+    const media = this.deps.getUserMedia ?? ((c) => navigator.mediaDevices.getUserMedia(c))
+    const oldTracks = this.localStream.getVideoTracks()
+    try {
+      let stream: MediaStream | null = null
+      try {
+        stream = await media({ video: { facingMode: { exact: nextFacing } } })
+      } catch {
+        // Molti telefoni Android/iOS non possono tenere aperte due camere insieme:
+        // chiudi la vecchia traccia prima di richiedere l'altra.
+        for (const oldTrack of oldTracks) {
+          this.localStream.removeTrack(oldTrack)
+          oldTrack.stop()
+        }
+        try {
+          stream = await media({ video: { facingMode: { ideal: nextFacing } } })
+        } catch {
+          // Ultimo paracadute: riapri la camera predefinita per non lasciare il video morto.
+          stream = await media({ video: true })
+          const fallbackTrack = stream.getVideoTracks()[0]
+          if (fallbackTrack && !this.ended && this.pc && this.localStream) {
+            this.localStream.addTrack(fallbackTrack)
+            if (this.videoSender) await this.videoSender.replaceTrack(fallbackTrack)
+          } else {
+            for (const tr of stream.getTracks()) tr.stop()
+          }
+          return this.cameraFacing
+        }
+      }
+
+      const newTrack = stream.getVideoTracks()[0]
+      if (!newTrack || this.ended || !this.pc || !this.localStream) {
+        for (const tr of stream.getTracks()) tr.stop()
+        return null
+      }
+
+      for (const oldTrack of oldTracks) {
+        if (this.localStream.getTracks().includes(oldTrack)) {
+          this.localStream.removeTrack(oldTrack)
+        }
+        oldTrack.stop()
+      }
+      this.localStream.addTrack(newTrack)
+      if (this.videoSender) {
+        await this.videoSender.replaceTrack(newTrack)
+      }
+      this.cameraFacing = nextFacing
+      return this.cameraFacing
+    } catch (e) {
+      const messaggio = mediaErrorMessage(e, {
+        a: 'calls.media.toCam',
+        il: 'calls.media.theCam',
+        rimedio: RIMEDIO_IN_CHIAMATA,
+      })
+      this.events.onError?.(t('calls.error.cameraOff', { reason: messaggio ?? String(e) }))
+      return null
+    } finally {
+      this.videoBusy = false
+    }
   }
 
   /**

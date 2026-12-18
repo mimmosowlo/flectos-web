@@ -70,6 +70,7 @@ export function ChatSearchBar({ conversationId, onJumpToMessage, onClose }: Prop
       <Icon name="search" className="w-4 h-4 shrink-0 text-gray-400" />
       <input
         ref={inputRef}
+        data-chat-search-input
         type="search"
         value={query}
         onChange={(e) => setQuery(e.target.value)}
