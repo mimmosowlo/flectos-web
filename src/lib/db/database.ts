@@ -549,7 +549,7 @@ export async function getMediaMessages(): Promise<DecryptedMessage[]> {
   return mergeRows(await _maybeDecryptAll(rows), new Map([...overlay().messages].filter(([, m]) => m.mediaType != null && m.mediaUrl != null)), (m) => m.id)
 }
 
-export async function searchMessages(query: string, options: { signal?: AbortSignal; limit?: number } = {}): Promise<DecryptedMessage[]> {
+export async function searchMessages(query: string, options: { signal?: AbortSignal; limit?: number; conversationId?: string } = {}): Promise<DecryptedMessage[]> {
   const q = query.toLowerCase().trim()
   if (!q) return []
   // Page by primary key: historical missing/invalid timestamps must remain
@@ -572,12 +572,16 @@ export async function searchMessages(query: string, options: { signal?: AbortSig
     ((Number.isFinite(b.createdAt) ? b.createdAt : 0) - (Number.isFinite(a.createdAt) ? a.createdAt : 0)) || a.id.localeCompare(b.id)
   const inspect = async (batch: DecryptedMessage[]) => {
     assertCurrent()
+    const scoped = options.conversationId
+      ? batch.filter(m => m.conversationId === options.conversationId)
+      : batch
+    if (scoped.length === 0) return
     // Senza chiave i messaggi cifrati at-rest sono base64: cercarci dentro
     // dava corrispondenze casuali e mostrava ciphertext come risultato (W-SEC-11).
     const decrypted: DecryptedMessage[] = key
-      ? (await Promise.all(batch.map(m => _tryDecryptMessage(m, key))))
+      ? (await Promise.all(scoped.map(m => _tryDecryptMessage(m, key))))
           .filter((m): m is DecryptedMessage => m !== null)
-      : batch.filter(m => !m.content.startsWith(ENC_PREFIX))
+      : scoped.filter(m => !m.content.startsWith(ENC_PREFIX))
     assertCurrent()
     for (const m of decrypted) {
       if (m.content.toLowerCase().includes(q)) results.push(m)

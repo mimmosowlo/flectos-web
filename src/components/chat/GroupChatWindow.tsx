@@ -18,6 +18,7 @@ import { Avatar } from '../ui/Avatar'
 import { Icon } from '../ui/Icon'
 import { ProfileModal } from './ProfileModal'
 import { ChatMediaGalleryModal } from './ChatMediaGalleryModal'
+import { ChatSearchBar } from './ChatSearchBar'
 import { GroupInfoPanel } from './GroupInfoPanel'
 import { Modal } from '../ui/Modal'
 import { isSameDay } from 'date-fns'
@@ -133,6 +134,8 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
   const [optimisticRumorId, setOptimisticRumorId] = useState<string | null>(null)
   const [showInfo, setShowInfo] = useState(false)
   const [showMediaGallery, setShowMediaGallery] = useState(false)
+  const [showInChatSearch, setShowInChatSearch] = useState(false)
+  useEffect(() => { setShowInChatSearch(false) }, [groupId])
   const [showTimerMenu, setShowTimerMenu] = useState(false)
   const timerMenuRef = useRef<HTMLDivElement>(null)
   const [profilePubkey, setProfilePubkey] = useState<string | null>(null)
@@ -682,6 +685,16 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
           </p>
         </div>
         <button
+          onClick={() => setShowInChatSearch(v => !v)}
+          className={`w-8 h-8 touch:w-10 touch:h-10 shrink-0 flex items-center justify-center rounded-lg transition-colors ${
+            showInChatSearch ? 'text-primary bg-primary/10' : 'text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-amoled-elevated'
+          }`}
+          title={t('chat.searchInChat')}
+          aria-label={t('chat.searchInChat')}
+        >
+          <Icon name="search" className="w-4 h-4" />
+        </button>
+        <button
           onClick={() => setShowMediaGallery(true)}
           className="w-8 h-8 touch:w-10 touch:h-10 shrink-0 flex items-center justify-center rounded-lg text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors"
           title={t('chat.gallery.title')}
@@ -730,6 +743,14 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
           <Icon name="contacts" className="w-4 h-4" />
         </button>
       </div>
+
+      {showInChatSearch && (
+        <ChatSearchBar
+          conversationId={groupId}
+          onJumpToMessage={(id) => { void history.jump(id) }}
+          onClose={() => setShowInChatSearch(false)}
+        />
+      )}
 
       <HistoryNotice page={history.page} error={history.error} onRetry={history.retry} />
       {/* Messaggi */}

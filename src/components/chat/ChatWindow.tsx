@@ -18,6 +18,7 @@ import { useHiddenMessagesStore } from '../../store/hiddenMessagesStore'
 import { nip19 } from 'nostr-tools'
 import { MessageBubble } from './MessageBubble'
 import { ChatMediaGalleryModal } from './ChatMediaGalleryModal'
+import { ChatSearchBar } from './ChatSearchBar'
 import { CallButtons } from './CallButtons'
 import { CallHistoryBubble } from './CallHistoryBubble'
 import { useCallStore } from '../../store/callStore'
@@ -115,6 +116,8 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
   const [optimisticRumorId, setOptimisticRumorId] = useState<string | null>(null)
   const [showTimerMenu, setShowTimerMenu] = useState(false)
   const [showMediaGallery, setShowMediaGallery] = useState(false)
+  const [showInChatSearch, setShowInChatSearch] = useState(false)
+  useEffect(() => { setShowInChatSearch(false) }, [contactPubkey])
   // La videochiamata sta nel menu, non nell'header: su un telefono tre pulsanti
   // da 44px accanto ad avatar e nome lasciano al nome uno spazio irrisorio.
   const callsEnabled = useSettingsStore((s) => s.callsEnabled)
@@ -997,6 +1000,15 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
             >
               <button
                 role="menuitem"
+                onClick={() => { setShowTimerMenu(false); setShowInChatSearch(true) }}
+                className="w-full flex items-center gap-2.5 text-left px-3 min-h-[44px] text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-amoled-muted transition-colors"
+              >
+                <Icon name="search" className="w-4 h-4 shrink-0 text-gray-400" />
+                {t('chat.searchInChat')}
+              </button>
+
+              <button
+                role="menuitem"
                 onClick={() => { setShowTimerMenu(false); setShowMediaGallery(true) }}
                 className="w-full flex items-center gap-2.5 text-left px-3 min-h-[44px] text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-amoled-muted transition-colors"
               >
@@ -1067,6 +1079,14 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
           )}
         </div>
       </div>
+
+      {showInChatSearch && (
+        <ChatSearchBar
+          conversationId={contactPubkey}
+          onJumpToMessage={(id) => { void history.jump(id) }}
+          onClose={() => setShowInChatSearch(false)}
+        />
+      )}
 
       <HistoryNotice page={history.page} error={history.error} onRetry={history.retry} />
       {/* Area messaggi, wrapper relativo per posizionare il bottone scroll-in-fondo */}
