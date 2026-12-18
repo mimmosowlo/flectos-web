@@ -135,7 +135,8 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
   const [showInfo, setShowInfo] = useState(false)
   const [showMediaGallery, setShowMediaGallery] = useState(false)
   const [showInChatSearch, setShowInChatSearch] = useState(false)
-  useEffect(() => { setShowInChatSearch(false) }, [groupId])
+  const [inChatSearchQuery, setInChatSearchQuery] = useState('')
+  useEffect(() => { setShowInChatSearch(false); setInChatSearchQuery('') }, [groupId])
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f') {
@@ -759,7 +760,8 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
         <ChatSearchBar
           conversationId={groupId}
           onJumpToMessage={(id) => { void history.jump(id) }}
-          onClose={() => setShowInChatSearch(false)}
+          onQueryChange={setInChatSearchQuery}
+          onClose={() => { setShowInChatSearch(false); setInChatSearchQuery('') }}
         />
       )}
 
@@ -818,6 +820,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
                     <div className="flex-1 min-w-0">
                       <MessageBubble
                         grouped={grouped}
+                        highlightQuery={showInChatSearch ? inChatSearchQuery : undefined}
                         message={msg}
                         replyToSenderLabel={citedAuthorLabel(msg)}
                         // FL-23: si mostrano solo le reazioni di QUESTO gruppo.

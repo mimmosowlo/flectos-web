@@ -7,6 +7,7 @@ import { useTranslation } from '../../i18n'
 interface Props {
   conversationId: string
   onJumpToMessage: (messageId: string) => void
+  onQueryChange?: (query: string) => void
   onClose: () => void
 }
 
@@ -15,7 +16,7 @@ interface Props {
  * Cerca su tutta la cronologia locale della conversazione (inclusi i messaggi
  * fuori dalla finestra caricata) e salta direttamente ai risultati evidenziandoli.
  */
-export function ChatSearchBar({ conversationId, onJumpToMessage, onClose }: Props) {
+export function ChatSearchBar({ conversationId, onJumpToMessage, onQueryChange, onClose }: Props) {
   const { t } = useTranslation()
   const [query, setQuery] = useState('')
   const [matches, setMatches] = useState<DecryptedMessage[]>([])
@@ -24,6 +25,16 @@ export function ChatSearchBar({ conversationId, onJumpToMessage, onClose }: Prop
   const inputRef = useRef<HTMLInputElement>(null)
   const jumpRef = useRef(onJumpToMessage)
   jumpRef.current = onJumpToMessage
+  const queryChangeRef = useRef(onQueryChange)
+  queryChangeRef.current = onQueryChange
+
+  useEffect(() => {
+    queryChangeRef.current?.(query.trim())
+  }, [query])
+
+  useEffect(() => {
+    return () => { queryChangeRef.current?.('') }
+  }, [])
 
   useEffect(() => {
     inputRef.current?.focus()

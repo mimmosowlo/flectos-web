@@ -37,6 +37,27 @@ interface Props {
   /** True se questo messaggio continua un gruppo dello stesso mittente (angolo top
    *  squadrato + spaziatura ridotta gestita dal contenitore). */
   grouped?: boolean
+  /** Termine attivo nella ricerca in-chat da evidenziare nel testo della bolla. */
+  highlightQuery?: string
+}
+
+function renderHighlightedText(text: string, query: string, isOwn: boolean): React.ReactNode {
+  const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const parts = text.split(new RegExp(`(${escaped})`, 'gi'))
+  const markClass = isOwn
+    ? 'bg-amber-300 text-gray-900 rounded px-0.5'
+    : 'bg-amber-200 dark:bg-amber-500/40 text-inherit rounded px-0.5'
+  return (
+    <p className="whitespace-pre-wrap">
+      {parts.map((part, i) =>
+        part.toLowerCase() === query.toLowerCase() ? (
+          <mark key={i} className={markClass}>{part}</mark>
+        ) : (
+          part
+        ),
+      )}
+    </p>
+  )
 }
 
 const AUDIO_SPEEDS = [1, 1.5, 2] as const
@@ -130,7 +151,7 @@ function InlineImage({ src, alt }: { src?: string; alt?: string }) {
   )
 }
 
-export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey, onForward, onDelete, onReply, onOpenReply, onReact, onDeleteForEveryone, onRetry, grouped }: Props) {
+export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey, onForward, onDelete, onReply, onOpenReply, onReact, onDeleteForEveryone, onRetry, grouped, highlightQuery }: Props) {
   const { t, locale } = useTranslation()
   const { content, createdAt, isOwn, mediaUrl, mediaType, id, mediaKey, mediaNonce, mediaHash, mediaMime } = message
   // 24 ore in italiano, 12 con AM/PM in inglese (GLOSSARIO-i18n.md §4.4: la
@@ -519,9 +540,13 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
               // selezionabile (copiare una parola o parte del messaggio) mentre
               // media/controlli restano non selezionabili.
               <div className={`text-sm leading-relaxed break-words bubble-md select-text cursor-text ${isOwn ? 'bubble-md-sent' : 'bubble-md-received'}`}>
-                <Suspense fallback={<p className="whitespace-pre-wrap">{content}</p>}>
-                  <MarkdownMessage content={content} components={markdownComponents} />
-                </Suspense>
+                {highlightQuery && content.toLowerCase().includes(highlightQuery.toLowerCase()) ? (
+                  renderHighlightedText(content, highlightQuery, isOwn)
+                ) : (
+                  <Suspense fallback={<p className="whitespace-pre-wrap">{content}</p>}>
+                    <MarkdownMessage content={content} components={markdownComponents} />
+                  </Suspense>
+                )}
               </div>
             )
           )}

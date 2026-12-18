@@ -117,7 +117,8 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
   const [showTimerMenu, setShowTimerMenu] = useState(false)
   const [showMediaGallery, setShowMediaGallery] = useState(false)
   const [showInChatSearch, setShowInChatSearch] = useState(false)
-  useEffect(() => { setShowInChatSearch(false) }, [contactPubkey])
+  const [inChatSearchQuery, setInChatSearchQuery] = useState('')
+  useEffect(() => { setShowInChatSearch(false); setInChatSearchQuery('') }, [contactPubkey])
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f') {
@@ -851,6 +852,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
       >
         <MessageBubble
           grouped={grouped}
+          highlightQuery={showInChatSearch ? inChatSearchQuery : undefined}
           message={msg}
           replyToSenderLabel={
             msg.replyToContent != null && msg.replyToIsOwn != null
@@ -1104,7 +1106,8 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
         <ChatSearchBar
           conversationId={contactPubkey}
           onJumpToMessage={(id) => { void history.jump(id) }}
-          onClose={() => setShowInChatSearch(false)}
+          onQueryChange={setInChatSearchQuery}
+          onClose={() => { setShowInChatSearch(false); setInChatSearchQuery('') }}
         />
       )}
 

@@ -119,6 +119,7 @@ function IdentityConversationList({ onSelect, onSelectGroup, nostrClient, onNewC
   const [ctxMenu, setCtxMenu] = useState<CtxMenu | null>(null)
   const [confirmDeleteFor, setConfirmDeleteFor] = useState<string | null>(null)
   const [search, setSearch] = useState('')
+  const [chatFilter, setChatFilter] = useState<'all' | 'unread' | 'groups'>('all')
   // Ricerca UNIFICATA: oltre a filtrare le conversazioni per nome/npub (sincrono,
   // sotto), cerchiamo anche nel CONTENUTO dei messaggi via searchMessages (async,
   // decifra at-rest). Debounce per non decifrare l'intero DB a ogni tasto.
@@ -217,7 +218,11 @@ function IdentityConversationList({ onSelect, onSelectGroup, nostrClient, onNewC
 
   const q = search.trim().toLowerCase()
   const savedTitle = t('chat.savedMessages.title')
-  const filteredRaw = q
+  const unreadChatsCount =
+    visibleConversations.filter(c => c.unreadCount > 0).length +
+    groups.filter(g => g.unreadCount > 0).length
+
+  const filteredRaw = (q
     ? visibleConversations.filter(conv => {
         const isSelf = Boolean(publicKey && conv.contactPubkey === publicKey)
         const profile = getProfile(conv.contactPubkey)
@@ -227,10 +232,16 @@ function IdentityConversationList({ onSelect, onSelectGroup, nostrClient, onNewC
         return name.includes(q) || npub.includes(q)
       })
     : visibleConversations
+  ).filter(conv => {
+    if (chatFilter === 'groups') return false
+    if (chatFilter === 'unread') return conv.unreadCount > 0
+    return true
+  })
   const filtered = sortWithPinned(filteredRaw, (c) => c.contactPubkey, pinnedSet)
-  const filteredGroupsRaw = q
+  const filteredGroupsRaw = (q
     ? groups.filter(g => g.name.toLowerCase().includes(q))
     : groups
+  ).filter(g => (chatFilter === 'unread' ? g.unreadCount > 0 : true))
   const filteredGroups = sortWithPinned(filteredGroupsRaw, (g) => g.groupId, pinnedSet)
 
   // Risultati della ricerca per contenuto, raggruppati per conversazione. Escludiamo
@@ -353,6 +364,42 @@ function IdentityConversationList({ onSelect, onSelectGroup, nostrClient, onNewC
             </button>
           )}
         </div>
+        <div className="flex items-center gap-1.5 mt-2" role="tablist" aria-label={t('chat.filter.all')}>
+          {(['all', 'unread', ...(hasGroups ? (['groups'] as const) : [])] as const).map((tab) => {
+            const active = chatFilter === tab
+            const label =
+              tab === 'all'
+                ? t('chat.filter.all')
+                : tab === 'unread'
+                ? t('chat.filter.unread')
+                : t('chat.filter.groups')
+            return (
+              <button
+                key={tab}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setChatFilter(tab)}
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium transition-colors ${
+                  active
+                    ? 'bg-primary text-white'
+                    : 'bg-gray-100 dark:bg-amoled-elevated text-gray-600 dark:text-gray-300 hover:bg-gray-200/80 dark:hover:bg-amoled-muted'
+                }`}
+              >
+                <span>{label}</span>
+                {tab === 'unread' && unreadChatsCount > 0 && (
+                  <span
+                    className={`px-1.5 py-0.2 rounded-full text-[10px] leading-4 tabular-nums ${
+                      active ? 'bg-white/20 text-white' : 'bg-primary/15 text-primary dark:text-purple-300'
+                    }`}
+                  >
+                    {unreadChatsCount}
+                  </span>
+                )}
+              </button>
+            )
+          })}
+        </div>
       </div>
 
       <ul className="overflow-y-auto overflow-x-hidden overscroll-x-none flex-1 min-h-0">
@@ -418,7 +465,7 @@ function IdentityConversationList({ onSelect, onSelectGroup, nostrClient, onNewC
         {order.map((id) => {
           // --- Sezione Gruppi ---
           if (id === 'groups') {
-            if (!hasGroups || (q && filteredGroups.length === 0)) return null
+            if (!hasGroups || ((q || chatFilter === 'unread') && filteredGroups.length === 0)) return null
             return (
               <Fragment key="groups">
                 {sectionHeader('groups', t('chat.section.groups'), filteredGroups.length)}
@@ -512,7 +559,7 @@ function IdentityConversationList({ onSelect, onSelectGroup, nostrClient, onNewC
           }
 
           // --- Sezione Chat private ---
-          if (!hasPrivate || (q && filtered.length === 0)) return null
+          if (!hasPrivate || chatFilter === 'groups' || ((q || chatFilter === 'unread') && filtered.length === 0)) return null
           return (
             <Fragment key="private">
               {sectionHeader('private', t('chat.section.private'), filtered.length)}
@@ -690,6 +737,11 @@ function IdentityConversationList({ onSelect, onSelectGroup, nostrClient, onNewC
               )
             })}
           </>
+        )}
+        {!q && chatFilter === 'unread' && filtered.length === 0 && filteredGroups.length === 0 && (
+          <li className="px-4 py-8 text-center text-xs text-gray-500 dark:text-gray-400">
+            {t('chat.filter.emptyUnread')}
+          </li>
         )}
         {q && !isSearching && !failed && filtered.length === 0 && filteredGroups.length === 0 && hitGroups.length === 0 && (
           <li className="px-4 py-8 text-center text-xs text-gray-500 dark:text-gray-400">

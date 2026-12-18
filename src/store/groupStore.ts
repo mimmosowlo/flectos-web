@@ -112,9 +112,13 @@ export const useGroupStore = create<GroupStore>((set, get) => ({
     if (!existing) return state
     const isActive = state.activeGroup === groupId
     const newLastAt = Math.max(existing.lastMessageAt, msg.createdAt)
-    const newUnread = (!msg.isOwn && !isActive)
-      ? existing.unreadCount + 1
-      : existing.unreadCount
+    // Coerente con chatStore DM: un proprio messaggio recente (anche da un altro
+    // dispositivo) implica che il gruppo è stato letto fino a lì → azzera unread.
+    const newUnread = msg.isOwn && msg.createdAt >= existing.lastMessageAt
+      ? 0
+      : (!msg.isOwn && !isActive)
+        ? existing.unreadCount + 1
+        : existing.unreadCount
     const updated = { ...existing, lastMessageAt: newLastAt, unreadCount: newUnread }
     return {
       groups: state.groups

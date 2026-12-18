@@ -1460,6 +1460,10 @@ export const it: Record<TranslationKey, TranslationValue> = {
   'chat.search.placeholder': 'Cerca chat e messaggi…',
   'chat.search.clear': 'Cancella ricerca',
   'chat.search.noResults': 'Nessuna chat o messaggio per «{query}»',
+  'chat.filter.all': 'Tutte',
+  'chat.filter.unread': 'Non lette',
+  'chat.filter.groups': 'Gruppi',
+  'chat.filter.emptyUnread': 'Nessuna chat non letta',
   'chat.invites.title': 'Inviti ai gruppi',
   'chat.invites.from': 'Invito da {name}',
   'chat.invites.becomesAdmin':

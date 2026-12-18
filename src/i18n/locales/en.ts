@@ -1585,6 +1585,10 @@ export const en = {
   'chat.search.placeholder': 'Search chats and messages…',
   'chat.search.clear': 'Clear search',
   'chat.search.noResults': 'No chat or message for “{query}”',
+  'chat.filter.all': 'All',
+  'chat.filter.unread': 'Unread',
+  'chat.filter.groups': 'Groups',
+  'chat.filter.emptyUnread': 'No unread chats',
   'chat.invites.title': 'Group invites',
   'chat.invites.from': 'Invite from {name}',
   'chat.invites.becomesAdmin':
