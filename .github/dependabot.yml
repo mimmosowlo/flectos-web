@@ -1,5 +1,7 @@
-# Aggiornamenti automatici settimanali delle dipendenze (security + patch/minor).
-# Ogni PR viene verificata automaticamente da `web-check.yml` e `inbox-worker.yml`.
+# Aggiornamenti automatici settimanali di sicurezza e patch/minor (raggruppati).
+# I salti `semver-major` (es. React 19, Tailwind 4, TypeScript 7) sono esclusi
+# perché richiedono migrazioni dedicate, non sono patch di sicurezza e generavano
+# PR rotte + deploy Preview inutili su Cloudflare Pages.
 version: 2
 updates:
   - package-ecosystem: "npm"
@@ -9,7 +11,15 @@ updates:
       day: "monday"
       time: "07:00"
       timezone: "Europe/Rome"
-    open-pull-requests-limit: 5
+    open-pull-requests-limit: 2
+    ignore:
+      - dependency-name: "*"
+        update-types:
+          - "version-update:semver-major"
+      # 6.3.1 introduce un peer conflict con workbox-build (@babel/core 7 vs 8).
+      - dependency-name: "@vitejs/plugin-react"
+        versions:
+          - "6.3.1"
     groups:
       minor-and-patch:
         update-types:
@@ -23,7 +33,11 @@ updates:
       day: "monday"
       time: "07:00"
       timezone: "Europe/Rome"
-    open-pull-requests-limit: 3
+    open-pull-requests-limit: 1
+    ignore:
+      - dependency-name: "*"
+        update-types:
+          - "version-update:semver-major"
     groups:
       minor-and-patch:
         update-types:
