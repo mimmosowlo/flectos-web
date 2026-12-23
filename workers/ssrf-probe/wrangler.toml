@@ -1,0 +1,12 @@
+# FL-11 — probe usa-e-getta per la misura dell'egress (vedi README.md accanto).
+#
+# NON è il sito e non è l'inbox: è un Worker a sé, che si deploya una volta,
+# si interroga con un curl e si cancella (`npx wrangler delete`). Sta fuori da
+# `functions/` apposta, così la build delle Pages non lo vede.
+name = "flectos-ssrf-probe"
+main = "src/index.ts"
+compatibility_date = "2025-06-01"
+
+# `workers.dev` è lasciato attivo perché è l'unico modo per leggere l'esito: il
+# probe non prende input, non tocca dati e non ha binding. È raggiungibile da
+# chiunque conosca l'URL, e per questo va cancellato appena la misura è fatta.

@@ -1,0 +1,71 @@
+# FL-67 (audit 2026-09-21): i binding di produzione erano gestiti dalla dashboard
+# e non verificabili dal repository.
+#
+# La meta' verificabile dal codice e' un test (`functions/__tests__/bindingsProduzione.test.ts`):
+# ogni `env.<NOME>` usato deve stare in `bindings-produzione.json`. Questa e' l'altra
+# meta': il progetto Pages di produzione ha davvero quei binding?
+#
+# Settimanale e non a ogni push, per la stessa ragione del controllo dei pin: la
+# configurazione di produzione cambia di rado, e cambia **dalla dashboard** — non
+# in un commit. Legarlo ai push non avrebbe aiutato; legarlo al calendario, si'.
+#
+# Il token serve in LETTURA, permesso "Pages:Read": questo workflow guarda la
+# produzione, non la cambia. Va creato come secret del repository insieme a
+# CLOUDFLARE_ACCOUNT_ID.
+#
+# PERCHE' «NON ESEGUITO» E' ROSSO. Lo script ha tre esiti: 0 combacia, 1 diverge,
+# 2 non eseguito (credenziali assenti o non valide, o forma della risposta
+# cambiata). Il 2 viene trattato come fallimento: un controllo che non gira deve
+# vedersi, invece di sembrare un controllo che passa. Il messaggio dice cosa fare.
+#
+# NOTA GitHub (come in nip05-cron.yml): i trigger `schedule` partono SOLO sul
+# branch di default. Finché questo file vive su un branch, la pianificazione
+# settimanale non scatta: si prova con "Run workflow" (workflow_dispatch), e si
+# attiva da sé una volta mergiato su main.
+
+name: Bindings di produzione
+
+on:
+  schedule:
+    # Lunedì alle 07:30 UTC, mezz'ora dopo il controllo dei pin: due job che
+    # fanno rete, meglio se non insieme.
+    - cron: '30 7 * * 1'
+  workflow_dispatch: {}
+
+permissions: {}
+
+jobs:
+  binding:
+    name: La produzione ha i binding che il codice pretende
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read # solo per il checkout
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node
+        # Stesso pin degli altri workflow del repository (`49933ea…` = v4). Uno SHA
+        # scritto a mano sbagliato non fa fallire il lint: fa fallire il job con
+        # "unable to resolve action", cioè nel posto peggiore.
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+
+      - name: Verifica i binding contro il progetto Pages
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set +e
+          node scripts/verifica-bindings.mjs
+          esito=$?
+          set -e
+          case "$esito" in
+            0) echo "Tutti i binding richiesti sono presenti in produzione." ;;
+            2)
+              echo "::error::Controllo NON eseguito: mancano o non sono validi CLOUDFLARE_API_TOKEN (permesso Pages:Read) e CLOUDFLARE_ACCOUNT_ID. Finche' mancano, la configurazione di produzione non e' verificata da nessuno."
+              exit 1
+              ;;
+            *) exit "$esito" ;;
+          esac

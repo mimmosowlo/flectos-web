@@ -1,0 +1,43 @@
+# FLECTOS
+
+> Private messaging client for the Nostr protocol. End-to-end encryption
+> (NIP-17/NIP-44), no account, no tracking. The private key stays under the
+> user's control and the operator cannot read messages.
+
+Flectos is a PWA (installable web app), released under the MIT licence. The
+source is not published yet: the repository is private.
+Messages are encrypted on the device and distributed over independent Nostr
+relays. Sign-in works with a Nostr key, a browser extension (NIP-07), a remote
+signer (NIP-46) or biometrics (passkey).
+
+An Italian version of the site is served at https://flectos.com/it/
+
+## What relays see
+
+Relays see ONLY ciphertext, but that is not "no metadata": a NIP-59 gift wrap
+carries the recipient in a cleartext `p` tag, along with time and size. The
+sender is hidden behind a single-use ephemeral key, and only from readers who
+observe events passively; the relay the client authenticates to (NIP-42) still
+knows which connection published. Flectos' optional inbox exists precisely to
+remove the recipient metadata from third-party relays.
+
+## Operator-side services
+
+Most of Flectos needs no server at all, but some optional features do, and the
+operator runs them on Cloudflare: the NIP-05 name registry, file storage
+(already encrypted by the client), the push notification gateway (empty
+payloads), the personal inbox relay and a Lightning node for payments. None of
+them can read messages: there is no decryption primitive anywhere in the backend
+code. Details and retention: see Privacy.
+
+## Pages
+
+- [Home](https://flectos.com/): what Flectos is and how it works
+- [Privacy](https://flectos.com/#/privacy): data handling (minimisation, GDPR)
+- [Terms](https://flectos.com/#/terms): terms of use and MIT licence
+- [Security](https://flectos.com/#/security): how to report a vulnerability
+
+## Notes
+
+- No tracking cookies and no third-party analytics.
+- Privacy contact: privacy@flectos.com

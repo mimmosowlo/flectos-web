@@ -1,0 +1,97 @@
+# Backup del database NIP-05 (D1), la copia che sopravvive a Cloudflare.
+#
+# SPENTO per default, e la ragione non e' pigrizia.
+#
+# Per esportare D1 serve un token Cloudflare con lettura sul database dei
+# clienti paganti. Un token del genere su GitHub significa che chi compromette
+# il repository puo' esfiltrare nomi, pubkey ed endpoint push di tutti gli
+# utenti: lo stesso ragionamento per cui il deploy del Worker inbox e' gated
+# (vedi inbox-worker.yml). L'artifact invece e' al sicuro anche se rubato,
+# perche' e' cifrato verso una chiave che vive solo offline.
+#
+# Percorso predefinito: l'operatore esegue il backup dalla propria macchina,
+# con la propria autenticazione wrangler. Vedi RUNBOOK-backup-d1.md.
+#
+# Per accendere questo workflow servono:
+#   - variabile di repository  D1_BACKUP_AUTO = true
+#   - secret  CLOUDFLARE_API_TOKEN  con il permesso MINIMO "D1: Read"
+#     sul solo account di Flectos. Niente Edit, niente Workers, niente altro.
+#   - il certificato pubblico in ops/backup-cert.pem (la privata NON qui)
+
+name: Backup D1
+
+on:
+  schedule:
+    - cron: '17 3 * * *' # ogni notte; l'orario spaiato evita l'ora di punta dei cron
+  workflow_dispatch: {}
+
+permissions: {}
+
+jobs:
+  backup:
+    name: Export cifrato del database NIP-05
+    if: vars.D1_BACKUP_AUTO == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Il certificato di cifratura deve esserci
+        # Meglio fallire subito che produrre un backup in chiaro: un dump dei
+        # clienti paganti negli artifact di GitHub sarebbe una fuga di dati,
+        # non un backup.
+        run: |
+          set -euo pipefail
+          if [ ! -f ops/backup-cert.pem ]; then
+            echo "::error::manca ops/backup-cert.pem, vedi RUNBOOK-backup-d1.md"
+            exit 1
+          fi
+
+      - name: Export
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${CLOUDFLARE_API_TOKEN:-}" ]; then
+            echo "::error::D1_BACKUP_AUTO e' attivo ma manca il secret CLOUDFLARE_API_TOKEN"
+            exit 1
+          fi
+          node scripts/d1-backup.mjs --out backup --cifra ops/backup-cert.pem
+
+      - name: Nessun file in chiaro deve sopravvivere
+        # Cintura e bretelle: lo script cancella gia' il chiaro dopo la
+        # cifratura, ma un .sql che finisse negli artifact sarebbe il guasto
+        # peggiore possibile di questo workflow.
+        run: |
+          set -euo pipefail
+          if ls backup/*.sql >/dev/null 2>&1; then
+            echo "::error::trovato un dump IN CHIARO in backup/, non carico nulla"
+            exit 1
+          fi
+
+      - name: Carica il backup cifrato
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: d1-backup-${{ github.run_id }}
+          path: backup/
+          # 90 giorni: piu' del triplo della finestra di Time Travel (30), cosi'
+          # i due livelli non scadono insieme.
+          retention-days: 90
+
+      # Un backup che nessuno ripristina non e' un backup. Questo passo NON
+      # ripristina (servirebbe un token in scrittura), ma ricorda che la prova
+      # va fatta a mano: vedi RUNBOOK-backup-d1.md, "Prova di ripristino".
+      - name: Promemoria
+        run: echo "Backup fatto. La PROVA DI RIPRISTINO resta trimestrale e manuale, RUNBOOK-backup-d1.md"

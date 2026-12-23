@@ -1,0 +1,73 @@
+# Manutenzione ciclo di vita NIP-05 (pending scaduti, active->grace, grace->liberi).
+# Le Cloudflare Pages Functions non hanno cron nativi: questo workflow chiama
+# l'endpoint HTTP /api/nip05/cron, protetto da Bearer CRON_SECRET.
+#
+# Richiede, nelle impostazioni del repo (Settings → Secrets and variables → Actions):
+#   - Variable  NIP05_CRON_URL  = es. https://flectos.com/api/nip05/cron
+#                                 (in test: https://<preview>.pages.dev/api/nip05/cron)
+#   - Secret    CRON_SECRET     = lo STESSO valore impostato come secret su Cloudflare
+#
+# L'URL sta in una Variable, che e' modificabile da piu' persone dei Secret e non
+# viene mascherata nei log: chi puo' cambiarla puo' dirottare altrove il Bearer
+# che autorizza le transizioni di ciclo di vita dei nomi, cioe' liberare i nomi
+# di clienti paganti. Per questo l'host viene verificato contro un'allowlist
+# PRIMA di spedire l'header.
+#
+# NOTA GitHub: i trigger `schedule` partono SOLO sul branch di default (main).
+# Finché questo file vive su nip05-service, la pianificazione oraria non scatta:
+# usa "Run workflow" (workflow_dispatch) dall'UI Actions per provarlo. Si attiva
+# da solo una volta mergiato su main.
+
+name: NIP-05 cron maintenance
+
+# Questo job non tocca il repository: non gli serve alcun permesso.
+permissions: {}
+
+on:
+  schedule:
+    - cron: '0 * * * *'   # ogni ora (UTC); GitHub può ritardare l'esecuzione sotto carico
+  workflow_dispatch: {}    # esecuzione manuale dall'interfaccia Actions
+
+# Una sola esecuzione alla volta: se una è in corso, non accavallare.
+concurrency:
+  group: nip05-cron
+  cancel-in-progress: false
+
+jobs:
+  maintenance:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Call cron endpoint
+        env:
+          URL: ${{ vars.NIP05_CRON_URL }}
+          SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          set -euo pipefail
+          if [ -z "$URL" ] || [ -z "$SECRET" ]; then
+            echo "::error::Manca NIP05_CRON_URL (Variable) o CRON_SECRET (Secret)"
+            exit 1
+          fi
+
+          # Allowlist dell'host prima di spedire il Bearer. La Variable e'
+          # modificabile da un insieme di persone piu' ampio dei Secret: senza
+          # questo controllo, cambiarla bastava a farsi recapitare il segreto.
+          case "$URL" in
+            https://flectos.com/api/*) ;;
+            https://*.pages.dev/api/*) ;;
+            *)
+              echo "::error::NIP05_CRON_URL punta a un host non consentito"
+              exit 1
+              ;;
+          esac
+
+          code=$(curl -sS -o /tmp/out.json -w '%{http_code}' -X POST "$URL" \
+            -H "Authorization: Bearer $SECRET")
+          echo "HTTP $code"
+          # Il corpo NON viene stampato: e' la risposta di un endpoint
+          # amministrativo e i log delle Actions sono visibili a chiunque possa
+          # leggere il repository. In caso di errore ne basta la dimensione per
+          # capire se c'e' stata una risposta.
+          if [ "$code" != "200" ]; then
+            echo "::error::cron endpoint ha risposto $code (corpo: $(wc -c < /tmp/out.json) byte)"
+            exit 1
+          fi

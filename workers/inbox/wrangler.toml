@@ -1,0 +1,49 @@
+name = "flectos-web"
+main = "src/index.ts"
+compatibility_date = "2025-06-01"
+
+# Il relay si raggiunge SOLO dal dominio dedicato (inbox.flectos.com, Custom
+# Domain). Senza queste due righe wrangler abilita workers.dev per default a
+# ogni deploy, e l'inbox diventa raggiungibile anche da
+# <worker>.<account>.workers.dev, un secondo ingresso pubblico a un servizio
+# che custodisce i gift wrap degli utenti, fuori dal dominio su cui i client
+# Android fanno certificate pinning, e per giunta con il nome dell'account
+# nell'URL. L'autenticazione NIP-42 vale comunque, ma una porta che non serve
+# a nessuno e' una porta da chiudere.
+workers_dev = false
+preview_urls = false
+
+# Push event-driven (#22): quando l'inbox memorizza un gift wrap nuovo, avvisa il
+# gateway Pages che manda il Web Push. L'URL non è segreto; il secret condiviso va
+# impostato a parte:  npx wrangler secret put PUSH_NOTIFY_SECRET
+# Se il secret non è impostato, triggerPush è no-op (push disattivato, nessun errore).
+# PUSH_TICK_URL: endpoint chiamato dal Cron Trigger qui sotto per il push tick dei
+# non-inbox (scan relay + web push). Stesso secret PUSH_NOTIFY_SECRET.
+[vars]
+PUSH_NOTIFY_URL = "https://flectos.com/api/push/notify"
+PUSH_TICK_URL = "https://flectos.com/api/push/tick"
+
+# Cron Trigger: push tick per i non-inbox ogni 5 minuti (bassa latenza notifiche).
+# La manutenzione NIP-05/entitlement resta ORARIA sul GitHub Action (/api/nip05/cron),
+# separata da questo: qui gira SOLO runPushTick.
+[triggers]
+crons = ["*/5 * * * *"]
+
+# Un Durable Object per-pubkey (storage SQLite nel DO).
+[[durable_objects.bindings]]
+name = "INBOX"
+class_name = "Inbox"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Inbox"]
+
+# Bind del D1 degli entitlement (stesso database delle Pages Functions) per il
+# gating dell'inbox: env.DB in inbox.ts controlla se il titolare ha `inbox` attivo.
+[[d1_databases]]
+binding = "DB"
+database_name = "flectos-nip05"
+database_id = "d2aa6624-e036-4400-88d0-146c2d76133e"
+
+# Deploy:  cd workers/inbox && npx wrangler deploy
+# Rotta:   assegnare il dominio inbox.flectos.com a questo Worker (Custom Domain).

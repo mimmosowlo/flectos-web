@@ -1,0 +1,27 @@
+{
+  "name": "flectos-web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Relay Nostr inbox per-pubkey (Durable Object) con retention SLA. Fase 4.",
+  "scripts": {
+    "deploy": "wrangler deploy",
+    "dev": "wrangler dev",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test:e2e": "node test/inbox-e2e.mjs",
+    "test:f31": "node test/inbox-f31.mjs",
+    "test:query": "node test/inbox-query.mjs",
+    "test:cleanup": "node test/inbox-cleanup.mjs",
+    "test:wsec1": "node test/inbox-wsec1.mjs"
+  },
+  "dependencies": {
+    "@noble/curves": "2.5.1",
+    "@noble/hashes": "2.5.1",
+    "nostr-tools": "2.26.1"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20261217.1",
+    "typescript": "5.9.3",
+    "wrangler": "4.176.0"
+  }
+}

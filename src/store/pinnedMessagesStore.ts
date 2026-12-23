@@ -1,0 +1,84 @@
+import { create } from 'zustand'
+import { persist, createJSONStorage } from 'zustand/middleware'
+import {
+  MAX_PIN_TARGET_ID_LEN,
+  pruneConversationPins,
+  shouldApplyPinUpdate,
+  type PinRecord,
+} from '../lib/chat/pinPolicy'
+
+// Persistent per-owner, per-conversation pinned message state with unpin
+// tombstones (so stale NIP-59 / kind:1060 replays cannot resurrect unpinned
+// messages). Stores only IDs, booleans, and timestamps — no message plaintext.
+interface PinnedMessagesStore {
+  pins: Record<string, Record<string, Record<string, PinRecord>>>
+  applyPin: (
+    owner: string,
+    conversationId: string,
+    targetId: string,
+    pinned: boolean,
+    updatedAt: number,
+    pinnedBy: string,
+  ) => void
+  clearConversation: (owner: string, conversationId: string) => void
+  getEntry: (owner: string, conversationId: string, targetId: string) => PinRecord | undefined
+}
+
+export const usePinnedMessagesStore = create<PinnedMessagesStore>()(
+  persist(
+    (set, get) => ({
+      pins: {},
+
+      applyPin: (owner, conversationId, targetId, pinned, updatedAt, pinnedBy) => {
+        const cleanTarget = targetId.trim()
+        if (!owner || !conversationId || !cleanTarget || cleanTarget.length > MAX_PIN_TARGET_ID_LEN) return
+        set((state) => {
+          const forOwner = state.pins[owner] ?? {}
+          const forConv = forOwner[conversationId] ?? {}
+          const existing = forConv[cleanTarget]
+          if (!shouldApplyPinUpdate(existing, { pinned, updatedAt })) return state
+          const nextConv = pruneConversationPins({
+            ...forConv,
+            [cleanTarget]: {
+              targetId: cleanTarget,
+              pinned,
+              updatedAt: Math.floor(updatedAt),
+              pinnedBy,
+            },
+          })
+          return {
+            pins: {
+              ...state.pins,
+              [owner]: {
+                ...forOwner,
+                [conversationId]: nextConv,
+              },
+            },
+          }
+        })
+      },
+
+      clearConversation: (owner, conversationId) => {
+        if (!owner || !conversationId) return
+        set((state) => {
+          const forOwner = state.pins[owner]
+          if (!forOwner || !(conversationId in forOwner)) return state
+          const { [conversationId]: _removed, ...restOwner } = forOwner
+          return {
+            pins: {
+              ...state.pins,
+              [owner]: restOwner,
+            },
+          }
+        })
+      },
+
+      getEntry: (owner, conversationId, targetId) =>
+        get().pins[owner]?.[conversationId]?.[targetId.trim()],
+    }),
+    {
+      name: 'flectos-pinned-messages',
+      storage: createJSONStorage(() => localStorage),
+    },
+  ),
+)

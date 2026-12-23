@@ -1,0 +1,38 @@
+# Fallback SPA per Cloudflare Pages, PER-ROTTA, niente catch-all.
+#
+# Perché non `/*  /index.html  200`: il parser di Cloudflare lo rileva come loop
+# (la destinazione /index.html è a sua volta match del source /*) e SCARTA
+# l'intero file → 0 regole valide → ogni rotta client torna 404. Enumerando i
+# prefissi di rotta la destinazione /index.html non è mai match del source →
+# nessun loop, regole applicate.
+#
+# Perché NON includere /assets/*: un chunk con hash ormai morto (deploy uscito a
+# pagina aperta) DEVE tornare 404, non 200+index.html, quest'ultimo verrebbe
+# parsato come JS ("SyntaxError: Unexpected EOF") e, peggio, cache-poisoning del
+# service worker su iOS PWA. Vedi src/main.tsx (vite:preloadError → reload) e
+# src/sw.ts. Gli asset ESISTENTI sono serviti direttamente prima di questo file;
+# i mancanti cadono su 404.html (404). Le rotte sotto non toccano /assets.
+#
+# Niente splat `*`: CF bolla anche `/s/*  /index.html` come loop e la scarta.
+# Usiamo path ESATTI e, dove serve un parametro, il PLACEHOLDER `:name` (segmento
+# singolo, non splat), combacia con le route di App.tsx.
+#
+# Nota: "/" (landing/chat) è index.html fisico; le rotte arbitrarie restano 404
+# su cold-load (non sono entry point condivisi). I deep link reali (App.tsx)
+# sono tutti elencati qui.
+# Path esatti PRIMA del placeholder (/s/:sha), CF li valuta più velocemente.
+/login             /index.html   200
+/drive             /index.html   200
+/group/join        /index.html   200
+/nip05             /index.html   200
+/admin/reminders   /index.html   200
+/privacy           /index.html   200
+/terms             /index.html   200
+/security          /index.html   200
+/beta              /index.html   200
+/s/:sha            /index.html   200
+/c/:npub           /index.html   200
+
+# Previous manifests used these URLs for byte-identical maskable icons.
+/icons/icon-192-maskable.png  /icons/icon-192.png  301
+/icons/icon-512-maskable.png  /icons/icon-512.png  301

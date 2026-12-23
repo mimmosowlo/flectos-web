@@ -1,0 +1,78 @@
+# Tetto di peso della landing pubblica. Non è un check di prestazioni: è un check
+# di REGRESSIONE.
+#
+# Perché non Lighthouse: il punteggio mobile oscilla di oltre 15 punti sulla stessa
+# build (misurato il 2026-09-20 sulla stessa pagina: 95 su PageSpeed Insights, 88 e
+# 77 qui, in run consecutivi) — un punteggio così non può fare da guardia. Il peso
+# dei file eager è deterministico e può: se qualcuno rimette nell'entry un import
+# che stava lazy, o un font che non serve alla landing, qui diventa rosso.
+#
+# Perché un workflow separato e non uno step dentro `web-check.yml`: serve un
+# browser vero, e Playwright scarica Chromium (~1-2 minuti). Far pagare quel tempo
+# a ogni PR che tocca solo il codice non-performance sarebbe un costo senza
+# contropartita. Se un giorno questo job dà fastidio, la strada è filtrare per
+# `paths` (src/**, index.html, vite.config.ts, public/**) — non togliere il check.
+#
+# Le soglie stanno in `scripts/budget-peso.mjs`, con il valore misurato accanto.
+
+name: Budget peso landing
+
+on:
+  push:
+    branches:
+      - main
+      - develop
+      - 'feature/**'
+      - 'ci/**'
+  pull_request:
+    branches:
+      - main
+      - develop
+  workflow_dispatch: {}
+
+permissions: {}
+
+jobs:
+  budget:
+    name: Peso eager della landing
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read # il checkout di un repo privato ne ha bisogno
+
+    steps:
+      # Pinnate al SHA e non al tag: un tag e' mutabile, e chi controlla il
+      # repository dell'action decide cosa gira qui dentro.
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      # `npm run build` = `tsc --noEmit && vite build`: il budget si misura sulla
+      # build vera, non sul sorgente.
+      - name: Build
+        run: npm run build
+
+      - name: Chromium per la traccia
+        run: npx playwright install --with-deps chromium
+
+      # Il server e la misura stanno nello stesso step: un processo avviato in uno
+      # step precedente non è detto che sopravviva, e i log restano insieme.
+      # `--strictPort` fa fallire subito se la porta è occupata, invece di servire
+      # la build su una porta diversa da quella che la misura interroga.
+      - name: Budget di peso
+        run: |
+          # `--host 127.0.0.1`: senza, su ubuntu-latest (Node 22) `localhost` lega
+          # solo IPv6 (`::1`) e http://127.0.0.1:4173/ non risponde mai.
+          npm run preview -- --host 127.0.0.1 --port 4173 --strictPort > "$RUNNER_TEMP/preview.log" 2>&1 &
+          node scripts/budget-peso.mjs --url http://127.0.0.1:4173/ --dist dist --label "$GITHUB_SHA" || {
+            echo "--- log del server della build ---"
+            cat "$RUNNER_TEMP/preview.log"
+            exit 1
+          }

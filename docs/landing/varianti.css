@@ -1,0 +1,345 @@
+/* ============================================================================
+   Mockup landing Flectos, varianti sulla identità visiva (leve A1)
+   CSS autonomo: nessuna dipendenza esterna, font locali, stessa palette del sito.
+   La variante "oggi" riproduce fedelmente src/components/landing/LandingPage.tsx.
+   Le varianti A/B/C sovrascrivono solo le leve indicate.
+   ========================================================================== */
+
+@font-face { font-family: Inter; font-weight: 400; font-display: swap; src: url('../../public/fonts/Inter-Regular.woff2') format('woff2'); }
+@font-face { font-family: Inter; font-weight: 500; font-display: swap; src: url('../../public/fonts/Inter-Medium.woff2') format('woff2'); }
+@font-face { font-family: Inter; font-weight: 600; font-display: swap; src: url('../../public/fonts/Inter-SemiBold.woff2') format('woff2'); }
+@font-face { font-family: Inter; font-weight: 700; font-display: swap; src: url('../../public/fonts/Inter-Bold.woff2') format('woff2'); }
+
+:root {
+  --bg: #faf7ff;
+  --ink: #241b33;
+  --body: #4B5563;
+  --primary: #6B21A8;
+  --primary-light: #7C3AED;
+  --purple-500: #A855F7;
+  --card: #ffffff;
+  --line: #ece4fb;
+  --line-soft: #e6dcf7;
+  --tile: #efe4ff;
+  --dark: #050505;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  font-family: Inter, system-ui, sans-serif;
+  background: var(--bg);
+  color: var(--ink);
+  -webkit-font-smoothing: antialiased;
+  line-height: 1.5;
+}
+
+img, svg { display: block; }
+a { text-decoration: none; color: inherit; }
+button { font: inherit; border: 0; background: none; cursor: pointer; color: inherit; }
+
+.wrap { max-width: 1024px; margin: 0 auto; padding: 0 20px; }
+
+/* ---------- barra di etichetta della variante (solo per il confronto) ------ */
+.variant-bar {
+  background: #111014; color: #efe9f7; font-size: 13px;
+  padding: 9px 20px; display: flex; gap: 14px; align-items: baseline;
+  border-bottom: 1px solid #2a2531; position: sticky; top: 0; z-index: 50;
+}
+.variant-bar strong { color: #c4b5fd; letter-spacing: .06em; }
+.variant-bar .levers { margin-left: auto; color: #8b8496; font-size: 12px; }
+
+/* ---------- header ---------- */
+.site-head {
+  position: sticky; top: 0; z-index: 30;
+  background: rgba(250,247,255,.85); backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--line);
+}
+.site-head nav { height: 64px; display: flex; align-items: center; justify-content: space-between; }
+.brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 18px; letter-spacing: .04em; }
+.brand img { width: 32px; height: 32px; border-radius: 8px; }
+.head-actions { display: flex; align-items: center; gap: 8px; }
+.icon-btn {
+  width: 36px; height: 36px; border-radius: 8px; display: grid; place-items: center;
+  color: var(--body);
+}
+.icon-btn:hover { background: #f0ebfa; }
+
+/* ---------- pulsanti ---------- */
+.btn-primary, .btn-ghost {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  border-radius: 999px; font-weight: 500; white-space: nowrap;
+  padding: 14px 26px; font-size: 16px;
+}
+.btn-primary {
+  background: linear-gradient(135deg, var(--primary-light), var(--purple-500));
+  color: #fff; box-shadow: 0 10px 15px -3px rgba(107,33,168,.30);
+}
+.btn-ghost { border: 1px solid var(--line-soft); background: #fff; color: #1f2937; }
+.btn-primary.sm, .btn-ghost.sm { padding: 8px 16px; font-size: 14px; }
+
+/* ---------- hero ---------- */
+.hero { position: relative; overflow: hidden;
+  background: radial-gradient(120% 130% at 80% 0%, #efe4ff 0%, #faf7ff 55%); }
+.orbit { position: absolute; inset: 0; opacity: .14; pointer-events: none; }
+.orbit svg { width: 100%; height: 100%; }
+.hero-grid {
+  position: relative; display: flex; flex-direction: column-reverse; align-items: center;
+  gap: 40px; padding-top: 64px; padding-bottom: 56px;
+}
+.hero-copy { flex: 1; text-align: center; }
+
+.badge {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 4px 12px; border-radius: 999px; font-size: 12px; font-weight: 600;
+  letter-spacing: .04em; text-transform: uppercase;
+  background: #fff; color: var(--primary); box-shadow: 0 1px 2px rgba(0,0,0,.05);
+}
+.hero-h1 {
+  margin-top: 16px; font-size: 36px; font-weight: 800; line-height: 1.06;
+  letter-spacing: -0.01em;
+}
+.grad {
+  background: linear-gradient(to right, var(--primary-light), var(--purple-500));
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+.sub {
+  margin: 16px auto 0; max-width: 36rem; font-size: 18px; line-height: 1.65; color: var(--body);
+}
+.cta-row { margin-top: 28px; display: flex; flex-direction: column; gap: 12px; justify-content: center; }
+
+/* ---------- mock del telefono (come nell'originale) ---------- */
+.phone {
+  width: 230px; flex: none; border-radius: 34px; padding: 12px; background: #0c0910;
+  box-shadow: 0 25px 50px -18px rgba(30,10,60,.55);
+}
+.phone-screen { border-radius: 24px; overflow: hidden; background: #000; }
+.phone-head { display: flex; align-items: center; gap: 8px; padding: 10px 14px; background: #0f0b17; color: #fff; }
+.avatar { width: 26px; height: 26px; border-radius: 999px; background: linear-gradient(135deg, var(--primary-light), var(--purple-500)); }
+.phone-head .name { font-size: 13px; font-weight: 600; }
+.phone-head .e2e { margin-left: auto; font-size: 10px; color: #6ee7b7; display: flex; align-items: center; gap: 4px; }
+.phone-body { background: #050505; padding: 14px; display: flex; flex-direction: column; gap: 8px; min-height: 230px; }
+.bubble { max-width: 78%; padding: 6px 10px; border-radius: 16px; font-size: 12px; line-height: 1.35; }
+.bubble.other { background: #17131f; color: #e7e2ef; border-bottom-left-radius: 4px; }
+.bubble.own { background: var(--primary-light); color: #fff; align-self: flex-end; border-bottom-right-radius: 4px; }
+.composer { margin-top: auto; display: flex; align-items: center; gap: 8px; background: #111; border-radius: 999px; padding: 6px 10px; }
+.composer-bar { flex: 1; height: 8px; border-radius: 4px; background: #2a2530; }
+.composer-send { width: 22px; height: 22px; border-radius: 999px; background: var(--purple-500); }
+
+/* ---------- sezione funzioni ---------- */
+.features { border-top: 1px solid var(--line); padding: 56px 0; }
+.sec-title { font-size: 24px; font-weight: 700; text-align: center; margin-bottom: 32px; }
+.feature-grid { display: grid; gap: 20px; grid-template-columns: 1fr; }
+.feature {
+  background: var(--card); border: 1px solid transparent; border-radius: 16px; padding: 24px;
+  box-shadow: 0 12px 30px -18px rgba(80,40,140,.35);
+}
+.feature-icon {
+  width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center;
+  background: var(--tile); color: var(--primary); margin-bottom: 12px;
+}
+.feature h3 { font-size: 18px; font-weight: 600; margin-bottom: 8px; }
+.feature p { font-size: 14px; line-height: 1.65; color: var(--body); }
+
+/* ---------- banda scura (variante B) ---------- */
+.band { display: none; background: var(--dark); color: #f5f5f7; padding: 72px 0; position: relative; overflow: hidden; }
+.band-orbit { position: absolute; inset: 0; opacity: .5; }
+.band-orbit svg { width: 100%; height: 100%; }
+.band-grid { position: relative; display: grid; gap: 32px; grid-template-columns: 1fr; }
+.band-item .num {
+  display: grid; place-items: center; width: 36px; height: 36px; border-radius: 999px;
+  background: linear-gradient(135deg, var(--purple-500), #c084fc); color: #050505;
+  font-weight: 700; margin-bottom: 14px;
+}
+.band-item h3 { font-size: 18px; font-weight: 600; margin-bottom: 8px; }
+.band-item p { font-size: 14px; line-height: 1.7; color: #9ca3af; }
+
+/* ==========================================================================
+   VARIANTE A, "Gerarchia e contenimento"
+   leve: 1 elementi sopra la piega · 2 scala del titolo · 3 gradiente
+         5 ruolo del viola · 10 tipografia
+   ========================================================================== */
+/* leva 1, un elemento in meno sopra la piega: il badge sparisce */
+.v-a .badge, .v-b .badge, .v-c .badge, .v-d .badge { display: none; }
+.v-a .hero-h1 { font-size: 44px; letter-spacing: -.03em; font-weight: 800; }
+.v-a .grad { background: none; -webkit-text-fill-color: currentColor; color: var(--ink); }
+.v-a .sub { font-size: 19px; color: #3f3a4a; max-width: 34rem; }
+.v-a .btn-primary { background: linear-gradient(135deg, var(--primary), var(--primary-light)); box-shadow: 0 8px 20px -10px rgba(107,33,168,.55); }
+.v-a .btn-ghost { border-color: #c9bce0; color: var(--ink); background: #fff; }
+.v-a .feature { box-shadow: none; border-color: #eadff9; }
+.v-a .feature-icon { background: transparent; border: 1px solid #e2d6f7; }
+.v-a .feature p { font-size: 15px; }
+
+/* ==========================================================================
+   VARIANTE B, "Spina dorsale e respiro"
+   leve: A + 7 superfici (piatte, bordate) · 8 layout (banda a piena larghezza)
+   ========================================================================== */
+.v-b .band { display: block; }
+.v-b .band-orbit { opacity: .45; }
+.v-b .feature { background: #fff; border-color: #eadff9; box-shadow: none; }
+.v-b .hero { background: radial-gradient(120% 130% at 80% 0%, #f2e9ff 0%, #faf7ff 55%); }
+.v-b .orbit { opacity: .2; }
+
+/* ==========================================================================
+   VARIANTE C, "Tipografia e densità"
+   leve: A + 10 scala tipografica · 12 densità (griglia bordata, icone inline)
+   ========================================================================== */
+.v-c .hero-h1 { font-size: 46px; line-height: 1.02; letter-spacing: -.035em; }
+.v-c .hero-h1 em { font-style: normal; color: var(--primary); }
+.v-c .sub { font-size: 18px; max-width: 33rem; }
+.v-c .features { padding: 64px 0; }
+.v-c .feature-grid {
+  gap: 1px; background: #eadff9; border: 1px solid #eadff9; border-radius: 16px; overflow: hidden;
+}
+.v-c .feature { border-radius: 0; padding: 22px; border: 0; }
+.v-c .feature:nth-child(n+4) { display: block; }
+.v-c .feature-icon { width: 24px; height: 24px; border-radius: 6px; background: none; margin-bottom: 10px; }
+.v-c .feature h3 { font-size: 16px; }
+.v-c .feature p { font-size: 16px; line-height: 1.6; }
+
+/* ---------- responsive ---------- */
+@media (min-width: 640px) {
+  .cta-row { flex-direction: row; }
+  .feature-grid { grid-template-columns: repeat(2, 1fr); }
+  .band-grid { grid-template-columns: repeat(3, 1fr); }
+  .v-c .feature-grid { grid-template-columns: repeat(2, 1fr); }
+}
+@media (min-width: 1024px) {
+  .hero-grid { flex-direction: row; gap: 48px; padding-top: 72px; padding-bottom: 64px; }
+  .hero-copy { text-align: left; }
+  .badge { margin-right: 0; }
+  .sub { margin-left: 0; }
+  .cta-row { justify-content: flex-start; }
+  .hero-h1 { font-size: 48px; }
+  .v-a .hero-h1, .v-c .hero-h1 { font-size: 62px; }
+  .feature-grid { grid-template-columns: repeat(3, 1fr); }
+  .v-c .feature-grid { grid-template-columns: repeat(3, 1fr); }
+}
+
+/* ==========================================================================
+   VARIANTE D, "La proposta"
+   C (tipografia + densità) + banda della B + leva 6 (anelli ricorrenti)
+   + leva 11 (chiaro netto come lo scuro) + leva 9 (movimento leggero)
+   ========================================================================== */
+
+/* leva 11, il chiaro acquista la nettezza dello scuro: via le ombre,
+   bordi visibili, inchiostro più deciso, testo secondario più contrastato */
+.v-d { --ink: #1c1428; --body: #3d3648; --line: #e4d9f5; --tile: transparent; }
+.v-d .site-head { background: rgba(250,247,255,.92); border-bottom-color: #e4d9f5; }
+.v-d .feature { box-shadow: none; border-color: #e4d9f5; }
+.v-d .feature-icon { background: none; border: 1px solid #e4d9f5; color: var(--primary); }
+.v-d .hero { background: radial-gradient(120% 130% at 80% 0%, #f0e6ff 0%, #faf7ff 58%); }
+.v-d .btn-primary { background: linear-gradient(135deg, var(--primary), var(--primary-light)); box-shadow: 0 6px 16px -10px rgba(107,33,168,.6); }
+.v-d .btn-ghost { border-color: #c9bce0; color: var(--ink); }
+.v-d .phone { box-shadow: 0 30px 60px -28px rgba(30,10,60,.55); }
+
+/* micro-riga di rassicurazione sotto la CTA (solo variante D) */
+.micro { margin-top: 14px; font-size: 13px; line-height: 1.5; color: var(--body); }
+.v-d .micro { color: #4a4356; }
+
+/* Su schermo stretto il pulsante donazioni esce dall'header: con "Inizia gratis"
+   al posto di "Accedi" i quattro elementi non entrano più in 390px (verificato
+   nel mockup: il pulsante veniva tagliato dal bordo). Le donazioni restano nel
+   footer e nella sezione dedicata. */
+@media (max-width: 639px) {
+  .v-d .donate { display: none; }
+}
+
+/* leva 6, gli anelli del logo diventano il segno che accompagna i titoli */
+.orbit-mark { display: none; }
+.v-d .orbit-mark { display: block; width: 26px; height: 26px; color: var(--primary); margin: 0 auto 10px; }
+.v-d .sec-title { display: flex; flex-direction: column; align-items: center; }
+.v-d .band .orbit-mark { color: #c084fc; }
+
+/* C: titolo con la parola in accento pieno + griglia densa */
+.v-d .hero-h1 { font-size: 46px; line-height: 1.02; letter-spacing: -.035em; }
+.v-d .hero-h1 em { font-style: normal; color: var(--primary); }
+.v-d .features { padding: 64px 0; }
+.v-d .feature-grid { gap: 1px; background: #e4d9f5; border: 1px solid #e4d9f5; border-radius: 16px; overflow: hidden; }
+.v-d .feature { border-radius: 0; padding: 22px; border: 0; }
+.v-d .feature-icon { width: 24px; height: 24px; border-radius: 6px; margin-bottom: 10px; }
+.v-d .feature h3 { font-size: 16px; }
+.v-d .feature p { font-size: 16px; line-height: 1.6; }
+
+/* B: la banda scura a piena larghezza */
+.v-d .band { display: block; }
+
+/* leva 9, ingresso leggero; disattivato per chi riduce le animazioni.
+   Vale SOLO nella variante D: le altre restano statiche, così il confronto è pulito. */
+.v-d .reveal { opacity: 0; transform: translateY(14px); }
+.v-d .reveal.in { opacity: 1; transform: none; transition: opacity .55s ease, transform .55s ease; }
+@media (prefers-reduced-motion: reduce) {
+  .v-d .reveal, .v-d .reveal.in { opacity: 1; transform: none; transition: none; }
+}
+
+@media (min-width: 640px) {
+  .v-d .feature-grid { grid-template-columns: repeat(2, 1fr); }
+}
+@media (min-width: 1024px) {
+  .v-d .hero-h1 { font-size: 62px; }
+  .v-d .feature-grid { grid-template-columns: repeat(3, 1fr); }
+  .v-d .sec-title { flex-direction: row; justify-content: center; gap: 10px; }
+  .v-d .sec-title .orbit-mark { margin: 0; }
+}
+
+/* ==========================================================================
+   VARIANTE E, la pagina completa
+   Riusa tutto il linguaggio della D (body class "v-d v-e") e aggiunge le
+   sezioni scelte: Funzioni, Sotto il cofano, Dove passano i messaggi,
+   Roadmap, FAQ, Sostegno.
+   ========================================================================== */
+
+.section { padding: 72px 0; border-top: 1px solid var(--line); }
+.v-e .features { border-top: 1px solid var(--line); }
+.sec-head { text-align: center; margin-bottom: 34px; }
+.sec-head h2 { font-size: 26px; font-weight: 700; letter-spacing: -.02em; }
+.sec-head p { margin-top: 10px; color: var(--body); font-size: 16px; max-width: 52ch; margin-left: auto; margin-right: auto; }
+
+/* Funzioni: tre blocchi aperti, senza schede, si distinguono dalla griglia delle garanzie */
+.caps { display: grid; gap: 30px; }
+.cap svg { color: var(--primary); }
+.cap h3 { font-size: 18px; font-weight: 600; margin: 12px 0 8px; }
+.cap p { color: var(--body); font-size: 16px; line-height: 1.6; }
+
+/* Sotto il cofano: elenco di definizioni */
+.tech { display: grid; gap: 20px; }
+.tech dt { font-size: 12px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--primary); margin-bottom: 6px; }
+.tech dd { font-size: 16px; line-height: 1.65; color: var(--body); }
+.tech code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 14px; background: #f1e9fd; padding: 1px 5px; border-radius: 5px; }
+
+/* Dove passano i messaggi */
+.table { border: 1px solid var(--line); border-radius: 16px; overflow: hidden; }
+.row { display: flex; align-items: center; gap: 14px; padding: 15px 18px; border-top: 1px solid var(--line); font-size: 15px; }
+.row:first-child { border-top: 0; }
+.row code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 14px; }
+.row .tag { margin-left: auto; font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: #6b6478; }
+.row .tag.ok { color: #15803d; }
+.after { margin-top: 24px; font-size: 16px; line-height: 1.7; color: var(--body); }
+.after strong { color: var(--ink); font-weight: 600; }
+
+/* FAQ */
+.faq { border: 1px solid var(--line); border-radius: 16px; padding: 0 20px; }
+.faq details { border-top: 1px solid var(--line); }
+.faq details:first-of-type { border-top: 0; }
+.faq summary { cursor: pointer; list-style: none; padding: 18px 0; font-size: 17px; font-weight: 600; display: flex; gap: 12px; align-items: center; }
+.faq summary::-webkit-details-marker { display: none; }
+.faq summary::after { content: '+'; margin-left: auto; color: var(--primary); font-size: 20px; font-weight: 400; }
+.faq details[open] summary::after { content: '–'; }
+.faq p { padding: 0 0 20px; color: var(--body); font-size: 16px; line-height: 1.65; max-width: 70ch; }
+
+/* Sostegno */
+.support { text-align: center; background: #f3ebff; border: 1px solid #e4d9f5; border-radius: 20px; padding: 40px 24px; }
+.support h2 { font-size: 22px; font-weight: 700; letter-spacing: -.02em; }
+.support p { margin: 12px auto 22px; max-width: 46ch; font-size: 16px; line-height: 1.65; color: var(--body); }
+
+/* Footer */
+.site-foot { border-top: 1px solid var(--line); padding: 28px 0; margin-top: 8px; }
+.site-foot .wrap { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; justify-content: space-between; font-size: 14px; color: var(--body); }
+.site-foot nav { display: flex; flex-wrap: wrap; gap: 18px; }
+.site-foot a:hover { color: var(--primary); }
+
+@media (min-width: 640px) { .caps { grid-template-columns: repeat(3, 1fr); } }
+@media (min-width: 1024px) { .section { padding: 88px 0; } }
+
+/* l'etichetta della variante non deve finire negli screenshot "puliti" */
+body.no-label .variant-bar { display: none; }

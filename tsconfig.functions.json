@@ -1,0 +1,21 @@
+{
+  "//": "Typecheck delle Cloudflare Pages Functions (cartella functions/). Separato dal tsconfig del client (include solo src/, tipi vite/client). Eseguire: npx tsc -p tsconfig.functions.json --noEmit",
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true,
+    "resolveJsonModule": true,
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noFallthroughCasesInSwitch": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "types": ["@cloudflare/workers-types"]
+  },
+  "include": ["functions"],
+  "//exclude": "I test sotto functions/ usano node:fs, import.meta e i global di vitest, e uno importa apposta da src/ per confrontare il gemello client. Niente di tutto cio' finisce nel bundle che wrangler costruisce: il gate serve sugli HANDLER, ed erano quelli a non essere controllati da nessuno.",
+  "exclude": ["functions/**/__tests__/**"]
+}

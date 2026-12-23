@@ -1,0 +1,91 @@
+# RIFERIMENTO INERTE, questo file NON è attivo.
+# È volutamente chiamato wrangler.example.toml (non wrangler.toml) perché il
+# progetto Pages è configurato dal DASHBOARD: binding D1 e build settings vivono
+# lì. Introdurre un wrangler.toml attivo cambierebbe il modo in cui Pages legge
+# la config del progetto esistente. Tenuto qui come documentazione e per chi un
+# giorno volesse passare al flusso CLI (rinominandolo in wrangler.toml).
+#
+# Configurazione Cloudflare Pages per Flectos, servizio NIP-05 @flectos.com.
+# Spec: "Sito web/PROGETTO-NIP05-FLECTOS.md" §4.
+
+name = "flectos-web"
+pages_build_output_dir = "dist"
+compatibility_date = "2025-01-01"
+
+# --- D1 (SQLite) -------------------------------------------------------------
+# La tabella `names` vive qui. Lo schema è in migrations/0001_create_names.sql.
+# `database_id` va popolato dopo la creazione del DB:
+#   npx wrangler d1 create flectos-nip05
+# e applicate le migration con:
+#   npx wrangler d1 migrations apply flectos-nip05 --remote
+[[d1_databases]]
+binding = "DB"               # accessibile nelle Functions come env.DB
+database_name = "flectos-nip05"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
+migrations_dir = "migrations"
+
+# --- R2 (object storage per i blob Blossom, Fase 1) --------------------------
+# I byte dei blob E2EE vivono qui (una copia per SHA-256). D1 tiene solo
+# proprietà/quota (tabella `blobs`, migrations/0008_create_blobs.sql).
+# Come per D1, il binding va aggiunto anche dal DASHBOARD Pages (Settings →
+# Bindings → R2) su Production E Preview. Creazione del bucket:
+#   npx wrangler r2 bucket create flectos-blossom
+[[r2_buckets]]
+binding = "BLOSSOM_BUCKET"   # accessibile nelle Functions come env.BLOSSOM_BUCKET
+bucket_name = "flectos-blossom"
+
+# --- Variabili / segreti (placeholder, da impostare in dashboard o via secret) -
+# NB: NON esiste un LN_WEBHOOK_SECRET, ed è voluto. Il webhook Lightning porta
+# solo un payment hash: l'autenticità la stabilisce settle.ts ri-chiedendo a
+# phoenixd se quella invoice è pagata, per quanto e con quale externalId
+# (coniato dal server). Un segreto condiviso qui non aggiungerebbe sicurezza e
+# distoglierebbe l'attenzione dall'invariante che la regge davvero.
+#
+# --- Freni anti-abuso condivisi (lib/ratelimit.ts) ---
+# Tutti opzionali: i default stanno nel codice, questi servono a stringere
+# senza redeploy. NIP05_RESERVE_MAX (10/h per pubkey),
+# NIP05_RESERVE_IP_MAX (30/h per IP), NIP05_RESERVE_WINDOW_SEC (3600),
+# NIP05_PENDING_MAX (3 nomi pending insieme), LNURL_CALLBACK_MAX (20/h per IP),
+# LNURL_CALLBACK_WINDOW_SEC (3600), TURN_RATE_MAX (30/h), TURN_RATE_WINDOW_SEC.
+#
+# PHOENIXD_WEBHOOK_IP -> IP pubblico del nodo phoenixd (es. "203.0.113.10").
+# I webhook Lightning (/api/nip05/ln-webhook, /api/entitlement/ln-webhook) hanno
+# un tetto per IP nel codice (FL-08). Qui non c'e' un LN_WEBHOOK_SECRET, ed e'
+# voluto (vedi sopra): la difesa e' il rate limit, non un segreto. Siccome TUTTI
+# i webhook legittimi arrivano dallo STESSO IP del nodo, con questa variabile
+# impostata (consigliato in produzione) i POST da quell'IP sono esentati dal
+# freno: il tetto deve mordere solo un attaccante da un singolo IP, mai il
+# traffico reale di chi paga. L'IP e' letto da CF-Connecting-IP, che l'edge
+# imposta e il client non puo' sovrascrivere. Se assente, nessuna esenzione.
+# [vars] PHOENIXD_WEBHOOK_IP = "..."
+#
+# --- Cutover fatture (0024) ---
+# Impostare a "1" solo durante la finestra di drenaggio, poi rimuovere.
+# Blocca reserve/renew prima della creazione dell'invoice; webhook e cron
+# continuano a riconciliare le invoice già emesse.
+# [vars] INVOICE_CREATION_PAUSED = "1"
+#
+# --- Web Push gateway (Fase 3) ---
+# VAPID_PUBLIC   -> chiave pubblica VAPID (esposta al client via /api/push/vapid-public)
+# VAPID_PRIVATE  -> chiave privata VAPID (SECRET: firma il JWT VAPID). Mai nel repo.
+# VAPID_SUBJECT  -> contatto RFC 8292, es. "mailto:admin@flectos.com".
+# Genera la coppia (P-256) con lo script in scripts/, oppure via web-push CLI.
+# Se assenti, il push è disattivato (registrazione e cron-poll no-op).
+# [vars] VAPID_PUBLIC = "..."   VAPID_SUBJECT = "mailto:..."   (PRIVATE via secret)
+#
+# --- TURN per le chiamate (NIP-AC) ---
+# TURN_KEY_ID         -> id della TURN key di Cloudflare Realtime
+# TURN_KEY_API_TOKEN  -> token associato alla key (SECRET: firma le credenziali)
+# Si creano dal dashboard: Cloudflare → Realtime → TURN → Create TURN key.
+# Nessun server da gestire: /api/turn/credentials fa da proxy autenticato e
+# inoltra le credenziali effimere (TTL 600s) generate da Cloudflare.
+# Se assenti, l'endpoint risponde comunque 200 con i soli STUN: le chiamate
+# funzionano nella maggior parte dei casi, ma senza fallback né modalità
+# "instrada sempre via relay". Vedi STUDIO-prezzi-turn.md.
+# [vars] TURN_KEY_ID = "..."     (TURN_KEY_API_TOKEN via secret)
+
+# --- Cron Trigger (punto 5: scadenze/grace/reminder NIP-17) -------------------
+# Abilitare quando implementiamo lo scheduled handler. Lasciato commentato per
+# non schedulare un handler inesistente.
+# [triggers]
+# crons = ["0 * * * *"]   # ogni ora: pending scaduti, active->grace, grace->libero, reminder

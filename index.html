@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+
+    <!-- Viewport: viewport-fit=cover abilita safe-area-inset per notch iOS -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+
+    <!-- Anti-FOUC (#P2): applica il tema (dark) prima del primo paint. Script
+         same-origin, consentito dalla CSP script-src 'self'. -->
+    <script src="/theme-init.js"></script>
+
+    <!-- Preload del font che dipinge l'hero: il testo LCP è un <p> in Regular.
+         `crossorigin` è OBBLIGATORIO (i font sono richieste CORS-anonymous: senza
+         l'attributo il browser li scarica due volte). Solo questo peso: gli altri
+         li tira la CSS, e quattro preload si contendono la banda con lo script. -->
+    <link rel="preload" as="font" type="font/woff2" crossorigin
+          href="/fonts/Inter-Regular-euro.12a64d14.woff2" />
+
+    <!-- Fix SEC-3: Content Security Policy, difesa in profondità contro XSS -->
+    <meta http-equiv="Content-Security-Policy" content="
+      default-src 'self';
+      script-src 'self';
+      style-src 'self' 'unsafe-inline';
+      img-src 'self' https: data: blob:;
+      media-src 'self' https: blob:;
+      connect-src 'self' wss: https:;
+      worker-src 'self' blob:;
+      object-src 'none';
+      frame-src 'self' blob:;
+      base-uri 'self';
+      form-action 'self';
+      require-trusted-types-for 'script';
+    " />
+
+    <!-- SEO & descrizione -->
+    <meta name="description" content="FLECTOS: private encrypted messaging on Nostr. No central server, no data collection." />
+    <link rel="canonical" href="https://flectos.com/" />
+    <!-- hreflang: `/` è la versione inglese ed è anche il canonical (evita un
+         canonical che punta a un URL diverso da quello servito); `/it/` è
+         l'italiana. `x-default` dice cosa servire a chi non corrisponde a
+         nessuna delle due. I tag li aggiorna anche functions/_middleware.ts
+         quando la pagina viene servita da `/it/`, così ognuna dichiara sé
+         stessa come canonical e non solo la inglese. -->
+    <link rel="alternate" hreflang="en" href="https://flectos.com/" />
+    <link rel="alternate" hreflang="it" href="https://flectos.com/it/" />
+    <link rel="alternate" hreflang="x-default" href="https://flectos.com/" />
+
+    <!-- Open Graph (preview link su WhatsApp, Telegram, social) -->
+    <!-- og:title NON è decorativo: in chat è l'unica riga di testo che si legge.
+         Finché diceva "FLECTOS" ogni condivisione sprecava l'unico spazio
+         disponibile per dire cos'è. La stessa value proposition della landing. -->
+    <meta property="og:title" content="Flectos: private messaging, no account and no phone number" />
+    <meta property="og:description" content="FLECTOS: private encrypted messaging on Nostr. No central server, no data collection." />
+    <meta property="og:type" content="website" />
+    <!-- og:locale: la lingua di QUESTA pagina, `og:locale:alternate` le altre
+         disponibili. Le riscrive functions/_middleware.ts quando serve /it/,
+         scambiandole: una pagina che dichiara la lingua sbagliata manda
+         l'anteprima italiana ai crawler come se fosse inglese. Formato
+         `lingua_PAESE` con underscore: è quello che la specifica Open Graph
+         richiede, e non è lo stesso di `hreflang` (che usa `en`/`it`). -->
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:locale:alternate" content="it_IT" />
+    <meta property="og:url" content="https://flectos.com/" />
+    <meta property="og:site_name" content="FLECTOS" />
+    <meta property="og:image" content="https://flectos.com/og-cover.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <!-- Stessa regola del title: qui niente "su Nostr". L'alt non si vede
+         finché l'immagine carica; quando non carica (anteprime di testo, client
+         che bloccano le immagini, screen reader) è l'unica cosa che si legge. -->
+    <meta property="og:image:alt" content="Flectos, private and encrypted messaging, with no account and no phone number" />
+
+    <!-- Twitter Card -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Flectos: private messaging, no account and no phone number" />
+    <meta name="twitter:description" content="FLECTOS: private encrypted messaging on Nostr. No central server, no data collection." />
+    <meta name="twitter:image" content="https://flectos.com/og-cover.png" />
+
+    <!-- PWA: manifest e theme color -->
+    <!-- Manifest dietro Access: senza crossorigin=use-credentials il fetch del
+         manifest non invia i cookie, riceve il redirect al login e viene
+         bloccato da manifest-src/default-src 'self'. Non ampliare la CSP. -->
+    <link rel="manifest" href="/manifest.json" crossorigin="use-credentials" />
+    <meta name="theme-color" content="#6B21A8" />
+
+    <!-- iOS Safari: non legge il manifest per queste proprietà, vanno qui -->
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="FLECTOS" />
+
+    <!-- Favicon -->
+    <link rel="icon" href="/favicon.ico" sizes="any" />
+    <link rel="icon" type="image/png" sizes="16x16" href="/icons/favicon-16x16.png" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32x32.png" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+
+    <!-- Fix SEC-6: font servito localmente (rimosso Google Fonts, nessuna dipendenza CDN esterna) -->
+
+    <!-- Structured data (schema.org): rich result Google. È un data block, non
+         JS eseguibile → non è soggetto a CSP script-src 'self'. -->
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "SoftwareApplication",
+      "name": "FLECTOS",
+      "applicationCategory": "CommunicationApplication",
+      "operatingSystem": "Web",
+      "url": "https://flectos.com/",
+      "description": "FLECTOS: private encrypted messaging on Nostr. No central server, no data collection.",
+      "isAccessibleForFree": true,
+      "offers": { "@type": "Offer", "price": "0", "priceCurrency": "EUR" },
+      "softwareLicense": "https://opensource.org/licenses/MIT"
+    }
+    </script>
+
+    <!-- Il titolo è la prima riga che si legge in un risultato di ricerca e in
+         una scheda del browser: "FLECTOS" da solo non diceva niente a chi non
+         conosce già il nome. -->
+    <title>Flectos: private encrypted messaging, with no account and no phone number</title>
+  </head>
+  <body>
+    <div id="root">
+      <noscript>
+        <div style="max-width: 32rem; margin: 4rem auto; padding: 2rem; text-align: center; color: #fff; background: #000; font-family: system-ui, sans-serif;">
+          <h1 style="color: #6B21A8;">FLECTOS</h1>
+          <p>Private encrypted messaging on Nostr.</p>
+          <p>FLECTOS is a PWA: encrypting messages locally on your device needs JavaScript and the Web Crypto API. Enable JavaScript and reload the page.</p>
+        </div>
+      </noscript>
+    </div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

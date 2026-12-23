@@ -1,0 +1,65 @@
+{
+  "_nota": "Le parole che il titolare approva, per la sezione «Cosa proteggiamo, e cosa no» della pagina privacy. Non e' una copia di comodo dei dizionari: e' il DOCUMENTO che si approva. Il test src/__tests__/dichiarazioniApprovate.test.ts pretende che i dizionari dicano esattamente questo, in entrambe le lingue: se una parola cambia in pagina senza cambiare qui, e' rosso e dice quale chiave e quale lingua. L'approvazione e' PER VOCE, ed e' quello che il titolare fa leggendo una voce alla volta: ogni voce porta il suo stato e la sua data. La data dice QUANDO, non CHI: chi approva ha scelto di non essere nominato in un file di repository, e il test non pretende un nome — pretende una data, perche' un'approvazione senza data non dice a quali parole si riferisce. Limite dichiarato: chi puo' scrivere puo' anche aggiornare questo file, quindi il test garantisce che le parole in pagina SONO quelle del documento, non che il documento sia stato approvato da qualcuno in particolare. Per questo l'approvazione e' un impegno scritto e non un lucchetto: cambiare i testi senza rimettere 'in-attesa' deve vedersi nel diff, e nient'altro puo' imporlo.",
+  "testi": {
+    "privacy.limits.fs": {
+      "it": "La cifratura dei messaggi (NIP-44) protegge il contenuto mentre viaggia e mentre è conservato, ma [[non ha forward secrecy]]: la chiave che decifra un messaggio è quella della tua identità, e resta la stessa. Se un giorno la tua chiave privata viene compromessa, chi la ottiene può decifrare [[anche i messaggi vecchi]], se ne conserva una copia. È una proprietà del protocollo, non una scelta di Flectos: la conoscono tutti i client NIP-17.",
+      "en": "Message encryption (NIP-44) protects content in transit and at rest, but it has [[no forward secrecy]]: the key that decrypts a message is your identity key, and it stays the same. If your private key is ever compromised, whoever gets it can decrypt [[old messages too]], if they kept a copy. This is a property of the protocol, not a Flectos choice: every NIP-17 client shares it.",
+      "stato": "approvata",
+      "approvatoIl": "2026-09-23"
+    },
+    "privacy.limits.stun": {
+      "it": "Per stabilire una chiamata, i due dispositivi devono scoprire come raggiungersi. Nella configurazione predefinita questo passa anche da un servizio [[di terzi]] (stun.cloudflare.com), che quindi vede gli indirizzi IP dei due capi. Puoi cambiare o rimuovere i server nella configurazione delle chiamate: con meno server qualcuna potrebbe non agganciarsi al primo tentativo.",
+      "en": "To set up a call, the two devices have to discover how to reach each other. In the default configuration this also goes through a [[third-party]] service (stun.cloudflare.com), which therefore sees both endpoints’ IP addresses. You can change or remove them in the call configuration: with fewer servers, some calls may take more than one attempt.",
+      "stato": "approvata",
+      "approvatoIl": "2026-09-23"
+    },
+    "privacy.limits.notifiche": {
+      "it": "Il titolo della notifica contiene il [[nome risolto del mittente]], quindi è visibile nella schermata di blocco. Se questo ti riguarda, disattiva le notifiche di Flectos dalle impostazioni di sistema: l’app continua a funzionare, semplicemente non ti avvisa.",
+      "en": "The notification title carries the [[resolved name of the sender]], so it is visible on the lock screen. If this matters to you, turn off Flectos notifications in the system settings: the app keeps working, it just does not alert you.",
+      "stato": "approvata",
+      "approvatoIl": "2026-09-23"
+    },
+    "privacy.limits.grafo": {
+      "it": "Il database locale è cifrato, ma [[al suo interno]] le colonne che identificano con chi parli sono in chiaro: chi riesce ad aprire il database vede il grafo delle conversazioni, non solo i singoli messaggi. Lo diciamo perché «database cifrato» e «grafo cifrato» non sono la stessa cosa.",
+      "en": "The local database is encrypted, but [[inside it]] the columns that identify who you talk to are in clear: whoever manages to open the database sees the conversation graph, not just individual messages. We say it because \"encrypted database\" and \"encrypted graph\" are not the same thing.",
+      "stato": "approvata",
+      "approvatoIl": "2026-09-23"
+    },
+    "privacy.limits.cache": {
+      "it": "Quando apri o vedi in anteprima un file (media delle chat, anteprime del Drive), Flectos lo decifra: [[per mostrarlo deve esistere in chiaro da qualche parte]]. Sul sito quel «qualche parte» è la memoria della pagina: non scriviamo copie decifrate su disco, e spariscono chiudendo la scheda o uscendo (un file che scarichi tu, invece, resta dove lo salvi). Su Android sono file veri, in una cache dell’app: si svuotano al [[blocco dell’app]], al logout e con «cancella tutti i dati locali», ma mentre l’app è sbloccata esistono in chiaro sul dispositivo.",
+      "en": "When you open or preview a file (chat media, Drive previews), Flectos decrypts it: [[to show it, it has to exist in clear somewhere]]. On the site that \"somewhere\" is the page’s memory: we do not write decrypted copies to disk, and they disappear when you close the tab or log out (a file you download yourself stays where you save it). On Android they are real files, in an app cache: they are wiped at [[app lock]], at logout and by \"delete all local data\", but while the app is unlocked they exist in clear on the device.",
+      "stato": "approvata",
+      "approvatoIl": "2026-09-23"
+    },
+    "privacy.limits.push": {
+      "it": "Se attivi le notifiche push, il server conserva l’endpoint del servizio di notifica e le due chiavi che servono a cifrare il contenuto del push. Sono dati [[in chiaro]] nel nostro database: chi ottenesse accesso al server potrebbe usarli per inviare notifiche a quel dispositivo. Il contenuto del messaggio non passa da lì (il push è vuoto: serve solo a svegliare l’app), e disattivando le notifiche la registrazione viene rimossa.",
+      "en": "If you enable push notifications, the server keeps the notification service endpoint and the two keys used to encrypt the push payload. They are stored [[in clear]] in our database: whoever gained access to the server could use them to send notifications to that device. Message content does not go through there (the push is empty: it only wakes the app), and turning notifications off removes the registration.",
+      "stato": "approvata",
+      "approvatoIl": "2026-09-23"
+    },
+    "privacy.limits.inbox": {
+      "it": "Per leggere i messaggi conservati mentre eri offline, il client chiede il tuo inbox a un indirizzo che [[contiene la tua pubkey]] (…/<pubkey>). Il gestore di quel relay impara quindi quale identità sta leggendo, oltre a quando. È il costo di un inbox che funziona senza consegnare la chiave al server; se preferisci, puoi disattivare l’inbox e ricevere i messaggi solo dai relay che scegli.",
+      "en": "To read messages stored while you were offline, the client requests your inbox at an address that [[contains your pubkey]] (…/<pubkey>). The operator of that relay therefore learns which identity is reading, and when. That is the cost of an inbox that works without handing the key to the server; if you prefer, you can turn the inbox off and receive messages only from the relays you choose.",
+      "stato": "approvata",
+      "approvatoIl": "2026-09-23"
+    },
+    "privacy.limits.esterni": {
+      "it": "Le immagini di profilo e dei gruppi hanno un indirizzo scelto da chi le pubblica, e caricarle direbbe a quel server il tuo IP. Per questo l’app, [[per impostazione predefinita]], non le carica da host esterni e ti chiede un consenso esplicito quando apri un link di condivisione che punta altrove. Le connessioni di rete sono ristrette agli host che l’app deve contattare per funzionare, non a un elenco chiuso di domini: la difesa è il consenso, non l’allowlist.",
+      "en": "Profile and group pictures have an address chosen by whoever publishes them, and loading them would tell that server your IP. For this reason the app, [[by default]], does not load them from external hosts and asks for explicit consent when you open a share link pointing elsewhere. Network connections are limited to the hosts the app needs to work, not to a closed list of domains: the defence is consent, not an allowlist.",
+      "stato": "approvata",
+      "approvatoIl": "2026-09-23"
+    },
+    "privacy.limits.atrest": {
+      "it": "Sull’app Android il database è cifrato, ma la chiave che lo apre sta nel portachiavi del dispositivo e [[non è legata a un gesto tuo]]: non chiede un’impronta, un volto o un PIN, ed è per questo che l’app può leggere e scrivere anche in secondo piano. La cifratura difende il [[file]] (telefono spento, copia dei dati, backup), non l’app in esecuzione: chi esegue codice con i permessi dell’app, o chi prende il telefono sbloccato con l’app aperta, vede quello che vede l’app. Il blocco dell’app chiude la schermata e cancella le copie decifrate, ma [[non fa sparire la chiave]] dal dispositivo: per quello serve il logout, che la cancella.",
+      "en": "On the Android app the database is encrypted, but the key that opens it sits in the device keystore and it is [[not tied to a gesture of yours]]: it does not ask for a fingerprint, a face or a PIN, and that is why the app can read and write in the background too. Encryption protects the [[file]] (phone off, data copied, backups), not the app while it runs: whoever runs code with the app’s permissions, or takes your unlocked phone with the app open, sees what the app sees. The app lock closes the screen and wipes the decrypted copies, but it [[does not make the key disappear]] from the device: for that you need to log out, which deletes it.",
+      "stato": "approvata",
+      "approvatoIl": "2026-09-23"
+    },
+    "privacy.limits.scoperta": {
+      "it": "Per cercare i profili di chi non è ancora un contatto, il client tiene alcuni relay di scoperta che non hai scelto tu e che non puoi rimuovere. A quei relay l’app non manda più le sottoscrizioni dei tuoi messaggi privati né le tue liste cifrate, ma manda ancora i [[messaggi di gruppo]] e la [[segnalazione delle chiamate]]: sono le due cose che fra persone su relay diversi si incontrano solo lì. Il sito, per ricevere i messaggi inviati da client di terzi, manda loro anche la sottoscrizione dei messaggi cifrati.",
+      "en": "To look up profiles of people who are not yet contacts, the client keeps a few discovery relays you did not choose and cannot remove. The app no longer sends them your private message subscriptions or your encrypted lists, but it still sends [[group messages]] and [[call signalling]]: those are the two things that, between people on different relays, only meet there. The site, to receive messages sent by third-party clients, also sends them the encrypted-message subscription.",
+      "stato": "approvata",
+      "approvatoIl": "2026-09-23"
+    }
+  }
+}

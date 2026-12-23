@@ -1,0 +1,73 @@
+# Controllo del client web. Prima non esisteva: il repo aveva un solo workflow
+# (il cron NIP-05) e nessuno compilava o eseguiva i test, nemmeno sulle PR.
+# I test ci sono e sono buoni, coprono NIP-44, la fiducia sulle chiavi di
+# gruppo, la crittografia dei media, il rail dei pagamenti, la guardia SSRF - 
+# ma girarli era lasciato alla memoria di chi faceva la modifica.
+
+name: Web check
+
+on:
+  push:
+    branches:
+      - main
+      - develop
+      - 'feature/**'
+  pull_request:
+    branches:
+      - main
+      - develop
+  workflow_dispatch: {}
+
+permissions: {}
+
+jobs:
+  check:
+    name: Typecheck, test, build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read # il checkout di un repo privato ne ha bisogno
+
+    steps:
+      # Pinnate al SHA e non al tag: un tag e' mutabile, e chi controlla il
+      # repository dell'action decide cosa gira qui dentro.
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          cache: npm
+
+      # `npm ci` e non `npm install`: rispetta il lockfile alla lettera. Se il
+      # lockfile e' fuori sincrono con package.json, questo comando fallisce - 
+      # ed e' il comportamento che si vuole.
+      - name: Install
+        run: npm ci
+
+      - name: Verify generated NIP-05 policy provenance
+        run: npm run check:nip05-policy
+
+      - name: Test
+        run: npm test
+
+      # `npm run build` = `tsc --noEmit && tsc -p tsconfig.functions.json --noEmit && vite build`:
+      # copre tipi client, Functions, bundle e service worker. Cattura anche
+      # eventuali warning emessi dal config loader di Vite prima di Rollup/Rolldown.
+      - name: Build (zero warning)
+        run: |
+          set -euo pipefail
+          npm run build 2>&1 | tee /tmp/web-build.log
+          if grep -E "failed to load config|missing file extension|INEFFECTIVE_DYNAMIC_IMPORT|\[WARN\]" /tmp/web-build.log; then
+            echo "::error::La build web ha emesso warning non consentiti."
+            exit 1
+          fi
+
+      # Vulnerabilità critiche/alte in produzione bloccano il merge; le dev
+      # restano informative (e gestite tramite PR settimanali di Dependabot).
+      - name: Audit produzione (high/critical)
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Audit completo (informativo)
+        continue-on-error: true
+        run: npm audit

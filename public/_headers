@@ -1,0 +1,50 @@
+# Permissions-Policy / camera=(self): necessario per le videochiamate (NIP-AC).
+# Con camera=() il browser rifiuta getUserMedia({video}) PRIMA di chiedere il
+# permesso all'utente, e nessun codice applicativo può aggirarlo. `(self)` non
+# allarga la superficie verso terzi: solo il nostro origin accede a fotocamera
+# e microfono, gli iframe restano esclusi (e frame-src/frame-ancestors reggono).
+/*
+  X-Frame-Options: DENY
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+  Strict-Transport-Security: max-age=31536000; includeSubDomains; preload
+  Permissions-Policy: camera=(self), microphone=(self), geolocation=(self), payment=()
+  Cross-Origin-Opener-Policy: same-origin
+  Content-Security-Policy: default-src 'self'; connect-src 'self' wss: https:; img-src 'self' data: blob: https:; media-src 'self' https: blob:; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; worker-src 'self' blob:; manifest-src 'self'; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types default
+
+# Asset con hash nel nome (content-addressed): immutabili, cache a vita.
+# Cambiando il contenuto cambia l'hash → nessun rischio di servire roba vecchia.
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# Font con hash del contenuto nel nome: immutabili. Cambiando il file cambia il
+# nome, quindi un anno di cache non è una trappola.
+/fonts/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# index.html NON deve mai restare in cache HTTP: ogni navigazione deve
+# rivalidare, così l'HTML punta sempre agli hash di asset dell'ultimo deploy.
+# Questo è il fix universale (vale anche su WKWebView / browser in-app iOS,
+# dove il Service Worker non gira) per "SyntaxError: Unexpected EOF":
+# HTML stantio → chiede chunk con hash morto → server risponde 200+HTML →
+# Safari parsa l'HTML come JS → EOF inatteso.
+/
+  Cache-Control: public, max-age=0, must-revalidate
+/index.html
+  Cache-Control: public, max-age=0, must-revalidate
+
+# Service worker e manifest: sempre rivalidati, un SW stantio è un bug a sé.
+/sw.js
+  Cache-Control: public, max-age=0, must-revalidate
+/manifest.json
+  Cache-Control: public, max-age=0, must-revalidate
+
+# Digital Asset Links per Passkey Android (Credential Manager, RP ID flectos.com).
+/.well-known/assetlinks.json
+  Content-Type: application/json; charset=utf-8
+  Cache-Control: public, max-age=300
+
+# NIP-05: nostr.json è ora servito dalla Pages Function dinamica
+# (functions/.well-known/nostr.json.ts, da D1), che imposta da sé CORS,
+# Content-Type e Cache-Control. Il vecchio file statico e questo blocco _headers
+# sono stati rimossi per avere un'unica fonte di verità.
