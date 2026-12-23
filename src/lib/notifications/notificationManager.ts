@@ -3,6 +3,7 @@ import { useNotificationStore } from '../../store/notificationStore'
 import { useAuthStore } from '../../store/authStore'
 import { useConversationPrefsStore } from '../../store/conversationPrefsStore'
 import { t } from '../../i18n'
+import { NOTIFICATION_ICON, NOTIFICATION_BADGE } from './swPolicy'
 
 export type NotificationPayload = {
   senderPubkey: string
@@ -183,8 +184,8 @@ export function showMessageNotification(payload: NotificationPayload): void {
   // → variabile intermedia con tipo esteso per evitare TS2353
   const options: NotificationOptions & { renotify?: boolean } = {
     body,
-    icon: '/icons/icon-192.png',
-    badge: '/icons/icon-192.png',
+    icon: NOTIFICATION_ICON,
+    badge: NOTIFICATION_BADGE,
     tag: `nostr-dm-${conversationId}`,
     renotify: true,
     silent: false,
@@ -223,8 +224,8 @@ export function showIncomingCallNotification(displayName: string, video: boolean
   // appena mostrato.
   const options: NotificationOptions & { renotify?: boolean } = {
     body: video ? t('notifications.incomingVideoCall') : t('notifications.incomingCall'),
-    icon: '/icons/icon-192.png',
-    badge: '/icons/icon-192.png',
+    icon: NOTIFICATION_ICON,
+    badge: NOTIFICATION_BADGE,
     tag: CALL_TAG,
     renotify: true,
     requireInteraction: true,
@@ -247,8 +248,8 @@ export function showMissedCallNotification(displayName: string, conversationId: 
   if (!canNotify()) return
   mostra(displayName, {
     body: t('notifications.missedCall'),
-    icon: '/icons/icon-192.png',
-    badge: '/icons/icon-192.png',
+    icon: NOTIFICATION_ICON,
+    badge: NOTIFICATION_BADGE,
     tag: `flectos-missed-${conversationId}`,
     data: { conversationId },
   })

@@ -66,6 +66,7 @@ describe('routing service worker: regola statica same-origin', () => {
 
   it('continua a gestire asset e file statici', () => {
     expect(shouldHandleStatic({ sameOrigin: true, mode: 'cors', pathname: '/icons/icon-192.png' })).toBe(true)
+    expect(shouldHandleStatic({ sameOrigin: true, mode: 'cors', pathname: '/icons/badge-96.png' })).toBe(true)
     expect(shouldHandleStatic({ sameOrigin: true, mode: 'no-cors', pathname: '/favicon.ico' })).toBe(true)
   })
 

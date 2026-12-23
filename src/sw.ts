@@ -3,7 +3,7 @@
 import { PrecacheController } from 'workbox-precaching'
 import { NavigationRoute, registerRoute } from 'workbox-routing'
 import { NetworkOnly } from 'workbox-strategies'
-import { testoNotificaPush, linguaSupportata, mittenteDellaStessaOrigine } from './lib/notifications/swPolicy'
+import { testoNotificaPush, linguaSupportata, mittenteDellaStessaOrigine, NOTIFICATION_ICON, NOTIFICATION_BADGE } from './lib/notifications/swPolicy'
 import { NAVIGATION_DENYLIST, shouldHandleStatic } from './lib/sw/routing'
 import {
   SHARE_TARGET_REDIRECT,
@@ -296,8 +296,8 @@ self.addEventListener('push', (event: PushEvent) => {
       self.registration.showNotification('Flectos', {
         // FL-65: `MESSAGGI_PUSH[lingua]` da solo poteva leggere il prototipo.
         body: testoNotificaPush(lingua, MESSAGGI_PUSH, LINGUA_PREDEFINITA),
-        icon: '/icons/icon-192.png',
-        badge: '/icons/icon-192.png',
+        icon: NOTIFICATION_ICON,
+        badge: NOTIFICATION_BADGE,
         tag: 'flectos-push', // raggruppa i wake ravvicinati
       }),
     ),

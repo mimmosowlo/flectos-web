@@ -5,7 +5,13 @@
 // si verifica il confine: chi può comandare il worker, e cosa può diventare il
 // corpo di una notifica.
 import { describe, it, expect } from 'vitest'
-import { testoNotificaPush, linguaSupportata, mittenteDellaStessaOrigine } from '../swPolicy'
+import {
+  testoNotificaPush,
+  linguaSupportata,
+  mittenteDellaStessaOrigine,
+  NOTIFICATION_ICON,
+  NOTIFICATION_BADGE,
+} from '../swPolicy'
 
 const MESSAGGI = { en: 'New message', it: 'Nuovo messaggio' }
 
@@ -64,5 +70,13 @@ describe('mittenteDellaStessaOrigine (FL-27)', () => {
     expect(mittenteDellaStessaOrigine(undefined, ORIGINE)).toBe(false)
     expect(mittenteDellaStessaOrigine('non-un-url', ORIGINE)).toBe(false)
     expect(mittenteDellaStessaOrigine('https://flectos.com/x', '')).toBe(false)
+  })
+})
+
+describe('icone notifica condivise', () => {
+  it('usa icona a colori per icon e badge monocromatico dedicato per badge', () => {
+    expect(NOTIFICATION_ICON).toBe('/icons/icon-192.png')
+    expect(NOTIFICATION_BADGE).toBe('/icons/badge-96.png')
+    expect(NOTIFICATION_BADGE).not.toBe(NOTIFICATION_ICON)
   })
 })

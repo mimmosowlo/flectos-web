@@ -5,6 +5,9 @@
 // che vale la pena difendere vive qui, dove si può testare senza un service worker
 // vero. Stesso schema di `groupMembershipTrust.ts` e `atRestPolicy.ts`.
 
+export const NOTIFICATION_ICON = '/icons/icon-192.png'
+export const NOTIFICATION_BADGE = '/icons/badge-96.png'
+
 /**
  * Testo del corpo della notifica push per una lingua, con fallback.
  *
