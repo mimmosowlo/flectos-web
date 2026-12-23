@@ -39,8 +39,8 @@ import {
   type RelayStatus,
   type VideoState,
 } from '../lib/calls/callSession'
-import { buildCallRecord, outcomeFor } from '../lib/calls/callHistory'
-import { saveCallRecord } from '../lib/db/database'
+import { buildCallRecord, outcomeFor, shouldSendMissedCallTrace } from '../lib/calls/callHistory'
+import { upsertMergedCallRecord } from '../lib/db/database'
 import { startRing, stopRing } from '../lib/calls/ringtone'
 import { consumaSquillo, azzeraSquilli } from '../lib/calls/ringBudget'
 import {
@@ -124,6 +124,10 @@ interface CallConfig {
    * parte comunque subito sui relay generici senza aspettare.
    */
   warmPeerRelays?: (peerPubkey: string) => void
+  /** Invia una traccia cifrata offline (rumor kind:25056) quando il chiamante non riceve risposta. */
+  publishMissedCallTrace?: (peerPubkey: string, callId: string, media: CallType, startedAt: number) => Promise<void>
+  /** Notifica che un record chiamata è stato scritto nello storico locale (per sync NIP-78). */
+  onCallRecorded?: () => void
 }
 
 interface CallStore {
@@ -395,7 +399,12 @@ export const useCallStore = create<CallStore>((set, get) => {
         registraEsitoChiamata(record.outcome)
         // Lo storico è un di più: se IndexedDB rifiuta la scrittura non deve
         // sporcare la UI di una chiamata appena conclusa correttamente.
-        void saveCallRecord(record).catch(() => undefined)
+        void upsertMergedCallRecord(record)
+          .then(() => { config?.onCallRecorded?.() })
+          .catch(() => undefined)
+        if (shouldSendMissedCallTrace(direction, info)) {
+          void config?.publishMissedCallTrace?.(peerPubkey, record.callId, record.media, record.startedAt)?.catch(() => undefined)
+        }
 
         // Chiamata persa: è l'unico esito su cui l'utente potrebbe voler agire,
         // e senza notifica non ne saprebbe mai nulla (nessuna traccia visibile

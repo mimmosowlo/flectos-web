@@ -40,6 +40,7 @@ export const CANONICAL_TABLES = [
   'ephemeral_timers',
   'saved_contacts',
   'hidden_messages',
+  'calls',
 ] as const
 export type CanonicalTableName = (typeof CANONICAL_TABLES)[number]
 
@@ -154,6 +155,19 @@ export interface CanonicalHiddenMessage {
   ownerPubkey: string
 }
 
+export interface CanonicalCallRecord {
+  callId: string
+  conversationId: string
+  peerPubkey: string
+  direction: 'in' | 'out'
+  outcome: 'answered' | 'missed' | 'declined' | 'cancelled' | 'failed'
+  media: 'voice' | 'video'
+  startedAt: number
+  durationSec: number
+  relayUsed: boolean
+  addressExposed?: boolean
+}
+
 export interface CanonicalTables {
   messages: CanonicalMessage[]
   contacts?: CanonicalContact[]
@@ -166,6 +180,7 @@ export interface CanonicalTables {
   ephemeral_timers?: CanonicalEphemeralTimer[]
   saved_contacts?: CanonicalSavedContact[]
   hidden_messages?: CanonicalHiddenMessage[]
+  calls?: CanonicalCallRecord[]
 }
 
 export interface CanonicalSnapshot {
@@ -229,7 +244,7 @@ export function validateCanonicalSnapshot(s: unknown, expectedPubkey: string): C
     if (!Array.isArray(t[name])) return { ok: false, reason: 'bad_tables' }
   }
   // Le tabelle opzionali, se presenti, devono essere array.
-  for (const name of ['contacts', 'profiles', 'blocked_users', 'deleted_messages', 'ephemeral_timers', 'saved_contacts', 'hidden_messages'] as const) {
+  for (const name of ['contacts', 'profiles', 'blocked_users', 'deleted_messages', 'ephemeral_timers', 'saved_contacts', 'hidden_messages', 'calls'] as const) {
     if (t[name] != null && !Array.isArray(t[name])) return { ok: false, reason: 'bad_tables' }
   }
   return { ok: true, snapshot: s as CanonicalSnapshot }

@@ -39,6 +39,7 @@ function sampleTables() {
     ephemeral_timers: [{ peerPubkey: 'b'.repeat(64), seconds: 60, updatedAt: 9 }],
     saved_contacts: [{ pubkey: 'b'.repeat(64), savedAt: 0 }],
     hidden_messages: [{ messageId: 'm0', ownerPubkey: PK }],
+    calls: [{ callId: 'c1', conversationId: 'b'.repeat(64), peerPubkey: 'b'.repeat(64), direction: 'in' as const, outcome: 'missed' as const, media: 'video' as const, startedAt: 100, durationSec: 0, relayUsed: false }],
   }
 }
 
@@ -75,6 +76,14 @@ describe('validateCanonicalSnapshot', () => {
   it('tabella opzionale non-array -> bad_tables', () => {
     const bad = { ...good(), tables: { ...sampleTables(), contacts: 'no' } }
     expect(validateCanonicalSnapshot(bad, PK)).toMatchObject({ ok: false, reason: 'bad_tables' })
+    const badCalls = { ...good(), tables: { ...sampleTables(), calls: 'no' } }
+    expect(validateCanonicalSnapshot(badCalls, PK)).toMatchObject({ ok: false, reason: 'bad_tables' })
+  })
+  it('snapshot senza tabella opzionale calls resta valido (retrocompatibilità)', () => {
+    const t = sampleTables() as Record<string, unknown>
+    delete t.calls
+    const old = buildCanonicalSnapshot({ pubkey: PK, dbVersion: 4, platform: 'web', createdAt: 1, tables: t as never })
+    expect(validateCanonicalSnapshot(old, PK).ok).toBe(true)
   })
   it('non-oggetto -> not_object', () => {
     expect(validateCanonicalSnapshot(null, PK)).toMatchObject({ ok: false, reason: 'not_object' })

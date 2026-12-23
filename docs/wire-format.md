@@ -199,6 +199,89 @@ gruppi Tipo A/B senza aggiungere metadata pubblici sui relay né nuovi Nostr kin
 
 ---
 
+## 8. Storico chiamate cross-device (NIP-78 `kind:30078`, `d="flectos/calls"`)
+
+Per sincronizzare lo storico delle chiamate 1:1 (in entrata, in uscita, perse,
+rifiutate, annullate, risposte) tra tutti i dispositivi della stessa identità
+senza rumore su altri client Nostr né push fantasma, entrambi i client usano un
+evento NIP-78 addressable cifrato verso sé:
+
+- `kind`: `30078`
+- `tags`: `[["d", "flectos/calls"]]`
+- `content`: NIP-44 self-encrypt di un JSON:
+
+```jsonc
+{
+  "v": 1,
+  "calls": [
+    {
+      "callId": "<id>",
+      "peerPubkey": "<hex64 lowercase>",
+      "direction": "in",          // "in" | "out"
+      "outcome": "missed",        // "answered" | "missed" | "declined" | "cancelled" | "failed"
+      "media": "voice",           // "voice" | "video"
+      "startedAt": 1734950000,    // epoch sec
+      "durationSec": 0,
+      "relayUsed": false,
+      "addressExposed": false
+    }
+  ],
+  "cleared": {
+    "<peerPubkey hex64>": 1734950100
+  }
+}
+```
+
+Regole di convergenza:
+- `created_at` monotonico: `max(nowSec, lastSeenRemoteCreatedAt + 1)`.
+- Limiti di sicurezza NIP-44: massimo `200` chiamate (ordinate per `startedAt DESC`),
+  massimo `200` voci in `cleared` (più recenti), budget UTF-8 `<= 58000` byte.
+- Merge deterministico per `callId`: precedenza esiti
+  `answered (5) > declined (4) > cancelled (3) > missed (2) > failed (1)`;
+  `direction` segue il lato con precedenza strettamente maggiore; `media` promosso
+  a `"video"` se uno dei due lo è; `durationSec = max(...)`; `startedAt = min(...)`
+  (fra positivi); `relayUsed` in OR logico.
+- `cleared` è un tombstone monotonico (`max` per `peerPubkey`): le chiamate con
+  `startedAt <= cleared[peerPubkey]` vengono soppresse localmente e nel payload.
+- Pubblicato e letto su relay utente + propria inbox + `DEFAULT_RELAYS` (ancora
+  comune web↔Android). Mai pubblicare uno snapshot completamente vuoto.
+
+---
+
+## 9. Traccia chiamata persa offline (rumor `kind:25056` in `kind:1059`)
+
+Per far comparire "Chiamata persa" anche quando tutti i dispositivi del
+destinatario erano offline durante lo squillo, il chiamante invia una singola
+copia `toRecipient` (nessuna self-copy) come gift wrap NIP-59 `kind:1059`
+contenente un rumor `kind:25056`:
+
+```jsonc
+{
+  "kind": 25056,
+  "pubkey": "<caller hex64>",
+  "created_at": <startedAt epoch sec>,
+  "tags": [
+    ["p", "<callee hex64>"],
+    ["call-id", "<callId>"],
+    ["call-type", "voice"]        // "voice" | "video"
+  ],
+  "content": "{\"__flectosCtrl\":1,\"ctrl\":\"call_missed\",\"callId\":\"<callId>\",\"media\":\"voice\",\"startedAt\":1734950000}"
+}
+```
+
+Regole:
+- Il chiamante la invia solo quando `direction === "out"`, `!answered` e
+  `reason ∈ {"timeout", "hangup-local"}`.
+- I client precedenti ed esterni scartano i rumor di kind sconosciuto senza
+  mostrare JSON in chat.
+- Il destinatario applica gli stessi filtri privacy delle chiamate (ignora
+  mittenti bloccati, rispetta `callsAllowFrom === "contacts"`, rispetta
+  `cleared[sender]`), esegue merge senza mai declassare una chiamata già
+  `answered`/`declined`, non scrive nella tabella `messages` e mostra la
+  notifica di chiamata persa solo se l'evento è nuovo e recente (`<= 24h`).
+
+---
+
 ## Versionamento
 
 Ogni modifica non retrocompatibile a queste shape va riflessa qui e nell'implementazione

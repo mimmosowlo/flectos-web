@@ -16,6 +16,12 @@ import { azzeraTutto as azzeraTuttiGliSquilli } from '../../lib/calls/ringBudget
 // Il parametro serve a tipizzare mock.calls: senza, TypeScript vede una tupla
 // vuota e `mock.calls[0][0]` non compila.
 const saveCallRecord = vi.hoisted(() => vi.fn(async (_record: Record<string, unknown>) => undefined))
+const upsertMergedCallRecord = vi.hoisted(() =>
+  vi.fn(async (record: Record<string, unknown>) => {
+    await saveCallRecord(record)
+    return { record, inserted: true, changed: true }
+  }),
+)
 
 // Suoneria e notifiche: interessa QUANDO vengono chiamate, non il suono.
 const suoneria = vi.hoisted(() => ({ start: vi.fn((_k: string) => {}), stop: vi.fn() }))
@@ -37,7 +43,7 @@ vi.mock('../../lib/notifications/notificationManager', () => ({
   showMissedCallNotification: notifiche.missed,
 }))
 
-vi.mock('../../lib/db/database', () => ({ saveCallRecord }))
+vi.mock('../../lib/db/database', () => ({ saveCallRecord, upsertMergedCallRecord }))
 
 // `conRelay` decide se il mock offre un TURN: serve a distinguere "l'utente ha
 // chiesto il relay" da "il relay esiste davvero", che è la distinzione su cui

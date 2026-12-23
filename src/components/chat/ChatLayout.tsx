@@ -17,8 +17,22 @@ import { useGroupStore } from '../../store/groupStore'
 import { useRelayStatusStore } from '../../store/relayStatusStore'
 import { useNotificationStore } from '../../store/notificationStore'
 import { NostrClient } from '../../lib/nostr/client'
-import { unwrapGiftWrapAny, createGiftWrapsAny } from '../../lib/nostr/nip17'
+import { unwrapGiftWrapAny, createGiftWrapsAny, createRecipientOnlyGiftWrapAny } from '../../lib/nostr/nip17'
 import { useCallStore } from '../../store/callStore'
+import {
+  KIND_CALL_MISSED_TRACE,
+  MISSED_TRACE_NOTIFY_MAX_AGE_SEC,
+  buildMissedCallTraceContent,
+  parseMissedCallTrace,
+} from '../../lib/calls/callHistory'
+import {
+  configureCallHistorySync,
+  clearCallHistorySyncState,
+  handleRemoteCallHistoryEvent,
+  isCallClearedForPeer,
+  pullCallHistoryOnce,
+  schedulePushCallHistory,
+} from '../../lib/calls/callHistorySync'
 import { primeRingtone } from '../../lib/calls/ringtone'
 import { IncomingCallModal } from './IncomingCallModal'
 import { RelayBlockedModal } from './RelayBlockedModal'
@@ -66,10 +80,10 @@ import {
   getGroupById, upsertGroup, upsertGroupMembers, replaceGroupMembers, upsertGroupKey,
   removeGroupMember, getFailedMessagePage,
   getPendingGroupInvites, upsertPendingGroupInvite, deletePendingGroupInvite,
-  deletePendingGroupInvitesForGroup,
+  deletePendingGroupInvitesForGroup, upsertMergedCallRecord,
   type ConversationSummary
 } from '../../lib/db/database'
-import { showMessageNotification, shortPubkey } from '../../lib/notifications/notificationManager'
+import { showMessageNotification, showMissedCallNotification, shortPubkey } from '../../lib/notifications/notificationManager'
 import { consumePendingInvitePubkey } from '../../lib/invite/pendingInvite'
 import { driveAvailable } from '../../lib/drive/driveService'
 import { useIncomingShareStore } from '../../store/incomingShareStore'
@@ -136,6 +150,7 @@ export function ChatLayout() {
   const subRef = useRef<{ close: () => void } | null>(null)
   const groupSubRef = useRef<{ close: () => void } | null>(null)
   const callSubRef = useRef<{ close: () => void } | null>(null)
+  const callHistorySubRef = useRef<{ close: () => void } | null>(null)
   const monitorRef = useRef<RelayMonitor | null>(null)
   // Traccia l'identità attiva per resettare gli store in-memory quando cambia
   // (switch multi-account / logout), vedi effetto subscription.
@@ -364,9 +379,17 @@ export function ChatLayout() {
     // i gift wrap conservati non venivano mai richiesti.
     if (needsPrivateKey) return
     if (!useSettingsStore.getState().dmRelayExtras.includes(inboxRelayUrl(publicKey))) return
-    const stop = subscribeInbox(publicKey, loginMethod, onEventStable, (event) => {
-      void useCallStore.getState().handleWrap(event)
-    })
+    const stop = subscribeInbox(
+      publicKey,
+      loginMethod,
+      onEventStable,
+      (event) => {
+        void useCallStore.getState().handleWrap(event)
+      },
+      (event) => {
+        void handleRemoteCallHistoryEvent(event)
+      },
+    )
     return () => stop()
   }, [publicKey, loginMethod, onEventStable, dmExtrasKey, needsPrivateKey])
 
@@ -860,6 +883,41 @@ export function ChatLayout() {
         // chiesto la cancellazione; il messaggio verrà soppresso all'arrivo solo se
         // il suo autore coincide col richiedente.
         useDeletedMessagesStore.getState().markDeleted(publicKey, targetRumorId, senderPubkey)
+        return
+      }
+
+      // --- Traccia chiamata persa offline (rumor kind:25056 in NIP-59) ---
+      // Vedi docs/wire-format.md §9. Non entra in `messages`, rispetta blocchi,
+      // "solo contatti" e tombstone `cleared`, e non declassa mai una chiamata risposta.
+      if (rumorKind === KIND_CALL_MISSED_TRACE) {
+        if (!publicKey || senderPubkey === publicKey || groupId) return
+        const trace = parseMissedCallTrace(content, createdAt)
+        if (!trace) return
+        if (
+          useSettingsStore.getState().callsAllowFrom === 'contacts' &&
+          !(useContactsStore.getState().contacts[publicKey] ?? []).includes(senderPubkey)
+        ) {
+          return
+        }
+        if (isCallClearedForPeer(senderPubkey, trace.startedAt)) return
+        const res = await upsertMergedCallRecord({
+          callId: trace.callId,
+          conversationId: senderPubkey,
+          peerPubkey: senderPubkey,
+          direction: 'in',
+          outcome: 'missed',
+          media: trace.media,
+          startedAt: trace.startedAt,
+          durationSec: 0,
+          relayUsed: false,
+        })
+        if (res.changed) schedulePushCallHistory()
+        const ageSec = Math.floor(Date.now() / 1000) - trace.startedAt
+        if (res.inserted && notificationsEnabled && !document.hasFocus() && ageSec <= MISSED_TRACE_NOTIFY_MAX_AGE_SEC) {
+          const profile = useProfileStore.getState().getProfile(senderPubkey)
+          const displayName = resolveDisplayName(useNicknameStore.getState().getNickname(senderPubkey), profile, senderPubkey)
+          showMissedCallNotification(displayName, senderPubkey)
+        }
         return
       }
 
@@ -1440,6 +1498,9 @@ export function ChatLayout() {
       useChatStore.setState({ conversations: [], messages: {}, activeConversation: null })
       useGroupStore.setState({ groups: [], groupMessages: {}, groupKeys: {}, joinRequests: {}, pendingGroupInvites: [], activeGroup: null })
       useReactionStore.getState().reset()
+      if (prevPubkeyRef.current && prevPubkeyRef.current !== publicKey) {
+        clearCallHistorySyncState(prevPubkeyRef.current)
+      }
       prevPubkeyRef.current = publicKey
     }
 
@@ -1469,6 +1530,7 @@ export function ChatLayout() {
     // client vive qui: un effetto separato con le stesse dipendenze correrebbe
     // contro la sua creazione e la sua distruzione.
     // ChatLayout non sa cosa contengano i 21059, decifra e decide callStore.
+    configureCallHistorySync({ selfPubkey: publicKey, loginMethod: loginMethod ?? 'generated' })
     useCallStore.getState().configure({
       selfPubkey: publicKey,
       loginMethod: loginMethod ?? 'generated',
@@ -1480,6 +1542,19 @@ export function ChatLayout() {
       warmPeerRelays: (peer) => {
         void client.fetchDmRelays(peer).catch(() => {})
       },
+      publishMissedCallTrace: async (peer, callId, media, startedAt) => {
+        const wrap = await createRecipientOnlyGiftWrapAny({
+          kind: KIND_CALL_MISSED_TRACE,
+          content: buildMissedCallTraceContent({ callId, media, startedAt }),
+          extraTags: [['call-id', callId], ['call-type', media]],
+          senderPubkey: publicKey,
+          recipientPubkeyHex: peer,
+          loginMethod: loginMethod ?? 'generated',
+          rumorCreatedAt: startedAt,
+        })
+        await client.publishToRecipientDmRelays(wrap, peer)
+      },
+      onCallRecorded: () => schedulePushCallHistory(),
     })
     // Sblocca l'audio al primo gesto dell'utente, qualunque esso sia. Le policy
     // autoplay tengono l'AudioContext sospeso finché non c'è stata
@@ -1521,6 +1596,18 @@ export function ChatLayout() {
         // messaggi e gruppi continuano a funzionare.
         console.warn('[ChatLayout] subscription chiamate non aperta:', err)
       })
+    client
+      .subscribeToCallHistory(publicKey, (event) => {
+        void handleRemoteCallHistoryEvent(event)
+      })
+      .then((sub) => {
+        if (cancelled) { sub.close(); return }
+        callHistorySubRef.current = sub
+      })
+      .catch((err) => {
+        console.debug('[ChatLayout] subscription storico chiamate non aperta:', err)
+      })
+    void pullCallHistoryOnce(publicKey, loginMethod ?? 'generated')
 
     console.debug('[ChatLayout] apertura subscription per', publicKey.slice(0, 8))
 
@@ -1646,6 +1733,8 @@ export function ChatLayout() {
       subRef.current?.close()
       groupSubRef.current?.close()
       callSubRef.current?.close()
+      callHistorySubRef.current?.close()
+      configureCallHistorySync(null)
       window.removeEventListener('pointerdown', sbloccaAudio)
       window.removeEventListener('keydown', sbloccaAudio)
       window.removeEventListener('pagehide', salutaEChiudi)
@@ -1660,6 +1749,7 @@ export function ChatLayout() {
       subRef.current = null
       groupSubRef.current = null
       callSubRef.current = null
+      callHistorySubRef.current = null
       monitorRef.current = null
     }
   }, [relays, publicKey, hasKey, loginMethod]) // eslint-disable-line
@@ -1710,6 +1800,8 @@ export function ChatLayout() {
       groupSubRef.current = null
       callSubRef.current?.close()
       callSubRef.current = null
+      callHistorySubRef.current?.close()
+      callHistorySubRef.current = null
       const since = Math.floor(Date.now() / 1000) - 48 * 3600
       const reconnectClient = clientRef.current
       reconnectClient
@@ -1722,6 +1814,12 @@ export function ChatLayout() {
         })
         .then(callSub => { if (clientRef.current === reconnectClient) callSubRef.current = callSub; else callSub.close() })
         .catch(err => console.warn('[ChatLayout] reconnect chiamate fallito:', err))
+      reconnectClient
+        .subscribeToCallHistory(publicKey, (event) => {
+          void handleRemoteCallHistoryEvent(event)
+        })
+        .then(histSub => { if (clientRef.current === reconnectClient) callHistorySubRef.current = histSub; else histSub.close() })
+        .catch(err => console.debug('[ChatLayout] reconnect storico chiamate fallito:', err))
       const reconnectGroupIds = useGroupStore.getState().groups.map(g => g.groupId)
       if (reconnectGroupIds.length > 0) {
         reconnectClient.subscribeToGroupMessages(reconnectGroupIds, onEventStable, since)
@@ -1757,6 +1855,8 @@ export function ChatLayout() {
       groupSubRef.current = null
       callSubRef.current?.close()
       callSubRef.current = null
+      callHistorySubRef.current?.close()
+      callHistorySubRef.current = null
       const since = Math.floor(Date.now() / 1000) - 48 * 3600
       client.subscribeToMessages(publicKey, onEventStable, since)
         .then(sub => { if (clientRef.current === client) subRef.current = sub; else sub.close() })
@@ -1766,6 +1866,11 @@ export function ChatLayout() {
       })
         .then(callSub => { if (clientRef.current === client) callSubRef.current = callSub; else callSub.close() })
         .catch(err => console.warn('[ChatLayout] recupero relay chiamate fallito:', err))
+      client.subscribeToCallHistory(publicKey, (event) => {
+        void handleRemoteCallHistoryEvent(event)
+      })
+        .then(histSub => { if (clientRef.current === client) callHistorySubRef.current = histSub; else histSub.close() })
+        .catch(err => console.debug('[ChatLayout] recupero relay storico chiamate fallito:', err))
       const groupIds = useGroupStore.getState().groups.map(g => g.groupId)
       if (groupIds.length > 0) {
         client.subscribeToGroupMessages(groupIds, onEventStable, since)
@@ -1896,6 +2001,8 @@ export function ChatLayout() {
       groupSubRef.current = null
       callSubRef.current?.close()
       callSubRef.current = null
+      callHistorySubRef.current?.close()
+      callHistorySubRef.current = null
       cancelledReopen = false
 
       // Per la recovery usiamo since = now - 48h: NIP-59 randomizza il created_at
@@ -1916,6 +2023,14 @@ export function ChatLayout() {
         callSubRef.current = callSub
       }).catch((err) => {
         console.warn('[ChatLayout] foreground recovery chiamate fallita:', err)
+      })
+      client.subscribeToCallHistory(publicKey, (event) => {
+        void handleRemoteCallHistoryEvent(event)
+      }).then((histSub) => {
+        if (cancelledReopen || clientRef.current !== client) { histSub.close(); return }
+        callHistorySubRef.current = histSub
+      }).catch((err) => {
+        console.debug('[ChatLayout] foreground recovery storico chiamate fallita:', err)
       })
       const recoveryGroupIds = useGroupStore.getState().groups.map(g => g.groupId)
       if (recoveryGroupIds.length > 0) {

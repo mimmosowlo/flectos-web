@@ -27,6 +27,7 @@ import { ensureRemoteDbKeyReady, downgradeRemoteAtRest } from '../../lib/nostr/r
 import { useAtRestStore } from '../../store/atRestStore'
 import { flushDeferredWrites } from '../../lib/db/atRestPolicy'
 import { deleteAllData } from '../../lib/db/database'
+import { clearCallHistorySyncState } from '../../lib/calls/callHistorySync'
 import { esportaAccount, eliminaAccount, scaricaJson } from '../../lib/nostr/accountClient'
 import { Avatar } from '../ui/Avatar'
 import { DonateButton } from '../donate/DonateButton'
@@ -594,6 +595,7 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
                       setWipeInCorso(true)
                       try {
                         await deleteAllData()
+                        clearCallHistorySyncState()
                         setWipeEsito({ chiave: 'settings.privacy.wipe.done' })
                       } catch (e) {
                         setWipeEsito(daErrore(e, 'settings.privacy.wipe.failed'))

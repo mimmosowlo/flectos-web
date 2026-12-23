@@ -5,10 +5,8 @@ import { getDbKey } from '../crypto/keys'
 import { registerRehydrate } from '../crypto/dbKeyEvents'
 import { deriveConversation, indexMessages, refreshConversation, readHistoryPage, type HistoryQuery, type HistoryPage, type MessageMeta, type ConversationMeta, type HistoryState } from './messageHistory'
 import { planMemberListReplace } from '../nostr/groupMembershipTrust'
-import type { CanonicalMessage, CanonicalGroup, CanonicalGroupMember, CanonicalGroupKey } from '../backup/canonical'
-// Solo il tipo: `import type` viene cancellato in compilazione, quindi non crea
-// un ciclo a runtime con callHistory.ts, che importa `db` da qui.
-import type { CallRecord } from '../calls/callHistory'
+import type { CanonicalMessage, CanonicalGroup, CanonicalGroupMember, CanonicalGroupKey, CanonicalCallRecord } from '../backup/canonical'
+import { mergeCallRecord, callRecordsEqual, sanitizeCallRecord, type CallRecord } from '../calls/callHistory'
 // FL-06 (audit 2026-09-21): senza chiave at-rest e senza consenso esplicito al
 // chiaro, le scritture si RINVIANO invece di finire in IndexedDB in chiaro.
 import { atRestWriteMode, deferWrite, cancelDeferredWrites, dropDeferredWrites, atRestWritesPaused, trackAtRestWrite } from './atRestPolicy'
@@ -517,6 +515,7 @@ async function _maybeDecryptAll(msgs: DecryptedMessage[]): Promise<DecryptedMess
 // useAutoBackup con notifyDbChanged. Nullable: se non registrato, no-op.
 let onDbChange: (() => void) | null = null
 const historyListeners=new Set<()=>void>()
+const callsListeners=new Set<()=>void>()
 const previewListeners=new Set<(conversationId:string,deletedId:string)=>void>()
 export function subscribeDeletedPreview(listener:(conversationId:string,deletedId:string)=>void):()=>void {
   previewListeners.add(listener);return ()=>{previewListeners.delete(listener)}
@@ -524,6 +523,10 @@ export function subscribeDeletedPreview(listener:(conversationId:string,deletedI
 function notifyHistoryChanged(): void { for (const listener of historyListeners) listener() }
 export function subscribeMessageHistory(listener: ()=>void): ()=>void {
   historyListeners.add(listener); return ()=>{historyListeners.delete(listener)}
+}
+function notifyCallsChanged(): void { for (const listener of callsListeners) listener() }
+export function subscribeCallsChanged(listener: ()=>void): ()=>void {
+  callsListeners.add(listener); return ()=>{callsListeners.delete(listener)}
 }
 export function setDbChangeListener(fn: (() => void) | null): void {
   onDbChange = fn
@@ -834,12 +837,13 @@ export async function restoreTables(t: DbTablesDump): Promise<void> {
 // RI-CIFRA con la chiave at-rest corrente prima di scrivere. Chiavi di gruppo e
 // nome/immagine gruppo inclusi (stessi helper delle letture normali).
 
-/** Le 4 tabelle conversazionali nel formato canonico (dump). */
+/** Le 4 tabelle conversazionali + storico chiamate opzionale nel formato canonico (dump). */
 export interface CanonicalDbDump {
   messages: CanonicalMessage[]
   groups: CanonicalGroup[]
   group_members: CanonicalGroupMember[]
   group_keys: CanonicalGroupKey[]
+  calls?: CanonicalCallRecord[]
 }
 
 function _msgToCanonical(m: DecryptedMessage): CanonicalMessage {
@@ -899,13 +903,14 @@ function _groupToCanonical(g: GroupRecord): CanonicalGroup {
  * nelle letture normali.
  */
 export async function dumpCanonicalTables(): Promise<CanonicalDbDump> {
-  const [msgRows, grpRows, memRows, keyRows] = await db.transaction(
-    'r', db.messages, db.groups, db.groupMembers, db.groupKeys,
+  const [msgRows, grpRows, memRows, keyRows, callRows] = await db.transaction(
+    'r', db.messages, db.groups, db.groupMembers, db.groupKeys, db.calls,
     async () => Promise.all([
       db.messages.toArray(),
       db.groups.toArray(),
       db.groupMembers.toArray(),
       db.groupKeys.toArray(),
+      db.calls.toArray(),
     ]),
   )
   const messages = (await _maybeDecryptAll(msgRows)).map(_msgToCanonical)
@@ -924,6 +929,18 @@ export async function dumpCanonicalTables(): Promise<CanonicalDbDump> {
     groups,
     group_members: memRows.map(m => ({ groupId: m.groupId, pubkey: m.pubkey, role: m.role, addedAt: m.addedAt })),
     group_keys,
+    calls: callRows.map(c => ({
+      callId: c.callId,
+      conversationId: c.conversationId,
+      peerPubkey: c.peerPubkey,
+      direction: c.direction,
+      outcome: c.outcome,
+      media: c.media,
+      startedAt: c.startedAt,
+      durationSec: c.durationSec,
+      relayUsed: c.relayUsed,
+      ...(typeof c.addressExposed === 'boolean' ? { addressExposed: c.addressExposed } : {}),
+    })),
   }
 }
 
@@ -985,7 +1002,8 @@ async function restoreCanonicalTablesNow(t: CanonicalDbDump, isCurrent: () => bo
   const assertCurrent = () => {
     if (!isCurrent() || db !== target || getDbKey() !== key) throw new Error('AT_REST_IDENTITY_CHANGED')
   }
-  await trackAtRestWrite(ownerOf(target.name), () => target.transaction('rw', [target.messages, target.messageMeta, target.conversationMeta, target.groups, target.groupMembers, target.groupKeys], async () => {
+  let callsChanged = false
+  await trackAtRestWrite(ownerOf(target.name), () => target.transaction('rw', [target.messages, target.messageMeta, target.conversationMeta, target.groups, target.groupMembers, target.groupKeys, target.calls], async () => {
     assertCurrent()
     const msgs = t.messages.filter(_validCanonicalMessage)
     if (msgs.length) {
@@ -1045,8 +1063,27 @@ async function restoreCanonicalTablesNow(t: CanonicalDbDump, isCurrent: () => bo
       const v = maxVersion.get(g.groupId)
       if (v != null) g.keyVersion = v
     })
+
+    if (t.calls?.length) {
+      assertCurrent()
+      const validCalls = t.calls.map(sanitizeCallRecord).filter((c): c is CallRecord => c !== null)
+      for (const remote of validCalls) {
+        const local = await target.calls.get(remote.callId)
+        if (!local) {
+          await target.calls.put(remote)
+          callsChanged = true
+        } else {
+          const merged = mergeCallRecord(local, remote)
+          if (!callRecordsEqual(local, merged)) {
+            await target.calls.put(merged)
+            callsChanged = true
+          }
+        }
+      }
+    }
   }))
   notifyHistoryChanged()
+  if (callsChanged) notifyCallsChanged()
 }
 
 // Cancella TUTTI i dati locali dell'identità (messaggi + gruppi + membri + chiavi
@@ -1072,6 +1109,7 @@ export async function deleteAllData(): Promise<void> {
     await db.drafts.clear()
   })
   notifyHistoryChanged()
+  notifyCallsChanged()
 }
 
 export interface ConversationSummary {
@@ -1443,6 +1481,68 @@ export async function deletePendingGroupInvitesForGroup(groupId: string): Promis
 /** Idempotente per callId: una sessione può chiudersi per più vie (hangup incrociati). */
 export async function saveCallRecord(record: CallRecord): Promise<void> {
   await db.calls.put(record)
+  notifyCallsChanged()
+}
+
+/** Tutte le chiamate dell'identità corrente, dalla più recente. */
+export async function getAllCalls(): Promise<CallRecord[]> {
+  return db.calls.orderBy('startedAt').reverse().toArray()
+}
+
+/** Singolo record chiamata per `callId`. */
+export async function getCallById(callId: string): Promise<CallRecord | undefined> {
+  return db.calls.get(callId)
+}
+
+/**
+ * Inserisce o fonde un record chiamata con le regole deterministiche cross-device.
+ * Non declassa mai una chiamata già `answered`/`declined`.
+ */
+export async function upsertMergedCallRecord(
+  record: CallRecord,
+): Promise<{ record: CallRecord; inserted: boolean; changed: boolean }> {
+  const clean = sanitizeCallRecord(record)
+  if (!clean) throw new Error('Invalid CallRecord')
+  const result = await db.transaction('rw', db.calls, async () => {
+    const local = await db.calls.get(clean.callId)
+    if (!local) {
+      await db.calls.put(clean)
+      return { record: clean, inserted: true, changed: true }
+    }
+    const merged = mergeCallRecord(local, clean)
+    if (callRecordsEqual(local, merged)) {
+      return { record: local, inserted: false, changed: false }
+    }
+    await db.calls.put(merged)
+    return { record: merged, inserted: false, changed: true }
+  })
+  if (result.changed) notifyCallsChanged()
+  return result
+}
+
+/** Merge batch dei record ricevuti via sync NIP-78. True se almeno una riga è cambiata. */
+export async function mergeCallRecords(records: CallRecord[]): Promise<boolean> {
+  if (records.length === 0) return false
+  let changed = false
+  await db.transaction('rw', db.calls, async () => {
+    for (const raw of records) {
+      const clean = sanitizeCallRecord(raw)
+      if (!clean) continue
+      const local = await db.calls.get(clean.callId)
+      if (!local) {
+        await db.calls.put(clean)
+        changed = true
+      } else {
+        const merged = mergeCallRecord(local, clean)
+        if (!callRecordsEqual(local, merged)) {
+          await db.calls.put(merged)
+          changed = true
+        }
+      }
+    }
+  })
+  if (changed) notifyCallsChanged()
+  return changed
 }
 
 /** Chiamate di una conversazione, dalla più vecchia: si fondono coi messaggi nel render. */
@@ -1457,6 +1557,19 @@ export async function getCallsByConversation(conversationId: string): Promise<Ca
  */
 export async function deleteCallsByConversation(conversationId: string): Promise<void> {
   await db.calls.where('conversationId').equals(conversationId).delete()
+  notifyCallsChanged()
+}
+
+/** Elimina le chiamate di una conversazione con `startedAt <= maxStartedAt` (tombstone `cleared`). */
+export async function deleteCallsOlderThan(peerPubkey: string, maxStartedAt: number): Promise<boolean> {
+  const peer = peerPubkey.toLowerCase()
+  const count = await db.calls
+    .where('conversationId')
+    .equals(peer)
+    .filter((c) => c.startedAt <= maxStartedAt)
+    .delete()
+  if (count > 0) notifyCallsChanged()
+  return count > 0
 }
 
 // --- Bozze locali cifrate at-rest ---

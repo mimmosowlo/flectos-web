@@ -33,7 +33,8 @@ import { CallButtons } from './CallButtons'
 import { CallHistoryBubble } from './CallHistoryBubble'
 import { useCallStore } from '../../store/callStore'
 import { useSettingsStore } from '../../store/settingsStore'
-import { getCallsByConversation, deleteCallsByConversation } from '../../lib/db/database'
+import { getCallsByConversation, deleteCallsByConversation, subscribeCallsChanged } from '../../lib/db/database'
+import { recordConversationCallsCleared } from '../../lib/calls/callHistorySync'
 import type { CallRecord } from '../../lib/calls/callHistory'
 import { MessageInput } from './MessageInput'
 import type { FileMeta } from '../../lib/nostr/nip17'
@@ -271,6 +272,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
       deleteMessagesByConversation(contactPubkey),
       deleteCallsByConversation(contactPubkey),
     ])
+    recordConversationCallsCleared(contactPubkey)
     useChatStore.getState().deleteConversation(contactPubkey)
     onBack?.()
   }
@@ -945,16 +947,22 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
   }, [convMessages]) // eslint-disable-line
 
   // Storico chiamate della conversazione. Si ricarica quando una chiamata si
-  // chiude: `endedNotice` cambia esattamente in quel momento ed è l'unico
-  // segnale che serve, le righe non arrivano dai relay, le scriviamo noi.
+  // chiude o quando arriva una modifica da sync NIP-78 / traccia offline / restore.
   const [calls, setCalls] = useState<CallRecord[]>([])
   const callEndedNotice = useCallStore((s) => s.endedNotice)
   useEffect(() => {
     let annullato = false
-    getCallsByConversation(contactPubkey)
-      .then((rows) => { if (!annullato) setCalls(rows) })
-      .catch(() => { if (!annullato) setCalls([]) })
-    return () => { annullato = true }
+    const reload = () => {
+      getCallsByConversation(contactPubkey)
+        .then((rows) => { if (!annullato) setCalls(rows) })
+        .catch(() => { if (!annullato) setCalls([]) })
+    }
+    reload()
+    const unsub = subscribeCallsChanged(reload)
+    return () => {
+      annullato = true
+      unsub()
+    }
   }, [contactPubkey, callEndedNotice])
 
   useEffect(() => {

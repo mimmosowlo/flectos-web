@@ -2,10 +2,12 @@ import { SimplePool } from 'nostr-tools'
 import type { Event, Filter, EventTemplate, VerifiedEvent } from 'nostr-tools'
 import type { AbstractRelay } from 'nostr-tools/abstract-relay'
 import { useSettingsStore } from '../../store/settingsStore'
+import { DEFAULT_RELAYS } from '../../store/relayStore'
 import { useDeliveryTraceStore } from '../../store/deliveryTraceStore'
 import { getCryptoWorker } from '../crypto/workerClient'
 import type { NostrSigner } from './remoteSigner'
 import { EPHEMERAL_WRAP_KIND, WRAP_BACKDATE_TOLERANCE_SEC } from '../calls/ephemeralWrap'
+import { CALL_HISTORY_KIND, CALL_HISTORY_D } from '../calls/callHistory'
 import { t } from '../../i18n'
 import { registraLatenzaConsegna } from '../metriche/raccolta'
 
@@ -920,6 +922,46 @@ export class NostrClient {
     if (!outcomes.some((o) => o.status === 'fulfilled')) {
       console.debug('[NostrClient] "ho risposto io": nessun relay ha accettato')
     }
+  }
+
+  /**
+   * Pubblica un singolo gift wrap solo verso il destinatario (nessuna self-copy),
+   * instradandolo sui DM-relay del destinatario (inclusa la sua inbox) più i propri.
+   */
+  async publishToRecipientDmRelays(toRecipient: Event, recipientPubkey: string): Promise<void> {
+    const cached = this.cachedDmRelays(recipientPubkey) ?? []
+    const recipientTargets = cached.length ? [...new Set([...cached, ...this.relays])] : this.relays
+    const followUp = cached.length
+      ? null
+      : this.fetchDmRelays(recipientPubkey)
+          .then((relays) => {
+            const extra = relays.filter((r) => !recipientTargets.includes(r))
+            return extra.length ? this.publish(toRecipient, extra) : undefined
+          })
+          .catch(() => undefined)
+    await this.publish(toRecipient, recipientTargets)
+    if (followUp) await followUp
+  }
+
+  /**
+   * Sottoscrizione live allo storico chiamate NIP-78 (`kind:30078`, `d="flectos/calls"`).
+   * Usa `DEFAULT_RELAYS` + relay utente come ancora condivisa web↔Android.
+   */
+  async subscribeToCallHistory(pubkey: string, onEvent: (event: Event) => void) {
+    const filter: Filter = {
+      kinds: [CALL_HISTORY_KIND],
+      authors: [pubkey],
+      '#d': [CALL_HISTORY_D],
+      limit: 1,
+    }
+    const targets = [...new Set([...DEFAULT_RELAYS, ...this.relays])]
+    return this.pool.subscribeMany(targets, filter, {
+      onauth: this._canAuth() ? this._onauthSigner : undefined,
+      onevent: (event) => {
+        if (this._isDuplicateLive(event.id)) return
+        onEvent(event)
+      },
+    })
   }
 
   /** I relay configurati dall'utente (esclusi i discovery). */

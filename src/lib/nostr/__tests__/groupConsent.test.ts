@@ -162,6 +162,7 @@ function realChatHandler(currentOwner: () => string = () => ME, bufferPendingGro
     useBlockStore: { getState: () => ({ isBlocked: () => false }) },
     useDeletedMessagesStore: { getState: () => ({ isDeletedBy: () => false }) },
     usePinnedMessagesStore: { getState: () => ({ applyPin: () => {} }) },
+    KIND_CALL_MISSED_TRACE: 25056,
     useLeftGroupsStore: { getState: () => ({ isLeft: () => false }) },
     useContactsStore: { getState: () => ({ isContact: () => false }) },
     getGroupById: database.getGroupById, getMembersForGroup: database.getMembersForGroup,

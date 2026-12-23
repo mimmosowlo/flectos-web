@@ -237,9 +237,9 @@ function parseRumor(seal: Event, rumorJson: string): UnwrappedMessage {
 
   // Fix SEC-7: valida kind e coerenza pubkey; l'id è opzionale (rumor non firmato) - 
   // lo verifichiamo solo se presente per compatibilità con client che non lo impostano.
-  // 14 testo, 15 file, 7 reazione (NIP-25), 5 delete (NIP-09). Vedi docs/wire-format.md.
-  if (rumor.kind !== 14 && rumor.kind !== 15 && rumor.kind !== 7 && rumor.kind !== 5) {
-    throw new Error(`Rumor kind non valido: ${rumor.kind} (atteso 14, 15, 7 o 5)`)
+  // 14 testo, 15 file, 7 reazione (NIP-25), 5 delete (NIP-09), 25056 traccia chiamata persa. Vedi docs/wire-format.md.
+  if (rumor.kind !== 14 && rumor.kind !== 15 && rumor.kind !== 7 && rumor.kind !== 5 && rumor.kind !== 25056) {
+    throw new Error(`Rumor kind non valido: ${rumor.kind} (atteso 14, 15, 7, 5 o 25056)`)
   }
   if (rumor.pubkey !== seal.pubkey) throw new Error('Rumor pubkey ≠ Seal pubkey')
   // Tipi (audit 2026-12-05, W-SEC-10): il rumor arriva da chiunque possa
@@ -455,6 +455,31 @@ export async function createControlGiftWrapsAny(params: {
     createSingleGiftWrapWorker(rumorJson, senderPubkey),
   ])
   return { toRecipient, toSelf, rumorId: rumor.id }
+}
+
+/**
+ * Crea un solo gift wrap verso `recipientPubkeyHex` (nessuna self-copy).
+ * Usato per la traccia di chiamata persa offline (rumor `kind:25056`): il
+ * chiamante sincronizza già la propria chiamata in uscita via NIP-78.
+ */
+export async function createRecipientOnlyGiftWrapAny(params: {
+  kind: number
+  content: string
+  extraTags: string[][]
+  senderPubkey: string
+  recipientPubkeyHex: string
+  loginMethod: LoginMethod
+  rumorCreatedAt?: number
+}): Promise<Event> {
+  const { kind, content, extraTags, senderPubkey, recipientPubkeyHex, loginMethod, rumorCreatedAt } = params
+  const tags: string[][] = [['p', recipientPubkeyHex], ...extraTags]
+  const rumor = buildRumorRaw(kind, content, senderPubkey, tags, rumorCreatedAt)
+  const rumorJson = JSON.stringify(rumor)
+  if (isRemoteLogin(loginMethod)) {
+    const signer = loginMethod === 'nip46' ? await getFreshNip46Signer() : getSigner(loginMethod)
+    return createSingleGiftWrapNip07(rumorJson, recipientPubkeyHex, signer)
+  }
+  return createSingleGiftWrapWorker(rumorJson, recipientPubkeyHex)
 }
 
 // Entry point unificato: sceglie automaticamente il metodo in base al loginMethod

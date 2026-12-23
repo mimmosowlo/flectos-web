@@ -214,6 +214,7 @@ export async function doRestore(): Promise<RestoreResult> {
         groups: snap.tables.groups,
         group_members: snap.tables.group_members,
         group_keys: snap.tables.group_keys,
+        calls: snap.tables.calls,
       })
       mergeCanonicalStores(publicKey, snap.tables)
       markBackupPromptHandled(publicKey, pointer.sha256)
@@ -224,7 +225,7 @@ export async function doRestore(): Promise<RestoreResult> {
         (snap.tables.contacts?.length ?? 0) + (snap.tables.profiles?.length ?? 0) +
         (snap.tables.blocked_users?.length ?? 0) + (snap.tables.deleted_messages?.length ?? 0) +
         (snap.tables.ephemeral_timers?.length ?? 0) + (snap.tables.saved_contacts?.length ?? 0) +
-        (snap.tables.hidden_messages?.length ?? 0)
+        (snap.tables.hidden_messages?.length ?? 0) + (snap.tables.calls?.length ?? 0)
       return {
         restored: true,
         counts: {

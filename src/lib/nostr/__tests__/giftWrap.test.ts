@@ -152,7 +152,7 @@ describe('gift wrap, validazione del rumor', () => {
     await expect(unwrapGiftWrapNip07(wrap, B)).resolves.toMatchObject({ senderPubkey: pkA })
   })
 
-  it.each([14, 15, 7, 5])('accetta il kind %i', async (kind) => {
+  it.each([14, 15, 7, 5, 25056])('accetta il kind %i', async (kind) => {
     const wrap = sigillaEIncarta(rumorDi(pkA, { kind }), skA, pkB)
     await expect(unwrapGiftWrapNip07(wrap, B)).resolves.toMatchObject({ kind })
   })

@@ -471,11 +471,13 @@ export function subscribeInbox(
   loginMethod: LoginMethod,
   onEvent: (e: Event) => void,
   onCallSignal?: (e: Event) => void,
+  onCallHistory?: (e: Event) => void,
 ): () => void {
   const url = inboxRelayUrl(pubkey)
   if (!url) return () => {}
   const SUB = 'inbox'
   const SUB_CALLS = 'inbox-calls'
+  const SUB_CALL_HISTORY = 'inbox-call-history'
   let ws: WebSocket | null = null
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null
   let closed = false
@@ -564,11 +566,14 @@ export function subscribeInbox(
         // manderebbe il signaling nella pipeline dei messaggi, che proverebbe a
         // scartarlo come gift wrap malformato.
         if (onCallSignal) socket.send(JSON.stringify(['REQ', SUB_CALLS, { kinds: [21059], '#p': [pubkey] }]))
+        if (onCallHistory) socket.send(JSON.stringify(['REQ', SUB_CALL_HISTORY, { kinds: [30078], authors: [pubkey], '#d': ['flectos/calls'], limit: 1 }]))
       } else if (msg[0] === 'EVENT' && msg[1] === SUB && msg[2]) {
         console.debug('[inbox] EVENT ricevuto', (msg[2] as Event).id?.slice(0, 8))
         onEvent(msg[2] as Event)
       } else if (msg[0] === 'EVENT' && msg[1] === SUB_CALLS && msg[2]) {
         onCallSignal?.(msg[2] as Event)
+      } else if (msg[0] === 'EVENT' && msg[1] === SUB_CALL_HISTORY && msg[2]) {
+        onCallHistory?.(msg[2] as Event)
       } else if (msg[0] === 'CLOSED') {
         console.warn('[inbox] CLOSED', msg[2])
       }
