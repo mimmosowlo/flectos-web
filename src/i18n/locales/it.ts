@@ -752,7 +752,7 @@ export const it: Record<TranslationKey, TranslationValue> = {
     'Entri con una chiave Nostr, un’estensione del browser, un signer remoto o una passkey. La chiave privata resta sotto il tuo controllo.',
   'landing.guarantees.platforms.title': 'Browser, Android e iOS',
   'landing.guarantees.platforms.body':
-    'Funziona nel browser su telefono e computer, si installa come Web App (PWA) su iOS Safari e ha l’app nativa Android tramite APK firmato. I dettagli sono in «A che punto siamo».',
+    'Funziona nel browser su telefono e computer, si installa come Web App (PWA) su iOS Safari e ha l’app nativa Android scaricabile da flectos.com/beta e da GitHub (anche tramite Obtainium e F-Droid). I dettagli sono in «A che punto siamo».',
   'landing.guarantees.identity.title': 'Identità portabile',
   'landing.guarantees.identity.body':
     'La stessa identità funziona su qualsiasi client Nostr. Contatti e conversazioni restano tuoi anche se domani usi un’altra app.',
@@ -783,7 +783,9 @@ export const it: Record<TranslationKey, TranslationValue> = {
   'landing.under.interop.body':
     'Chiavi standard, file su server compatibili Blossom, nomi [[NIP-05]]. Puoi puntare Flectos a un server tuo.',
   'landing.under.code.label': 'Codice',
-  'landing.under.code.body': 'Licenza MIT. Repository pubblico in arrivo.',
+  'landing.under.code.body':
+    'Licenza MIT. Il codice dell’app Android è pubblico su GitHub; il repository del client web arriverà a breve.',
+  'landing.under.code.androidLink': 'Apri flectos-android su GitHub',
 
   'landing.relays.title': 'Dove passano i tuoi messaggi',
   'landing.relays.sub':
@@ -806,7 +808,8 @@ export const it: Record<TranslationKey, TranslationValue> = {
   'landing.roadmap.status.incoming': 'in arrivo',
   'landing.roadmap.status.notStarted': 'non ancora iniziato',
   'landing.roadmap.action.openWeb': 'Apri Web App',
-  'landing.roadmap.action.downloadAndroid': 'Scarica APK',
+  'landing.roadmap.action.downloadAndroid': 'Scarica da flectos.com/beta',
+  'landing.roadmap.action.githubAndroid': 'GitHub Releases (Android)',
   'landing.roadmap.action.iosGuide': 'Come installarla',
   'landing.iosPwa.title': 'Come installare Flectos su iPhone e iPad (PWA Safari)',
   'landing.iosPwa.intro': 'Per ora su iOS si usa la Web App installabile da Safari: stessa cifratura end-to-end, aggiornamenti istantanei e notifiche push una volta aggiunta alla schermata Home (nota: per ricevere chiamate serve tenere l’app aperta).',
@@ -831,10 +834,10 @@ export const it: Record<TranslationKey, TranslationValue> = {
     'Solo tu e il destinatario. Chi trasporta i messaggi vede testo cifrato; vede però il destinatario e l’orario, a meno che tu non usi l’inbox personale.',
   'landing.faq.q5': 'Come faccio a fidarmi di quello che dite?',
   'landing.faq.a5':
-    'Non fidarti: controlla. Flectos non carica niente da domini esterni, apri la scheda Rete del browser e verifica. I messaggi vengono cifrati sul tuo dispositivo, e con il codice pubblico potrai leggere come.',
+    'Non fidarti: controlla. Flectos non carica niente da domini esterni, apri la scheda Rete del browser e verifica. I messaggi vengono cifrati sul tuo dispositivo: il codice dell’app Android è già pubblico su GitHub (mimmosowlo/flectos-android) e il client web arriverà a breve.',
   'landing.faq.q6': 'Serve installare qualcosa?',
   'landing.faq.a6':
-    'No. Funziona nel browser su telefono e computer, si installa come Web App su iPhone/iPad (Safari) e offre l’app nativa Android tramite APK firmato.',
+    'No. Funziona nel browser su telefono e computer, si installa come Web App su iPhone/iPad (Safari) e offre l’app nativa Android scaricabile da flectos.com/beta o da GitHub Releases (anche tramite Obtainium e F-Droid).',
   'landing.faq.q7': 'Posso inviare qualsiasi file? E i metadati delle foto (EXIF e GPS)?',
   'landing.faq.a7':
     'Sì, fino a 100 MiB per allegato. Ogni file viene cifrato sul tuo dispositivo (AES-GCM-256 con chiave monouso) prima del caricamento, con nome e tipo neutri verso il server di archiviazione. Dalle foto rimuoviamo in automatico i metadati EXIF e GPS (e puoi scegliere quando inviare il file originale intatto). Immagini, audio e video sicuri hanno anteprima diretta; documenti, archivi ed estensioni potenzialmente rischiose richiedono il download esplicito e non vengono mai eseguiti nella chat.',
@@ -857,8 +860,8 @@ export const it: Record<TranslationKey, TranslationValue> = {
   'landing.footer.privacy': 'Privacy',
   'landing.footer.terms': 'Termini',
   'landing.footer.security': 'Sicurezza',
-  'landing.footer.code': 'Codice (in arrivo)',
-  'landing.footer.code.title': 'Repository pubblico in arrivo',
+  'landing.footer.code': 'Codice (Android · GitHub)',
+  'landing.footer.code.title': 'Codice sorgente Android su GitHub (client web in arrivo)',
 
   // ── Pagine legali ─────────────────────────────────────────────────────────
   // Testo originale delle pagine legali. La traduzione inglese è FEDELE: qui
@@ -2491,6 +2494,15 @@ export const it: Record<TranslationKey, TranslationValue> = {
   'beta.steps.two': 'Apri il file scaricato e consenti l’installazione dal browser quando Android te lo chiede.',
   'beta.steps.three': 'Fatto: dalla versione successiva Flectos ti avvisa direttamente in-app e verifica lo SHA-256 prima di aggiornare.',
   'beta.requirements': 'Richiede Android 8.0+ (64 bit arm64-v8a). Entrambe le varianti usano la stessa firma e lo stesso ID app.',
+  'beta.github.badge': 'GitHub · Obtainium',
+  'beta.github.title': 'Scarica da GitHub o aggiorna con Obtainium',
+  'beta.github.desc': 'Preferisci scaricare da GitHub o gestire gli aggiornamenti con Obtainium? Tutte le release Android (con SHA256SUMS e firma Sigstore) sono pubblicate sul repository ufficiale.',
+  'beta.github.openReleases': 'Apri GitHub Releases',
+  'beta.github.openRepo': 'Codice sorgente (GitHub)',
+  'beta.github.obtainiumUrlLabel': 'URL repository per Obtainium',
+  'beta.github.stepOne': 'Installa e apri Obtainium, poi tocca «Aggiungi app».',
+  'beta.github.stepTwo': 'Incolla l’URL https://github.com/mimmosowlo/flectos-android.',
+  'beta.github.stepThree': 'Tocca «Aggiungi»: Obtainium scarica l’ultima release Android e controlla automaticamente gli aggiornamenti.',
   'beta.ios.title': 'Su iPhone o iPad?',
   'beta.ios.body': 'Su iPhone e iPad Flectos funziona come Web App installabile (PWA) tramite Safari, con notifiche push e aggiornamenti istantanei senza App Store:',
   'beta.ios.step1': 'Apri flectos.com in Safari dal tuo iPhone o iPad.',

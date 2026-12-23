@@ -799,7 +799,7 @@ export const en = {
     'Sign in with a Nostr key, a browser extension, a remote signer or a passkey. The private key stays under your control.',
   'landing.guarantees.platforms.title': 'Browser, Android and iOS',
   'landing.guarantees.platforms.body':
-    'Runs in the browser on phone and desktop, installs as a Web App (PWA) on iOS Safari, and has a native Android app via signed APK. See “Where we are” below.',
+    'Runs in the browser on phone and desktop, installs as a Web App (PWA) on iOS Safari, and has a native Android app downloadable from flectos.com/beta and GitHub (including Obtainium and F-Droid). See “Where we are” below.',
   'landing.guarantees.identity.title': 'Portable identity',
   'landing.guarantees.identity.body':
     'The same identity works on any Nostr client. Your contacts and conversations stay yours even if you switch to another app tomorrow.',
@@ -833,7 +833,9 @@ export const en = {
   'landing.under.interop.body':
     'Standard keys, files on Blossom-compatible servers, [[NIP-05]] names. You can point Flectos at a server of your own.',
   'landing.under.code.label': 'Code',
-  'landing.under.code.body': 'MIT licence. Public repository coming soon.',
+  'landing.under.code.body':
+    'MIT licence. The Android app source code is public on GitHub; the web client repository is coming shortly.',
+  'landing.under.code.androidLink': 'Open flectos-android on GitHub',
 
   'landing.relays.title': 'Where your messages go',
   'landing.relays.sub':
@@ -857,7 +859,8 @@ export const en = {
   'landing.roadmap.status.incoming': 'coming',
   'landing.roadmap.status.notStarted': 'not started yet',
   'landing.roadmap.action.openWeb': 'Open Web App',
-  'landing.roadmap.action.downloadAndroid': 'Download APK',
+  'landing.roadmap.action.downloadAndroid': 'Download from flectos.com/beta',
+  'landing.roadmap.action.githubAndroid': 'GitHub Releases (Android)',
   'landing.roadmap.action.iosGuide': 'How to install',
   'landing.iosPwa.title': 'How to install Flectos on iPhone and iPad (Safari PWA)',
   'landing.iosPwa.intro': 'For now iOS uses the installable Web App in Safari: same end-to-end encryption, instant updates, and push notifications once added to your Home Screen (note: background calls require keeping the app open).',
@@ -882,10 +885,10 @@ export const en = {
     'Only you and the recipient. Whoever carries the messages sees ciphertext; they do see the recipient and the time, unless you use your personal inbox.',
   'landing.faq.q5': 'How do I trust what you say?',
   'landing.faq.a5':
-    'Do not take our word for it: check. Flectos loads nothing from third-party domains, so open the browser’s Network tab and verify. Messages are encrypted on your device, and with the source public you will be able to read how.',
+    'Do not take our word for it: check. Flectos loads nothing from third-party domains, so open the browser’s Network tab and verify. Messages are encrypted on your device: the Android app source is already public on GitHub (mimmosowlo/flectos-android), and the web client is coming shortly.',
   'landing.faq.q6': 'Do I have to install anything?',
   'landing.faq.a6':
-    'No. It works in the browser on phone and computer, installs as a Web App on iPhone/iPad (Safari), and offers a native Android app via signed APK.',
+    'No. It works in the browser on phone and computer, installs as a Web App on iPhone/iPad (Safari), and offers a native Android app downloadable from flectos.com/beta or GitHub Releases (also via Obtainium and F-Droid).',
   'landing.faq.q7': 'Can I send any file type? What about photo metadata (EXIF and GPS)?',
   'landing.faq.a7':
     'Yes, up to 100 MiB per attachment. Every file is encrypted on your device (AES-GCM-256 with a single-use key) before upload, using a neutral filename and type towards the storage server. EXIF and GPS metadata are automatically stripped from photos by default (and you can choose to send the untouched original when needed). Safe images, audio and video preview inline; documents, archives and potentially risky extensions require explicit download and are never executed in chat.',
@@ -908,8 +911,8 @@ export const en = {
   'landing.footer.privacy': 'Privacy',
   'landing.footer.terms': 'Terms',
   'landing.footer.security': 'Security',
-  'landing.footer.code': 'Source (coming soon)',
-  'landing.footer.code.title': 'Public repository coming soon',
+  'landing.footer.code': 'Source (Android · GitHub)',
+  'landing.footer.code.title': 'Android source code on GitHub (web client coming soon)',
 
   // ── Pagine legali ─────────────────────────────────────────────────────────
   // Privacy, Termini e Sicurezza. Qui la traduzione è FEDELE, non adattata
@@ -2718,6 +2721,15 @@ export const en = {
   'beta.steps.two': 'Open the downloaded file and allow installation from your browser when Android prompts you.',
   'beta.steps.three': 'Done: from the next release onward, Flectos notifies you directly inside the app and verifies the SHA-256 before updating.',
   'beta.requirements': 'Requires Android 8.0+ (64-bit arm64-v8a). Both variants share the same signing key and app ID, so you can switch cleanly.',
+  'beta.github.badge': 'GitHub · Obtainium',
+  'beta.github.title': 'Download from GitHub or update with Obtainium',
+  'beta.github.desc': 'Prefer downloading from GitHub or tracking updates with Obtainium? Every Android release (with SHA256SUMS and Sigstore attestation) is published on the official repository.',
+  'beta.github.openReleases': 'Open GitHub Releases',
+  'beta.github.openRepo': 'Source code (GitHub)',
+  'beta.github.obtainiumUrlLabel': 'Repository URL for Obtainium',
+  'beta.github.stepOne': 'Install and open Obtainium, then tap “Add App”.',
+  'beta.github.stepTwo': 'Paste the URL https://github.com/mimmosowlo/flectos-android.',
+  'beta.github.stepThree': 'Tap “Add”: Obtainium fetches the latest Android release and tracks future updates automatically.',
   'beta.ios.title': 'On iPhone or iPad?',
   'beta.ios.body': 'On iPhone and iPad, Flectos works as an installable Web App (PWA) through Safari, with push notifications and instant updates without the App Store:',
   'beta.ios.step1': 'Open flectos.com in Safari on your iPhone or iPad.',

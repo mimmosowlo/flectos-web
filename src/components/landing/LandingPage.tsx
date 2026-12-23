@@ -801,9 +801,20 @@ export function LandingPage() {
                       </Link>
                     )}
                     {s.kind === 'android' && (
-                      <Link to="/beta" className={`${BTN_GHOST} w-full py-2.5 px-4 text-sm`}>
-                        {t(s.action)}
-                      </Link>
+                      <div className="space-y-2">
+                        <Link to="/beta" className={`${BTN_GHOST} w-full py-2.5 px-4 text-sm`}>
+                          {t(s.action)}
+                        </Link>
+                        <a
+                          href="https://github.com/mimmosowlo/flectos-android/releases"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className={`${BTN_GHOST} w-full py-2.5 px-4 text-sm`}
+                        >
+                          <Icon name="link" className="w-4 h-4" />
+                          {t('landing.roadmap.action.githubAndroid')}
+                        </a>
+                      </div>
                     )}
                     {s.kind === 'ios' && (
                       <a href="#pwa-ios" className={`${BTN_GHOST} w-full py-2.5 px-4 text-sm`}>
@@ -896,7 +907,16 @@ export function LandingPage() {
                     {t('landing.under.code.label')}
                   </dt>
                   <dd className="mt-1.5 text-sm sm:text-base leading-relaxed text-landing-body dark:text-gray-300">
-                    {t('landing.under.code.body')}
+                    <p>{t('landing.under.code.body')}</p>
+                    <a
+                      href="https://github.com/mimmosowlo/flectos-android"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 mt-2 text-sm font-medium text-primary dark:text-purple-400 hover:underline"
+                    >
+                      <Icon name="link" className="w-4 h-4" />
+                      {t('landing.under.code.androidLink')}
+                    </a>
                   </dd>
                 </div>
               </dl>
@@ -998,9 +1018,15 @@ export function LandingPage() {
             <Link to="/privacy" className="py-3 hover:text-primary dark:hover:text-purple-400 transition-colors">{t('landing.footer.privacy')}</Link>
             <Link to="/terms" className="py-3 hover:text-primary dark:hover:text-purple-400 transition-colors">{t('landing.footer.terms')}</Link>
             <Link to="/security" className="py-3 hover:text-primary dark:hover:text-purple-400 transition-colors">{t('landing.footer.security')}</Link>
-            <span className="py-3 text-landing-muted dark:text-gray-400" title={t('landing.footer.code.title')}>
+            <a
+              href="https://github.com/mimmosowlo/flectos-android"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="py-3 hover:text-primary dark:hover:text-purple-400 transition-colors"
+              title={t('landing.footer.code.title')}
+            >
               {t('landing.footer.code')}
-            </span>
+            </a>
           </nav>
         </div>
       </footer>
