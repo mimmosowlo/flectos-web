@@ -1,5 +1,7 @@
 import { create } from 'zustand'
 import { cacheMessages } from '../lib/chat/messageCache'
+import { conversationActivityAt, mergeConversationsWithCalls } from '../lib/calls/callConversations'
+import type { CallRecord } from '../lib/calls/callHistory'
 import type { DecryptedMessage, Conversation } from '../types/nostr'
 
 interface ChatStore {
@@ -14,6 +16,13 @@ interface ChatStore {
   updateMessage: (msg: DecryptedMessage) => void
   upsertConversation: (msg: DecryptedMessage) => void
   setConversations: (convs: Conversation[]) => void
+  syncCalls: (
+    calls: readonly CallRecord[],
+    opts: {
+      readAtByPeer: Readonly<Record<string, number>>
+      lastOwnMessageAtByPeer?: Readonly<Record<string, number>>
+    },
+  ) => void
   markConversationRead: (pubkey: string) => void
   removeMessage: (id: string) => void
   deleteConversation: (pubkey: string) => void
@@ -84,18 +93,28 @@ export const useChatStore = create<ChatStore>((set) => ({
     // - RICEVUTO con la chat aperta → non incrementare (lo stai leggendo).
     // - RICEVUTO con la chat non attiva → +1. (La ri-consegna dei relay è già
     //   deduplicata a monte da getMessageById, quindi niente doppio conteggio.)
-    const prevUnread = existing?.unreadCount ?? 0
-    const unreadCount = msg.isOwn
+    const prevMsgUnread =
+      existing?.unreadMessageCount ??
+      Math.max(0, (existing?.unreadCount ?? 0) - (existing?.unreadCallCount ?? 0))
+    const unreadMessageCount = msg.isOwn
       ? 0
       : currentActive === msg.conversationId
-        ? prevUnread
-        : prevUnread + 1
+        ? prevMsgUnread
+        : prevMsgUnread + 1
+    const unreadCallCount =
+      msg.isOwn || currentActive === msg.conversationId
+        ? 0
+        : (existing?.unreadCallCount ?? 0)
 
     const upserted: Conversation = {
       contactPubkey: msg.conversationId,
       lastMessage: newLastMessage,
-      unreadCount,
+      lastCall: existing?.lastCall,
+      unreadMessageCount,
+      unreadCallCount,
+      unreadCount: unreadMessageCount + unreadCallCount,
       hasOwnMessage: Boolean(existing?.hasOwnMessage || msg.isOwn),
+      hasOwnCall: existing?.hasOwnCall,
     }
 
     const updatedConvs = existing
@@ -104,27 +123,38 @@ export const useChatStore = create<ChatStore>((set) => ({
         )
       : [upserted, ...state.conversations]
 
-    updatedConvs.sort((a, b) => {
-      const ta = a.lastMessage?.createdAt ?? 0
-      const tb = b.lastMessage?.createdAt ?? 0
-      return tb - ta
-    })
+    updatedConvs.sort((a, b) => conversationActivityAt(b) - conversationActivityAt(a))
 
     return { conversations: updatedConvs }
   }),
 
   setConversations: (convs) => {
-    const sorted = [...convs].sort((a, b) => {
-      const ta = a.lastMessage?.createdAt ?? 0
-      const tb = b.lastMessage?.createdAt ?? 0
-      return tb - ta
+    const normalized = convs.map((c) => {
+      const unreadCallCount = c.unreadCallCount ?? 0
+      const unreadMessageCount = c.unreadMessageCount ?? Math.max(0, c.unreadCount - unreadCallCount)
+      return {
+        ...c,
+        unreadMessageCount,
+        unreadCallCount,
+        unreadCount: unreadMessageCount + unreadCallCount,
+      }
     })
-    set({ conversations: sorted })
+    normalized.sort((a, b) => conversationActivityAt(b) - conversationActivityAt(a))
+    set({ conversations: normalized })
   },
+
+  syncCalls: (calls, opts) => set((state) => ({
+    conversations: mergeConversationsWithCalls(state.conversations, calls, {
+      ...opts,
+      activePeer: state.activeConversation,
+    }),
+  })),
 
   markConversationRead: (pubkey) => set((state) => ({
     conversations: state.conversations.map(c =>
-      c.contactPubkey === pubkey ? { ...c, unreadCount: 0 } : c
+      c.contactPubkey === pubkey
+        ? { ...c, unreadCount: 0, unreadMessageCount: 0, unreadCallCount: 0 }
+        : c
     )
   })),
 
@@ -136,11 +166,13 @@ export const useChatStore = create<ChatStore>((set) => ({
     // Se il messaggio rimosso era l'anteprima di una conversazione (es. "elimina per
     // tutti"), ricalcola lastMessage dall'ultimo rimasto, così il testo eliminato non
     // resta visibile nell'anteprima in sidebar. I messaggi sono già ordinati per createdAt.
-    const conversations = state.conversations.map(c => {
-      if (c.lastMessage?.id !== id) return c
-      const remaining = newMessages[c.contactPubkey] ?? []
-      return { ...c, lastMessage: remaining.length ? remaining[remaining.length - 1] : undefined }
-    })
+    const conversations = state.conversations
+      .map(c => {
+        if (c.lastMessage?.id !== id) return c
+        const remaining = newMessages[c.contactPubkey] ?? []
+        return { ...c, lastMessage: remaining.length ? remaining[remaining.length - 1] : undefined }
+      })
+      .sort((a, b) => conversationActivityAt(b) - conversationActivityAt(a))
     return { messages: newMessages, conversations }
   }),
 

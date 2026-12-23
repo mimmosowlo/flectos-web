@@ -12,7 +12,10 @@ import { useNicknameStore } from '../../store/nicknameStore'
 import { useSettingsStore } from '../../store/settingsStore'
 import { useListLayoutStore, type SectionId } from '../../store/listLayoutStore'
 import { useConversationPrefsStore, sortWithPinned } from '../../store/conversationPrefsStore'
-import { deleteMessagesByConversation, searchMessages } from '../../lib/db/database'
+import { deleteCallsByConversation, deleteMessagesByConversation, searchMessages } from '../../lib/db/database'
+import { recordConversationCallsCleared } from '../../lib/calls/callHistorySync'
+import { conversationActivityAt, shouldShowCallPreview } from '../../lib/calls/callConversations'
+import { formatCallLabel, isIncomingMissedCall } from '../../lib/calls/callLabels'
 import { fetchAndStoreProfile } from '../../lib/nostr/profile'
 import { nip19 } from 'nostr-tools'
 import { formatDistanceToNow } from 'date-fns'
@@ -241,6 +244,8 @@ function IdentityConversationList({ onSelect, onSelectGroup, nostrClient, onNewC
       setArchived(publicKey, pubkey, false)
     }
     await deleteMessagesByConversation(pubkey)
+    await deleteCallsByConversation(pubkey)
+    recordConversationCallsCleared(pubkey)
     deleteConversation(pubkey)
   }
 
@@ -787,8 +792,11 @@ function IdentityConversationList({ onSelect, onSelectGroup, nostrClient, onNewC
                   lm.mediaMime ?? '',
                 )
               : null
-          const lastTime = conv.lastMessage
-            ? formatDistanceToNow(conv.lastMessage.createdAt * 1000, { addSuffix: true, locale: dataLocale })
+          const activityAt = conversationActivityAt(conv)
+          const showCall = shouldShowCallPreview(conv)
+          const callMissed = Boolean(showCall && conv.lastCall && isIncomingMissedCall(conv.lastCall))
+          const lastTime = activityAt > 0
+            ? formatDistanceToNow(activityAt * 1000, { addSuffix: true, locale: dataLocale })
             : ''
 
           return (
@@ -840,6 +848,23 @@ function IdentityConversationList({ onSelect, onSelectGroup, nostrClient, onNewC
                         <span className="font-medium text-amber-700 dark:text-amber-400">{t('chat.conv.draftPrefix')}</span>{' '}
                         {draftText}
                       </span>
+                    ) : showCall && conv.lastCall ? (
+                      showConversationPreview ? (
+                        <span
+                          className={`flex items-center gap-1.5 min-w-0 flex-1 text-xs ${
+                            callMissed
+                              ? 'text-red-600 dark:text-red-400 font-medium'
+                              : hasUnread
+                              ? 'text-gray-800 dark:text-gray-200 font-medium'
+                              : 'text-gray-500 dark:text-gray-400'
+                          }`}
+                        >
+                          <Icon name={conv.lastCall.media === 'video' ? 'video' : 'phone'} className="w-3.5 h-3.5 shrink-0" />
+                          <span className="truncate">{formatCallLabel(conv.lastCall, t)}</span>
+                        </span>
+                      ) : (
+                        <span className="text-xs truncate text-gray-500 dark:text-gray-400 min-w-0 flex-1">•••</span>
+                      )
                     ) : (
                       <span className="flex items-center gap-1.5 min-w-0 flex-1">
                         {lastThumb && (
@@ -1051,7 +1076,10 @@ function IdentityConversationList({ onSelect, onSelectGroup, nostrClient, onNewC
                           if (ctxHasUnread) {
                             setManualUnread(publicKey, ctxMenu.id, false)
                             if (ctxMenu.isGroup) markGroupRead(ctxMenu.id)
-                            else markConversationRead(ctxMenu.id)
+                            else {
+                              useConversationPrefsStore.getState().markChatCallsRead(publicKey, ctxMenu.id)
+                              markConversationRead(ctxMenu.id)
+                            }
                           } else {
                             setManualUnread(publicKey, ctxMenu.id, true)
                           }

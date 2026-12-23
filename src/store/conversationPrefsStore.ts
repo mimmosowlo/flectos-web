@@ -12,6 +12,10 @@ interface ConversationPrefsState {
   manualUnread: Record<string, string[]>
   /** Per-identity archived conversation/group IDs (ownerPubkey -> id[]). */
   archived: Record<string, string[]>
+  /** Per-identity last timestamp (epoch sec) when the Calls tab was viewed. */
+  callsTabSeenAt: Record<string, number>
+  /** Per-identity per-peer last timestamp (epoch sec) when calls in a chat were seen/read. */
+  chatCallsReadAt: Record<string, Record<string, number>>
   togglePin: (owner: string, id: string) => void
   toggleMute: (owner: string, id: string) => void
   toggleVerified: (owner: string, pubkey: string) => void
@@ -20,6 +24,8 @@ interface ConversationPrefsState {
   clearManualUnread: (owner: string, id: string) => void
   toggleArchive: (owner: string, id: string) => void
   setArchived: (owner: string, id: string, archived: boolean) => void
+  markCallsTabSeen: (owner: string, tsSec?: number) => void
+  markChatCallsRead: (owner: string, peer: string, tsSec?: number) => void
   isPinned: (owner: string, id: string) => boolean
   isMuted: (owner: string, id: string) => boolean
   isVerified: (owner: string, pubkey: string) => boolean
@@ -67,6 +73,8 @@ export const useConversationPrefsStore = create<ConversationPrefsState>()(
       verified: {},
       manualUnread: {},
       archived: {},
+      callsTabSeenAt: {},
+      chatCallsReadAt: {},
       togglePin: (owner, id) => {
         if (!owner || !id) return
         set((s) => ({ pinned: toggleInMap(s.pinned, owner, id) }))
@@ -99,6 +107,33 @@ export const useConversationPrefsStore = create<ConversationPrefsState>()(
         if (!owner || !id) return
         set((s) => ({ archived: setInMap(s.archived ?? {}, owner, id, archived) }))
       },
+      markCallsTabSeen: (owner, tsSec) => {
+        if (!owner) return
+        const ts = Math.floor(tsSec ?? Date.now() / 1000)
+        set((s) => {
+          const map = s.callsTabSeenAt ?? {}
+          const prev = map[owner] ?? 0
+          if (ts <= prev) return s
+          return { callsTabSeenAt: { ...map, [owner]: ts } }
+        })
+      },
+      markChatCallsRead: (owner, peer, tsSec) => {
+        if (!owner || !peer) return
+        const key = peer.toLowerCase()
+        const ts = Math.floor(tsSec ?? Date.now() / 1000)
+        set((s) => {
+          const all = s.chatCallsReadAt ?? {}
+          const byPeer = all[owner] ?? {}
+          const prev = byPeer[key] ?? 0
+          if (ts <= prev) return s
+          return {
+            chatCallsReadAt: {
+              ...all,
+              [owner]: { ...byPeer, [key]: ts },
+            },
+          }
+        })
+      },
       isPinned: (owner, id) => Boolean(owner && get().pinned[owner]?.includes(id)),
       isMuted: (owner, id) => Boolean(owner && get().muted[owner]?.includes(id)),
       isVerified: (owner, pubkey) => Boolean(owner && get().verified[owner]?.includes(pubkey.toLowerCase())),
@@ -111,12 +146,16 @@ export const useConversationPrefsStore = create<ConversationPrefsState>()(
           const verified = { ...s.verified }
           const manualUnread = { ...(s.manualUnread ?? {}) }
           const archived = { ...(s.archived ?? {}) }
+          const callsTabSeenAt = { ...(s.callsTabSeenAt ?? {}) }
+          const chatCallsReadAt = { ...(s.chatCallsReadAt ?? {}) }
           delete pinned[owner]
           delete muted[owner]
           delete verified[owner]
           delete manualUnread[owner]
           delete archived[owner]
-          return { pinned, muted, verified, manualUnread, archived }
+          delete callsTabSeenAt[owner]
+          delete chatCallsReadAt[owner]
+          return { pinned, muted, verified, manualUnread, archived, callsTabSeenAt, chatCallsReadAt }
         }),
     }),
     { name: 'nostr-conversation-prefs' },

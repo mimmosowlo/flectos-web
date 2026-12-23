@@ -42,8 +42,8 @@ export function partitionConversations(
       myPubkey: params.myPubkey,
       savedContacts: params.savedContacts,
       nicknames: params.nicknames,
-      hasOwnMessage: Boolean(conv.hasOwnMessage || conv.lastMessage?.isOwn),
-      hasIncomingMessage: Boolean(conv.lastMessage),
+      hasOwnMessage: Boolean(conv.hasOwnMessage || conv.lastMessage?.isOwn || conv.hasOwnCall),
+      hasIncomingMessage: Boolean(conv.lastMessage || conv.lastCall),
     })
     if (req) requests.push(conv)
     else accepted.push(conv)

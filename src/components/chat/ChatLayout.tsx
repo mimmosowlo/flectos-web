@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
 import { useAuthStore } from '../../store/authStore'
 import { useLeftGroupsStore } from '../../store/leftGroupsStore'
 import { useBlockStore } from '../../store/blockStore'
@@ -24,7 +24,11 @@ import {
   MISSED_TRACE_NOTIFY_MAX_AGE_SEC,
   buildMissedCallTraceContent,
   parseMissedCallTrace,
+  type CallRecord,
 } from '../../lib/calls/callHistory'
+import { conversationActivityAt, countUnreadCallsTab } from '../../lib/calls/callConversations'
+import { isIncomingMissedCall } from '../../lib/calls/callLabels'
+import { registerRehydrate } from '../../lib/crypto/dbKeyEvents'
 import {
   configureCallHistorySync,
   clearCallHistorySyncState,
@@ -81,6 +85,7 @@ import {
   removeGroupMember, getFailedMessagePage,
   getPendingGroupInvites, upsertPendingGroupInvite, deletePendingGroupInvite,
   deletePendingGroupInvitesForGroup, upsertMergedCallRecord,
+  getAllCalls, getLastOwnMessageTimestamps, subscribeCallsChanged,
   type ConversationSummary
 } from '../../lib/db/database'
 import { showMessageNotification, showMissedCallNotification, shortPubkey } from '../../lib/notifications/notificationManager'
@@ -91,6 +96,8 @@ import { ShareTargetModal } from './ShareTargetModal'
 import { useAutoBackup } from '../../hooks/useAutoBackup'
 import { useNavigate } from 'react-router'
 import { ConversationList } from './ConversationList'
+const CallsList = lazy(() => import('./CallsList').then((m) => ({ default: m.CallsList })))
+const NewCallModal = lazy(() => import('./NewCallModal').then((m) => ({ default: m.NewCallModal })))
 import { ChatWindow } from './ChatWindow'
 import { GroupChatWindow } from './GroupChatWindow'
 import { NewChatModal } from './NewChatModal'
@@ -435,11 +442,28 @@ export function ChatLayout() {
           const token=requests.get(id)
           void getConversationSummary(id).then(summary=> {
             if (!active || useAuthStore.getState().publicKey!==publicKey || requests.get(id)!==token) return
-            useChatStore.setState(state=>({conversations:state.conversations.map(c=> {
-              if(c.contactPubkey!==id) return c
-              if(c.lastMessage && !deleted.has(c.lastMessage.id) && summary && c.lastMessage.createdAt>summary.lastMessage.createdAt) return c
-              return {...c,lastMessage:summary?.lastMessage,unreadCount:Math.min(c.unreadCount,summary?.unreadCount ?? 0),hasOwnMessage:summary?.hasOwnMessage ?? false}
-            })}))
+            useChatStore.setState(state => {
+              const next = state.conversations.flatMap(c => {
+                if (c.contactPubkey !== id) return [c]
+                if (c.lastMessage && !deleted.has(c.lastMessage.id) && summary && c.lastMessage.createdAt > summary.lastMessage.createdAt) return [c]
+                if (!summary?.lastMessage && !c.lastCall) return []
+                const unreadMessageCount = Math.min(
+                  c.unreadMessageCount ?? Math.max(0, c.unreadCount - (c.unreadCallCount ?? 0)),
+                  summary?.unreadCount ?? 0,
+                )
+                const unreadCallCount = c.unreadCallCount ?? 0
+                return [{
+                  ...c,
+                  lastMessage: summary?.lastMessage,
+                  unreadMessageCount,
+                  unreadCallCount,
+                  unreadCount: unreadMessageCount + unreadCallCount,
+                  hasOwnMessage: summary?.hasOwnMessage ?? false,
+                }]
+              })
+              next.sort((a, b) => conversationActivityAt(b) - conversationActivityAt(a))
+              return { conversations: next }
+            })
           }).catch(()=>{})
         }
       },0)
@@ -452,8 +476,106 @@ export function ChatLayout() {
   const [showSettings, setShowSettings] = useState(false)
   const [showSidebar, setShowSidebar] = useState(true)
   const [showSearch, setShowSearch] = useState(false)
+  const [sidebarTab, setSidebarTab] = useState<'chats' | 'calls'>('chats')
+  const [showNewCall, setShowNewCall] = useState(false)
+  const [allCalls, setAllCalls] = useState<CallRecord[]>([])
+  const allCallsRef = useRef<CallRecord[]>([])
+  const lastOwnMessageAtRef = useRef<Record<string, number>>({})
+  const [lastOwnMsgVersion, setLastOwnMsgVersion] = useState(0)
+  const blockedByOwner = useBlockStore((s) => s.blocked)
+  const callsTabSeenByOwner = useConversationPrefsStore((s) => s.callsTabSeenAt)
+  const chatCallsReadByOwner = useConversationPrefsStore((s) => s.chatCallsReadAt)
   const [initialUnreadCount, setInitialUnreadCount] = useState(0)
   const [scrollToMessageId, setScrollToMessageId] = useState<string | null>(null)
+
+  useEffect(() => {
+    allCallsRef.current = allCalls
+  }, [allCalls])
+
+  useEffect(() => {
+    lastOwnMessageAtRef.current = {}
+    setLastOwnMsgVersion((v) => v + 1)
+    allCallsRef.current = []
+    setAllCalls([])
+    setSidebarTab('chats')
+    setShowNewCall(false)
+    if (!publicKey) return
+    let cancelled = false
+    const reload = () => {
+      void getAllCalls()
+        .then((rows) => {
+          if (!cancelled && useAuthStore.getState().publicKey === publicKey) {
+            allCallsRef.current = rows
+            setAllCalls(rows)
+          }
+        })
+        .catch(() => {})
+    }
+    reload()
+    const unsubCalls = subscribeCallsChanged(reload)
+    const unsubRehydrate = registerRehydrate(reload)
+    return () => {
+      cancelled = true
+      unsubCalls()
+      unsubRehydrate()
+    }
+  }, [publicKey])
+
+  useEffect(() => {
+    if (!publicKey) return
+    let changed = false
+    for (const conv of conversations) {
+      if (conv.lastMessage?.isOwn) {
+        const peer = conv.contactPubkey.toLowerCase()
+        const prev = lastOwnMessageAtRef.current[peer] ?? 0
+        if (conv.lastMessage.createdAt > prev) {
+          lastOwnMessageAtRef.current[peer] = conv.lastMessage.createdAt
+          changed = true
+        }
+      }
+    }
+    if (changed) setLastOwnMsgVersion((v) => v + 1)
+  }, [publicKey, conversations])
+
+  useEffect(() => {
+    if (!publicKey) return
+    const readAtByPeer = chatCallsReadByOwner?.[publicKey] ?? {}
+    if (activeConversation) {
+      const peer = activeConversation.toLowerCase()
+      let maxMissedAt = 0
+      for (const c of allCalls) {
+        if (c.peerPubkey.toLowerCase() === peer && isIncomingMissedCall(c) && c.startedAt > maxMissedAt) {
+          maxMissedAt = c.startedAt
+        }
+      }
+      if (maxMissedAt > (readAtByPeer[peer] ?? 0)) {
+        useConversationPrefsStore.getState().markChatCallsRead(publicKey, peer, maxMissedAt)
+      }
+    }
+    useChatStore.getState().syncCalls(allCalls, {
+      readAtByPeer,
+      lastOwnMessageAtByPeer: lastOwnMessageAtRef.current,
+    })
+  }, [publicKey, allCalls, chatCallsReadByOwner, activeConversation, lastOwnMsgVersion])
+
+  useEffect(() => {
+    if (!publicKey || sidebarTab !== 'calls') return
+    let maxStartedAt = Math.floor(Date.now() / 1000)
+    for (const c of allCalls) {
+      if (c.startedAt > maxStartedAt) maxStartedAt = c.startedAt
+    }
+    useConversationPrefsStore.getState().markCallsTabSeen(publicKey, maxStartedAt)
+  }, [publicKey, sidebarTab, allCalls])
+
+  const unreadCallsTabCount = useMemo(() => {
+    if (!publicKey) return 0
+    return countUnreadCallsTab(allCalls, {
+      callsTabSeenAt: callsTabSeenByOwner?.[publicKey] ?? 0,
+      readAtByPeer: chatCallsReadByOwner?.[publicKey] ?? {},
+      lastOwnMessageAtByPeer: lastOwnMessageAtRef.current,
+      blocked: blockedByOwner[publicKey] ?? [],
+    })
+  }, [publicKey, allCalls, callsTabSeenByOwner, chatCallsReadByOwner, blockedByOwner, lastOwnMsgVersion])
 
   // Chiude il menu account cliccando fuori.
   useEffect(() => {
@@ -1660,15 +1782,47 @@ export function ChatLayout() {
         // altrimenti nip19.npubEncode() lancia un'eccezione nel rendering.
         // unreadCount: badge dei non letti col principio "ultimo inviato" (calcolato
         // dalla history, così sopravvive ai reload, coerente col separatore in chat).
+        for (const s of summaries) {
+          if (s.lastMessage.groupId || !s.lastMessage.isOwn) continue
+          const peer = s.lastMessage.conversationId.toLowerCase()
+          const prev = lastOwnMessageAtRef.current[peer] ?? 0
+          if (s.lastMessage.createdAt > prev) lastOwnMessageAtRef.current[peer] = s.lastMessage.createdAt
+        }
         const convs = summaries
           .filter(s => !s.lastMessage.groupId)
           .map(s => ({
             contactPubkey: s.lastMessage.conversationId,
             lastMessage: s.lastMessage,
             unreadCount: s.unreadCount,
+            unreadMessageCount: s.unreadCount,
+            unreadCallCount: 0,
             hasOwnMessage: s.hasOwnMessage,
           }))
         setConversations(convs)
+        setLastOwnMsgVersion((v) => v + 1)
+        useChatStore.getState().syncCalls(allCallsRef.current, {
+          readAtByPeer: useConversationPrefsStore.getState().chatCallsReadAt?.[publicKey] ?? {},
+          lastOwnMessageAtByPeer: lastOwnMessageAtRef.current,
+        })
+        void getLastOwnMessageTimestamps()
+          .then((ownMap) => {
+            if (cancelled || useAuthStore.getState().publicKey !== publicKey) return
+            let changed = false
+            for (const [peer, ts] of Object.entries(ownMap)) {
+              if (ts > (lastOwnMessageAtRef.current[peer] ?? 0)) {
+                lastOwnMessageAtRef.current[peer] = ts
+                changed = true
+              }
+            }
+            if (changed) {
+              setLastOwnMsgVersion((v) => v + 1)
+              useChatStore.getState().syncCalls(allCallsRef.current, {
+                readAtByPeer: useConversationPrefsStore.getState().chatCallsReadAt?.[publicKey] ?? {},
+                lastOwnMessageAtByPeer: lastOwnMessageAtRef.current,
+              })
+            }
+          })
+          .catch(() => {})
 
         if (cancelled) return
 
@@ -2116,7 +2270,10 @@ export function ChatLayout() {
   }, [needsPrivateKey, publicKey])
 
   const handleStartChat = (pubkey: string) => {
-    if (publicKey) useConversationPrefsStore.getState().clearManualUnread(publicKey, pubkey)
+    if (publicKey) {
+      useConversationPrefsStore.getState().clearManualUnread(publicKey, pubkey)
+      useConversationPrefsStore.getState().markChatCallsRead(publicKey, pubkey)
+    }
     setShowNewChat(false)
     setInitialUnreadCount(0)
     setActiveGroup(null)
@@ -2126,7 +2283,10 @@ export function ChatLayout() {
   }
 
   const handleSelectConversation = (pubkey: string, messageId?: string) => {
-    if (publicKey) useConversationPrefsStore.getState().clearManualUnread(publicKey, pubkey)
+    if (publicKey) {
+      useConversationPrefsStore.getState().clearManualUnread(publicKey, pubkey)
+      useConversationPrefsStore.getState().markChatCallsRead(publicKey, pubkey)
+    }
     const conv = conversations.find(c => c.contactPubkey === pubkey)
     setInitialUnreadCount(messageId ? 0 : (conv?.unreadCount ?? 0))
     setScrollToMessageId(messageId ?? null)
@@ -2152,7 +2312,10 @@ export function ChatLayout() {
   }
 
   const handleSelectResult = (pubkey: string, messageId?: string) => {
-    if (publicKey) useConversationPrefsStore.getState().clearManualUnread(publicKey, pubkey)
+    if (publicKey) {
+      useConversationPrefsStore.getState().clearManualUnread(publicKey, pubkey)
+      useConversationPrefsStore.getState().markChatCallsRead(publicKey, pubkey)
+    }
     setInitialUnreadCount(0)
     setScrollToMessageId(messageId ?? null)
     setActiveConversation(pubkey)
@@ -2245,6 +2408,49 @@ export function ChatLayout() {
             <RelayStatusBar />
           </div>
 
+          {/* Riga 3: switch Chat | Chiamate */}
+          {!showSearch && (
+            <div
+              role="tablist"
+              aria-label={t('chat.landmark.list')}
+              className="mt-2 flex gap-1 p-1 rounded-xl bg-[#f3eeff] dark:bg-amoled-elevated text-xs font-medium"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={sidebarTab === 'chats'}
+                onClick={() => setSidebarTab('chats')}
+                className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-lg touch:min-h-10 transition-all ${
+                  sidebarTab === 'chats'
+                    ? 'bg-white dark:bg-amoled-surface shadow-sm text-primary dark:text-purple-300'
+                    : 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300'
+                }`}
+              >
+                <Icon name="chat" className="w-3.5 h-3.5 shrink-0" />
+                <span>{t('chat.nav.chats')}</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={sidebarTab === 'calls'}
+                onClick={() => setSidebarTab('calls')}
+                className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-lg touch:min-h-10 transition-all ${
+                  sidebarTab === 'calls'
+                    ? 'bg-white dark:bg-amoled-surface shadow-sm text-primary dark:text-purple-300'
+                    : 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300'
+                }`}
+              >
+                <Icon name="phone" className="w-3.5 h-3.5 shrink-0" />
+                <span>{t('chat.nav.calls')}</span>
+                {unreadCallsTabCount > 0 && (
+                  <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-white text-[10px] font-bold flex items-center justify-center leading-none tabular-nums">
+                    {unreadCallsTabCount > 99 ? '99+' : unreadCallsTabCount}
+                  </span>
+                )}
+              </button>
+            </div>
+          )}
+
           {/* Menu account: raccoglie le azioni meno frequenti */}
           {showAccountMenu && (
             <div className="absolute left-3 top-full mt-1 z-40 w-60 bg-white dark:bg-amoled-elevated border border-gray-200 dark:border-amoled-border rounded-2xl shadow-xl py-1.5">
@@ -2286,6 +2492,16 @@ export function ChatLayout() {
               onSelectGroup={handleSelectGroupResult}
               onClose={() => setShowSearch(false)}
             />
+          ) : sidebarTab === 'calls' ? (
+            <Suspense fallback={null}>
+              <CallsList
+                calls={allCalls}
+                nostrClient={clientRef.current}
+                onSelectChat={handleSelectConversation}
+                onOpenSettings={() => setShowSettings(true)}
+                onNewCall={() => setShowNewCall(true)}
+              />
+            </Suspense>
           ) : (
             <ConversationList onSelect={handleSelectConversation} onSelectGroup={handleSelectGroup} nostrClient={clientRef.current} onNewChat={() => setShowNewChat(true)} onAcceptGroupInvite={handleAcceptGroupInvite} onDeclineGroupInvite={handleDeclineGroupInvite} />
           )}
@@ -2410,6 +2626,14 @@ export function ChatLayout() {
           onStartChat={(pubkey) => { setShowContacts(false); handleSelectConversation(pubkey) }}
           nostrClient={clientRef.current}
         />
+      )}
+      {showNewCall && (
+        <Suspense fallback={null}>
+          <NewCallModal
+            onClose={() => setShowNewCall(false)}
+            nostrClient={clientRef.current}
+          />
+        </Suspense>
       )}
       {showSettings && (
         <SettingsPanel onClose={() => setShowSettings(false)} />

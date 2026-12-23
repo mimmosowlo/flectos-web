@@ -145,7 +145,7 @@ export function QuickSwitcherModal({ onClose, onSelectChat, onSelectGroup }: Pro
         isPinned: pinnedSet.has(conv.contactPubkey),
         hasUnread: conv.unreadCount > 0 || manualUnreadSet.has(conv.contactPubkey),
         isSelf,
-        lastActivityAt: conv.lastMessage?.createdAt ?? 0,
+        lastActivityAt: Math.max(conv.lastMessage?.createdAt ?? 0, conv.lastCall?.startedAt ?? 0),
       })
     }
 

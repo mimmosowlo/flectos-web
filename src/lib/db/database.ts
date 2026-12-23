@@ -1208,6 +1208,27 @@ export async function getConversationSummary(id:string):Promise<ConversationSumm
   return lastMessage ? {lastMessage,unreadCount:meta.unreadCount,hasOwnMessage:Boolean(meta.lastOwnId)} : undefined
 }
 
+/** Ultimo timestamp (epoch sec) di un messaggio inviato per ogni conversazione DM (content-free). */
+export async function getLastOwnMessageTimestamps(): Promise<Record<string, number>> {
+  const target = db, generation = dbOpenGeneration
+  const out: Record<string, number> = {}
+  const bump = (id: string, ts: number) => {
+    const peer = id.toLowerCase()
+    if (ts > (out[peer] ?? 0)) out[peer] = ts
+  }
+  for (const m of overlay(target.name).messages.values()) {
+    if (m.isOwn && !m.groupId) bump(m.conversationId, messageTime(m))
+  }
+  const stored = await target.conversationMeta.toArray()
+  for (const meta of stored) {
+    if (!meta.lastOwnId) continue
+    const ownMeta = await target.messageMeta.get(meta.lastOwnId)
+    if (ownMeta && !ownMeta.groupId) bump(meta.conversationId, ownMeta.time)
+  }
+  if (target !== db || generation !== dbOpenGeneration) return {}
+  return out
+}
+
 export async function getHistoryMessageId(conversationId:string,wireId:string):Promise<string|undefined> {
   const target=db,generation=dbOpenGeneration
   const pending=[...overlay(target.name).messages.values()].find(m=>m.conversationId===conversationId && (m.id===wireId || m.rumorId===wireId))

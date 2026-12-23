@@ -1,4 +1,5 @@
 // Tipi condivisi in tutta l'app
+import type { CallRecord } from '../lib/calls/callHistory'
 
 export interface KeyPair {
   privateKey: string  // hex 64 char
@@ -39,8 +40,12 @@ export interface DecryptedMessage {
 export interface Conversation {
   contactPubkey: string
   lastMessage?: DecryptedMessage
+  lastCall?: CallRecord
   unreadCount: number
+  unreadMessageCount?: number
+  unreadCallCount?: number
   hasOwnMessage?: boolean
+  hasOwnCall?: boolean
 }
 
 // --- Tipi per i gruppi ---

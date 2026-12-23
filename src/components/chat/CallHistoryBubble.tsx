@@ -1,35 +1,11 @@
 import { Icon } from '../ui/Icon'
 import type { CallRecord } from '../../lib/calls/callHistory'
+import { formatCallLabel, isIncomingMissedCall } from '../../lib/calls/callLabels'
 import { t, useTranslation } from '../../i18n'
 
 // Riga di chiamata in linea nella conversazione. Stile "messaggio di sistema"
 // centrato, non una bolla: una chiamata non è un messaggio, e mescolarla alle
 // bolle renderebbe la cronologia più difficile da leggere.
-
-function formatDuration(sec: number): string {
-  const m = Math.floor(sec / 60)
-  const s = sec % 60
-  return `${m}:${String(s).padStart(2, '0')}`
-}
-
-function label(call: CallRecord): string {
-  const kind = call.media === 'video' ? t('calls.kind.video') : t('calls.kind.call')
-  switch (call.outcome) {
-    case 'answered':
-      return t(call.direction === 'out' ? 'calls.history.answeredOut' : 'calls.history.answeredIn', {
-        kind,
-        duration: formatDuration(call.durationSec),
-      })
-    case 'missed':
-      return t(call.direction === 'in' ? 'calls.history.missedIn' : 'calls.history.missedOut', { kind })
-    case 'declined':
-      return t(call.direction === 'in' ? 'calls.history.declinedIn' : 'calls.history.declinedOut', { kind })
-    case 'cancelled':
-      return t('calls.history.cancelled', { kind })
-    case 'failed':
-      return t('calls.history.failed', { kind })
-  }
-}
 
 /**
  * Cosa dire davvero dello scudo.
@@ -59,7 +35,8 @@ export function CallHistoryBubble({ call, onCallBack }: { call: CallRecord; onCa
   const { locale } = useTranslation()
   // Solo le perse hanno rilievo cromatico: sono le uniche su cui l'utente
   // potrebbe voler agire. Le altre restano informazione di sfondo.
-  const persa = call.outcome === 'missed' && call.direction === 'in'
+  const persa = isIncomingMissedCall(call)
+  const text = formatCallLabel(call, t)
   const ora = new Date(call.startedAt * 1000).toLocaleTimeString(locale, {
     hour: '2-digit',
     minute: '2-digit',
@@ -74,7 +51,7 @@ export function CallHistoryBubble({ call, onCallBack }: { call: CallRecord; onCa
   const content = (
     <>
       <Icon name={call.media === 'video' ? 'video' : 'phone'} className="w-3.5 h-3.5 shrink-0" />
-      <span>{label(call)}</span>
+      <span>{text}</span>
       {call.relayUsed && (
         <span title={titoloRelay(call)}>
           <Icon name="shield" className="w-3.5 h-3.5 shrink-0 opacity-70" />
@@ -91,7 +68,7 @@ export function CallHistoryBubble({ call, onCallBack }: { call: CallRecord; onCa
           type="button"
           onClick={onCallBack}
           title={t('calls.history.callBack')}
-          aria-label={`${label(call)} — ${t('calls.history.callBack')}`}
+          aria-label={`${text} — ${t('calls.history.callBack')}`}
           className={`${pillClasses} transition-opacity hover:opacity-80 active:opacity-70 cursor-pointer`}
         >
           {content}

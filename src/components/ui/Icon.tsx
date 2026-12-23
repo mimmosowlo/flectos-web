@@ -13,7 +13,7 @@ type IconName =
   | 'trash' | 'ban' | 'reply' | 'forward' | 'edit' | 'star' | 'timer' | 'chevronDown'
   | 'close' | 'plug' | 'bell' | 'bellOff' | 'image'
   | 'user' | 'download' | 'unlock' | 'refresh' | 'camera' | 'music' | 'video' | 'play' | 'pause'
-  | 'phone' | 'phoneOff' | 'qr' | 'bookmark' | 'pushPin' | 'minus' | 'archive'
+  | 'phone' | 'phoneOff' | 'callIn' | 'callOut' | 'callMissed' | 'qr' | 'bookmark' | 'pushPin' | 'minus' | 'archive'
 
 // Solo il contenuto interno del path: il wrapper <svg> è condiviso sotto.
 const PATHS: Record<IconName, React.ReactNode> = {
@@ -237,6 +237,9 @@ const PATHS: Record<IconName, React.ReactNode> = {
       <path d="M3 3l18 18" />
     </>
   ),
+  callIn: <path d="M17 7 7 17M17 17H7V7" />,
+  callOut: <path d="M7 17 17 7M7 7h10v10" />,
+  callMissed: <path d="M4 7l7 7 9-9M4 13V7h6" />,
   video: (
     <>
       <rect x="3" y="6" width="13" height="12" rx="2" />
