@@ -206,6 +206,8 @@ function sanitizeServers(raw: unknown): RTCIceServer[] {
   return out
 }
 
+import { backendFetch, getBackendOrigin } from '../desktop/bridge'
+
 // POST e non GET, come /api/entitlement/status: verifyNip98 lega la firma
 // all'hash del body, quindi un body c'è comunque e conviene firmarlo.
 async function buildAuthEvent(url: string, hash: string, loginMethod: LoginMethod): Promise<object> {
@@ -219,11 +221,11 @@ function payloadHash(body: string): string {
 }
 
 async function fetchFlectosTurn(loginMethod: LoginMethod): Promise<IceConfig | null> {
-  const url = `${location.origin}${TURN_CREDENTIALS_PATH}`
+  const url = `${getBackendOrigin()}${TURN_CREDENTIALS_PATH}`
   const body = '{}'
   try {
     const authEvent = await buildAuthEvent(url, payloadHash(body), loginMethod)
-    const res = await fetch(url, {
+    const res = await backendFetch(url, {
       method: 'POST',
       headers: {
         Accept: 'application/json',

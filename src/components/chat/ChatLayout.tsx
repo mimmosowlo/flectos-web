@@ -104,7 +104,7 @@ import { NewChatModal } from './NewChatModal'
 import { ContactsPanel } from './ContactsPanel'
 import { IdentityPanel } from '../auth/IdentityPanel'
 import { Nip05Page } from '../nip05/Nip05Page'
-import { SettingsPanel } from '../settings/SettingsPanel'
+const SettingsPanel = lazy(() => import('../settings/SettingsPanel').then((m) => ({ default: m.SettingsPanel })))
 import { useTranslation } from '../../i18n'
 import { useConversationPrefsStore } from '../../store/conversationPrefsStore'
 import { QuickSwitcherModal } from './QuickSwitcherModal'
@@ -2636,7 +2636,9 @@ export function ChatLayout() {
         </Suspense>
       )}
       {showSettings && (
-        <SettingsPanel onClose={() => setShowSettings(false)} />
+        <Suspense fallback={null}>
+          <SettingsPanel onClose={() => setShowSettings(false)} />
+        </Suspense>
       )}
       {showQuickSwitcher && !needsPrivateKey && (
         <QuickSwitcherModal

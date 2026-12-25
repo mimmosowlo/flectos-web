@@ -1,13 +1,13 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
+import { getBackendOrigin } from '../lib/desktop/bridge'
 
 export const DEFAULT_UPLOAD_SERVER = 'https://nostr.build/api/v2/upload/files'
 // Server Blossom per i MEDIA CIFRATI (E2EE) E il backup: di default il Blossom di
 // FLECTOS (stesso origin, path /blossom), così i blob restano sulla nostra infra
 // e i media guidano l'upsell della quota. Cambiabile in Impostazioni (no lock-in).
 // Gli utenti esistenti con un valore già salvato lo mantengono finché non resettano.
-export const DEFAULT_BLOSSOM_SERVER =
-  (typeof window !== 'undefined' ? window.location.origin : 'https://flectos.com') + '/blossom'
+export const DEFAULT_BLOSSOM_SERVER = getBackendOrigin() + '/blossom'
 
 // Host del relay inbox (Fase 4). Indirizzamento per-pubkey: <host>/<pubkey>.
 // Cambiabile in Impostazioni (self-host). Vuoto = inbox non usato.
@@ -58,7 +58,7 @@ export const DEFAULT_INBOX_HOST = IS_STAGING_BUILD ? '' : PRODUCTION_INBOX_HOST
  * Qui il valore reidratato viene filtrato con la stessa regola.
  */
 export function creaMerge(staging: boolean) {
-  return <S extends { inboxHost: string }>(persisted: unknown, corrente: S): S => {
+  return <S extends { inboxHost: string; blossomServer?: string }>(persisted: unknown, corrente: S): S => {
     const salvato = (persisted ?? {}) as Partial<S>
     const unito = { ...corrente, ...salvato }
     const v = salvato.inboxHost
@@ -66,6 +66,10 @@ export function creaMerge(staging: boolean) {
     // Stringa vuota = "inbox non usata", scelta legittima: non la tocchiamo.
     if (staging && typeof v === 'string' && v !== '' && !inboxHostAmmesso(v, true)) {
       unito.inboxHost = '' as S['inboxHost']
+    }
+    // Difesa contro un valore stale/non-https salvato sotto schema app:// su desktop.
+    if (typeof salvato.blossomServer === 'string' && /^app:\/\//i.test(salvato.blossomServer)) {
+      unito.blossomServer = DEFAULT_BLOSSOM_SERVER as S['blossomServer']
     }
     return unito
   }

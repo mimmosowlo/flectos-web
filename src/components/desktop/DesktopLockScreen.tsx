@@ -1,0 +1,155 @@
+import { useState, useRef, useEffect } from 'react'
+import { Icon } from '../ui/Icon'
+import { useTranslation } from '../../i18n'
+import { useMessaggio } from '../../i18n/messaggio'
+import { useDialogFocus } from '../ui/useDialogFocus'
+import { getDesktopBridge } from '../../lib/desktop/bridge'
+import { useAuthStore } from '../../store/authStore'
+
+export function DesktopLockScreen({ onUnlocked }: { onUnlocked: () => void }) {
+  const { t } = useTranslation()
+  const [pin, setPin] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [confirmReset, setConfirmReset] = useState(false)
+  const [error, setError] = useMessaggio()
+  const dialogRef = useRef<HTMLDivElement>(null)
+  const inputRef = useRef<HTMLInputElement>(null)
+
+  useDialogFocus(dialogRef)
+
+  useEffect(() => {
+    inputRef.current?.focus()
+  }, [])
+
+  const handleUnlock = async () => {
+    const bridge = getDesktopBridge()
+    if (!bridge || !pin) return
+    setBusy(true)
+    setError(null)
+    try {
+      const res = await bridge.keychain.unlockWithPin(pin)
+      if (res.ok) {
+        setPin('')
+        onUnlocked()
+      } else if (res.retryAfterSec && res.retryAfterSec > 0) {
+        setError({ chiave: 'desktop.lock.rateLimited', vars: { seconds: res.retryAfterSec } })
+      } else {
+        setError({ chiave: 'desktop.lock.wrongPin' })
+      }
+    } catch {
+      setError({ chiave: 'desktop.lock.wrongPin' })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handleReset = async () => {
+    const bridge = getDesktopBridge()
+    if (!bridge) return
+    setBusy(true)
+    setError(null)
+    try {
+      await bridge.keychain.resetVault()
+      await useAuthStore.getState().logout()
+      setConfirmReset(false)
+      onUnlocked()
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 backdrop-blur-md px-4">
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="desktop-lock-title"
+        aria-describedby="desktop-lock-desc"
+        tabIndex={-1}
+        className="w-full max-w-sm bg-white dark:bg-amoled-surface rounded-2xl shadow-2xl p-6 space-y-5 border border-gray-200 dark:border-amoled-border focus:outline-none"
+      >
+        <div className="flex items-start gap-3">
+          <span className="w-10 h-10 rounded-xl bg-[#f3eeff] dark:bg-purple-500/15 text-primary dark:text-purple-300 flex items-center justify-center shrink-0">
+            <Icon name="lock" className="w-5 h-5" />
+          </span>
+          <div>
+            <h2 id="desktop-lock-title" className="font-semibold text-gray-900 dark:text-gray-100">
+              {t('desktop.lock.title')}
+            </h2>
+            <p id="desktop-lock-desc" className="text-sm text-gray-500 dark:text-gray-400 mt-1">
+              {t('desktop.lock.body')}
+            </p>
+          </div>
+        </div>
+
+        <div className="space-y-2">
+          <label htmlFor="desktop-lock-pin" className="sr-only">
+            {t('desktop.lock.pinLabel')}
+          </label>
+          <input
+            id="desktop-lock-pin"
+            ref={inputRef}
+            type="password"
+            value={pin}
+            disabled={busy}
+            onChange={(e) => { setPin(e.target.value); setError(null) }}
+            onKeyDown={(e) => { if (e.key === 'Enter' && pin && !busy) void handleUnlock() }}
+            placeholder={t('desktop.lock.pinPlaceholder')}
+            autoComplete="off"
+            aria-invalid={!!error}
+            className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 dark:border-amoled-border bg-gray-50 dark:bg-amoled-elevated text-gray-900 dark:text-gray-100 text-sm focus:outline-none focus:ring-2 focus:ring-purple-500"
+          />
+          {error && (
+            <p role="alert" className="text-xs text-red-500 dark:text-red-400">
+              {error}
+            </p>
+          )}
+        </div>
+
+        <button
+          type="button"
+          onClick={() => void handleUnlock()}
+          disabled={!pin || busy}
+          className="w-full py-2.5 bg-gradient-to-br from-primary-light to-purple-500 hover:brightness-110 disabled:opacity-40 disabled:cursor-not-allowed text-white dark:text-amoled-bg rounded-xl text-sm font-medium transition"
+        >
+          {t('desktop.lock.unlock')}
+        </button>
+
+        {!confirmReset ? (
+          <button
+            type="button"
+            onClick={() => setConfirmReset(true)}
+            className="w-full py-1.5 text-xs text-gray-500 dark:text-gray-400 hover:text-red-500 dark:hover:text-red-400 transition-colors"
+          >
+            {t('desktop.lock.forgotPin')}
+          </button>
+        ) : (
+          <div className="rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/50 p-3 space-y-2.5">
+            <p className="text-xs text-red-700 dark:text-red-300">
+              {t('desktop.lock.resetConfirmBody')}
+            </p>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void handleReset()}
+                className="flex-1 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-medium disabled:opacity-50"
+              >
+                {t('desktop.lock.resetConfirm')}
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setConfirmReset(false)}
+                className="flex-1 py-1.5 rounded-lg border border-gray-200 dark:border-amoled-border text-gray-600 dark:text-gray-300 text-xs hover:bg-gray-100 dark:hover:bg-amoled-elevated"
+              >
+                {t('desktop.common.cancel')}
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}

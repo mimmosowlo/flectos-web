@@ -5,6 +5,7 @@ import { getConversationKey, encrypt, decrypt } from 'nostr-tools/nip44'
 import { hexToBytes } from '@noble/hashes/utils.js'
 import { derivePasskeyKey, wrapWithPasskey, unwrapWithPasskey } from '../lib/crypto/passkeyKey'
 import { deriveDbKeyAes, dbKeyEscrowCiphertext } from '../lib/crypto/dbKey'
+import { HANDOFF_HKDF_INFO, isValidSessionId } from '../lib/desktop/passkeyHandoff'
 
 let _privkeyBytes: Uint8Array | null = null
 let keyGeneration = 0
@@ -144,6 +145,100 @@ self.onmessage = async (e: MessageEvent) => {
         keyGeneration++
         if (_privkeyBytes) { _privkeyBytes.fill(0); _privkeyBytes = null }
         self.postMessage({ id, type: 'OK' })
+        break
+      }
+
+      case 'PASSKEY_DESKTOP_HANDOFF': {
+        const sessionId = typeof payload.sessionId === 'string' ? payload.sessionId.toLowerCase() : ''
+        const expectedPubkey = typeof payload.expectedPubkey === 'string' ? payload.expectedPubkey.toLowerCase() : ''
+        const desktopPubRaw = payload.desktopPubRaw as Uint8Array | undefined
+        if (
+          !isValidSessionId(sessionId) ||
+          !/^[0-9a-f]{64}$/.test(expectedPubkey) ||
+          !(desktopPubRaw instanceof Uint8Array) ||
+          desktopPubRaw.length !== 65 ||
+          desktopPubRaw[0] !== 0x04
+        ) {
+          throw new Error(CODICE_CHIAVE_INCOERENTE)
+        }
+        let plain: Uint8Array
+        try {
+          const key = await derivePasskeyKey(
+            payload.prfOutput as ArrayBuffer,
+            undefined,
+            payload.kdfSalt as Uint8Array<ArrayBuffer> | undefined,
+          )
+          plain = await unwrapWithPasskey(
+            key,
+            payload.iv as Uint8Array,
+            payload.ct as Uint8Array,
+          )
+        } catch {
+          throw new Error(CODICE_SBLOCCO_FALLITO)
+        }
+        try {
+          let pubkey: string
+          try {
+            pubkey = getPublicKey(plain)
+          } catch {
+            throw new Error(CODICE_CHIAVE_INCOERENTE)
+          }
+          if (pubkey !== expectedPubkey) {
+            throw new Error(CODICE_CHIAVE_INCOERENTE)
+          }
+          const ephem = await crypto.subtle.generateKey(
+            { name: 'ECDH', namedCurve: 'P-256' },
+            true,
+            ['deriveBits'],
+          )
+          const desktopKey = await crypto.subtle.importKey(
+            'raw',
+            new Uint8Array(desktopPubRaw),
+            { name: 'ECDH', namedCurve: 'P-256' },
+            false,
+            [],
+          )
+          const sharedBits = await crypto.subtle.deriveBits(
+            { name: 'ECDH', public: desktopKey },
+            ephem.privateKey,
+            256,
+          )
+          const hkdfBase = await crypto.subtle.importKey(
+            'raw',
+            sharedBits,
+            'HKDF',
+            false,
+            ['deriveKey'],
+          )
+          const enc = new TextEncoder()
+          const wrapKey = await crypto.subtle.deriveKey(
+            {
+              name: 'HKDF',
+              hash: 'SHA-256',
+              salt: enc.encode(sessionId),
+              info: enc.encode(HANDOFF_HKDF_INFO),
+            },
+            hkdfBase,
+            { name: 'AES-GCM', length: 256 },
+            false,
+            ['encrypt'],
+          )
+          const iv = crypto.getRandomValues(new Uint8Array(12))
+          const additionalData = enc.encode(`${sessionId}:${expectedPubkey}`)
+          const ct = await crypto.subtle.encrypt(
+            { name: 'AES-GCM', iv, additionalData },
+            wrapKey,
+            new Uint8Array(plain),
+          )
+          const ephemPub = await crypto.subtle.exportKey('raw', ephem.publicKey)
+          self.postMessage({
+            id,
+            type: 'PASSKEY_DESKTOP_HANDOFF',
+            result: { pubkey: expectedPubkey, ephemPub, iv: iv.buffer, ct },
+          })
+        } finally {
+          plain.fill(0)
+        }
         break
       }
 

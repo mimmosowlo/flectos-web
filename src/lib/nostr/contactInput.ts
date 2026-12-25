@@ -12,6 +12,7 @@
 
 import { nip19 } from 'nostr-tools'
 import { parseNip05 } from './nip05'
+import { getBackendOrigin } from '../desktop/bridge'
 
 export type ContactInput =
   | { kind: 'pubkey'; pubkey: string }
@@ -26,7 +27,7 @@ const HEX64 = /^[0-9a-f]{64}$/i
 
 /** Origini da cui si accettano link d'invito: il sito ufficiale e quello corrente. */
 function trustedOrigins(): string[] {
-  const own = typeof window !== 'undefined' ? window.location.origin : ''
+  const own = getBackendOrigin()
   // Solo origini http(s): in un contesto opaco `origin` vale la stringa "null",
   // la stessa di un URL `data:`, che altrimenti passerebbe il confronto.
   return ['https://flectos.com', own].filter((o) => /^https?:\/\/[^/]+$/.test(o))

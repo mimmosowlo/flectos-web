@@ -9,8 +9,10 @@ import { sha256 } from '@noble/hashes/sha2.js'
 import { useRelayStore } from '../../store/relayStore'
 import { useSettingsStore } from '../../store/settingsStore'
 import { useAuthStore, type LoginMethod } from '../../store/authStore'
+import { isDesktop } from '../desktop/bridge'
 
 export function isPushSupported(): boolean {
+  if (isDesktop()) return false
   return typeof navigator !== 'undefined' && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window
 }
 

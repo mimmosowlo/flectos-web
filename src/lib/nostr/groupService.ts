@@ -16,6 +16,7 @@ import {
 import type { NostrClient } from './client'
 import type { Group, GroupType, GroupAccess, GroupKey, GroupMember } from '../../types/nostr'
 import type { LoginMethod } from './nip17Group'
+import { getBackendOrigin } from '../desktop/bridge'
 
 function assertCurrentOwner(owner: string): void {
   if (useAuthStore.getState().publicKey !== owner) throw new Error('AT_REST_IDENTITY_CHANGED')
@@ -473,7 +474,7 @@ export function generateInviteLink(group: Group): string {
   // gruppo. Ora anche i gruppi "open" passano dal flusso join_request → l'admin
   // approva e la chiave arriva in un gift wrap NIP-17 cifrato per il nuovo
   // membro. GroupJoinPage resta compatibile con i vecchi link contenenti &key.
-  return `${window.location.origin}/#/group/join?id=${group.groupId}${namePart}${adminPart}`
+  return `${getBackendOrigin()}/#/group/join?id=${group.groupId}${namePart}${adminPart}`
 }
 
 // --- Helpers privati ---

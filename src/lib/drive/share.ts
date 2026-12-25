@@ -11,6 +11,7 @@ import { uploadBlobBlossom, deleteBlobBlossom } from '../nostr/blossom'
 import { useAuthStore } from '../../store/authStore'
 import type { DriveEntry, DriveChunk } from './manifest'
 import { t } from '../../i18n'
+import { getBackendOrigin } from '../desktop/bridge'
 
 const SHARE_TYPE = 'application/vnd.flectos.drive-share'
 const HEX64 = /^[0-9a-f]{64}$/i
@@ -47,7 +48,7 @@ export async function createShareLink(entry: DriveEntry, server: string): Promis
   const bytes = await encryptJson(desc, shareKey)
   const sha = bytesToHex(sha256(bytes))
   await uploadBlobBlossom(new File([bytes as BlobPart], 'drive-share', { type: SHARE_TYPE }), server, loginMethod)
-  const origin = typeof window !== 'undefined' ? window.location.origin : ''
+  const origin = getBackendOrigin()
   const url = `${origin}/#/s/${sha}?k=${b64ToUrl(await exportKeyB64(shareKey))}&srv=${encodeURIComponent(server)}`
   return { url, sha }
 }

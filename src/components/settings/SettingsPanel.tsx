@@ -1,7 +1,12 @@
-import { useState, type ReactNode } from 'react'
+import { useState, lazy, Suspense, type ReactNode } from 'react'
 import { copyText } from '../../lib/clipboard'
 import { Modal } from '../ui/Modal'
 import { Icon } from '../ui/Icon'
+import { getBackendOrigin, isDesktop } from '../../lib/desktop/bridge'
+
+const DesktopSettingsSection = lazy(() =>
+  import('../desktop/DesktopSettingsSection').then((m) => ({ default: m.DesktopSettingsSection })),
+)
 import { RelayManager } from './RelayManager'
 import { StorageSection } from './StorageSection'
 import { InboxSection } from './InboxSection'
@@ -700,6 +705,11 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
           {settingsTab === 'chiamate' && <CallsSection />}
 
           {settingsTab === 'privacy' && <BlockedUsersSection />}
+          {isDesktop() && settingsTab === 'privacy' && (
+            <Suspense fallback={null}>
+              <DesktopSettingsSection section="security" />
+            </Suspense>
+          )}
 
           {/* Sezione Media */}
           {settingsTab === 'spazio' && (
@@ -728,13 +738,13 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
                 una macchina sua, chiamarla esposizione verso estranei sarebbe
                 falso, e un marcatore che grida sempre smette di essere letto. */}
             <div className={`space-y-2 ${
-              isThirdPartyUpload(uploadServer, typeof window !== 'undefined' ? window.location.origin : '')
+              isThirdPartyUpload(uploadServer, getBackendOrigin())
                 ? 'border-l-[3px] border-amber-500 pl-2.5 -ml-3.5 rounded-r-lg bg-gradient-to-r from-amber-50 to-transparent dark:from-amber-500/[0.07] py-2'
                 : ''
             }`}>
               <label className="text-sm text-gray-700 dark:text-gray-300 flex items-center gap-2 flex-wrap">
                 {t('settings.media.upload.label')}
-                {isThirdPartyUpload(uploadServer, typeof window !== 'undefined' ? window.location.origin : '') && (
+                {isThirdPartyUpload(uploadServer, getBackendOrigin()) && (
                   <span className="text-[10px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-400">
                     {t('settings.exposes.badge')}
                   </span>
@@ -972,6 +982,12 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
               </p>
               <Nip46LogPanel />
             </div>
+          )}
+
+          {isDesktop() && settingsTab === 'info' && (
+            <Suspense fallback={null}>
+              <DesktopSettingsSection section="app" />
+            </Suspense>
           )}
 
           {/* Sostieni il progetto */}

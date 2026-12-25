@@ -4,6 +4,7 @@ import { useAuthStore } from '../../store/authStore'
 import { useConversationPrefsStore } from '../../store/conversationPrefsStore'
 import { t } from '../../i18n'
 import { NOTIFICATION_ICON, NOTIFICATION_BADGE } from './swPolicy'
+import { getDesktopBridge, isDesktop } from '../desktop/bridge'
 
 export type NotificationPayload = {
   senderPubkey: string
@@ -17,6 +18,7 @@ export type NotificationPayload = {
  * Restituisce true se il permesso è granted.
  */
 export async function requestNotificationPermission(): Promise<boolean> {
+  if (isDesktop()) return true
   if (!('Notification' in window)) return false
   if (Notification.permission === 'granted') return true
   if (Notification.permission === 'denied') return false
@@ -26,6 +28,7 @@ export async function requestNotificationPermission(): Promise<boolean> {
 }
 
 export function canNotify(): boolean {
+  if (isDesktop()) return true
   // `typeof window` prima di tutto: senza, ogni chiamata da un contesto senza
   // DOM lancia invece di rispondere "no".
   return typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted'
@@ -82,6 +85,22 @@ const apertureInCorso = new Map<string, Promise<void>>()
 
 /** Mostra una notifica dal canale che funziona su questa piattaforma. Non lancia. */
 function mostra(title: string, options: NotificationOptions): void {
+  const desktop = getDesktopBridge()
+  if (desktop) {
+    const data = options.data as { conversationId?: string } | undefined
+    void desktop.notifications
+      .show({
+        title,
+        body: options.body ?? '',
+        tag: options.tag,
+        conversationId: data?.conversationId,
+        silent: options.silent ?? undefined,
+        requireInteraction: options.requireInteraction,
+        isCall: options.tag === CALL_TAG,
+      })
+      .catch(() => {})
+    return
+  }
   const apertura = (async () => {
     try {
       const reg = await registrazioneAttiva()
@@ -111,6 +130,11 @@ function mostra(title: string, options: NotificationOptions): void {
 
 /** Chiude le notifiche con un certo tag, da qualunque canale siano state mostrate. */
 function chiudiPerTag(tag: string): void {
+  const desktop = getDesktopBridge()
+  if (desktop) {
+    void desktop.notifications.close(tag).catch(() => {})
+    return
+  }
   void (async () => {
     // Si aspetta l'apertura eventualmente in volo PER QUESTO tag, o non ci
     // sarebbe niente da trovare e la notifica resterebbe sullo schermo.
@@ -148,6 +172,16 @@ if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
   void navigator.serviceWorker.ready
     .then((reg) => reg.active?.postMessage({ type: 'pending-conversation' }))
     .catch(() => undefined)
+}
+
+const desktopBridgeForNotif = getDesktopBridge()
+if (desktopBridgeForNotif) {
+  desktopBridgeForNotif.notifications.onOpenConversation((conversationId) => {
+    if (!conversationId) return
+    window.dispatchEvent(
+      new CustomEvent('nostr:open-conversation', { detail: { conversationId } }),
+    )
+  })
 }
 
 /**

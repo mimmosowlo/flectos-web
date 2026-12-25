@@ -13,6 +13,7 @@ import type { LoginMethod } from '../../store/authStore'
 import { t } from '../../i18n'
 import { erroreHttpApi } from '../api/errori'
 import { NIP05_POLICY, type Nip05Policy } from '../../../shared/nip05Policy'
+import { backendFetch, getBackendOrigin } from '../desktop/bridge'
 
 // Embedded values derive from the same versioned dataset as the server.
 // The page passes the fetched policy for live feedback and displayed prices.
@@ -51,8 +52,8 @@ export interface StatusResult {
 
 /** Stato corrente di un nome (per il polling post-invoice). */
 export async function getNameStatus(name: string, signal?: AbortSignal): Promise<StatusResult> {
-  const url = `${location.origin}/api/nip05/status?name=${encodeURIComponent(normalizeName(name))}`
-  const res = await fetch(url, { signal, headers: { Accept: 'application/json' } })
+  const url = `${getBackendOrigin()}/api/nip05/status?name=${encodeURIComponent(normalizeName(name))}`
+  const res = await backendFetch(url, { signal, headers: { Accept: 'application/json' } })
   if (!res.ok) throw new Error(`status ${res.status}`)
   return (await res.json()) as StatusResult
 }
@@ -91,8 +92,8 @@ export function validateNameClient(name: string, policy: Nip05Policy = NIP05_POL
  * sono eccezioni, non una prova di disponibilità.
  */
 export async function lookupActiveName(name: string): Promise<string | null> {
-  const url = `${location.origin}/.well-known/nostr.json?name=${encodeURIComponent(name)}`
-  const res = await fetch(url, { headers: { Accept: 'application/json' } })
+  const url = `${getBackendOrigin()}/.well-known/nostr.json?name=${encodeURIComponent(name)}`
+  const res = await backendFetch(url, { headers: { Accept: 'application/json' } })
   if (!res.ok) throw new Error(`lookup ${res.status}`)
   const data = await res.json()
   if (!data || typeof data.names !== 'object' || data.names === null) throw new Error('Malformed name lookup')
@@ -149,12 +150,12 @@ interface MyNamesResult {
 export async function listMyNames(loginMethod: LoginMethod, options: { signal?: AbortSignal; expectedPubkey?: string } = {}): Promise<MyName[]> {
   const { signal, expectedPubkey } = options
   if (signal?.aborted) throw new DOMException('Aborted', 'AbortError')
-  const url = `${location.origin}/api/nip05/names`
+  const url = `${getBackendOrigin()}/api/nip05/names`
   const authEvent = await buildAuthEvent(url, 'GET', EMPTY_PAYLOAD_HASH, loginMethod)
   if (signal?.aborted) throw new DOMException('Aborted', 'AbortError')
   const authHeader = btoa(JSON.stringify(authEvent))
 
-  const res = await fetch(url, {
+  const res = await backendFetch(url, {
     signal,
     headers: { Accept: 'application/json', Authorization: `Nostr ${authHeader}` },
   })
@@ -225,14 +226,14 @@ export async function listReminderLog(params: {
   if (params.limit) qs.set('limit', String(params.limit))
   if (params.before != null) qs.set('before', String(params.before))
   const query = qs.toString()
-  const url = `${location.origin}/api/nip05/reminders-log${query ? `?${query}` : ''}`
+  const url = `${getBackendOrigin()}/api/nip05/reminders-log${query ? `?${query}` : ''}`
 
   // Il tag `u` firmato include la query: il server confronta solo host+pathname
   // (ignora la query), quindi la firma resta valida al variare dei filtri.
   const authEvent = await buildAuthEvent(url, 'GET', EMPTY_PAYLOAD_HASH, params.loginMethod)
   const authHeader = btoa(JSON.stringify(authEvent))
 
-  const res = await fetch(url, {
+  const res = await backendFetch(url, {
     headers: { Accept: 'application/json', Authorization: `Nostr ${authHeader}` },
   })
   if (!res.ok) throw await erroreHttpApi(res)

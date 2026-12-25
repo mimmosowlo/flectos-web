@@ -4,6 +4,15 @@ import { useAuthStore } from './store/authStore'
 import { LandingPage } from './components/landing/LandingPage'
 import { UpdateBanner } from './components/ui/UpdateBanner'
 import { GlobalUpgradeModal } from './components/blossom/GlobalUpgradeModal'
+import { isDesktop } from './lib/desktop/bridge'
+
+const DesktopRuntime = lazy(() =>
+  import('./components/desktop/DesktopRuntime').then(m => ({ default: m.DesktopRuntime }))
+)
+
+const DesktopPasskeyPage = lazy(() =>
+  import('./components/desktop/DesktopPasskeyPage').then(m => ({ default: m.DesktopPasskeyPage }))
+)
 
 const ChatLayout = lazy(() =>
   import('./components/chat/ChatLayout').then(m => ({ default: m.ChatLayout }))
@@ -69,6 +78,7 @@ export default function App() {
   return (
     <>
     <UpdateBanner />
+    {isDesktop() && <Suspense fallback={null}><DesktopRuntime /></Suspense>}
     <GlobalUpgradeModal />
     <Routes>
       <Route
@@ -81,10 +91,8 @@ export default function App() {
           )
         }
       />
-      <Route
-        path="/login"
-        element={isAuthenticated ? <Navigate to="/" replace /> : <Suspense fallback={RouteSpinner}><LoginScreen /></Suspense>}
-      />
+      <Route path="/login" element={isAuthenticated ? <Navigate to="/" replace /> : <Suspense fallback={RouteSpinner}><LoginScreen /></Suspense>} />
+      <Route path="/desktop-passkey" element={<Suspense fallback={RouteSpinner}><DesktopPasskeyPage /></Suspense>} />
       <Route path="/s/:sha" element={<Suspense fallback={RouteSpinner}><SharePage /></Suspense>} />
       <Route path="/group/join" element={<Suspense fallback={RouteSpinner}><GroupJoinPage /></Suspense>} />
       {/* Registrazione NIP-05 @flectos.com: pubblica, gestisce da sé lo stato di login */}
@@ -117,6 +125,8 @@ export default function App() {
             </Suspense>
           ) : hasIncomingShare ? (
             <Navigate to="/login" replace />
+          ) : isDesktop() ? (
+            <Suspense fallback={RouteSpinner}><LoginScreen /></Suspense>
           ) : (
             // Visitatore non autenticato: la landing pubblica spiega Flectos
             // prima di mandarlo al login (il CTA della landing porta a /login).

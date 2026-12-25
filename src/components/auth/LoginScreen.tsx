@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useRef, useState, lazy, Suspense } from 'react'
 import { copyText } from '../../lib/clipboard'
 import { qrDataUrl } from '../../lib/qr'
 import { useAuthStore } from '../../store/authStore'
@@ -17,8 +17,13 @@ import { Icon } from '../ui/Icon'
 import { useTranslation } from '../../i18n'
 import { useMessaggio, daErrore } from '../../i18n/messaggio'
 import { Trans } from '../../i18n/Trans'
+import { isDesktop } from '../../lib/desktop/bridge'
 import logoSvg from '../../assets/logo.svg'
 import type { ReactNode } from 'react'
+
+const DesktopPasskeyLogin = lazy(() =>
+  import('../desktop/DesktopPasskeyLogin').then((m) => ({ default: m.DesktopPasskeyLogin })),
+)
 
 // Restyle: stesso linguaggio visivo della landing (hero-glow + orbitale tenue,
 // pulsanti a gradiente, icone SVG al posto delle emoji). NESSUNA modifica alla
@@ -473,6 +478,13 @@ export function LoginScreen() {
             </HelpDisclosure>
           </div>
 
+          {/* Sblocco Passkey tramite browser (solo app desktop Electron) */}
+          {isDesktop() && (
+            <Suspense fallback={null}>
+              <DesktopPasskeyLogin />
+            </Suspense>
+          )}
+
           {/* Sblocco biometrico, solo se c'è almeno una passkey registrata su questo device */}
           {canBiometric && (
             <div className="mb-6 space-y-3">
@@ -503,7 +515,10 @@ export function LoginScreen() {
 
           {/* Tab selector */}
           <div className="flex rounded-xl bg-[#f3eeff] dark:bg-amoled-elevated p-1 mb-6 text-sm font-medium">
-            {(['new', 'import', 'extension', 'remote'] as const).map((id) => (
+            {(isDesktop()
+              ? (['new', 'import', 'remote'] as const)
+              : (['new', 'import', 'extension', 'remote'] as const)
+            ).map((id) => (
               <button
                 key={id}
                 onClick={() => { setTab(id); setError(null); setIsLoading(false) }}

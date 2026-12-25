@@ -7,6 +7,7 @@ import { serveConsenso, hostDi } from '../../lib/drive/shareHost'
 import { useSettingsStore } from '../../store/settingsStore'
 import { resolveShare, type ShareDescriptor } from '../../lib/drive/share'
 import { downloadChunks, streamChunks } from '../../lib/drive/driveService'
+import { getBackendOrigin } from '../../lib/desktop/bridge'
 
 // Pagina pubblica di un file condiviso (rotta /s/:sha). NON richiede login: la
 // chiave arriva dal fragment dell'URL e decifra tutto lato client. Il server vede
@@ -50,7 +51,7 @@ export function SharePage() {
   const richiedeConsenso = serveConsenso(
     srv,
     useSettingsStore.getState().blossomServer,
-    typeof window !== 'undefined' ? window.location.origin : '',
+    getBackendOrigin(),
   )
   const hostLink = hostDi(srv)
 

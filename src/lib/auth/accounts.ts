@@ -2,6 +2,7 @@ import { useAuthStore } from '../../store/authStore'
 import { useAccountsStore } from '../../store/accountsStore'
 import { deleteIdentityDb } from '../db/database'
 import { unlockWithPasskeyFor, hasPasskey, clearPasskey } from './passkey'
+import { getDesktopBridge } from '../desktop/bridge'
 
 // Passa a un altro account già noto SENZA cancellare i dati (il partizionamento del
 // DB li tiene separati per identità). Con passkey → sblocco biometrico mirato e
@@ -11,6 +12,15 @@ import { unlockWithPasskeyFor, hasPasskey, clearPasskey } from './passkey'
 // schermata di accesso per quell'identità.
 export async function switchToAccount(pubkey: string): Promise<'switched' | 'needs-login'> {
   if (useAuthStore.getState().publicKey === pubkey) return 'switched'
+  const desktop = getDesktopBridge()
+  if (desktop) {
+    const privkey = await desktop.keychain.unlockKey(pubkey).catch(() => null)
+    if (!privkey) return 'needs-login'
+    const storedMethod = useAccountsStore.getState().accounts.find((a) => a.pubkey === pubkey)?.loginMethod
+    const loginMethod = storedMethod === 'generated' || storedMethod === 'nsec' ? storedMethod : 'nsec'
+    await useAuthStore.getState().setAuth({ publicKey: pubkey, privateKey: privkey, loginMethod })
+    return 'switched'
+  }
   if (!hasPasskey(pubkey)) return 'needs-login'
   // FL-07: la chiave è già nel worker dopo lo sblocco: qui non passa un hex.
   const { loginMethod } = await unlockWithPasskeyFor(pubkey)
@@ -27,6 +37,8 @@ export async function removeAccount(pubkey: string): Promise<void> {
   }
   await deleteIdentityDb(pubkey)
   clearPasskey(pubkey)
+  const desktop = getDesktopBridge()
+  if (desktop) await desktop.keychain.deleteKey(pubkey).catch(() => {})
   useAccountsStore.getState().removeAccount(pubkey)
   dimenticaChiaviLocali(pubkey)
 }

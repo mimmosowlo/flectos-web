@@ -27,6 +27,8 @@ import { getCryptoWorker } from '../crypto/workerClient'
 import type { LoginMethod } from '../../store/authStore'
 import { t } from '../../i18n'
 import { derivePasskeyKey } from '../crypto/passkeyKey'
+import { isDesktop } from '../desktop/bridge'
+import { b64UrlEncode, encodeHandoffToken } from '../desktop/passkeyHandoff'
 import {
   aBase64, blobCorrente, daRiAvvolgere, nuovoSalt, saltDi,
   type BlobCifrato,
@@ -91,6 +93,7 @@ function writeBlob(pubkey: string, blob: PasskeyBlob): void {
 // True se l'ambiente espone WebAuthn con platform authenticator. Il supporto PRF vero
 // si conosce solo a runtime (enroll/unlock): in sua assenza le funzioni lanciano.
 export function isPasskeySupported(): boolean {
+  if (isDesktop()) return false
   return (
     typeof window !== 'undefined' &&
     typeof window.PublicKeyCredential !== 'undefined' &&
@@ -507,4 +510,45 @@ export async function revealPrivkeyWithPasskey(pubkey: string): Promise<string> 
   const privkeyHex = bytesToHex(new Uint8Array(plain))
   if (getPublicKey(hexToBytes(privkeyHex)) !== pubkey) throw new Error(t('auth.error.keyInconsistent'))
   return privkeyHex
+}
+
+/**
+ * Authorizes Flectos Desktop via WebAuthn PRF in the system browser.
+ * Plaintext key stays inside the crypto worker and leaves only encrypted to `desktopPubRaw`.
+ */
+export async function authorizeDesktopWithPasskey(
+  desktopPubRaw: Uint8Array,
+  sessionId: string,
+): Promise<{ token: string; pubkey: string; loginMethod: 'generated' | 'nsec' }> {
+  if (!isPasskeySupported()) throw new Error(t('auth.error.prfUnsupported'))
+  const local = listPasskeys()
+  const got = await getPrf(local.map((p) => b64ToBytes(p.credentialId)))
+  if (!got) throw new Error(t('auth.error.prfUnsupported'))
+
+  const pubkey = got.userHandle ?? local.find((p) => p.credentialId === got.credId)?.pubkey
+  if (!pubkey) throw new Error(t('auth.error.passkeyIdentityUnknown'))
+
+  const localBlob = readBlob(pubkey)
+  const blob = localBlob?.credentialId === got.credId ? localBlob : (await fetchBackup(pubkey))
+  if (!blob) throw new Error(t('auth.error.keyBackupMissing'))
+
+  const handoff = await getCryptoWorker().handoffPrivkeyWithPrf(
+    got.prf,
+    b64ToBytes(blob.iv),
+    b64ToBytes(blob.ct),
+    pubkey,
+    desktopPubRaw,
+    sessionId,
+    saltDi(blob),
+  )
+  const loginMethod: 'generated' | 'nsec' = blob.loginMethod === 'generated' ? 'generated' : 'nsec'
+  const token = encodeHandoffToken({
+    s: sessionId.toLowerCase(),
+    p: handoff.pubkey.toLowerCase(),
+    m: loginMethod,
+    e: b64UrlEncode(new Uint8Array(handoff.ephemPub)),
+    i: b64UrlEncode(new Uint8Array(handoff.iv)),
+    c: b64UrlEncode(new Uint8Array(handoff.ct)),
+  })
+  return { token, pubkey: handoff.pubkey, loginMethod }
 }

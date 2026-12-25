@@ -119,3 +119,51 @@ it('DB derivation refuses to label the current worker key as another identity', 
   const allowed = await command('DERIVE_DB_KEY', { expectedPubkey: OWN_PUBKEY })
   expect(allowed.type).toBe('DERIVE_DB_KEY'); expect((allowed.result as CryptoKey).extractable).toBe(false)
 })
+
+it('PASSKEY_DESKTOP_HANDOFF encrypts only the unwrapped blob without touching worker key', async () => {
+  const blob = await legacyBlob(OTHER)
+  await command('STORE_KEY', { keyHex: bytesToHex(OWN) })
+  const desktopKp = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits'])
+  const desktopPubRaw = new Uint8Array(await crypto.subtle.exportKey('raw', desktopKp.publicKey))
+  const sessionId = '0123456789abcdef0123456789abcdef'
+
+  const reply = await command('PASSKEY_DESKTOP_HANDOFF', {
+    prfOutput: blob.prfOutput,
+    iv: blob.iv,
+    ct: blob.ct,
+    expectedPubkey: OTHER_PUBKEY,
+    desktopPubRaw,
+    sessionId,
+  })
+  expect(reply.type).toBe('PASSKEY_DESKTOP_HANDOFF')
+  // Current worker key must remain untouched
+  expect((await command('GET_PUBKEY')).result).toBe(OWN_PUBKEY)
+
+  const res = reply.result as { pubkey: string; ephemPub: ArrayBuffer; iv: ArrayBuffer; ct: ArrayBuffer }
+  expect(res.pubkey).toBe(OTHER_PUBKEY)
+  const ephemPub = await crypto.subtle.importKey('raw', res.ephemPub, { name: 'ECDH', namedCurve: 'P-256' }, false, [])
+  const sharedBits = await crypto.subtle.deriveBits({ name: 'ECDH', public: ephemPub }, desktopKp.privateKey, 256)
+  const hkdf = await crypto.subtle.importKey('raw', sharedBits, 'HKDF', false, ['deriveKey'])
+  const wrapKey = await crypto.subtle.deriveKey(
+    {
+      name: 'HKDF',
+      hash: 'SHA-256',
+      salt: new TextEncoder().encode(sessionId),
+      info: new TextEncoder().encode('flectos-desktop-passkey-handoff-v1'),
+    },
+    hkdf,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['decrypt'],
+  )
+  const plain = await crypto.subtle.decrypt(
+    {
+      name: 'AES-GCM',
+      iv: new Uint8Array(res.iv),
+      additionalData: new TextEncoder().encode(`${sessionId}:${OTHER_PUBKEY}`),
+    },
+    wrapKey,
+    res.ct,
+  )
+  expect(bytesToHex(new Uint8Array(plain))).toBe(bytesToHex(OTHER))
+})

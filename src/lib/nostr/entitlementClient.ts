@@ -4,6 +4,7 @@
 // /api/entitlement/tiers (nessun prezzo hardcoded lato client).
 
 import { signedPost } from './signedHttp'
+import { backendFetch, getBackendOrigin } from '../desktop/bridge'
 import type { LoginMethod } from '../../store/authStore'
 export { signedPost } from './signedHttp'
 
@@ -52,7 +53,7 @@ export interface EntitlementStatus {
 
 /** Catalogo pubblico di un servizio: tier + (per blossom) tariffe per-GB. */
 export async function fetchCatalog(service: string, signal?: AbortSignal): Promise<{ tiers: TierCatalogEntry[]; pricing: BlossomPricing | null }> {
-  const res = await fetch(`${location.origin}/api/entitlement/tiers?service=${encodeURIComponent(service)}`, {
+  const res = await backendFetch(`${getBackendOrigin()}/api/entitlement/tiers?service=${encodeURIComponent(service)}`, {
     headers: { Accept: 'application/json' },
     ...(signal ? { signal } : {}),
   })

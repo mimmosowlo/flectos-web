@@ -1,5 +1,6 @@
 import { Icon } from '../ui/Icon'
 import { t as tFuoriReact, useTranslation } from '../../i18n'
+import { getBackendOrigin } from '../../lib/desktop/bridge'
 
 // Card per un file del Drive condiviso via DM. Rileva il link di share nel testo
 // del messaggio (rendering "bello" lato Flectos); un client Nostr generico mostra
@@ -37,7 +38,7 @@ function stessoOrigin(url: string, ownOrigin: string): boolean {
  */
 export function parseShareMessage(
   content: string,
-  ownOrigin: string = typeof window !== 'undefined' ? window.location.origin : '',
+  ownOrigin: string = getBackendOrigin(),
 ): { url: string; name: string } | null {
   const m = SHARE_RE.exec(content)
   if (!m) return null

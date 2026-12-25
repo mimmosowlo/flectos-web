@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Icon } from './Icon'
 import { usePWAInstall } from '../../hooks/usePWAInstall'
 import { useTranslation } from '../../i18n'
+import { isDesktop } from '../../lib/desktop/bridge'
 
 // Scelta persistita: se l'utente nasconde il banner non lo riproponiamo.
 const DISMISS_KEY = 'flectos-install-dismissed'
@@ -38,7 +39,7 @@ export function InstallBanner() {
 
   // Nessun render se l'app è già installata in modalità standalone, se il browser
   // non supporta né beforeinstallprompt né la guida iOS, o se il banner è chiuso.
-  if ((!canInstall && !showIosGuide) || dismissed) return null
+  if (isDesktop() || (!canInstall && !showIosGuide) || dismissed) return null
 
   const dismiss = () => {
     try { localStorage.setItem(DISMISS_KEY, '1') } catch { /* storage non disponibile */ }

@@ -30,6 +30,7 @@
 /terms             /index.html   200
 /security          /index.html   200
 /beta              /index.html   200
+/desktop-passkey   /index.html   200
 /s/:sha            /index.html   200
 /c/:npub           /index.html   200
 

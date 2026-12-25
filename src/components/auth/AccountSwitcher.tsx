@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router'
 import { nip19 } from 'nostr-tools'
 import { useAuthStore } from '../../store/authStore'
@@ -6,6 +6,7 @@ import { useAccountsStore } from '../../store/accountsStore'
 import { useProfileStore } from '../../store/profileStore'
 import { hasPasskey } from '../../lib/auth/passkey'
 import { switchToAccount, removeAccount } from '../../lib/auth/accounts'
+import { getDesktopBridge, isDesktop } from '../../lib/desktop/bridge'
 import { Avatar } from '../ui/Avatar'
 import { Icon } from '../ui/Icon'
 import { useTranslation } from '../../i18n'
@@ -26,6 +27,21 @@ export function AccountSwitcher({ onClose }: Props) {
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useMessaggio()
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null)
+  const [desktopPubkeys, setDesktopPubkeys] = useState<Set<string>>(() => new Set())
+  const onDesktop = isDesktop()
+
+  useEffect(() => {
+    const bridge = getDesktopBridge()
+    if (!bridge) return
+    let active = true
+    void bridge.keychain
+      .listStoredPubkeys()
+      .then((list) => {
+        if (active) setDesktopPubkeys(new Set(list))
+      })
+      .catch(() => {})
+    return () => { active = false }
+  }, [accounts])
 
   const displayName = (pubkey: string) => {
     const p = profiles[pubkey]
@@ -90,7 +106,7 @@ export function AccountSwitcher({ onClose }: Props) {
 
       {others.map((acc) => {
         const isBusy = busy === acc.pubkey
-        const locked = !hasPasskey(acc.pubkey)
+        const locked = onDesktop ? !desktopPubkeys.has(acc.pubkey) : !hasPasskey(acc.pubkey)
         if (confirmRemove === acc.pubkey) {
           return (
             <div key={acc.pubkey} className="flex items-center gap-2 p-2 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/50">
@@ -124,8 +140,8 @@ export function AccountSwitcher({ onClose }: Props) {
             <div className="flex-1 min-w-0">
               <p className="text-sm text-gray-800 dark:text-gray-200 truncate">{displayName(acc.pubkey)}</p>
               <p className="text-xs text-gray-500 dark:text-gray-400 flex items-center gap-1">
-                <Icon name={locked ? 'key' : 'fingerprint'} className="w-3 h-3 shrink-0" />
-                {locked ? t('auth.accounts.locked') : t('auth.accounts.biometric')}
+                <Icon name={locked ? 'key' : onDesktop ? 'lock' : 'fingerprint'} className="w-3 h-3 shrink-0" />
+                {locked ? t('auth.accounts.locked') : onDesktop ? t('desktop.keychain.savedBadge') : t('auth.accounts.biometric')}
               </p>
             </div>
             <button

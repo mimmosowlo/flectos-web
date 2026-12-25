@@ -113,6 +113,26 @@ class CryptoWorkerClient {
     return this.send('UNWRAP_PRIVKEY_PRF', { prfOutput, iv, ct, expectedPubkey, kdfSalt, migrate })
   }
 
+  handoffPrivkeyWithPrf(
+    prfOutput: ArrayBuffer,
+    iv: Uint8Array,
+    ct: Uint8Array,
+    expectedPubkey: string,
+    desktopPubRaw: Uint8Array,
+    sessionId: string,
+    kdfSalt?: Uint8Array,
+  ): Promise<{ pubkey: string; ephemPub: ArrayBuffer; iv: ArrayBuffer; ct: ArrayBuffer }> {
+    return this.send('PASSKEY_DESKTOP_HANDOFF', {
+      prfOutput,
+      iv,
+      ct,
+      expectedPubkey,
+      desktopPubRaw,
+      sessionId,
+      kdfSalt,
+    })
+  }
+
   signEvent(event: EventTemplate): Promise<Event> {
     return this.send<Event>('SIGN_EVENT', { event })
   }

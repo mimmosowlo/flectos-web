@@ -5,6 +5,7 @@ import { useAccountsStore } from './accountsStore'
 import { useSettingsStore } from './settingsStore'
 import { useAtRestStore } from './atRestStore'
 import { atRestRequestedFor, dropDeferredWrites, setDeferredWriteOwner, flushDeferredWrites } from '../lib/db/atRestPolicy'
+import { getDesktopBridge } from '../lib/desktop/bridge'
 import { t } from '../i18n'
 
 // I moduli pesanti della sessione autenticata (Dexie, nostr-tools, worker crypto,
@@ -115,7 +116,11 @@ export const useAuthStore = create<AuthStore>()(
         svuotaCodaGruppi()
         clearSessionDraftKeys()
         const pk = state.privateKey
-        if (pk) await step(t('auth.error.keyNotSet'), () => storeKeyBytes(pk, state.publicKey, false))
+        if (pk) {
+          await step(t('auth.error.keyNotSet'), () => storeKeyBytes(pk, state.publicKey, false))
+          const desktop = getDesktopBridge()
+          if (desktop) void desktop.keychain.saveKey(state.publicKey, pk).catch(() => {})
+        }
         // FL-07: sblocco con passkey. La chiave è già nel worker (l'ha decifrata
         // e custodita lui): qui non c'è un hex da consegnare, ma il resto del
         // percorso — DB-key at-rest, flush delle scritture rinviate — è lo stesso.
@@ -165,6 +170,8 @@ export const useAuthStore = create<AuthStore>()(
         const { storeKeyBytes } = await loadKeys()
         await step(t('auth.error.keyNotSet'), () => storeKeyBytes(privateKey, pk, false))
         if (get().publicKey !== pk) return
+        const desktop = getDesktopBridge()
+        if (desktop && pk) void desktop.keychain.saveKey(pk, privateKey).catch(() => {})
         if (pk) await step('Archivio locale non aperto', () => openDbGuarded(pk))
         if (get().publicKey !== pk) return
         set({ needsPrivateKey: false, hasKey: true })

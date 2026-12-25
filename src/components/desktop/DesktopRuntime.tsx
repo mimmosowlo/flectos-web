@@ -1,0 +1,115 @@
+import { useEffect, useState, useRef } from 'react'
+import { getDesktopBridge } from '../../lib/desktop/bridge'
+import { useAuthStore } from '../../store/authStore'
+import { useChatStore } from '../../store/chatStore'
+import { useGroupStore } from '../../store/groupStore'
+import { useLocaleStore } from '../../store/localeStore'
+import { DesktopLockScreen } from './DesktopLockScreen'
+import { DesktopUpdateBanner, type DesktopUpdateInfo } from './DesktopUpdateBanner'
+
+export function DesktopRuntime() {
+  const isAuthenticated = useAuthStore((s) => s.isAuthenticated)
+  const needsPrivateKey = useAuthStore((s) => s.needsPrivateKey)
+  const publicKey = useAuthStore((s) => s.publicKey)
+  const restorePrivateKey = useAuthStore((s) => s.restorePrivateKey)
+  const conversations = useChatStore((s) => s.conversations)
+  const groups = useGroupStore((s) => s.groups)
+  const locale = useLocaleStore((s) => s.locale)
+
+  const [locked, setLocked] = useState(false)
+  const [statusReady, setStatusReady] = useState(false)
+  const [autoUnlocking, setAutoUnlocking] = useState(false)
+  const [updateInfo, setUpdateInfo] = useState<DesktopUpdateInfo | null>(null)
+  const attemptedForRef = useRef<string>('')
+
+  useEffect(() => {
+    const bridge = getDesktopBridge()
+    if (!bridge) return
+    let active = true
+    void bridge.keychain
+      .getStatus()
+      .then((status) => {
+        if (!active) return
+        setLocked(status.locked)
+        setStatusReady(true)
+      })
+      .catch(() => {
+        if (active) setStatusReady(true)
+      })
+
+    const offLock = bridge.keychain.onLockStateChanged((state) => {
+      setLocked(state.locked)
+      if (state.locked) attemptedForRef.current = ''
+    })
+    const offUpdate = bridge.updater.onUpdateAvailable((info) => {
+      setUpdateInfo(info)
+    })
+    return () => {
+      active = false
+      offLock()
+      offUpdate()
+    }
+  }, [])
+
+  // Reset attempt marker on logout or identity change.
+  useEffect(() => {
+    if (!isAuthenticated || !publicKey) attemptedForRef.current = ''
+  }, [isAuthenticated, publicKey])
+
+  // Auto-unlock from OS keychain when authenticated and not PIN-locked.
+  useEffect(() => {
+    const bridge = getDesktopBridge()
+    if (!bridge || !statusReady || locked || !isAuthenticated || !needsPrivateKey || !publicKey) {
+      setAutoUnlocking(false)
+      return
+    }
+    if (attemptedForRef.current === publicKey) return
+    attemptedForRef.current = publicKey
+    let active = true
+    setAutoUnlocking(true)
+    void bridge.keychain
+      .unlockKey(publicKey)
+      .then((privkey) => {
+        if (!active || !privkey) return
+        return restorePrivateKey(privkey)
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setAutoUnlocking(false)
+      })
+    return () => { active = false }
+  }, [statusReady, locked, isAuthenticated, needsPrivateKey, publicKey, restorePrivateKey])
+
+  // Keep OS tray menu language synchronized with the app locale.
+  useEffect(() => {
+    const bridge = getDesktopBridge()
+    if (!bridge) return
+    void bridge.setLocale(locale).catch(() => {})
+  }, [locale])
+
+  // Keep OS badge synchronized with unread chats + groups (hidden when locked or logged out).
+  useEffect(() => {
+    const bridge = getDesktopBridge()
+    if (!bridge) return
+    const total =
+      !isAuthenticated || locked
+        ? 0
+        : conversations.reduce((n, c) => n + Math.max(0, c.unreadCount), 0) +
+          groups.reduce((n, g) => n + Math.max(0, g.unreadCount), 0)
+    void bridge.setBadgeCount(total).catch(() => {})
+  }, [isAuthenticated, locked, conversations, groups])
+
+  return (
+    <>
+      {updateInfo && (
+        <DesktopUpdateBanner info={updateInfo} onDismiss={() => setUpdateInfo(null)} />
+      )}
+      {autoUnlocking && !locked && (
+        <div className="fixed inset-0 z-[90] flex items-center justify-center bg-gray-50/90 dark:bg-amoled-bg/90 backdrop-blur-sm">
+          <div className="w-8 h-8 rounded-full border-2 border-purple-500 border-t-transparent animate-spin" />
+        </div>
+      )}
+      {locked && <DesktopLockScreen onUnlocked={() => setLocked(false)} />}
+    </>
+  )
+}

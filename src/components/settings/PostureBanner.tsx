@@ -6,6 +6,7 @@ import { useNotificationStore } from '../../store/notificationStore'
 import { useAtRestStore } from '../../store/atRestStore'
 import { useRelayAvailability } from '../../lib/calls/useRelayAvailability'
 import { Icon } from '../ui/Icon'
+import { getBackendOrigin } from '../../lib/desktop/bridge'
 import { useTranslation } from '../../i18n'
 import { Trans } from '../../i18n/Trans'
 import {
@@ -44,7 +45,7 @@ export function useExposures(): Exposure[] {
     encryptAtRestRemote: s.encryptAtRestRemote,
     atRestDegradato: atRest.degradato,
     uploadServer: s.uploadServer,
-    ownOrigin: typeof window !== 'undefined' ? window.location.origin : '',
+    ownOrigin: getBackendOrigin(),
     callsEnabled: s.callsEnabled,
     callsAllowFrom: s.callsAllowFrom,
     callsForceRelay: s.callsForceRelay,
