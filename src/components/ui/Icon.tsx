@@ -13,7 +13,7 @@ type IconName =
   | 'trash' | 'ban' | 'reply' | 'forward' | 'edit' | 'star' | 'timer' | 'chevronDown'
   | 'close' | 'plug' | 'bell' | 'bellOff' | 'image'
   | 'user' | 'download' | 'unlock' | 'refresh' | 'camera' | 'music' | 'video' | 'play' | 'pause'
-  | 'phone' | 'phoneOff' | 'callIn' | 'callOut' | 'callMissed' | 'qr' | 'bookmark' | 'pushPin' | 'minus' | 'archive'
+  | 'phone' | 'phoneOff' | 'callIn' | 'callOut' | 'callMissed' | 'qr' | 'bookmark' | 'pushPin' | 'minus' | 'archive' | 'monitor'
 
 // Solo il contenuto interno del path: il wrapper <svg> è condiviso sotto.
 const PATHS: Record<IconName, React.ReactNode> = {
@@ -271,6 +271,12 @@ const PATHS: Record<IconName, React.ReactNode> = {
     <>
       <rect x="3" y="4" width="18" height="4" rx="1" />
       <path d="M5 8v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8M10 12h4" />
+    </>
+  ),
+  monitor: (
+    <>
+      <rect x="3" y="4" width="18" height="12" rx="2" />
+      <path d="M8 20h8M12 16v4" />
     </>
   ),
 }

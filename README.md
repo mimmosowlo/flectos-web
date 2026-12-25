@@ -9,15 +9,16 @@
 
 ---
 
-Flectos is an open-source communication client (Web/PWA and native Android app)
-that gives you full ownership of your keys, conversations, calls, and files. No
-central server to trust. No account to register. Just your cryptographic keys
-and the relays you choose.
+Flectos is an open-source communication client (Web/PWA, Desktop for Linux,
+Windows & macOS, and native Android app) that gives you full ownership of your
+keys, conversations, calls, and files. No central server to trust. No account
+to register. Just your cryptographic keys and the relays you choose.
 
-Flectos è un client di comunicazione open-source (Web/PWA e app Android nativa)
-che ti restituisce il controllo completo su chiavi, conversazioni, chiamate e
-file. Nessun server centrale da cui dipendere, nessun account da registrare.
-Solo le tue chiavi crittografiche e i relay che scegli tu.
+Flectos è un client di comunicazione open-source (Web/PWA, Desktop per Linux,
+Windows e macOS, e app Android nativa) che ti restituisce il controllo completo
+su chiavi, conversazioni, chiamate e file. Nessun server centrale da cui
+dipendere, nessun account da registrare. Solo le tue chiavi crittografiche e i
+relay che scegli tu.
 
 ---
 
@@ -119,6 +120,7 @@ Solo le tue chiavi crittografiche e i relay che scegli tu.
 ## Try it / Prova subito
 
 **Web:** [flectos.com](https://flectos.com)  
+**Desktop:** [flectos-desktop](https://github.com/mimmosowlo/flectos-desktop) ([GitHub Releases](https://github.com/mimmosowlo/flectos-desktop/releases/latest) — Linux `AppImage`, Windows `.exe`, macOS Apple Silicon & Intel `.dmg`)  
 **Android:** [flectos-android](https://github.com/mimmosowlo/flectos-android) (Obtainium / GitHub Releases, Android 8.0+ `arm64-v8a`)
 
 ---

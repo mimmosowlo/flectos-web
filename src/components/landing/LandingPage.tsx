@@ -356,10 +356,11 @@ const PASSI: Voce[] = [
 ]
 
 const STATO: {
-  kind: 'web' | 'android' | 'ios'
-  icon: 'devices' | 'download' | 'shield'
+  kind: 'web' | 'desktop' | 'android' | 'ios'
+  icon: 'devices' | 'monitor' | 'download' | 'shield'
   nome: TranslationKey
   stato: TranslationKey
+  desc: TranslationKey
   action: TranslationKey
 }[] = [
   {
@@ -367,13 +368,23 @@ const STATO: {
     icon: 'devices',
     nome: 'landing.roadmap.web',
     stato: 'landing.roadmap.status.available',
+    desc: 'landing.roadmap.desc.web',
     action: 'landing.roadmap.action.openWeb',
+  },
+  {
+    kind: 'desktop',
+    icon: 'monitor',
+    nome: 'landing.roadmap.desktop',
+    stato: 'landing.roadmap.status.desktopBeta',
+    desc: 'landing.roadmap.desc.desktop',
+    action: 'landing.roadmap.action.downloadDesktop',
   },
   {
     kind: 'android',
     icon: 'download',
     nome: 'landing.roadmap.android',
     stato: 'landing.roadmap.status.androidAvailable',
+    desc: 'landing.roadmap.desc.android',
     action: 'landing.roadmap.action.downloadAndroid',
   },
   {
@@ -381,8 +392,37 @@ const STATO: {
     icon: 'shield',
     nome: 'landing.roadmap.ios',
     stato: 'landing.roadmap.status.iosPwa',
+    desc: 'landing.roadmap.desc.ios',
     action: 'landing.roadmap.action.iosGuide',
   },
+]
+
+const DESKTOP_TARGETS: {
+  title: TranslationKey
+  format: TranslationKey
+  body: TranslationKey
+}[] = [
+  {
+    title: 'landing.desktop.linux.title',
+    format: 'landing.desktop.linux.format',
+    body: 'landing.desktop.linux.body',
+  },
+  {
+    title: 'landing.desktop.windows.title',
+    format: 'landing.desktop.windows.format',
+    body: 'landing.desktop.windows.body',
+  },
+  {
+    title: 'landing.desktop.macos.title',
+    format: 'landing.desktop.macos.format',
+    body: 'landing.desktop.macos.body',
+  },
+]
+
+const CODE_REPOS: { label: TranslationKey; href: string }[] = [
+  { label: 'landing.under.code.webLink', href: 'https://github.com/mimmosowlo/flectos-web' },
+  { label: 'landing.under.code.desktopLink', href: 'https://github.com/mimmosowlo/flectos-desktop' },
+  { label: 'landing.under.code.androidLink', href: 'https://github.com/mimmosowlo/flectos-android' },
 ]
 
 const DOMANDE: { domanda: TranslationKey; risposta: TranslationKey }[] = [
@@ -481,10 +521,10 @@ export function LandingPage() {
                 <Link to="/login" className={`${BTN_PRIMARY} px-6 py-3.5 text-sm sm:text-base`}>
                   {t('landing.nav.start')}
                 </Link>
-                <Link to="/beta" className={`${BTN_GHOST} px-6 py-3.5 text-sm sm:text-base`}>
+                <a href="#piattaforme" className={`${BTN_GHOST} px-6 py-3.5 text-sm sm:text-base`}>
                   <Icon name="download" className="w-4 h-4" />
-                  {t('landing.hero.androidApp')}
-                </Link>
+                  {t('landing.hero.downloadApps')}
+                </a>
                 <a href="#come-iniziare" className={`${BTN_GHOST} px-5 py-3.5 text-sm sm:text-base`}>
                   {t('landing.hero.howItWorks')}
                 </a>
@@ -779,19 +819,22 @@ export function LandingPage() {
               sub={t('landing.roadmap.sub')}
             />
 
-            <div className="grid gap-5 md:grid-cols-3">
+            <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
               {STATO.map((s) => (
-                <div key={s.nome} className={`${CARD_SURFACE} p-6 flex flex-col justify-between gap-4`}>
+                <div key={s.nome} className={`${CARD_SURFACE} bento-card p-6 flex flex-col justify-between gap-5`}>
                   <div className="space-y-3">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-primary/10 text-primary dark:bg-purple-500/15 dark:text-purple-300">
+                      <span className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-primary/10 text-primary dark:bg-purple-500/15 dark:text-purple-300 shrink-0">
                         <Icon name={s.icon} className="w-5 h-5" />
                       </span>
-                      <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold uppercase tracking-[0.06em] bg-emerald-500/12 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300">
+                      <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold uppercase tracking-[0.06em] bg-emerald-500/12 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300 text-right">
                         {t(s.stato)}
                       </span>
                     </div>
                     <h3 className="text-lg font-bold text-landing-ink dark:text-gray-100">{t(s.nome)}</h3>
+                    <p className="text-sm leading-relaxed text-landing-body dark:text-gray-400">
+                      {t(s.desc)}
+                    </p>
                   </div>
 
                   <div>
@@ -799,6 +842,23 @@ export function LandingPage() {
                       <Link to="/login" className={`${BTN_PRIMARY} w-full py-2.5 px-4 text-sm`}>
                         {t(s.action)}
                       </Link>
+                    )}
+                    {s.kind === 'desktop' && (
+                      <div className="space-y-2">
+                        <a href="#desktop-download" className={`${BTN_GHOST} w-full py-2.5 px-4 text-sm`}>
+                          <Icon name="download" className="w-4 h-4" />
+                          {t(s.action)}
+                        </a>
+                        <a
+                          href="https://github.com/mimmosowlo/flectos-desktop/releases/latest"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className={`${BTN_GHOST} w-full py-2.5 px-4 text-sm`}
+                        >
+                          <Icon name="link" className="w-4 h-4" />
+                          {t('landing.roadmap.action.githubDesktop')}
+                        </a>
+                      </div>
                     )}
                     {s.kind === 'android' && (
                       <div className="space-y-2">
@@ -824,6 +884,69 @@ export function LandingPage() {
                   </div>
                 </div>
               ))}
+            </div>
+
+            <div
+              id="desktop-download"
+              className={`${CARD_SURFACE} border-primary/25 dark:border-purple-400/25 scroll-mt-24 mt-6 p-6 sm:p-7 space-y-5`}
+            >
+              <div className="space-y-2">
+                <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full text-xs font-mono font-semibold bg-primary/10 text-primary dark:bg-purple-500/15 dark:text-purple-300">
+                  <Icon name="monitor" className="w-3.5 h-3.5" />
+                  {t('landing.desktop.badge')}
+                </div>
+                <h3 className="text-lg sm:text-xl font-bold text-landing-ink dark:text-gray-100">
+                  {t('landing.desktop.title')}
+                </h3>
+                <p className="text-sm sm:text-base text-landing-body dark:text-gray-400 leading-relaxed max-w-[74ch]">
+                  {t('landing.desktop.intro')}
+                </p>
+              </div>
+
+              <div className="grid gap-3 md:grid-cols-3">
+                {DESKTOP_TARGETS.map((target) => (
+                  <div
+                    key={target.title}
+                    className="rounded-xl border border-landing-line dark:border-white/10 bg-landing-alt/55 dark:bg-[#130f1e] p-4 space-y-2"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <h4 className="text-sm font-bold text-landing-ink dark:text-gray-100">
+                        {t(target.title)}
+                      </h4>
+                      <span className="shrink-0 px-2 py-0.5 rounded-md font-mono text-[11px] font-semibold bg-landing-panel dark:bg-[#0b0912] border border-landing-line dark:border-white/10 text-primary dark:text-purple-300">
+                        {t(target.format)}
+                      </span>
+                    </div>
+                    <p className="text-sm text-landing-body dark:text-gray-300 leading-relaxed">
+                      {t(target.body)}
+                    </p>
+                  </div>
+                ))}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3 pt-1">
+                <a
+                  href="https://github.com/mimmosowlo/flectos-desktop/releases/latest"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={`${BTN_PRIMARY} px-5 py-2.5 text-sm`}
+                >
+                  <Icon name="download" className="w-4 h-4" />
+                  {t('landing.desktop.ctaReleases')}
+                </a>
+                <a
+                  href="https://github.com/mimmosowlo/flectos-desktop"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={`${BTN_GHOST} px-5 py-2.5 text-sm`}
+                >
+                  <Icon name="link" className="w-4 h-4" />
+                  {t('landing.desktop.ctaSource')}
+                </a>
+                <span className="text-xs text-landing-muted dark:text-gray-400">
+                  {t('landing.desktop.checksumNote')}
+                </span>
+              </div>
             </div>
 
             <div
@@ -908,15 +1031,20 @@ export function LandingPage() {
                   </dt>
                   <dd className="mt-1.5 text-sm sm:text-base leading-relaxed text-landing-body dark:text-gray-300">
                     <p>{t('landing.under.code.body')}</p>
-                    <a
-                      href="https://github.com/mimmosowlo/flectos-android"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 mt-2 text-sm font-medium text-primary dark:text-purple-400 hover:underline"
-                    >
-                      <Icon name="link" className="w-4 h-4" />
-                      {t('landing.under.code.androidLink')}
-                    </a>
+                    <div className="flex flex-wrap gap-x-5 gap-y-2 mt-2.5">
+                      {CODE_REPOS.map((repo) => (
+                        <a
+                          key={repo.href}
+                          href={repo.href}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 text-sm font-medium text-primary dark:text-purple-400 hover:underline"
+                        >
+                          <Icon name="link" className="w-4 h-4" />
+                          {t(repo.label)}
+                        </a>
+                      ))}
+                    </div>
                   </dd>
                 </div>
               </dl>
@@ -1014,12 +1142,13 @@ export function LandingPage() {
               <Icon name="bolt" className="w-4 h-4" />
               {t('landing.nav.donate')}
             </DonateButton>
+            <a href="#desktop-download" className="py-3 hover:text-primary dark:hover:text-purple-400 transition-colors">{t('landing.footer.desktop')}</a>
             <Link to="/beta" className="py-3 hover:text-primary dark:hover:text-purple-400 transition-colors">{t('landing.footer.android')}</Link>
             <Link to="/privacy" className="py-3 hover:text-primary dark:hover:text-purple-400 transition-colors">{t('landing.footer.privacy')}</Link>
             <Link to="/terms" className="py-3 hover:text-primary dark:hover:text-purple-400 transition-colors">{t('landing.footer.terms')}</Link>
             <Link to="/security" className="py-3 hover:text-primary dark:hover:text-purple-400 transition-colors">{t('landing.footer.security')}</Link>
             <a
-              href="https://github.com/mimmosowlo/flectos-android"
+              href="https://github.com/mimmosowlo/flectos-web"
               target="_blank"
               rel="noopener noreferrer"
               className="py-3 hover:text-primary dark:hover:text-purple-400 transition-colors"

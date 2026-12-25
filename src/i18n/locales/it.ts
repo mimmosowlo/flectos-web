@@ -750,9 +750,9 @@ export const it: Record<TranslationKey, TranslationValue> = {
   'landing.guarantees.key.title': 'La chiave resta tua',
   'landing.guarantees.key.body':
     'Entri con una chiave Nostr, un’estensione del browser, un signer remoto o una passkey. La chiave privata resta sotto il tuo controllo.',
-  'landing.guarantees.platforms.title': 'Browser, Android e iOS',
+  'landing.guarantees.platforms.title': 'Web, Desktop, Android e iOS',
   'landing.guarantees.platforms.body':
-    'Funziona nel browser su telefono e computer, si installa come Web App (PWA) su iOS Safari e ha l’app nativa Android scaricabile da flectos.com/beta e da GitHub (anche tramite Obtainium e F-Droid). I dettagli sono in «A che punto siamo».',
+    'Funziona nel browser, come app Desktop dedicata (Linux, Windows, macOS), come app nativa Android (flectos.com/beta, GitHub, Obtainium e F-Droid) e come Web App Safari (PWA) su iOS. I dettagli sono in «A che punto siamo».',
   'landing.guarantees.identity.title': 'Identità portabile',
   'landing.guarantees.identity.body':
     'La stessa identità funziona su qualsiasi client Nostr. Contatti e conversazioni restano tuoi anche se domani usi un’altra app.',
@@ -784,8 +784,10 @@ export const it: Record<TranslationKey, TranslationValue> = {
     'Chiavi standard, file su server compatibili Blossom, nomi [[NIP-05]]. Puoi puntare Flectos a un server tuo.',
   'landing.under.code.label': 'Codice',
   'landing.under.code.body':
-    'Licenza MIT. Il codice dell’app Android è pubblico su GitHub; il repository del client web arriverà a breve.',
-  'landing.under.code.androidLink': 'Apri flectos-android su GitHub',
+    'Licenza MIT. Tutto il codice sorgente è pubblico su GitHub: client web, app Desktop e app Android.',
+  'landing.under.code.webLink': 'flectos-web',
+  'landing.under.code.desktopLink': 'flectos-desktop',
+  'landing.under.code.androidLink': 'flectos-android',
 
   'landing.relays.title': 'Dove passano i tuoi messaggi',
   'landing.relays.sub':
@@ -796,27 +798,56 @@ export const it: Record<TranslationKey, TranslationValue> = {
     'Solo servizi opzionali: l’inbox personale ([[inbox.flectos.com]]), lo spazio per i file, il relay opzionale per le chiamate, le notifiche push e i nomi [[@flectos.com]]. Se non li usi, l’operatore non vede nulla: nel codice del backend non esiste nessuna funzione che decifra.',
 
   'landing.hero.androidApp': 'Scarica per Android',
+  'landing.hero.downloadApps': 'Desktop e Android',
   'landing.roadmap.title': 'A che punto siamo',
   'landing.roadmap.sub':
     'Nessuna data promessa: quando una cosa è pronta, la trovi qui.',
   'landing.roadmap.web': 'Web (installabile come app)',
+  'landing.roadmap.desktop': 'Desktop',
   'landing.roadmap.android': 'Android',
   'landing.roadmap.ios': 'iOS',
   'landing.roadmap.status.available': 'disponibile',
+  'landing.roadmap.status.desktopBeta': 'beta · Linux, Win, macOS',
   'landing.roadmap.status.androidAvailable': 'disponibile (APK firmato)',
   'landing.roadmap.status.iosPwa': 'disponibile come Web App (Safari)',
   'landing.roadmap.status.incoming': 'in arrivo',
   'landing.roadmap.status.notStarted': 'non ancora iniziato',
+  'landing.roadmap.desc.web': 'Nessuna installazione in qualsiasi browser moderno, oppure installabile come PWA.',
+  'landing.roadmap.desc.desktop': 'App offline-first per Linux, Windows e macOS con system tray, portachiavi OS e passkey.',
+  'landing.roadmap.desc.android': 'App nativa da flectos.com/beta, GitHub Releases, Obtainium e F-Droid.',
+  'landing.roadmap.desc.ios': 'Web App Safari installabile con cifratura E2E, aggiornamenti immediati e notifiche push.',
   'landing.roadmap.action.openWeb': 'Apri Web App',
+  'landing.roadmap.action.downloadDesktop': 'Scarica per Desktop',
+  'landing.roadmap.action.githubDesktop': 'GitHub Releases (Desktop)',
   'landing.roadmap.action.downloadAndroid': 'Scarica da flectos.com/beta',
   'landing.roadmap.action.githubAndroid': 'GitHub Releases (Android)',
   'landing.roadmap.action.iosGuide': 'Come installarla',
+  'landing.desktop.badge': 'Linux · Windows · macOS',
+  'landing.desktop.title': 'Flectos Desktop — sul tuo computer, anche in background',
+  'landing.desktop.intro':
+    'Bundle locale offline-first (zero codice remoto), esecuzione in background nella system tray / menubar con notifiche native dirette dai relay, portachiavi di sistema con PIN locale opzionale, accesso con passkey e avviso discreto per gli aggiornamenti.',
+  'landing.desktop.linux.title': 'Linux (x86_64)',
+  'landing.desktop.linux.format': 'AppImage',
+  'landing.desktop.linux.body':
+    'Rendi eseguibile con chmod +x e avvia: nessun installer, con icona nella tray e avvio automatico XDG opzionale.',
+  'landing.desktop.windows.title': 'Windows (x64)',
+  'landing.desktop.windows.format': 'Installer .exe',
+  'landing.desktop.windows.body':
+    'Installer NSIS standard con protezione chiavi DPAPI e avvio automatico opzionale. Beta non firmata: se compare SmartScreen clicca «Ulteriori informazioni» → «Esegui comunque».',
+  'landing.desktop.macos.title': 'macOS (Apple Silicon e Intel)',
+  'landing.desktop.macos.format': 'DMG arm64 · x64',
+  'landing.desktop.macos.body':
+    'Pacchetti dedicati per M1–M4 e Intel con Keychain macOS e icona menubar. Beta non firmata: Impostazioni di Sistema → Privacy e sicurezza → Apri comunque.',
+  'landing.desktop.ctaReleases': 'Scarica l’ultima release (GitHub)',
+  'landing.desktop.ctaSource': 'Codice sorgente (flectos-desktop)',
+  'landing.desktop.checksumNote': 'Ogni release include SHA256SUMS.txt per verificare l’integrità dei file.',
   'landing.iosPwa.title': 'Come installare Flectos su iPhone e iPad (PWA Safari)',
   'landing.iosPwa.intro': 'Per ora su iOS si usa la Web App installabile da Safari: stessa cifratura end-to-end, aggiornamenti istantanei e notifiche push una volta aggiunta alla schermata Home (nota: per ricevere chiamate serve tenere l’app aperta).',
   'landing.iosPwa.step1': 'Apri flectos.com in Safari (su iOS l’installazione delle Web App passa da Safari).',
   'landing.iosPwa.step2': 'Tocca l’icona Condividi (il quadrato con la freccia verso l’alto) in basso.',
   'landing.iosPwa.step3': 'Scorri, tocca «Aggiungi alla schermata Home» e conferma con «Aggiungi». Apri poi Flectos dalla nuova icona.',
   'landing.iosPwa.cta': 'Apri Flectos Web App',
+  'landing.footer.desktop': 'App Desktop',
   'landing.footer.android': 'App Android',
 
   'landing.faq.title': 'Domande scomode',
@@ -834,10 +865,10 @@ export const it: Record<TranslationKey, TranslationValue> = {
     'Solo tu e il destinatario. Chi trasporta i messaggi vede testo cifrato; vede però il destinatario e l’orario, a meno che tu non usi l’inbox personale.',
   'landing.faq.q5': 'Come faccio a fidarmi di quello che dite?',
   'landing.faq.a5':
-    'Non fidarti: controlla. Flectos non carica niente da domini esterni, apri la scheda Rete del browser e verifica. I messaggi vengono cifrati sul tuo dispositivo: il codice dell’app Android è già pubblico su GitHub (mimmosowlo/flectos-android) e il client web arriverà a breve.',
+    'Non fidarti: controlla. Flectos non carica niente da domini esterni, apri la scheda Rete del browser e verifica. I messaggi vengono cifrati sul tuo dispositivo e tutto il codice sorgente è pubblico su GitHub: flectos-web, flectos-desktop e flectos-android.',
   'landing.faq.q6': 'Serve installare qualcosa?',
   'landing.faq.a6':
-    'No. Funziona nel browser su telefono e computer, si installa come Web App su iPhone/iPad (Safari) e offre l’app nativa Android scaricabile da flectos.com/beta o da GitHub Releases (anche tramite Obtainium e F-Droid).',
+    'No. Funziona direttamente nel browser su telefono e computer, si installa come Web App su iPhone/iPad (Safari) e offre anche le app dedicate per Desktop (Linux, Windows, macOS su GitHub Releases) e Android (flectos.com/beta, GitHub Releases, Obtainium e F-Droid).',
   'landing.faq.q7': 'Posso inviare qualsiasi file? E i metadati delle foto (EXIF e GPS)?',
   'landing.faq.a7':
     'Sì, fino a 100 MiB per allegato. Ogni file viene cifrato sul tuo dispositivo (AES-GCM-256 con chiave monouso) prima del caricamento, con nome e tipo neutri verso il server di archiviazione. Dalle foto rimuoviamo in automatico i metadati EXIF e GPS (e puoi scegliere quando inviare il file originale intatto). Immagini, audio e video sicuri hanno anteprima diretta; documenti, archivi ed estensioni potenzialmente rischiose richiedono il download esplicito e non vengono mai eseguiti nella chat.',
@@ -846,7 +877,7 @@ export const it: Record<TranslationKey, TranslationValue> = {
     'Oggi su iOS Flectos si usa come Web App installabile da Safari (PWA): hai cifratura end-to-end, gruppi, allegati, aggiornamenti immediati e notifiche push una volta aggiunta alla schermata Home. L’unico limite imposto da iOS alle Web App riguarda le chiamate in arrivo a schermo spento, che richiedono l’app aperta. Un’app iOS nativa è nella roadmap 2027.',
   'landing.faq.q9': 'Le bozze dei messaggi non inviati dove vengono salvate?',
   'landing.faq.a9':
-    'Solo sul tuo dispositivo, mai sui server. Sul web, sulla PWA e sull’app Android le bozze vengono salvate nel database locale cifrato (IndexedDB con AES-GCM-256 sul web, SQLCipher su Android) e rimosse al logout o alla cancellazione della chat; se usi un firmatario remoto senza cifratura locale attiva, restano solo nella memoria temporanea della scheda.',
+    'Solo sul tuo dispositivo, mai sui server. Sul web, sulla PWA, sull’app Desktop e su Android le bozze vengono salvate nel database locale cifrato (IndexedDB con AES-GCM-256 su Web/Desktop, SQLCipher su Android) e rimosse al logout o alla cancellazione della chat; se usi un firmatario remoto senza cifratura locale attiva, restano solo nella memoria temporanea della sessione.',
   'landing.faq.q10': 'Come verifico di parlare davvero con la persona giusta?',
   'landing.faq.a10':
     'Ogni contatto ha un numero di sicurezza e un codice QR legati alla sua chiave pubblica: puoi confrontarli di persona o su un secondo canale per confermare l’identità senza fidarti di alcun server centrale. Flectos ti avvisa inoltre in automatico se un contatto cambia nome, foto profilo o NIP-05.',
@@ -860,8 +891,8 @@ export const it: Record<TranslationKey, TranslationValue> = {
   'landing.footer.privacy': 'Privacy',
   'landing.footer.terms': 'Termini',
   'landing.footer.security': 'Sicurezza',
-  'landing.footer.code': 'Codice (Android · GitHub)',
-  'landing.footer.code.title': 'Codice sorgente Android su GitHub (client web in arrivo)',
+  'landing.footer.code': 'Codice (GitHub)',
+  'landing.footer.code.title': 'Repository open-source su GitHub (Web, Desktop, Android)',
 
   // ── Pagine legali ─────────────────────────────────────────────────────────
   // Testo originale delle pagine legali. La traduzione inglese è FEDELE: qui

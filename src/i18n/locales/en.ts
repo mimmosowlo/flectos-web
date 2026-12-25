@@ -797,9 +797,9 @@ export const en = {
   'landing.guarantees.key.title': 'The key stays yours',
   'landing.guarantees.key.body':
     'Sign in with a Nostr key, a browser extension, a remote signer or a passkey. The private key stays under your control.',
-  'landing.guarantees.platforms.title': 'Browser, Android and iOS',
+  'landing.guarantees.platforms.title': 'Web, Desktop, Android and iOS',
   'landing.guarantees.platforms.body':
-    'Runs in the browser on phone and desktop, installs as a Web App (PWA) on iOS Safari, and has a native Android app downloadable from flectos.com/beta and GitHub (including Obtainium and F-Droid). See “Where we are” below.',
+    'Runs in the browser, as a dedicated Desktop app (Linux, Windows, macOS), as a native Android app (flectos.com/beta, GitHub, Obtainium and F-Droid), and as a Safari Web App (PWA) on iOS. See “Where we are” below.',
   'landing.guarantees.identity.title': 'Portable identity',
   'landing.guarantees.identity.body':
     'The same identity works on any Nostr client. Your contacts and conversations stay yours even if you switch to another app tomorrow.',
@@ -834,8 +834,10 @@ export const en = {
     'Standard keys, files on Blossom-compatible servers, [[NIP-05]] names. You can point Flectos at a server of your own.',
   'landing.under.code.label': 'Code',
   'landing.under.code.body':
-    'MIT licence. The Android app source code is public on GitHub; the web client repository is coming shortly.',
-  'landing.under.code.androidLink': 'Open flectos-android on GitHub',
+    'MIT licence. All source code is public on GitHub: web client, Desktop app, and Android app.',
+  'landing.under.code.webLink': 'flectos-web',
+  'landing.under.code.desktopLink': 'flectos-desktop',
+  'landing.under.code.androidLink': 'flectos-android',
 
   'landing.relays.title': 'Where your messages go',
   'landing.relays.sub':
@@ -846,28 +848,57 @@ export const en = {
     'Optional services only: your personal inbox ([[inbox.flectos.com]]), storage for your files, the optional call relay, push notifications and [[@flectos.com]] names. If you do not use them, the operator sees nothing: there is no function in the backend that decrypts.',
 
   'landing.hero.androidApp': 'Download for Android',
+  'landing.hero.downloadApps': 'Desktop & Android',
   'landing.roadmap.title': 'Where we are',
   'landing.roadmap.sub': 'No promised dates: when something is ready, you will find it here.',
   'landing.roadmap.web': 'Web (installable as an app)',
+  'landing.roadmap.desktop': 'Desktop',
   // Nomi di piattaforma: identici in ogni lingua, ma restano nel dizionario
   // perché sono testo che si legge, e una lingua futura può traslitterarli.
   'landing.roadmap.android': 'Android',
   'landing.roadmap.ios': 'iOS',
   'landing.roadmap.status.available': 'available',
+  'landing.roadmap.status.desktopBeta': 'beta · Linux, Win, macOS',
   'landing.roadmap.status.androidAvailable': 'available (signed APK)',
   'landing.roadmap.status.iosPwa': 'available via Safari PWA',
   'landing.roadmap.status.incoming': 'coming',
   'landing.roadmap.status.notStarted': 'not started yet',
+  'landing.roadmap.desc.web': 'Zero install in any modern browser, or installable as a PWA.',
+  'landing.roadmap.desc.desktop': 'Offline-first app for Linux, Windows and macOS with system tray, OS keychain and passkeys.',
+  'landing.roadmap.desc.android': 'Native app via flectos.com/beta, GitHub Releases, Obtainium and F-Droid.',
+  'landing.roadmap.desc.ios': 'Installable Safari Web App with E2E encryption, instant updates and push notifications.',
   'landing.roadmap.action.openWeb': 'Open Web App',
+  'landing.roadmap.action.downloadDesktop': 'Download for Desktop',
+  'landing.roadmap.action.githubDesktop': 'GitHub Releases (Desktop)',
   'landing.roadmap.action.downloadAndroid': 'Download from flectos.com/beta',
   'landing.roadmap.action.githubAndroid': 'GitHub Releases (Android)',
   'landing.roadmap.action.iosGuide': 'How to install',
+  'landing.desktop.badge': 'Linux · Windows · macOS',
+  'landing.desktop.title': 'Flectos Desktop — on your computer, even in the background',
+  'landing.desktop.intro':
+    'Local offline-first bundle (zero remote app code), system tray / menubar background mode with native relay notifications, OS keychain vault with optional local PIN lock, passkey sign-in and discreet update checks.',
+  'landing.desktop.linux.title': 'Linux (x86_64)',
+  'landing.desktop.linux.format': 'AppImage',
+  'landing.desktop.linux.body':
+    'Make executable with chmod +x and run: no installer required, with tray icon and optional XDG autostart.',
+  'landing.desktop.windows.title': 'Windows (x64)',
+  'landing.desktop.windows.format': 'Installer .exe',
+  'landing.desktop.windows.body':
+    'Standard NSIS installer with DPAPI key protection and optional launch at startup. Beta unsigned build: if SmartScreen appears, click “More info” → “Run anyway”.',
+  'landing.desktop.macos.title': 'macOS (Apple Silicon & Intel)',
+  'landing.desktop.macos.format': 'DMG arm64 · x64',
+  'landing.desktop.macos.body':
+    'Dedicated packages for M1–M4 and Intel with macOS Keychain and menubar icon. Beta unsigned build: System Settings → Privacy & Security → Open Anyway.',
+  'landing.desktop.ctaReleases': 'Download latest release (GitHub)',
+  'landing.desktop.ctaSource': 'Source code (flectos-desktop)',
+  'landing.desktop.checksumNote': 'Every release includes SHA256SUMS.txt to verify file integrity.',
   'landing.iosPwa.title': 'How to install Flectos on iPhone and iPad (Safari PWA)',
   'landing.iosPwa.intro': 'For now iOS uses the installable Web App in Safari: same end-to-end encryption, instant updates, and push notifications once added to your Home Screen (note: background calls require keeping the app open).',
   'landing.iosPwa.step1': 'Open flectos.com in Safari (iOS requires Safari to install Web Apps).',
   'landing.iosPwa.step2': 'Tap the Share icon (the square with the upward arrow) at the bottom of the screen.',
   'landing.iosPwa.step3': 'Scroll down, tap “Add to Home Screen”, then confirm “Add”. Open Flectos from the new icon on your Home Screen.',
   'landing.iosPwa.cta': 'Open Flectos Web App',
+  'landing.footer.desktop': 'Desktop App',
   'landing.footer.android': 'Android App',
 
   'landing.faq.title': 'Uncomfortable questions',
@@ -885,10 +916,10 @@ export const en = {
     'Only you and the recipient. Whoever carries the messages sees ciphertext; they do see the recipient and the time, unless you use your personal inbox.',
   'landing.faq.q5': 'How do I trust what you say?',
   'landing.faq.a5':
-    'Do not take our word for it: check. Flectos loads nothing from third-party domains, so open the browser’s Network tab and verify. Messages are encrypted on your device: the Android app source is already public on GitHub (mimmosowlo/flectos-android), and the web client is coming shortly.',
+    'Do not take our word for it: check. Flectos loads nothing from third-party domains, so open the browser’s Network tab and verify. Messages are encrypted on your device, and all source code is public on GitHub: flectos-web, flectos-desktop and flectos-android.',
   'landing.faq.q6': 'Do I have to install anything?',
   'landing.faq.a6':
-    'No. It works in the browser on phone and computer, installs as a Web App on iPhone/iPad (Safari), and offers a native Android app downloadable from flectos.com/beta or GitHub Releases (also via Obtainium and F-Droid).',
+    'No. It works directly in the browser on phone and computer, installs as a Web App on iPhone/iPad (Safari), and also offers dedicated apps for Desktop (Linux, Windows, macOS via GitHub Releases) and Android (flectos.com/beta, GitHub Releases, Obtainium and F-Droid).',
   'landing.faq.q7': 'Can I send any file type? What about photo metadata (EXIF and GPS)?',
   'landing.faq.a7':
     'Yes, up to 100 MiB per attachment. Every file is encrypted on your device (AES-GCM-256 with a single-use key) before upload, using a neutral filename and type towards the storage server. EXIF and GPS metadata are automatically stripped from photos by default (and you can choose to send the untouched original when needed). Safe images, audio and video preview inline; documents, archives and potentially risky extensions require explicit download and are never executed in chat.',
@@ -897,7 +928,7 @@ export const en = {
     'Today on iOS Flectos runs as an installable Safari Web App (PWA): you get end-to-end encryption, groups, attachments, instant updates and push notifications once added to your Home Screen. The one limitation iOS places on Web Apps is incoming calls while the screen is locked, which require the app to be open. A native iOS app is on the 2027 roadmap.',
   'landing.faq.q9': 'Where are unsent message drafts stored?',
   'landing.faq.a9':
-    'Only on your device, never on servers. On Web, PWA and the Android app drafts are stored in the encrypted local database (IndexedDB with AES-GCM-256 on Web, SQLCipher on Android) and removed when you sign out or delete the chat; if you use a remote signer without local at-rest encryption enabled, they stay only in temporary tab session memory.',
+    'Only on your device, never on servers. On Web, PWA, Desktop and Android drafts are stored in the encrypted local database (IndexedDB with AES-GCM-256 on Web/Desktop, SQLCipher on Android) and removed when you sign out or delete the chat; if you use a remote signer without local at-rest encryption enabled, they stay only in temporary session memory.',
   'landing.faq.q10': 'How can I verify I am really talking to the right person?',
   'landing.faq.a10':
     'Every contact has a safety number and QR code tied to their public key: you can compare them in person or over another channel to confirm their identity without trusting any central server. Flectos also alerts you automatically if a contact changes their name, profile picture or NIP-05.',
@@ -911,8 +942,8 @@ export const en = {
   'landing.footer.privacy': 'Privacy',
   'landing.footer.terms': 'Terms',
   'landing.footer.security': 'Security',
-  'landing.footer.code': 'Source (Android · GitHub)',
-  'landing.footer.code.title': 'Android source code on GitHub (web client coming soon)',
+  'landing.footer.code': 'Source (GitHub)',
+  'landing.footer.code.title': 'Open-source repositories on GitHub (Web, Desktop, Android)',
 
   // ── Pagine legali ─────────────────────────────────────────────────────────
   // Privacy, Termini e Sicurezza. Qui la traduzione è FEDELE, non adattata
