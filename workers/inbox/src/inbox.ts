@@ -248,24 +248,41 @@ export class Inbox {
     }
   }
 
+  private isPrioritySub(filters: Filter[]): boolean {
+    return filters.some((f) => Array.isArray(f.kinds) && (f.kinds.includes(1059) || f.kinds.includes(CALL_SIGNAL_KIND)))
+  }
+
   /**
-   * Scrive lo stato nell'attachment. Se supera il tetto di 2 KB la scrittura
-   * fallirebbe e la connessione resterebbe con lo stato VECCHIO, cioe' un
-   * rate-limit che non avanza. Meglio accorgersene qui: si sfoltiscono le
-   * sottoscrizioni (le piu' vecchie) finche' non rientra.
+   * Scrive lo stato nell'attachment.
+   * - Di default (`allowEvictSubs = false`, usato da `onReq`): se supera il
+   *   tetto di 2 KB ritorna false senza mai rimuovere le subscription esistenti,
+   *   così `onReq` risponde `CLOSED filter-too-large` e `dm-inbox` resta viva.
+   * - Con `allowEvictSubs = true` (aggiornamenti del rate-limit in `onEvent`):
+   *   sacrifica prima le subscription non prioritarie e invia sempre un `CLOSED`
+   *   esplicito per ogni subscription rimossa (mai eviction silenziosa).
    */
-  private saveConn(ws: WebSocket, conn: Conn): boolean {
+  private saveConn(ws: WebSocket, conn: Conn, allowEvictSubs = false): boolean {
     let c = conn
-    while (JSON.stringify(c).length > MAX_ATTACHMENT_BYTES && c.subs.length > 0) {
-      c = { ...c, subs: c.subs.slice(1) }
+    const evictedIds: string[] = []
+    if (allowEvictSubs) {
+      while (JSON.stringify(c).length > MAX_ATTACHMENT_BYTES && c.subs.length > 0) {
+        const nonPriorityIdx = c.subs.findIndex(([, filters]) => !this.isPrioritySub(filters))
+        const dropIdx = nonPriorityIdx >= 0 ? nonPriorityIdx : 0
+        const [droppedId] = c.subs[dropIdx]
+        evictedIds.push(droppedId)
+        c = { ...c, subs: [...c.subs.slice(0, dropIdx), ...c.subs.slice(dropIdx + 1)] }
+      }
     }
     if (JSON.stringify(c).length > MAX_ATTACHMENT_BYTES) return false
     try {
       ws.serializeAttachment(c)
-      return true
     } catch {
       return false
     }
+    for (const droppedId of evictedIds) {
+      try { this.send(ws, ['CLOSED', droppedId, 'error: connection state limit']) } catch { /* socket morta */ }
+    }
+    return true
   }
 
   // Handler dell'hibernation API. Sostituiscono gli addEventListener: il
@@ -490,12 +507,12 @@ export class Inbox {
       if (times.length >= max) {
         // Si riscrive comunque la finestra potata: e' cio' che fa scadere il
         // blocco. Senza, un client a raffica resterebbe limitato per sempre.
-        this.saveConn(ws, isCall ? { ...conn, callTimes: times } : { ...conn, evTimes: times })
+        this.saveConn(ws, isCall ? { ...conn, callTimes: times } : { ...conn, evTimes: times }, true)
         this.send(ws, ['OK', event.id, false, 'rate-limited: troppi eventi, rallenta'])
         return
       }
       times.push(now)
-      this.saveConn(ws, isCall ? { ...conn, callTimes: times } : { ...conn, evTimes: times })
+      this.saveConn(ws, isCall ? { ...conn, callTimes: times } : { ...conn, evTimes: times }, true)
     }
     const ent = await this.ownerInbox(now)
     if (!ent.active) {

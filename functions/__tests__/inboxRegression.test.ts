@@ -134,3 +134,54 @@ describe('R11 persistent trailing push', () => {
     expect(data.sqlite.prepare('SELECT * FROM pending_message_push').all()).toHaveLength(0)
   })
 })
+
+describe('P1 inbox attachment protection (never silently evict dm-inbox)', () => {
+  it('rejects oversized REQ with filter-too-large and preserves existing dm-inbox subscription', async () => {
+    const { box, sockets } = await harness()
+    const ws = socket(true)
+    sockets.push(ws)
+
+    box.onReq(ws, 'dm-inbox', [{ kinds: [1059], '#p': [OWNER], since: 0 }])
+    expect(ws.messages.at(-1)).toEqual(['EOSE', 'dm-inbox'])
+
+    const manyAuthors = Array.from({ length: 40 }, (_, i) => i.toString(16).padStart(64, '0'))
+    box.onReq(ws, 'dm-profiles', [{ kinds: [0], authors: manyAuthors }])
+    const last = ws.messages.at(-1) as unknown[]
+    expect(last[0]).toBe('CLOSED')
+    expect(last[1]).toBe('dm-profiles')
+    expect(String(last[2])).toMatch(/^filter-too-large:/)
+
+    const subIds = (ws.deserializeAttachment().subs as [string, unknown][]).map(([id]) => id)
+    expect(subIds).toEqual(['dm-inbox'])
+
+    const dm = wrapEvent({ kind: 14, content: 'still-delivered', tags: [['p', OWNER]] }, CONTACT, OWNER)
+    box.broadcast(dm)
+    const delivered = ws.messages.filter((m) => m[0] === 'EVENT' && m[1] === 'dm-inbox')
+    expect(delivered).toHaveLength(1)
+  })
+
+  it('under rate-limit update pressure evicts non-priority sub before dm-inbox and sends CLOSED', async () => {
+    const { box } = await harness()
+    const ws = socket(true)
+    const dmSub: [string, unknown[]] = ['dm-inbox', [{ kinds: [1059], '#p': [OWNER] }]]
+    const lowSub: [string, unknown[]] = ['nicknames', [{ kinds: [30078], authors: [OWNER], '#d': ['flectos/nicknames'] }]]
+    const padTimes = Array.from({ length: 165 }, () => 1700000000)
+
+    // Pre-fill attachment near limit so saveConn(..., true) must drop one subscription.
+    ws.serializeAttachment({
+      authed: true,
+      challenge: 'c',
+      subs: [dmSub, lowSub],
+      evTimes: padTimes,
+      callTimes: [],
+    })
+
+    const saved = box.saveConn(ws, ws.deserializeAttachment(), true)
+    expect(saved).toBe(true)
+
+    const remainingIds = (ws.deserializeAttachment().subs as [string, unknown][]).map(([id]) => id)
+    expect(remainingIds).toContain('dm-inbox')
+    expect(remainingIds).not.toContain('nicknames')
+    expect(ws.messages).toContainEqual(['CLOSED', 'nicknames', 'error: connection state limit'])
+  })
+})
