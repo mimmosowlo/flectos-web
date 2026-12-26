@@ -110,8 +110,8 @@ export const technicalEn = {
   'tech.proto.nipac.desc': 'Implements unmerged PR nostr-protocol/nips#2301 pinned at head SHA 31c7a410dc4bfea12e127b1065e3dcd1ad150d58 (kind:25050-25055 inside ephemeral kind:21059 without a seal layer). No PeerConnection is created before Accept (prevents IP leak on ringing). Audio interop is verified Web <-> Amethyst; video and Android third-party interop have not yet been tested.',
   'tech.proto.desktopSign': 'Desktop code signing & notarization',
   'tech.proto.desktopSign.desc': 'CI hooks for Windows code signing and macOS signing/notarization are wired in .github/workflows/release.yml and scripts/notarize.cjs, but signing secrets are not yet configured. Current Beta installers trigger SmartScreen / Gatekeeper warnings.',
-  'tech.proto.fdroid': 'Official F-Droid & Google Play Store',
-  'tech.proto.fdroid.desc': 'A personal F-Droid repository (flectos.com/fdroid/repo) is active on /beta. Official F-Droid submission (recipe draft in docs/fdroid/com.flectos.app.yml) awaits prerequisites (public screenshots, reproducible build run, reviewer approval for prebuilt native AARs webrtc-sdk and sqlcipher-android). A Play flavor exists, but no Play Store release workflow or AAB build is configured.',
+  'tech.proto.fdroid': 'F-Droid & Google Play Store',
+  'tech.proto.fdroid.desc': 'Android is currently distributed through /beta and GitHub Releases (signed verifiable APK). The backend endpoints for a personal F-Droid repository (/fdroid/repo) are already wired in code but not yet published; official F-Droid submission (recipe draft in docs/fdroid/com.flectos.app.yml) awaits prerequisites (public screenshots, reproducible build run, reviewer approval for prebuilt native AARs webrtc-sdk and sqlcipher-android). A Play flavor exists, but no Play Store release workflow or AAB build is configured.',
 
   // Section 3: Client Matrix
   'tech.clients.title': '3. Client comparison matrix',

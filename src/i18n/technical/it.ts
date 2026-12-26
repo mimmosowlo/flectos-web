@@ -112,8 +112,8 @@ export const technicalIt: Record<TechnicalKey, string> = {
   'tech.proto.nipac.desc': 'Implementa la PR non mergiata nostr-protocol/nips#2301 fissata allo SHA 31c7a410dc4bfea12e127b1065e3dcd1ad150d58 (kind:25050-25055 in wrap effimero kind:21059 senza seal). Nessuna PeerConnection viene aperta prima di Accetta (evita leak IP allo squillo). Interoperabilità vocale verificata Web <-> Amethyst; video e interop Android verso client terzi non ancora testati.',
   'tech.proto.desktopSign': 'Firma e notarizzazione Desktop',
   'tech.proto.desktopSign.desc': 'Gli hook CI per firma Windows e firma/notarizzazione macOS sono pronti in .github/workflows/release.yml e scripts/notarize.cjs, ma i segreti non sono ancora configurati. Le build Beta attuali mostrano avvisi SmartScreen / Gatekeeper.',
-  'tech.proto.fdroid': 'F-Droid ufficiale e Google Play Store',
-  'tech.proto.fdroid.desc': 'Il repository F-Droid personale (flectos.com/fdroid/repo) è attivo su /beta. La sottomissione a F-Droid ufficiale (bozza ricetta in docs/fdroid/com.flectos.app.yml) attende ancora alcuni prerequisiti (screenshot reali, build riproducibile, approvazione degli AAR nativi precompilati webrtc-sdk e sqlcipher-android). Il flavor play esiste, ma non ci sono workflow di rilascio Play Store né build AAB.',
+  'tech.proto.fdroid': 'F-Droid e Google Play Store',
+  'tech.proto.fdroid.desc': 'Oggi Android si installa da /beta o dalle GitHub Releases (APK firmato e verificabile). L’endpoint per un repository F-Droid personale (/fdroid/repo) è già predisposto nel backend ma non ancora pubblicato; la sottomissione a F-Droid ufficiale (bozza ricetta in docs/fdroid/com.flectos.app.yml) attende ancora alcuni prerequisiti (screenshot reali, build riproducibile, approvazione degli AAR nativi precompilati webrtc-sdk e sqlcipher-android). Il flavor play esiste, ma non ci sono workflow di rilascio Play Store né build AAB.',
 
   // Sezione 3: Confronto client
   'tech.clients.title': '3. Matrice di confronto tra client',
