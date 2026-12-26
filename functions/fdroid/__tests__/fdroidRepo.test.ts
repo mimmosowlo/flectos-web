@@ -78,6 +78,7 @@ describe('fdroidRepo helpers', () => {
       'icons-320/com.flectos.app.10520.png',
       'com.flectos.app/it-IT/phoneScreenshots/1.png',
       'com.flectos.app/en-US/icon_abc123.png',
+      'com.flectos.app/en-US/icon_KZhUlk8Y3QgOYlXRPSgxC6kmDLlw6qPdZMLwVjE4QfQ=.png',
     ]
     for (const p of allowed) {
       expect(normalizeFdroidRepoPath(p), p).toBe(p)

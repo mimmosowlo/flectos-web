@@ -21,7 +21,7 @@ const APK_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,120}\.apk(?:\.(?:asc|idsig))?$/
 const ICONS_RE =
   /^icons(?:-(?:120|160|240|320|480|640))?\/[a-zA-Z0-9][a-zA-Z0-9._-]{0,120}\.(?:png|jpe?g|webp)$/
 const APP_GRAPHIC_RE =
-  /^com\.flectos\.app\/[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{2,8})?(?:\/(?:phoneScreenshots|sevenInchScreenshots|tenInchScreenshots|tvScreenshots|wearScreenshots|featureGraphic|promoGraphic|tvBanner))?\/[a-zA-Z0-9][a-zA-Z0-9._-]{0,120}\.(?:png|jpe?g|webp)$/
+  /^com\.flectos\.app\/[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{2,8})?(?:\/(?:phoneScreenshots|sevenInchScreenshots|tenInchScreenshots|tvScreenshots|wearScreenshots|featureGraphic|promoGraphic|tvBanner))?\/[a-zA-Z0-9][a-zA-Z0-9._=-]{0,120}\.(?:png|jpe?g|webp)$/
 const HEX64_RE = /^[0-9a-fA-F]{64}$/
 const VERSION_NAME_RE = /^[0-9]+\.[0-9]+\.[0-9]+(?:\.[a-z0-9-]+)?$/
 const CONTROL_CHAR_RE = /[\u0000-\u001f\u007f]/
