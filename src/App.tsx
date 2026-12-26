@@ -44,6 +44,8 @@ const TermsPage=lazy(()=>import('./components/legal/TermsPage').then(m=>({defaul
 
 const SecurityPage=lazy(()=>import('./components/legal/SecurityPage').then(m=>({default:m.SecurityPage})))
 
+const TechnicalPage=lazy(()=>import('./components/technical/TechnicalPage').then(m=>({default:m.TechnicalPage})))
+
 const BetaPage=lazy(()=>import('./components/beta/BetaPage').then(m=>({default:m.BetaPage})))
 
 const InvitePage=lazy(()=>import('./components/invite/InvitePage').then(m=>({default:m.InvitePage})))
@@ -108,6 +110,8 @@ export default function App() {
       {/* Politica di divulgazione: e' il bersaglio del campo `Policy` di
           security.txt (RFC 9116), che prima non c'era. */}
       <Route path="/security" element={<Suspense fallback={RouteSpinner}><SecurityPage /></Suspense>} />
+      {/* Pagina tecnica pubblica (IT/EN, lazy-loaded con dizionario dedicato) */}
+      <Route path="/how-it-works" element={<Suspense fallback={RouteSpinner}><TechnicalPage /></Suspense>} />
       {/* Download diretto beta Android (non indicizzato): directPlay / directFoss */}
       <Route path="/beta" element={<Suspense fallback={RouteSpinner}><BetaPage /></Suspense>} />
       {/* Link personale di invito chat (non indicizzato): apre chat o onboarding */}

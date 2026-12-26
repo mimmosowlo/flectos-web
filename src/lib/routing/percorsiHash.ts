@@ -39,6 +39,7 @@ export const PERCORSI_HASH = [
   '/privacy',
   '/terms',
   '/security',
+  '/how-it-works',
   '/beta',
   '/desktop-passkey',
   '/s/',

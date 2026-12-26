@@ -62,6 +62,8 @@ const ESTENSIONI = /\.(tsx?|ts)$/
 const ESCLUSI = new Set([
   // Il dizionario italiano: il suo contenuto È la traduzione.
   'src/i18n/locales/it.ts',
+  // Dizionario italiano lazy dedicato alla pagina tecnica (/how-it-works).
+  'src/i18n/technical/it.ts',
   // La tabella della `<head>` per lingua: le voci italiane sono DATI, come
   // quelle di `it.ts`. Non è testo da tradurre, è la traduzione.
   'functions/lib/seo.ts',

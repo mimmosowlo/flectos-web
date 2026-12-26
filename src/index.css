@@ -262,6 +262,19 @@ summary::-webkit-details-marker {
   animation: landingPulse 2.8s ease-in-out infinite;
 }
 
+@keyframes landingFloat {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-8px); }
+}
+.landing-float {
+  animation: landingFloat 6s ease-in-out infinite;
+  will-change: transform;
+}
+
+.landing-theme-surface {
+  transition: background-color 0.25s ease, color 0.25s ease, border-color 0.25s ease;
+}
+
 /* Dark mode: highlight termine di ricerca */
 .dark mark {
   background-color: #7c3aed40;

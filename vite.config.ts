@@ -245,6 +245,10 @@ export default defineConfig(({ mode }) => ({
         // dell'app la richiede, e resta raggiungibile via rete quando serve.
         globIgnores: [
           'og-cover.png',
+          // Le illustrazioni 3D della landing pubblica non vengono usate dalla
+          // Web App installata: tenerle fuori dal precache evita di appesantire
+          // il download offline di chi usa la chat.
+          'landing/**',
           // Il gruppo `-resto` (cirillico, greco, vietnamita…) NON entra nel
           // precache: si scarica su richiesta quando un messaggio lo richiede e
           // resta nella cache HTTP (immutable). Costo: se un messaggio in quelle

@@ -333,7 +333,7 @@ export const en = {
   'settings.backup.restore': 'Restore',
   'settings.backup.done': 'Backup complete · {size}',
   'settings.backup.quotaFull':
-    'Storage full: the backup goes over the free plan (100 MB).',
+    'Storage full: the backup goes over the free plan (5 MiB).',
   'settings.backup.failed': 'Backup failed. Try again shortly.',
   // Due numeri, una frase: niente plurale concordato, che l'i18n di questo
   // progetto non può esprimere su due conteggi insieme (uno solo è `count`).
@@ -704,246 +704,196 @@ export const en = {
   //
   // Niente trattino lungo, in nessuna delle due lingue (GLOSSARIO §4.1).
   'landing.skipToContent': 'Skip to content',
+  'landing.betaBadge': 'Beta',
+
   'landing.nav.main': 'Main',
-  'landing.nav.features': 'Features',
-  'landing.nav.guarantees': 'Guarantees',
+  'landing.nav.features': 'Benefits',
+  'landing.nav.preview': 'Preview',
   'landing.nav.platforms': 'Platforms',
   'landing.nav.faq': 'FAQ',
+  'landing.nav.howItWorks': 'How it works',
+  'landing.nav.openApp': 'Open Flectos',
   'landing.nav.donate': 'Support',
-  'landing.nav.start': 'Get started free',
 
-  'landing.hero.badge': 'NIP-17 · Web · Android · iOS',
-  'landing.hero.titleLead': 'Speak freely.',
-  'landing.hero.titleAccent': 'Stay private.',
+  'landing.hero.badge': 'Beta · Working today and improving every day',
+  'landing.hero.titleLead': 'Chat, call and share.',
+  'landing.hero.titleAccent': 'Just between you.',
   'landing.hero.body':
-    'Chats, voice notes, calls and Drive encrypted on your device before they leave it. No phone number, no email, no cookies and no analytics.',
-  'landing.hero.howItWorks': 'How it works',
-  'landing.hero.trustNoPhone': 'No phone number',
-  'landing.hero.trustNoEmail': 'No email',
-  'landing.hero.trustNoExternal': 'Zero external requests',
-  'landing.hero.trust': 'Zero third-party requests: open the Network tab and check.',
+    'Your messages, voice notes, calls, and files are locked on your device before they leave. No phone number, no email, no ads, and no tracking.',
+  'landing.hero.ctaPrimary': 'Open Flectos',
+  'landing.hero.ctaSecondary': 'Download for Android & Desktop',
+  'landing.hero.microcopy': 'Free to use · No phone number or email · No install needed',
+  'landing.hero.orbAlt': 'Sculptural violet glass orbital emblem with a floating chat bubble and shield',
+  'landing.hero.floatChipTitle': 'Private by default',
+  'landing.hero.floatChipSub': 'Locked on your device',
 
-  // Localized copy for the decorative multi-device Hero mockup.
-  'landing.mock.desktopTitle': 'Flectos Desktop',
-  'landing.mock.e2eBadge': 'E2E · NIP-44',
-  'landing.mock.chats': 'Chats',
-  'landing.mock.requests': 'Requests (2)',
-  'landing.mock.contact': 'Anna',
-  'landing.mock.groupName': 'Design Team',
-  'landing.mock.draftPrefix': 'Draft:',
-  'landing.mock.draftText': 'see you…',
-  'landing.mock.savedTitle': 'Saved messages',
-  'landing.mock.savedSub': 'Synced notes',
-  'landing.mock.qrVerified': 'QR verified',
-  'landing.mock.relaysOk': '2/2 relays',
-  'landing.mock.desktopMsg': 'Sending the updated draft, already encrypted on device.',
-  'landing.mock.fileName': 'Contract.pdf',
-  'landing.mock.fileMeta': 'AES-GCM · 2.4 MB · Relay',
-  'landing.mock.inputPlaceholder': 'Write an encrypted message…',
-  'landing.mock.question': 'What did they say at today’s meeting?',
-  'landing.mock.closing': 'Perfect, see you at 6',
-  'landing.mock.photoSent': 'Photo sent',
-  'landing.mock.exifStripped': 'EXIF stripped',
+  'landing.benefits.eyebrow': 'Every day',
+  'landing.benefits.title': 'Everything you need, made simpler and calmer.',
+  'landing.benefits.sub':
+    'Familiar everyday messaging with thoughtful privacy controls built right in.',
+  'landing.benefits.chat.title': 'Chats, groups, and voice notes',
+  'landing.benefits.chat.body':
+    'Talk one-to-one or in private groups where you approve unknown invites. Send voice notes with pause, resume, and playback speed control, pin key messages, save drafts on your device, and keep stranger requests separate.',
+  'landing.benefits.chat.alt': 'Minimal 3D frosted-glass chat bubbles with rounded voice waveform bars',
+  'landing.benefits.calls.title': 'Voice and video calls',
+  'landing.benefits.calls.body':
+    'Call contacts directly with voice or video and switch between the two mid-call. Allow calls only from saved contacts with silent rejection, keep a synced call list, and hide your network address when you need extra privacy.',
+  'landing.benefits.calls.alt': 'Minimal 3D handset and frosted-glass camera lens inside a soft emerald ring',
+  'landing.benefits.drive.title': 'Files, photos, and personal Drive',
+  'landing.benefits.drive.body':
+    'Share photos and documents locked before upload. Location and hidden camera details are automatically stripped from photos by default. Organize files in folders, share private links, and back up your chats across devices.',
+  'landing.benefits.drive.alt': 'Minimal 3D translucent violet folder holding blank glass sheets with a matte padlock',
+  'landing.benefits.access.title': 'Simple access and verified contacts',
+  'landing.benefits.access.body':
+    'Start in seconds with no registration form. Unlock with a Passkey, keep separate accounts cleanly isolated, confirm you are talking to the right person with a QR code, and get notified if a contact changes profile details.',
+  'landing.benefits.access.pill1': 'Passkey sign-in',
+  'landing.benefits.access.pill2': 'QR identity check',
+  'landing.benefits.access.pill3': 'Multiple accounts',
+  'landing.benefits.access.pill4': 'Change alerts',
 
-  'landing.features.title': 'Features',
-  'landing.features.headline': 'Everything you need, zero surprises.',
-  'landing.features.sub':
-    'The same protections across Web, Android and iOS PWA, with no central account and no profiling.',
-  'landing.features.chat.title': 'Chats, groups and voice notes',
-  'landing.features.chat.body':
-    'One-to-one and encrypted NIP-17 group chats with voice notes (pause/resume and 1×/1.5×/2× speed), pinned messages, encrypted local drafts, separate requests for strangers, synced saved messages, reactions, replies, forwarding, filename search, local cleanup timer and location sharing.',
-  'landing.features.calls.title': 'Private voice and video calls',
-  'landing.features.calls.body':
-    'End-to-end encrypted WebRTC calls, contacts-only mode with silent rejection so strangers cannot tell if you are online, and an optional mode to hide your network address.',
-  'landing.features.files.title': 'Encrypted Drive and files up to 100 MiB',
-  'landing.features.files.body':
-    'Send any file type encrypted on device before upload, with automatic EXIF/GPS metadata removal on photos, direct sharing from other apps, full-folder Drive search, encrypted backups, local-key share links (#k=) and configurable retention.',
-  'landing.features.security.title': 'Verifiable identity, alerts and Passkeys',
-  'landing.features.security.body':
-    'Safety number and QR verification, automatic alerts when a contact changes name, picture or NIP-05, sign-in with local key or Passkey, Android biometric lock and isolated multi-account support.',
+  'landing.preview.eyebrow': 'Real interface',
+  'landing.preview.title': 'Take a look inside Flectos.',
+  'landing.preview.sub':
+    'Clean, fast, and familiar on light or dark mode — modeled directly on the live app.',
+  'landing.preview.tabsLabel': 'App preview sections',
+  'landing.preview.tab.chats': 'Chats',
+  'landing.preview.tab.calls': 'Calls',
+  'landing.preview.tab.drive': 'Drive',
+  'landing.preview.windowTitle': 'Flectos',
+  'landing.preview.privateBadge': 'Protected',
+  'landing.preview.meName': 'Sara',
+  'landing.preview.contact1': 'Anna',
+  'landing.preview.contact2': 'Marco',
+  'landing.preview.groupName': 'Family',
+  'landing.preview.draftPrefix': 'Draft:',
+  'landing.preview.draftBody': 'bringing dessert…',
+  'landing.preview.savedName': 'Saved messages',
+  'landing.preview.savedSub': 'Notes just for you',
+  'landing.preview.requestsChip': 'Requests · 2',
+  'landing.preview.callsAll': 'All',
+  'landing.preview.callsMissed': 'Missed',
+  'landing.preview.callMissedLabel': 'Missed voice call',
+  'landing.preview.callVideoLabel': 'Video call · 06:12',
+  'landing.preview.verifiedBadge': 'Verified',
+  'landing.preview.chatSubtitle': 'Private conversation',
+  'landing.preview.pinnedLabel': 'Pinned:',
+  'landing.preview.pinnedText': 'Dinner at 8 on Friday',
+  'landing.preview.msg1': 'Are we still on for Friday evening?',
+  'landing.preview.msg2': 'Yes! Sending the photo right now.',
+  'landing.preview.photoClean': 'Photo sent · hidden details removed',
+  'landing.preview.inputPlaceholder': 'Write a private message…',
+  'landing.preview.callStatus': 'Connected · 04:18',
+  'landing.preview.callBadgeProtected': 'Network address protected',
+  'landing.preview.callBadgeContacts': 'Contacts only',
+  'landing.preview.driveTitle': 'Personal Drive',
+  'landing.preview.driveSub': 'Organized folders and private backups',
+  'landing.preview.driveSearch': 'Search all folders…',
+  'landing.preview.folder1': 'Attachments',
+  'landing.preview.folder1Meta': 'From your chats',
+  'landing.preview.folder2': 'Trip photos',
+  'landing.preview.folder2Meta': '18 items',
+  'landing.preview.file1': 'Itinerary.pdf',
+  'landing.preview.file1Meta': 'Protected file',
+  'landing.preview.shareTitle': 'Private share link',
+  'landing.preview.shareBody': 'The unlock code stays inside the link itself and is never sent to storage.',
+  'landing.preview.shareBadge': 'Private link',
 
-  'landing.bento.pinnedLabel': 'Pinned:',
-  'landing.bento.pinnedSample': 'Meeting notes v2',
-  'landing.bento.requestsBadge': 'Requests · 2',
-  'landing.bento.callContact': 'Marco · 04:18',
-  'landing.bento.callActive': 'Active E2E call',
-  'landing.bento.callProtected': 'Address protected',
-  'landing.bento.callContactsOnly': 'Contacts only · silent',
-  'landing.bento.driveSearch': 'Search across all folders…',
-  'landing.bento.photoName': 'Vacation_photo.jpg',
-  'landing.bento.exifBadge': 'EXIF/GPS stripped',
-  'landing.bento.safetyCode': '4921 · 8043 · 1190',
-  'landing.bento.alertChanged': '! Name changed',
-  'landing.bento.passkeyChip': 'Passkey',
-  'landing.bento.biometricChip': 'Biometric lock',
-  'landing.bento.multiAccountChip': 'Multi-account',
+  'landing.platforms.eyebrow': 'Platforms',
+  'landing.platforms.title': 'Use Flectos wherever you are.',
+  'landing.platforms.sub':
+    'Start immediately in the browser, or install the dedicated Android and Desktop apps.',
+  'landing.platforms.imageAlt': 'Minimal 3D trio of desktop monitor, laptop, and smartphone linked by a soft lavender arc',
+  'landing.platforms.betaBanner':
+    'Web, Android, and Desktop are all in Beta: ready for daily use and continuously improved.',
 
-  'landing.why.title': 'Why Flectos',
-  'landing.arch.device.title': 'Your device',
-  'landing.arch.device.body': 'Encryption, keys and drafts stay here.',
-  'landing.arch.relays.title': 'Independent relays',
-  'landing.arch.relays.body': 'They only carry encrypted payloads.',
-  'landing.arch.recipient.title': 'Recipient',
-  'landing.arch.recipient.body': 'Decrypts only with their own key.',
-  'landing.guarantees.e2e.title': 'End-to-end encryption',
-  'landing.guarantees.e2e.body':
-    'Messages are encrypted with NIP-17 over NIP-44. Only the recipient can read them: whoever carries the message sees ciphertext.',
-  'landing.guarantees.relays.title': 'Independent relays',
-  'landing.guarantees.relays.body':
-    'Messages travel over independent relays, not through a server of ours. No single company can shut them all down.',
-  'landing.guarantees.noData.title': 'No personal data',
-  'landing.guarantees.noData.body':
-    'We do not ask for an email, a phone number or a name. Your private key is created on your device and never leaves it.',
-  'landing.guarantees.key.title': 'The key stays yours',
-  'landing.guarantees.key.body':
-    'Sign in with a Nostr key, a browser extension, a remote signer or a passkey. The private key stays under your control.',
-  'landing.guarantees.platforms.title': 'Web, Desktop, Android and iOS',
-  'landing.guarantees.platforms.body':
-    'Runs in the browser, as a dedicated Desktop app (Linux, Windows, macOS), as a native Android app (flectos.com/beta, GitHub, Obtainium and F-Droid), and as a Safari Web App (PWA) on iOS. See “Where we are” below.',
-  'landing.guarantees.identity.title': 'Portable identity',
-  'landing.guarantees.identity.body':
-    'The same identity works on any Nostr client. Your contacts and conversations stay yours even if you switch to another app tomorrow.',
+  'landing.platforms.web.title': 'Web',
+  'landing.platforms.web.desc':
+    'Open Flectos straight from any modern browser on phone or computer — zero installation required.',
+  'landing.platforms.web.cta': 'Open in browser',
+  'landing.platforms.web.iosSummary': 'On iPhone or iPad? Add to Home Screen',
+  'landing.platforms.web.iosBody':
+    'Open flectos.com in Safari to install it like an app with notifications. Note: on iPhone and iPad, incoming calls require the app to be open.',
+  'landing.platforms.web.iosStep1': 'Open flectos.com in Safari.',
+  'landing.platforms.web.iosStep2': 'Tap Share (square with arrow) at the bottom.',
+  'landing.platforms.web.iosStep3': 'Tap Add to Home Screen, then confirm Add.',
 
-  'landing.start.title': 'Getting started',
-  'landing.steps.identity.title': 'Create your identity',
-  'landing.steps.identity.body':
-    'Your device generates a key pair. There is nothing to sign up for and nothing to confirm.',
-  'landing.steps.find.title': 'Find who you want to reach',
-  'landing.steps.find.body':
-    'You exchange your public address. No contact list to upload, no invite by SMS.',
-  'landing.steps.write.title': 'Write safely',
-  'landing.steps.write.body':
-    'The message is encrypted before it leaves your device. Only the recipient can decrypt it.',
+  'landing.platforms.android.title': 'Android',
+  'landing.platforms.android.desc':
+    'Native app for modern Android phones (Android 8.0 and newer) with lock-screen calls, fingerprint lock, and flexible background notifications.',
+  'landing.platforms.android.note':
+    'Includes a guided download page and signed packages directly from our public release archive.',
+  'landing.platforms.android.ctaPrimary': 'Open Android download page',
+  'landing.platforms.android.ctaSecondary': 'All releases on GitHub',
 
-  // `[[...]]` marca un frammento che diventa un elemento inline: vedi
-  // `src/i18n/Trans.tsx`. Il traduttore lo sposta dove vuole; il numero di
-  // marcatori dev'essere lo stesso in ogni lingua, e un test lo verifica.
-  'landing.under.title': 'Under the hood',
-  'landing.under.sub': 'For anyone who wants the details before trusting.',
-  'landing.under.protocol.label': 'Protocol',
-  'landing.under.protocol.body':
-    'Nostr. There is no central server: messages go through independent relays, and the same identity works on other clients.',
-  'landing.under.crypto.label': 'Encryption',
-  'landing.under.crypto.body':
-    '[[NIP-17]] for direct messages, [[NIP-44]] for the content, [[NIP-59]] to hide the sender behind a single-use key.',
-  'landing.under.relays.label': 'What relays see',
-  'landing.under.relays.body':
-    'Not the content. They do see the recipient, along with date and size. Your personal inbox removes even that.',
-  'landing.under.interop.label': 'Interoperability',
-  'landing.under.interop.body':
-    'Standard keys, files on Blossom-compatible servers, [[NIP-05]] names. You can point Flectos at a server of your own.',
-  'landing.under.code.label': 'Code',
-  'landing.under.code.body':
-    'MIT licence. All source code is public on GitHub: web client, Desktop app, and Android app.',
-  'landing.under.code.webLink': 'flectos-web',
-  'landing.under.code.desktopLink': 'flectos-desktop',
-  'landing.under.code.androidLink': 'flectos-android',
+  'landing.platforms.desktop.title': 'Desktop',
+  'landing.platforms.desktop.desc':
+    'Dedicated app for Linux, Windows, and macOS (Apple Silicon and Intel) that runs offline-first in the background with native notifications and system lock.',
+  'landing.platforms.desktop.linuxNote': 'Linux: mark the downloaded file as executable and run it.',
+  'landing.platforms.desktop.windowsNote': 'Windows (unsigned Beta): if a warning appears, click More info → Run anyway.',
+  'landing.platforms.desktop.macosNote': 'macOS (unsigned Beta): System Settings → Privacy & Security → Open Anyway.',
+  'landing.platforms.desktop.checksumNote':
+    'Every release includes a verification code so you can confirm file integrity.',
+  'landing.platforms.desktop.ctaPrimary': 'Download latest release',
+  'landing.platforms.desktop.ctaSecondary': 'Source code on GitHub',
 
-  'landing.relays.title': 'Where your messages go',
-  'landing.relays.sub':
-    'These are the relays Flectos connects to at startup. You can change them or add your own in settings.',
-  'landing.relays.tag': 'public · independent',
-  'landing.relays.operator.lead': 'What the operator runs.',
-  'landing.relays.operator.body':
-    'Optional services only: your personal inbox ([[inbox.flectos.com]]), storage for your files, the optional call relay, push notifications and [[@flectos.com]] names. If you do not use them, the operator sees nothing: there is no function in the backend that decrypts.',
+  'landing.trust.eyebrow': 'Trust & privacy',
+  'landing.trust.title': 'Built to earn your trust — never to ask for it blindly.',
+  'landing.trust.sub':
+    'Your conversations stay between the people in them. No profiling, no advertising, and open source code anyone can inspect.',
+  'landing.trust.imageAlt': 'Soft 3D frosted-glass shield enclosing a geometric violet and emerald key',
+  'landing.trust.p1.title': 'Locked on your device',
+  'landing.trust.p1.body':
+    'Messages, photos, and files are protected before they ever leave your phone or computer.',
+  'landing.trust.p2.title': 'Zero tracking',
+  'landing.trust.p2.body':
+    'No cookies, no analytics, no ads, and no phone number or email required to start.',
+  'landing.trust.p3.title': 'Publicly verifiable',
+  'landing.trust.p3.body':
+    'All source code is open and auditable across Web, Android, and Desktop.',
+  'landing.trust.techCta': 'Read how it works (technical page)',
+  'landing.trust.privacyLink': 'Privacy Policy',
+  'landing.trust.supportTitle': 'Support Flectos',
+  'landing.trust.supportBody':
+    'No ads, no data selling, and no mandatory plan. If Flectos helps you every day, you can support ongoing development with a voluntary tip.',
+  'landing.trust.supportCta': 'Support the project',
 
-  'landing.hero.androidApp': 'Download for Android',
-  'landing.hero.downloadApps': 'Desktop & Android',
-  'landing.roadmap.title': 'Where we are',
-  'landing.roadmap.sub': 'No promised dates: when something is ready, you will find it here.',
-  'landing.roadmap.web': 'Web (installable as an app)',
-  'landing.roadmap.desktop': 'Desktop',
-  // Nomi di piattaforma: identici in ogni lingua, ma restano nel dizionario
-  // perché sono testo che si legge, e una lingua futura può traslitterarli.
-  'landing.roadmap.android': 'Android',
-  'landing.roadmap.ios': 'iOS',
-  'landing.roadmap.status.available': 'available',
-  'landing.roadmap.status.desktopBeta': 'beta · Linux, Win, macOS',
-  'landing.roadmap.status.androidAvailable': 'available (signed APK)',
-  'landing.roadmap.status.iosPwa': 'available via Safari PWA',
-  'landing.roadmap.status.incoming': 'coming',
-  'landing.roadmap.status.notStarted': 'not started yet',
-  'landing.roadmap.desc.web': 'Zero install in any modern browser, or installable as a PWA.',
-  'landing.roadmap.desc.desktop': 'Offline-first app for Linux, Windows and macOS with system tray, OS keychain and passkeys.',
-  'landing.roadmap.desc.android': 'Native app via flectos.com/beta, GitHub Releases, Obtainium and F-Droid.',
-  'landing.roadmap.desc.ios': 'Installable Safari Web App with E2E encryption, instant updates and push notifications.',
-  'landing.roadmap.action.openWeb': 'Open Web App',
-  'landing.roadmap.action.downloadDesktop': 'Download for Desktop',
-  'landing.roadmap.action.githubDesktop': 'GitHub Releases (Desktop)',
-  'landing.roadmap.action.downloadAndroid': 'Download from flectos.com/beta',
-  'landing.roadmap.action.githubAndroid': 'GitHub Releases (Android)',
-  'landing.roadmap.action.iosGuide': 'How to install',
-  'landing.desktop.badge': 'Linux · Windows · macOS',
-  'landing.desktop.title': 'Flectos Desktop — on your computer, even in the background',
-  'landing.desktop.intro':
-    'Local offline-first bundle (zero remote app code), system tray / menubar background mode with native relay notifications, OS keychain vault with optional local PIN lock, passkey sign-in and discreet update checks.',
-  'landing.desktop.linux.title': 'Linux (x86_64)',
-  'landing.desktop.linux.format': 'AppImage',
-  'landing.desktop.linux.body':
-    'Make executable with chmod +x and run: no installer required, with tray icon and optional XDG autostart.',
-  'landing.desktop.windows.title': 'Windows (x64)',
-  'landing.desktop.windows.format': 'Installer .exe',
-  'landing.desktop.windows.body':
-    'Standard NSIS installer with DPAPI key protection and optional launch at startup. Beta unsigned build: if SmartScreen appears, click “More info” → “Run anyway”.',
-  'landing.desktop.macos.title': 'macOS (Apple Silicon & Intel)',
-  'landing.desktop.macos.format': 'DMG arm64 · x64',
-  'landing.desktop.macos.body':
-    'Dedicated packages for M1–M4 and Intel with macOS Keychain and menubar icon. Beta unsigned build: System Settings → Privacy & Security → Open Anyway.',
-  'landing.desktop.ctaReleases': 'Download latest release (GitHub)',
-  'landing.desktop.ctaSource': 'Source code (flectos-desktop)',
-  'landing.desktop.checksumNote': 'Every release includes SHA256SUMS.txt to verify file integrity.',
-  'landing.iosPwa.title': 'How to install Flectos on iPhone and iPad (Safari PWA)',
-  'landing.iosPwa.intro': 'For now iOS uses the installable Web App in Safari: same end-to-end encryption, instant updates, and push notifications once added to your Home Screen (note: background calls require keeping the app open).',
-  'landing.iosPwa.step1': 'Open flectos.com in Safari (iOS requires Safari to install Web Apps).',
-  'landing.iosPwa.step2': 'Tap the Share icon (the square with the upward arrow) at the bottom of the screen.',
-  'landing.iosPwa.step3': 'Scroll down, tap “Add to Home Screen”, then confirm “Add”. Open Flectos from the new icon on your Home Screen.',
-  'landing.iosPwa.cta': 'Open Flectos Web App',
-  'landing.footer.desktop': 'Desktop App',
-  'landing.footer.android': 'Android App',
-
-  'landing.faq.title': 'Uncomfortable questions',
-  'landing.faq.q1': 'If I lose my key, do I lose everything?',
+  'landing.faq.eyebrow': 'Questions',
+  'landing.faq.title': 'Clear answers before you start.',
+  'landing.faq.q1': 'What does Beta mean?',
   'landing.faq.a1':
-    'Yes. The private key is the only way to open your identity: there is no recovery button, because there is no server that knows you. That is why the app asks you to save it before you start, and why you can use a passkey instead of typing it every time.',
-  'landing.faq.q2': 'What does it cost?',
+    'Web, Android, and Desktop all work today for daily chats, calls, and files. We label them Beta because we are still polishing rough edges and listening to feedback — updates arrive frequently.',
+  'landing.faq.q2': 'Is Flectos free? Are there optional paid extras?',
   'landing.faq.a2':
-    'Chats, groups, direct calls and 100 MB of Drive and backup are free, with no ads. Optional infrastructure services (personal inbox, extra Drive storage, the call relay that hides your IP, and @flectos.com names) are paid over Bitcoin Lightning with no required subscription.',
-  'landing.faq.q3': 'Can I message someone who uses WhatsApp?',
+    'Yes. Messaging, groups, direct voice and video calls, and an initial starter space for files are free with no ads. Optional extras — such as extra Drive storage, a personal always-on inbox, hiding your network address during calls, or a @flectos.com handle — are available on demand with no mandatory subscription.',
+  'landing.faq.q3': 'Do I need a phone number or email? What if I lose my personal key?',
   'landing.faq.a3':
-    'No. It takes two people on Flectos, or on another Nostr client. That is the biggest limitation today, and we would rather tell you here than let you find out later.',
-  'landing.faq.q4': 'Who can read my messages?',
+    'No phone number or email is needed. When you start, your device creates a personal key that belongs only to you. Because there is no central account database, we cannot reset a lost key — so save it safely when prompted, and optionally add a Passkey for easy sign-in.',
+  'landing.faq.q4': 'Can I use Flectos on more than one device?',
   'landing.faq.a4':
-    'Only you and the recipient. Whoever carries the messages sees ciphertext; they do see the recipient and the time, unless you use your personal inbox.',
-  'landing.faq.q5': 'How do I trust what you say?',
+    'Yes. Sign in with your personal key or Passkey across Web, Android, and Desktop. Your call history stays in sync, and you can enable protected backups to bring messages, groups, and settings over to a new device.',
+  'landing.faq.q5': 'How are messages, photos, files, and drafts handled?',
   'landing.faq.a5':
-    'Do not take our word for it: check. Flectos loads nothing from third-party domains, so open the browser’s Network tab and verify. Messages are encrypted on your device, and all source code is public on GitHub: flectos-web, flectos-desktop and flectos-android.',
-  'landing.faq.q6': 'Do I have to install anything?',
+    'Everything is locked on your device before leaving it. Hidden camera and location details are stripped from photos by default, drafts stay inside local protected storage on your device, and you can set automatic disappearing timers or remove your own messages from a chat (already copied messages on another device cannot be erased remotely).',
+  'landing.faq.q6': 'How do I talk to someone and check they are really them?',
   'landing.faq.a6':
-    'No. It works directly in the browser on phone and computer, installs as a Web App on iPhone/iPad (Safari), and also offers dedicated apps for Desktop (Linux, Windows, macOS via GitHub Releases) and Android (flectos.com/beta, GitHub Releases, Obtainium and F-Droid).',
-  'landing.faq.q7': 'Can I send any file type? What about photo metadata (EXIF and GPS)?',
-  'landing.faq.a7':
-    'Yes, up to 100 MiB per attachment. Every file is encrypted on your device (AES-GCM-256 with a single-use key) before upload, using a neutral filename and type towards the storage server. EXIF and GPS metadata are automatically stripped from photos by default (and you can choose to send the untouched original when needed). Safe images, audio and video preview inline; documents, archives and potentially risky extensions require explicit download and are never executed in chat.',
-  'landing.faq.q8': 'How does it work on iPhone and iPad? Will there be a native iOS app?',
-  'landing.faq.a8':
-    'Today on iOS Flectos runs as an installable Safari Web App (PWA): you get end-to-end encryption, groups, attachments, instant updates and push notifications once added to your Home Screen. The one limitation iOS places on Web Apps is incoming calls while the screen is locked, which require the app to be open. A native iOS app is on the 2027 roadmap.',
-  'landing.faq.q9': 'Where are unsent message drafts stored?',
-  'landing.faq.a9':
-    'Only on your device, never on servers. On Web, PWA, Desktop and Android drafts are stored in the encrypted local database (IndexedDB with AES-GCM-256 on Web/Desktop, SQLCipher on Android) and removed when you sign out or delete the chat; if you use a remote signer without local at-rest encryption enabled, they stay only in temporary session memory.',
-  'landing.faq.q10': 'How can I verify I am really talking to the right person?',
-  'landing.faq.a10':
-    'Every contact has a safety number and QR code tied to their public key: you can compare them in person or over another channel to confirm their identity without trusting any central server. Flectos also alerts you automatically if a contact changes their name, profile picture or NIP-05.',
+    'Share your personal invite link or QR code with friends and family — both sides need Flectos (or a compatible open app). Each contact has a unique verification code and QR you can compare in person, and Flectos alerts you if someone changes their name or profile picture.',
 
-  'landing.support.title': 'Support Flectos',
-  'landing.support.body':
-    'No ads, no selling your data, no plan required to use Flectos. If it is useful to you, you can send a few sats: support runs over Lightning.',
-
-  'landing.footer.tagline': '© {year} Flectos · Private messaging on Nostr',
-  'landing.footer.legalNav': 'Legal and project links',
+  'landing.footer.tagline': '© {year} Flectos · Open-source private messaging',
+  'landing.footer.betaNote': 'Beta version working today and continuously improving across Web, Android, and Desktop.',
+  'landing.footer.nav': 'Footer navigation',
+  'landing.footer.colPlatforms': 'Platforms',
+  'landing.footer.colProject': 'Project',
+  'landing.footer.colLegal': 'Legal',
+  'landing.footer.web': 'Web App (Beta)',
+  'landing.footer.android': 'Android (Beta)',
+  'landing.footer.desktop': 'Desktop (Beta)',
+  'landing.footer.howItWorks': 'How it works',
   'landing.footer.privacy': 'Privacy',
   'landing.footer.terms': 'Terms',
   'landing.footer.security': 'Security',
-  'landing.footer.code': 'Source (GitHub)',
-  'landing.footer.code.title': 'Open-source repositories on GitHub (Web, Desktop, Android)',
+  'landing.footer.githubWeb': 'Web on GitHub',
+  'landing.footer.githubAndroid': 'Android on GitHub',
+  'landing.footer.githubDesktop': 'Desktop on GitHub',
 
   // ── Pagine legali ─────────────────────────────────────────────────────────
   // Privacy, Termini e Sicurezza. Qui la traduzione è FEDELE, non adattata

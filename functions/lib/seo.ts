@@ -40,28 +40,28 @@ const BASE = 'https://flectos.com'
 export const SEO: Record<LinguaSeo, HeadLocalizzata> = {
   en: {
     lang: 'en',
-    title: 'Flectos: private encrypted messaging, with no account and no phone number',
+    title: 'Flectos: private chats, calls, and files — no phone number needed',
     description:
-      'FLECTOS: private encrypted messaging on Nostr. No central server, no data collection.',
-    ogTitle: 'Flectos: private messaging, no account and no phone number',
+      'Flectos: private chats, voice and video calls, and personal files protected on your device. Free Beta with no phone number, no email, and no tracking.',
+    ogTitle: 'Flectos: private messaging, calls, and files without an account',
     ogImageAlt:
-      'Flectos, private and encrypted messaging, with no account and no phone number',
-    noscriptIntro: 'Private encrypted messaging on Nostr.',
+      'Flectos sculptural orbital emblem with floating chat bubble and shield',
+    noscriptIntro: 'Private chats, calls, and files protected on your device.',
     noscriptBody:
-      'FLECTOS is a PWA: encrypting messages locally on your device needs JavaScript and the Web Crypto API. Enable JavaScript and reload the page.',
+      'Flectos protects messages directly in your browser and needs JavaScript enabled. Enable JavaScript and reload the page.',
     canonical: `${BASE}/`,
     ogLocale: 'en_US',
   },
   it: {
     lang: 'it',
-    title: 'Flectos: messaggistica privata e cifrata, senza account né numero',
+    title: 'Flectos: chat, chiamate e file privati — senza numero di telefono',
     description:
-      'FLECTOS: messaggistica privata cifrata su Nostr. Nessun server centrale, nessuna raccolta dati.',
-    ogTitle: 'Flectos: messaggistica privata, senza account e senza numero',
-    ogImageAlt: 'Flectos, messaggistica privata e cifrata, senza account né numero',
-    noscriptIntro: 'Messaggistica privata cifrata su Nostr.',
+      'Flectos: chat private, chiamate vocali e video e file personali protetti sul tuo dispositivo. Versione Beta gratuita, senza numero, email né tracciamento.',
+    ogTitle: 'Flectos: messaggistica, chiamate e file privati senza account',
+    ogImageAlt: 'Simbolo orbitale Flectos con bolla di chat e scudo fluttuanti',
+    noscriptIntro: 'Chat, chiamate e file privati protetti sul tuo dispositivo.',
     noscriptBody:
-      'FLECTOS è una PWA: per cifrare i messaggi localmente sul tuo dispositivo servono JavaScript e Web Crypto API attivi. Abilita JavaScript e ricarica la pagina.',
+      'Flectos protegge i messaggi direttamente nel browser e richiede JavaScript attivo. Abilita JavaScript e ricarica la pagina.',
     canonical: `${BASE}/it/`,
     ogLocale: 'it_IT',
   },
