@@ -735,13 +735,9 @@ export function LandingPage() {
                   </Link>
                 </li>
                 <li>
-                  <button
-                    type="button"
-                    onClick={() => scrollToSection('piattaforme')}
-                    className="hover:text-primary dark:hover:text-purple-300 transition-colors"
-                  >
+                  <Link to="/beta" className="hover:text-primary dark:hover:text-purple-300 transition-colors">
                     {t('landing.footer.desktop')}
-                  </button>
+                  </Link>
                 </li>
               </ul>
             </div>

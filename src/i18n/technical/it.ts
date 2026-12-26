@@ -113,7 +113,7 @@ export const technicalIt: Record<TechnicalKey, string> = {
   'tech.proto.desktopSign': 'Firma e notarizzazione Desktop',
   'tech.proto.desktopSign.desc': 'Gli hook CI per firma Windows e firma/notarizzazione macOS sono pronti in .github/workflows/release.yml e scripts/notarize.cjs, ma i segreti non sono ancora configurati. Le build Beta attuali mostrano avvisi SmartScreen / Gatekeeper.',
   'tech.proto.fdroid': 'F-Droid e Google Play Store',
-  'tech.proto.fdroid.desc': 'Oggi Android si installa da /beta o dalle GitHub Releases (APK firmato e verificabile). L’endpoint per un repository F-Droid personale (/fdroid/repo) è già predisposto nel backend ma non ancora pubblicato; la sottomissione a F-Droid ufficiale (bozza ricetta in docs/fdroid/com.flectos.app.yml) attende ancora alcuni prerequisiti (screenshot reali, build riproducibile, approvazione degli AAR nativi precompilati webrtc-sdk e sqlcipher-android). Il flavor play esiste, ma non ci sono workflow di rilascio Play Store né build AAB.',
+  'tech.proto.fdroid.desc': 'Oggi Android si installa da /beta (APK firmato o repository F-Droid personale già attivo e pubblicato su https://flectos.com/fdroid/repo con build foss e indice index-v2 firmato) oppure dalle GitHub Releases / Obtainium. Restano in attesa la sottomissione a F-Droid ufficiale (bozza ricetta in docs/fdroid/com.flectos.app.yml: screenshot reali, build riproducibile, approvazione degli AAR nativi precompilati webrtc-sdk e sqlcipher-android) e Google Play Store (il flavor play esiste, ma non ci sono workflow di rilascio né build AAB).',
 
   // Sezione 3: Confronto client
   'tech.clients.title': '3. Matrice di confronto tra client',

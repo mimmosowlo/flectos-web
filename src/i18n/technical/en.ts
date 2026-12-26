@@ -111,7 +111,7 @@ export const technicalEn = {
   'tech.proto.desktopSign': 'Desktop code signing & notarization',
   'tech.proto.desktopSign.desc': 'CI hooks for Windows code signing and macOS signing/notarization are wired in .github/workflows/release.yml and scripts/notarize.cjs, but signing secrets are not yet configured. Current Beta installers trigger SmartScreen / Gatekeeper warnings.',
   'tech.proto.fdroid': 'F-Droid & Google Play Store',
-  'tech.proto.fdroid.desc': 'Android is currently distributed through /beta and GitHub Releases (signed verifiable APK). The backend endpoints for a personal F-Droid repository (/fdroid/repo) are already wired in code but not yet published; official F-Droid submission (recipe draft in docs/fdroid/com.flectos.app.yml) awaits prerequisites (public screenshots, reproducible build run, reviewer approval for prebuilt native AARs webrtc-sdk and sqlcipher-android). A Play flavor exists, but no Play Store release workflow or AAB build is configured.',
+  'tech.proto.fdroid.desc': 'Android is currently distributed through /beta (signed direct APK or our live personal F-Droid repository at https://flectos.com/fdroid/repo serving the foss build with a signed index-v2) and GitHub Releases / Obtainium. Still pending: official F-Droid submission (recipe draft in docs/fdroid/com.flectos.app.yml awaiting public screenshots, reproducible build run, and reviewer approval for prebuilt native AARs webrtc-sdk and sqlcipher-android) and Google Play Store (a play flavor exists, with no release workflow or AAB build configured yet).',
 
   // Section 3: Client Matrix
   'tech.clients.title': '3. Client comparison matrix',

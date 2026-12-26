@@ -41,6 +41,15 @@ function formatSizeMb(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
+function scrollToSection(id: string) {
+  const el = document.getElementById(id)
+  if (!el) return
+  const reduced =
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  el.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' })
+}
+
 export function BetaPage() {
   const { t, locale } = useTranslation()
   const [release, setRelease] = useState<BetaRelease | null>(null)
@@ -188,8 +197,27 @@ export function BetaPage() {
           <p className="text-sm sm:text-base text-gray-600 dark:text-gray-400 leading-relaxed">
             {t('beta.subtitle')}
           </p>
+          <nav aria-label={t('beta.nav.label')} className="flex flex-wrap gap-2 pt-2">
+            {([
+              { id: 'beta-android', label: t('beta.nav.android') },
+              ...(fdroid ? [{ id: 'beta-fdroid', label: t('beta.nav.fdroid') }] : []),
+              { id: 'beta-github', label: t('beta.nav.github') },
+              { id: 'beta-desktop', label: t('beta.nav.desktop') },
+              { id: 'beta-ios', label: t('beta.nav.ios') },
+            ]).map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => scrollToSection(item.id)}
+                className="min-h-[44px] px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium border border-gray-200 dark:border-amoled-border bg-white dark:bg-amoled-surface text-gray-700 dark:text-gray-200 hover:border-primary/40 hover:text-primary dark:hover:text-purple-300 transition"
+              >
+                {item.label}
+              </button>
+            ))}
+          </nav>
         </div>
 
+        <div id="beta-android" className="scroll-mt-20 space-y-6">
         {loading && (
           <div className="rounded-2xl border border-gray-200 dark:border-amoled-border bg-white dark:bg-amoled-surface p-8 flex items-center justify-center gap-3 text-sm text-gray-500 dark:text-gray-400">
             <span className="w-4 h-4 border-2 border-primary border-t-transparent rounded-full animate-spin" />
@@ -306,8 +334,9 @@ export function BetaPage() {
             {t('beta.requirements')}
           </p>
         </section>
+        </div>
 
-        <section className="rounded-2xl border border-gray-200 dark:border-amoled-border bg-white dark:bg-amoled-surface p-5 space-y-4">
+        <section id="beta-github" className="scroll-mt-20 rounded-2xl border border-gray-200 dark:border-amoled-border bg-white dark:bg-amoled-surface p-5 space-y-4">
           <div className="space-y-2">
             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-primary/10 text-primary dark:bg-purple-500/15 dark:text-purple-300">
               {t('beta.github.badge')}
@@ -365,11 +394,18 @@ export function BetaPage() {
         </section>
 
         {fdroid && (
-          <section className="rounded-2xl border border-gray-200 dark:border-amoled-border bg-white dark:bg-amoled-surface p-5 space-y-4">
+          <section id="beta-fdroid" className="scroll-mt-20 rounded-2xl border border-gray-200 dark:border-amoled-border bg-white dark:bg-amoled-surface p-5 space-y-4">
             <div className="space-y-2">
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
-                {t('beta.fdroid.badge')}
-              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                  {t('beta.fdroid.badge')}
+                </span>
+                {fdroid.latestVersionName && (
+                  <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-gray-100 text-gray-700 dark:bg-amoled-elevated dark:text-gray-200">
+                    {`v${fdroid.latestVersionName}`}
+                  </span>
+                )}
+              </div>
               <h2 className="text-base font-semibold">{t('beta.fdroid.title')}</h2>
               <p className="text-sm text-gray-600 dark:text-gray-300 leading-relaxed">
                 {t('beta.fdroid.desc')}
@@ -448,10 +484,68 @@ export function BetaPage() {
               <li>{t('beta.fdroid.stepTwo')}</li>
               <li>{t('beta.fdroid.stepThree')}</li>
             </ol>
+            <p className="text-xs text-gray-500 dark:text-gray-400 pt-1">
+              {t('beta.fdroid.sameSignatureNote')}
+            </p>
           </section>
         )}
 
-        <section className="rounded-2xl border border-gray-200 dark:border-amoled-border bg-white dark:bg-amoled-surface p-5 space-y-3">
+        <section id="beta-desktop" className="scroll-mt-20 rounded-2xl border border-gray-200 dark:border-amoled-border bg-white dark:bg-amoled-surface p-5 space-y-4">
+          <div className="space-y-2">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-primary/10 text-primary dark:bg-purple-500/15 dark:text-purple-300">
+              {t('beta.desktop.badge')}
+            </span>
+            <h2 className="text-base font-semibold">{t('beta.desktop.title')}</h2>
+            <p className="text-sm text-gray-600 dark:text-gray-300 leading-relaxed">
+              {t('beta.desktop.desc')}
+            </p>
+          </div>
+
+          <ul className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs sm:text-sm text-gray-700 dark:text-gray-200">
+            <li className="rounded-xl border border-gray-200/80 dark:border-amoled-border bg-gray-50 dark:bg-amoled-bg px-3 py-2 font-medium">
+              {t('beta.desktop.targets.linux')}
+            </li>
+            <li className="rounded-xl border border-gray-200/80 dark:border-amoled-border bg-gray-50 dark:bg-amoled-bg px-3 py-2 font-medium">
+              {t('beta.desktop.targets.windows')}
+            </li>
+            <li className="rounded-xl border border-gray-200/80 dark:border-amoled-border bg-gray-50 dark:bg-amoled-bg px-3 py-2 font-medium">
+              {t('beta.desktop.targets.macos')}
+            </li>
+          </ul>
+
+          <div className="flex flex-wrap gap-2.5">
+            <a
+              href="https://github.com/mimmosowlo/flectos-desktop/releases/latest"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2.5 rounded-xl text-sm font-semibold bg-primary hover:bg-primary-light text-white transition"
+            >
+              <Icon name="download" className="w-4 h-4 shrink-0" />
+              <span>{t('beta.desktop.downloadLatest')}</span>
+            </a>
+            <a
+              href="https://github.com/mimmosowlo/flectos-desktop"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2.5 rounded-xl text-sm font-semibold bg-gray-100 hover:bg-gray-200 dark:bg-amoled-elevated dark:hover:bg-amoled-muted text-gray-900 dark:text-gray-100 transition"
+            >
+              <Icon name="link" className="w-4 h-4 shrink-0" />
+              <span>{t('beta.desktop.openRepo')}</span>
+            </a>
+          </div>
+
+          <ul className="list-disc pl-5 space-y-1.5 text-sm text-gray-600 dark:text-gray-300 leading-relaxed">
+            <li>{t('beta.desktop.noteLinux')}</li>
+            <li>{t('beta.desktop.noteWindows')}</li>
+            <li>{t('beta.desktop.noteMacos')}</li>
+          </ul>
+
+          <p className="text-xs text-gray-500 dark:text-gray-400">
+            {t('beta.desktop.checksumNote')}
+          </p>
+        </section>
+
+        <section id="beta-ios" className="scroll-mt-20 rounded-2xl border border-gray-200 dark:border-amoled-border bg-white dark:bg-amoled-surface p-5 space-y-3">
           <h2 className="text-base font-semibold">{t('beta.ios.title')}</h2>
           <p className="text-sm text-gray-600 dark:text-gray-300 leading-relaxed">
             {t('beta.ios.body')}
