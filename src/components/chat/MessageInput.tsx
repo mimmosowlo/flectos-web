@@ -65,6 +65,7 @@ export function MessageInput({ onSend, onSendMedia, onSendLocation, disabled, st
   const [uploadProgress, setUploadProgress] = useState<number | null>(null)
   const [uploadError, setUploadError] = useMessaggio()
   const [showLocation, setShowLocation] = useState(false)
+  const [isRecording, setIsRecording] = useState(false)
   const [pendingFile, setPendingFile] = useState<File | null>(null)
   const [pendingFileQueue, setPendingFileQueue] = useState<File[]>([])
   const [pendingQueueTotal, setPendingQueueTotal] = useState(0)
@@ -550,7 +551,7 @@ export function MessageInput({ onSend, onSendMedia, onSendLocation, disabled, st
           </button>
         </div>
       )}
-      <div className="flex items-end gap-1.5 sm:gap-2">
+      <div className={`flex items-end gap-1.5 sm:gap-2 ${isRecording ? 'justify-end' : ''}`}>
         <input
           ref={fileInputRef}
           type="file"
@@ -560,17 +561,19 @@ export function MessageInput({ onSend, onSendMedia, onSendLocation, disabled, st
           disabled={disabled || uploading || !canUpload}
         />
 
-        <button
-          onClick={() => fileInputRef.current?.click()}
-          disabled={disabled || uploading || !canUpload}
-          className="w-10 h-10 rounded-full bg-gray-100 dark:bg-amoled-elevated text-gray-500 dark:text-gray-400 flex items-center justify-center hover:bg-gray-200 dark:hover:bg-amoled-muted transition-colors disabled:opacity-40 shrink-0"
-          aria-label={t('chat.input.attachFile')}
-          title={t('chat.input.attachFile')}
-        >
-          <Icon name="clip" className="w-5 h-5" />
-        </button>
+        {!isRecording && (
+          <button
+            onClick={() => fileInputRef.current?.click()}
+            disabled={disabled || uploading || !canUpload}
+            className="w-10 h-10 rounded-full bg-gray-100 dark:bg-amoled-elevated text-gray-500 dark:text-gray-400 flex items-center justify-center hover:bg-gray-200 dark:hover:bg-amoled-muted transition-colors disabled:opacity-40 shrink-0"
+            aria-label={t('chat.input.attachFile')}
+            title={t('chat.input.attachFile')}
+          >
+            <Icon name="clip" className="w-5 h-5" />
+          </button>
+        )}
 
-        {onSendLocation && (
+        {!isRecording && onSendLocation && (
           <button
             onClick={() => setShowLocation(true)}
             disabled={disabled || uploading || !canUpload}
@@ -582,32 +585,34 @@ export function MessageInput({ onSend, onSendMedia, onSendLocation, disabled, st
           </button>
         )}
 
-        <textarea
-          ref={textareaRef}
-          value={text}
-          onChange={handleChange}
-          onKeyDown={handleKeyDown}
-          onKeyUp={(e) => syncCursor(e.currentTarget)}
-          onClick={(e) => syncCursor(e.currentTarget)}
-          onSelect={(e) => syncCursor(e.currentTarget)}
-          onPaste={handlePaste}
-          rows={1}
-          placeholder={
-            disabled ? t('chat.input.placeholderLocked') : t('chat.input.placeholder')
-          }
-          disabled={disabled || uploading}
-          className="
-            flex-1 resize-none rounded-xl border border-gray-200 dark:border-amoled-border
-            px-4 py-2.5 text-base
-            bg-white dark:bg-amoled-elevated
-            text-gray-900 dark:text-gray-100
-            placeholder:text-gray-400 dark:placeholder:text-gray-600
-            focus:outline-none focus:ring-2 focus:ring-primary
-            disabled:bg-gray-50 dark:disabled:bg-amoled-muted disabled:text-gray-400 dark:disabled:text-gray-600
-            overflow-y-auto
-          "
-          style={{ height: '42px', maxHeight: '128px' }}
-        />
+        {!isRecording && (
+          <textarea
+            ref={textareaRef}
+            value={text}
+            onChange={handleChange}
+            onKeyDown={handleKeyDown}
+            onKeyUp={(e) => syncCursor(e.currentTarget)}
+            onClick={(e) => syncCursor(e.currentTarget)}
+            onSelect={(e) => syncCursor(e.currentTarget)}
+            onPaste={handlePaste}
+            rows={1}
+            placeholder={
+              disabled ? t('chat.input.placeholderLocked') : t('chat.input.placeholder')
+            }
+            disabled={disabled || uploading}
+            className="
+              flex-1 min-w-0 resize-none rounded-xl border border-gray-200 dark:border-amoled-border
+              px-4 py-2.5 text-base
+              bg-white dark:bg-amoled-elevated
+              text-gray-900 dark:text-gray-100
+              placeholder:text-gray-400 dark:placeholder:text-gray-600
+              focus:outline-none focus:ring-2 focus:ring-primary
+              disabled:bg-gray-50 dark:disabled:bg-amoled-muted disabled:text-gray-400 dark:disabled:text-gray-600
+              overflow-y-auto
+            "
+            style={{ height: '42px', maxHeight: '128px' }}
+          />
+        )}
 
         {/* W-UX-9: su schermi stretti (360px) microfono e Invia si alternano
             nello stesso slot (48px di testo in più e niente tap accidentali
@@ -620,7 +625,7 @@ export function MessageInput({ onSend, onSendMedia, onSendLocation, disabled, st
           >
             <span className="w-4 h-4 border-2 border-gray-400 border-t-transparent rounded-full animate-spin" />
           </div>
-        ) : text.trim().length > 0 ? (
+        ) : text.trim().length > 0 && !isRecording ? (
           <button
             onClick={handleSend}
             // Evita che il tap sul bottone tolga il focus alla textarea: così la
@@ -634,7 +639,7 @@ export function MessageInput({ onSend, onSendMedia, onSendLocation, disabled, st
             <Icon name="send" className="w-[18px] h-[18px]" />
           </button>
         ) : (
-          <VoiceRecorder onRecordingComplete={handleRecordingComplete} onError={setUploadError} />
+          <VoiceRecorder onRecordingComplete={handleRecordingComplete} onError={setUploadError} onRecordingChange={setIsRecording} />
         )}
       </div>
 
