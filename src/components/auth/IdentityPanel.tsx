@@ -4,6 +4,7 @@ import { qrToCanvas } from '../../lib/qr'
 import { useNavigate } from 'react-router'
 import { Modal } from '../ui/Modal'
 import { Icon } from '../ui/Icon'
+import { Avatar } from '../ui/Avatar'
 import { useAuthStore } from '../../store/authStore'
 import { useThemeStore } from '../../store/themeStore'
 import { useProfileStore } from '../../store/profileStore'
@@ -211,12 +212,12 @@ export function IdentityPanel({ onClose, onOpenNip05 }: Props) {
 
         {/* Avatar + nome del profilo + modifica */}
         <div className="flex flex-col items-center gap-2 py-2">
-          <div
-            className="w-16 h-16 rounded-full bg-purple-100 dark:bg-amoled-elevated text-primary text-2xl flex items-center justify-center bg-cover bg-center overflow-hidden"
-            style={myProfile?.picture ? { backgroundImage: `url(${myProfile.picture})` } : undefined}
-          >
-            {!myProfile?.picture && <Icon name="user" className="w-8 h-8" />}
-          </div>
+          <Avatar
+            pubkey={publicKey}
+            picture={myProfile?.picture}
+            name={myProfile?.display_name || myProfile?.name}
+            size="lg"
+          />
           {(myProfile?.display_name || myProfile?.name) && (
             <span className="text-sm font-semibold text-gray-900 dark:text-gray-100">
               {myProfile.display_name || myProfile.name}

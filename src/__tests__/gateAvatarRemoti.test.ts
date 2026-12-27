@@ -41,7 +41,7 @@ const SRC_REMOTO = /\bsrc=\{[^}]*\b(picture|avatar|profile)\w*/i
 describe('gate degli avatar remoti (FL-32)', () => {
   const files = tsxFiles(SRC)
 
-  it('nessun <img> con una foto remota fuori dai componenti che applicano il gate', () => {
+  it('nessun <img> o backgroundImage url() con una foto remota fuori dai componenti che applicano il gate', () => {
     const colpevoli: string[] = []
     for (const f of files) {
       const src = readFileSync(f, 'utf8')
@@ -49,6 +49,12 @@ describe('gate degli avatar remoti (FL-32)', () => {
       for (const m of src.matchAll(/<img\b[\s\S]{0,300}?\/>/g)) {
         if (SRC_REMOTO.test(m[0]) && !HA_GATE.test(src)) {
           colpevoli.push(`${f}: ${m[0].split('\n')[0].trim().slice(0, 80)}`)
+        }
+      }
+      // CSS backgroundImage: url(...) con picture/banner/avatar/profile.
+      for (const m of src.matchAll(/backgroundImage\s*:\s*[`'"][^`'"]*\b(picture|banner|avatar|profile)\w*/gi)) {
+        if (!HA_GATE.test(src)) {
+          colpevoli.push(`${f}: ${m[0].slice(0, 80)}`)
         }
       }
     }
