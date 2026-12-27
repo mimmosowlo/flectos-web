@@ -123,14 +123,18 @@ export const useDriveStore = create<DriveState>((set, get) => {
   // manifest di 2 generazioni fa, non più referenziato né da current né da prev).
   // putManifest VERIFICA il blob prima di puntarci (L1): se lancia, lo stato NON
   // cambia e il Drive resta sul manifest precedente valido → mai brick.
-  async function commitManifest(next: DriveManifest): Promise<string> {
-    const ownerAtStart = useAuthStore.getState().publicKey
-    if (!ownerAtStart) throw new Error(t('drive.error.readOnly'))
+  async function commitManifest(
+    next: DriveManifest,
+    expectedOwner: string = useAuthStore.getState().publicKey,
+  ): Promise<string> {
+    if (!expectedOwner || useAuthStore.getState().publicKey !== expectedOwner) {
+      throw new Error(t('drive.error.readOnly'))
+    }
     const prevSha = get().manifestSha
     const grandparent = get().manifestPrevSha
     const prevRef = prevSha ? { sha256: prevSha, server: driveServer() } : undefined
     const sha = await putManifest(next, prevRef)
-    if (useAuthStore.getState().publicKey !== ownerAtStart) return sha
+    if (useAuthStore.getState().publicKey !== expectedOwner) return sha
     set({ manifest: next, manifestSha: sha, manifestPrevSha: prevSha })
     if (grandparent && grandparent !== sha && grandparent !== prevSha) void deleteFileBlob(grandparent)
     return sha
@@ -140,14 +144,17 @@ export const useDriveStore = create<DriveState>((set, get) => {
   // Best-effort: se il salvataggio fallisce non blocca l'apertura del Drive. Salva
   // il manifest una sola volta, solo se qualcosa è cambiato.
   async function syncAttachments() {
+    const ownerAtStart = useAuthStore.getState().publicKey
     const cur = get().manifest
-    if (!cur || get().loadError) return
+    if (!ownerAtStart || !cur || get().loadError) return
     const retention = useSettingsStore.getState().attachmentRetentionDays
     let next = await indexChatAttachments(cur).catch(() => cur)
+    if (useAuthStore.getState().publicKey !== ownerAtStart) return
     next = await purgeExpiredAttachments(next, retention).catch(() => next)
+    if (useAuthStore.getState().publicKey !== ownerAtStart) return
     if (next === cur) return
     try {
-      await commitManifest(next)
+      await commitManifest(next, ownerAtStart)
     } catch (e) {
       console.warn('[drive] sync allegati: salvataggio manifest fallito', e)
     }
@@ -207,9 +214,10 @@ export const useDriveStore = create<DriveState>((set, get) => {
 
   // Persiste il manifest e ripulisce il vecchio blob manifest.
   uploadFiles: async (files) => {
+    const ownerAtStart = useAuthStore.getState().publicKey
     const out: UploadResult = { uploaded: 0, quotaHit: false, tooLarge: [], failed: 0 }
     // Anti-clobber: se il manifest non si è caricato, non salvarne uno vuoto sopra.
-    if (get().loadError || !get().manifest) {
+    if (!ownerAtStart || get().loadError || !get().manifest) {
       out.error = t('drive.error.readOnly')
       return out
     }
@@ -217,11 +225,21 @@ export const useDriveStore = create<DriveState>((set, get) => {
     const folder = get().folder
 
     for (let i = 0; i < files.length; i++) {
+      if (useAuthStore.getState().publicKey !== ownerAtStart) {
+        out.error = t('drive.error.readOnly')
+        break
+      }
       const file = files[i]
       try {
-        const d = await uploadFileBlob(file, (done, total, waitingSec) =>
-          set({ progress: { name: file.name, done, total, index: i + 1, count: files.length, waitingSec } }),
-        )
+        const d = await uploadFileBlob(file, (done, total, waitingSec) => {
+          if (useAuthStore.getState().publicKey === ownerAtStart) {
+            set({ progress: { name: file.name, done, total, index: i + 1, count: files.length, waitingSec } })
+          }
+        })
+        if (useAuthStore.getState().publicKey !== ownerAtStart) {
+          out.error = t('drive.error.readOnly')
+          break
+        }
         const entry: DriveEntry = {
           id: randomUUID(),
           name: d.name,
@@ -260,18 +278,20 @@ export const useDriveStore = create<DriveState>((set, get) => {
         }
       }
     }
-    set({ progress: null })
+    if (useAuthStore.getState().publicKey === ownerAtStart) set({ progress: null })
 
-    if (out.uploaded > 0) {
+    if (out.uploaded > 0 && useAuthStore.getState().publicKey === ownerAtStart) {
       try {
-        await commitManifest(manifest)
+        await commitManifest(manifest, ownerAtStart)
       } catch (e) {
         out.failed += out.uploaded
         out.uploaded = 0
         out.error = e instanceof Error ? e.message : t('drive.error.manifestSaveFailed')
       }
     }
-    if (out.quotaHit) useUpgradeStore.getState().show(() => void get().uploadFiles(files))
+    if (out.quotaHit && useAuthStore.getState().publicKey === ownerAtStart) {
+      useUpgradeStore.getState().show(() => void get().uploadFiles(files))
+    }
     return out
   },
 
@@ -407,9 +427,11 @@ export const useDriveStore = create<DriveState>((set, get) => {
       // Prova le vecchie DB-key da localStorage E dall'escrow sui relay.
       const m = await recoverManifest(publicKey, loginMethod)
       if (!m) return 'no-key'
+      if (useAuthStore.getState().publicKey !== publicKey) return 'error'
       // Ri-cifra e ri-pubblica con la DB-key ATTUALE (migrazione al login corrente).
       // Puntatore pulito, senza prev (il vecchio blob era illeggibile).
       const sha = await putManifest(m)
+      if (useAuthStore.getState().publicKey !== publicKey) return 'error'
       set({ manifest: m, manifestSha: sha, manifestPrevSha: null, loadError: null })
       return 'recovered'
     } catch {
@@ -419,14 +441,15 @@ export const useDriveStore = create<DriveState>((set, get) => {
 
   resetDrive: async () => {
     const { publicKey, loginMethod } = useAuthStore.getState()
+    if (!publicKey) return
     // Recupera lo sha del vecchio manifest (illeggibile) per eliminarlo.
     let oldSha: string | null = null
-    if (publicKey) {
-      const ptr = await fetchDrivePointer(publicKey, loginMethod).catch(() => null)
-      oldSha = ptr?.sha256 ?? null
-    }
+    const ptr = await fetchDrivePointer(publicKey, loginMethod).catch(() => null)
+    if (useAuthStore.getState().publicKey !== publicKey) return
+    oldSha = ptr?.sha256 ?? null
     const empty = emptyManifest()
     const sha = await putManifest(empty)
+    if (useAuthStore.getState().publicKey !== publicKey) return
     set({ manifest: empty, manifestSha: sha, manifestPrevSha: null, folder: '/', loadError: null })
     if (oldSha && oldSha !== sha) void deleteFileBlob(oldSha)
   },
