@@ -10,6 +10,7 @@ import { hexToBytes } from '@noble/hashes/utils.js'
 import { getCryptoWorker } from '../crypto/workerClient'
 import { fetchDbKeyEscrow } from '../nostr/dbKeyEscrow'
 import { fetchDrivePointer } from './pointer'
+import { fetchVerifiedManifestBytes } from './manifestFetch'
 import { decryptManifest, validateManifest, type DriveManifest } from './manifest'
 import type { LoginMethod } from '../../store/authStore'
 
@@ -60,9 +61,9 @@ async function candidateDbKeys(pubkey: string, loginMethod: LoginMethod): Promis
 export async function recoverManifest(pubkey: string, loginMethod: LoginMethod): Promise<DriveManifest | null> {
   const ptr = await fetchDrivePointer(pubkey, loginMethod)
   if (!ptr) return null
-  const res = await fetch(`${ptr.server.replace(/\/+$/, '')}/${ptr.sha256}`)
-  if (!res.ok) return null
-  const bytes = new Uint8Array(await res.arrayBuffer())
+  const fetched = await fetchVerifiedManifestBytes(ptr.server, ptr.sha256)
+  if (!fetched.ok) return null
+  const bytes = fetched.bytes
   for (const key of await candidateDbKeys(pubkey, loginMethod)) {
     try {
       const m = validateManifest(await decryptManifest(bytes, key))

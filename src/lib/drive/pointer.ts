@@ -38,7 +38,7 @@ function parseRef(x: unknown): ManifestRef | null {
   if (!x || typeof x !== 'object') return null
   const r = x as Record<string, unknown>
   if (typeof r.sha256 !== 'string' || !HEX64.test(r.sha256)) return null
-  if (typeof r.server !== 'string' || !r.server) return null
+  if (typeof r.server !== 'string' || !/^https:\/\//i.test(r.server)) return null
   return { sha256: r.sha256.toLowerCase(), server: r.server }
 }
 
