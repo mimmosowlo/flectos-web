@@ -26,7 +26,7 @@ export function GroupPicturePicker({ picture, name, loginMethod, onChange }: Pro
 
   const handleFile = async (file: File | undefined) => {
     if (!file) return
-    if (!file.type.startsWith('image/')) {
+    if (!file.type.startsWith('image/') || file.type === 'image/svg+xml') {
       setFailed(true)
       return
     }

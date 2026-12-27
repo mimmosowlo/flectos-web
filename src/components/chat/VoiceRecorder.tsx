@@ -58,12 +58,15 @@ export function VoiceRecorder({ onRecordingComplete, onError, onRecordingChange 
     streamRef.current = null
   }
 
+  const onRecordingChangeRef = useRef(onRecordingChange)
+  onRecordingChangeRef.current = onRecordingChange
+
   // Smontaggio (cambio chat, chiusura del pannello) durante una registrazione:
   // prima il microfono restava acceso finché la pagina restava aperta, e la
   // registrazione partiva poi verso chissà quale chat. Si scarta e si spegne.
   useEffect(() => {
-    onRecordingChange?.(isRecording)
-  }, [isRecording, onRecordingChange])
+    onRecordingChangeRef.current?.(isRecording)
+  }, [isRecording])
 
   useEffect(() => {
     montato.current = true
@@ -73,9 +76,9 @@ export function VoiceRecorder({ onRecordingComplete, onError, onRecordingChange 
       const mr = mediaRecorder.current
       if (mr && mr.state !== 'inactive') mr.stop()
       spegniMicrofono()
-      onRecordingChange?.(false)
+      onRecordingChangeRef.current?.(false)
     }
-  }, [onRecordingChange])
+  }, [])
 
   // Cronometro visibile: avanza solo quando non è in pausa.
   useEffect(() => {

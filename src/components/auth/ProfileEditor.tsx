@@ -83,7 +83,7 @@ export function ProfileEditor({ onClose }: Props) {
   }
 
   const handleUpload = async (file: File, field: 'picture' | 'banner') => {
-    if (!file.type.startsWith('image/')) {
+    if (!file.type.startsWith('image/') || file.type === 'image/svg+xml') {
       setError({ chiave: 'auth.profile.uploadFailed' })
       return
     }

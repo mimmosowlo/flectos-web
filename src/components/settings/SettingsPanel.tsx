@@ -36,6 +36,8 @@ import { clearCallHistorySyncState } from '../../lib/calls/callHistorySync'
 import { useConversationPrefsStore } from '../../store/conversationPrefsStore'
 import { useChatStore } from '../../store/chatStore'
 import { useGroupStore } from '../../store/groupStore'
+import { useReactionStore } from '../../store/reactionStore'
+import { revokeAllDecryptedMedia } from '../../lib/media/mediaCrypto'
 import { esportaAccount, eliminaAccount, scaricaJson } from '../../lib/nostr/accountClient'
 import { Avatar } from '../ui/Avatar'
 import { DonateButton } from '../donate/DonateButton'
@@ -614,6 +616,8 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
                           joinRequests: {},
                           pendingGroupInvites: [],
                         })
+                        useReactionStore.getState().reset()
+                        revokeAllDecryptedMedia()
                         setWipeEsito({ chiave: 'settings.privacy.wipe.done' })
                       } catch (e) {
                         setWipeEsito(daErrore(e, 'settings.privacy.wipe.failed'))
