@@ -40,6 +40,7 @@ import { PinnedMessagesBar, type ResolvedPinnedMessage } from './PinnedMessagesB
 import { isRemoteLogin } from '../../lib/nostr/remoteSigner'
 import { fetchAndStoreProfile } from '../../lib/nostr/profile'
 import { saveMessage, getCurrentGroupKey, deleteMessageById, getMembersForGroup, deleteGroup, getMessageById, getMessageByRumorId } from '../../lib/db/database'
+import { revokeDecryptedMediaUrl } from '../../lib/media/mediaCrypto'
 import { confirmUnconfirmedGroup, withGroupMutation } from '../../lib/nostr/groupConsent'
 import { useLeftGroupsStore } from '../../store/leftGroupsStore'
 import type { NostrClient } from '../../lib/nostr/client'
@@ -317,7 +318,10 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
       const now = Math.floor(Date.now() / 1000)
       const expired = msgs.filter(m => m.expiresAt != null && m.expiresAt <= now)
       if (expired.length === 0) return
-      expired.forEach(m => { deleteMessageById(m.id).catch(() => {}) })
+      expired.forEach(m => {
+        if (m.mediaUrl) revokeDecryptedMediaUrl(m.mediaUrl)
+        deleteMessageById(m.id).catch(() => {})
+      })
       setGroupMessages(groupId, msgs.filter(m => m.expiresAt == null || m.expiresAt > now))
     }
     purge()
@@ -630,6 +634,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
       hide(publicKey, m.id)
       if (m.rumorId && m.rumorId !== m.id) hide(publicKey, m.rumorId)
     }
+    if (m.mediaUrl) revokeDecryptedMediaUrl(m.mediaUrl)
     await deleteMessageById(m.id)
     removeGroupMessage(m.id)
   }
@@ -644,6 +649,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
           5, '', groupId, memberPubkeys, publicKey, loginMethod, [['e', message.rumorId]]
         )
         useDeletedMessagesStore.getState().markDeleted(publicKey, message.rumorId, publicKey)
+        if (message.mediaUrl) revokeDecryptedMediaUrl(message.mediaUrl)
         await deleteMessageById(message.id)
         removeGroupMessage(message.id)
         await Promise.all(wraps.map(w => nostrClient.publish(w)))
@@ -654,6 +660,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
           encodeGroupControl('delete', message.id), groupId, key.keyHex, loginMethod, key.keyVersion
         )
         useDeletedMessagesStore.getState().markDeleted(publicKey, message.id, publicKey)
+        if (message.mediaUrl) revokeDecryptedMediaUrl(message.mediaUrl)
         await deleteMessageById(message.id)
         removeGroupMessage(message.id)
         await nostrClient.publishGroupEvent(event as any)  // eslint-disable-line @typescript-eslint/no-explicit-any

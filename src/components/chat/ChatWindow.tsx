@@ -39,6 +39,7 @@ import type { CallRecord } from '../../lib/calls/callHistory'
 import { MessageInput } from './MessageInput'
 import type { FileMeta } from '../../lib/nostr/nip17'
 import { saveMessage, deleteMessageById, deleteMessagesByConversation, getCurrentGroupKey, getMembersForGroup, getMessageById, getMessageByRumorId } from '../../lib/db/database'
+import { revokeDecryptedMediaUrl } from '../../lib/media/mediaCrypto'
 import { useMessageHistory } from '../../hooks/useMessageHistory'
 import { HistoryNotice } from './HistoryNotice'
 import { scrollDecision, useUserScrollIntent } from '../../hooks/useUserScrollIntent'
@@ -677,12 +678,13 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
     // qui, da prima dei gruppi, il messaggio tornava al reload. Si nasconde anche
     // il rumorId: nella 1:1 oggi coincide col percorso per id, ma l'invariante e'
     // "nascondi tutti gli id sotto cui questo messaggio puo' essere risalvato".
+    const target = convMessages.find(x => x.id === id)
     if (publicKey) {
-      const m = convMessages.find(x => x.id === id)
       const hide = useHiddenMessagesStore.getState().hide
       hide(publicKey, id)
-      if (m?.rumorId && m.rumorId !== id) hide(publicKey, m.rumorId)
+      if (target?.rumorId && target.rumorId !== id) hide(publicKey, target.rumorId)
     }
+    if (target?.mediaUrl) revokeDecryptedMediaUrl(target.mediaUrl)
     await deleteMessageById(id)
     removeMessage(id)
   }
@@ -721,6 +723,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
         loginMethod: loginMethod ?? 'generated',
       })
       useDeletedMessagesStore.getState().markDeleted(publicKey, message.rumorId, publicKey)
+      if (message.mediaUrl) revokeDecryptedMediaUrl(message.mediaUrl)
       await deleteMessageById(message.id)
       removeMessage(message.id)
       await nostrClient.publishDmPair(toRecipient, toSelf, contactPubkey)
@@ -936,6 +939,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
       const now = Math.floor(Date.now() / 1000)
       for (const m of convMessages) {
         if (m.expiresAt && m.expiresAt <= now) {
+          if (m.mediaUrl) revokeDecryptedMediaUrl(m.mediaUrl)
           deleteMessageById(m.id).catch(() => {})
           removeMessage(m.id)
         }

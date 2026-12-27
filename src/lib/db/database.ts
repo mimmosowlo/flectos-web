@@ -752,7 +752,7 @@ export async function sweepLegacyPlaintext(): Promise<number> {
   return trackAtRestWrite(owner, async () => {
     type Row = Record<string, unknown>
     const plans: Array<{ table: Table<Row, unknown>; fields: string[]; id: (row: Row) => unknown }> = [
-      { table: target.messages as unknown as Table<Row, unknown>, fields: ['content', 'mediaUrl', 'replyToContent', 'mediaKey', 'mediaNonce'], id: row => row.id },
+      { table: target.messages as unknown as Table<Row, unknown>, fields: ['content', 'mediaUrl', 'mediaName', 'replyToContent', 'mediaKey', 'mediaNonce'], id: row => row.id },
       { table: target.groups as unknown as Table<Row, unknown>, fields: ['name', 'picture'], id: row => row.groupId },
       { table: target.groupKeys as unknown as Table<Row, unknown>, fields: ['keyHex'], id: row => [row.groupId, row.keyVersion] },
       { table: target.pendingGroupInvites as unknown as Table<Row, unknown>, fields: ['keyHex'], id: row => [row.groupId, row.senderPubkey] },

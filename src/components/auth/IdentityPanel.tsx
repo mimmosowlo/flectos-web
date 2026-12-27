@@ -152,7 +152,7 @@ export function IdentityPanel({ onClose, onOpenNip05 }: Props) {
   }, [npub, theme])
 
   const handleShowNsec = async () => {
-    if (showNsec) { setShowNsec(false); return }
+    if (showNsec) { setShowNsec(false); setNsec(null); return }
     if (!hasKey) return
     if (!nsec) {
       const desktop = getDesktopBridge()
