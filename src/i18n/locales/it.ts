@@ -2548,6 +2548,8 @@ export const it: Record<TranslationKey, TranslationValue> = {
   'desktop.common.reset': 'Ripristina',
   'desktop.keychain.savedBadge': 'Salvata nel portachiavi',
   'desktop.keychain.revealUnavailable': 'Impossibile leggere la chiave dal portachiavi di sistema. Verifica che sia sbloccato oppure usa il backup della nsec.',
+  'desktop.keychain.revealPinPrompt': 'Inserisci il PIN o la password locale per mostrare la tua nsec:',
+  'desktop.keychain.revealPinConfirm': 'Verifica e mostra',
   'desktop.lock.title': 'Flectos è bloccato',
   'desktop.lock.body': 'Inserisci il PIN o la password locale per sbloccare la sessione.',
   'desktop.lock.pinLabel': 'PIN o password locale',

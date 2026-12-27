@@ -2772,6 +2772,8 @@ export const en = {
   'desktop.common.reset': 'Reset',
   'desktop.keychain.savedBadge': 'Saved in OS keychain',
   'desktop.keychain.revealUnavailable': 'Could not read the key from the system keychain. Verify it is unlocked or use your saved nsec backup.',
+  'desktop.keychain.revealPinPrompt': 'Enter your local PIN or password to reveal your nsec:',
+  'desktop.keychain.revealPinConfirm': 'Verify and show',
   'desktop.lock.title': 'Flectos is locked',
   'desktop.lock.body': 'Enter your local PIN or password to unlock your session.',
   'desktop.lock.pinLabel': 'Local PIN or password',

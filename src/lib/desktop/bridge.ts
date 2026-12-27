@@ -52,8 +52,8 @@ export interface FlectosDesktopBridge {
     listStoredPubkeys(): Promise<string[]>
     unlockWithPin(pin: string): Promise<{ ok: boolean; retryAfterSec?: number }>
     lockNow(): Promise<void>
-    setPin(newPin: string, currentPin?: string): Promise<{ ok: boolean; error?: string }>
-    removePin(currentPin: string): Promise<{ ok: boolean; error?: string }>
+    setPin(newPin: string, currentPin?: string): Promise<{ ok: boolean; error?: string; retryAfterSec?: number }>
+    removePin(currentPin: string): Promise<{ ok: boolean; error?: string; retryAfterSec?: number }>
     setAutoLockMinutes(minutes: number): Promise<void>
     resetVault(): Promise<void>
     onLockStateChanged(cb: (state: { locked: boolean; pinEnabled: boolean }) => void): () => void

@@ -12,6 +12,7 @@ import { nip19 } from 'nostr-tools'
 import { exportToNsec, importFromNsec } from '../../lib/crypto/keys'
 import { enrollPasskey, clearPasskey, deletePasskeyBackup, hasPasskey, isPasskeySupported, revealPrivkeyWithPasskey } from '../../lib/auth/passkey'
 import { getDesktopBridge } from '../../lib/desktop/bridge'
+import { requestDesktopRevealKey } from '../../lib/desktop/revealKey'
 import { AccountSwitcher } from './AccountSwitcher'
 import { ProfileEditor } from './ProfileEditor'
 import { useTranslation } from '../../i18n'
@@ -62,6 +63,9 @@ export function IdentityPanel({ onClose, onOpenNip05 }: Props) {
   const [copied, setCopied] = useState<'npub' | 'nsec' | null>(null)
   const [showNsec, setShowNsec] = useState(false)
   const [nsec, setNsec] = useState<string | null>(null)
+  const [showDesktopPinPrompt, setShowDesktopPinPrompt] = useState(false)
+  const [desktopPin, setDesktopPin] = useState('')
+  const [desktopPinBusy, setDesktopPinBusy] = useState(false)
   const [confirmLogout, setConfirmLogout] = useState(false)
   const [showEditor, setShowEditor] = useState(false)
   const [passkeyOn, setPasskeyOn] = useState(() => hasPasskey(publicKey))
@@ -152,23 +156,23 @@ export function IdentityPanel({ onClose, onOpenNip05 }: Props) {
   }, [npub, theme])
 
   const handleShowNsec = async () => {
-    if (showNsec) { setShowNsec(false); setNsec(null); return }
+    if (showNsec) { setShowNsec(false); setNsec(null); setShowDesktopPinPrompt(false); setDesktopPin(''); return }
     if (!hasKey) return
     if (!nsec) {
       const desktop = getDesktopBridge()
       if (desktop) {
         setPkMsg(null)
-        try {
-          const hex = await desktop.keychain.revealKey(publicKey)
-          if (!hex) {
-            setPkMsg({ chiave: 'desktop.keychain.revealUnavailable' })
-            return
-          }
-          setNsec(exportToNsec(hex))
-        } catch {
+        const res = await requestDesktopRevealKey(desktop, publicKey)
+        if (res.status === 'needs-pin') {
+          setShowDesktopPinPrompt(true)
+          setDesktopPin('')
+          return
+        }
+        if (res.status !== 'revealed') {
           setPkMsg({ chiave: 'desktop.keychain.revealUnavailable' })
           return
         }
+        setNsec(exportToNsec(res.hex))
         setShowNsec(true)
         return
       }
@@ -189,6 +193,32 @@ export function IdentityPanel({ onClose, onOpenNip05 }: Props) {
       }
     }
     setShowNsec(true)
+  }
+
+  const handleConfirmDesktopPinReveal = async () => {
+    const desktop = getDesktopBridge()
+    if (!desktop || !desktopPin || desktopPinBusy) return
+    setDesktopPinBusy(true)
+    setPkMsg(null)
+    try {
+      const res = await requestDesktopRevealKey(desktop, publicKey, desktopPin)
+      if (res.status !== 'revealed') {
+        if (res.status === 'rate-limited') {
+          setPkMsg({ chiave: 'desktop.lock.rateLimited', vars: { seconds: res.seconds } })
+        } else if (res.status === 'wrong-pin') {
+          setPkMsg({ chiave: 'desktop.lock.wrongPin' })
+        } else {
+          setPkMsg({ chiave: 'desktop.keychain.revealUnavailable' })
+        }
+        return
+      }
+      setNsec(exportToNsec(res.hex))
+      setDesktopPin('')
+      setShowDesktopPinPrompt(false)
+      setShowNsec(true)
+    } finally {
+      setDesktopPinBusy(false)
+    }
   }
 
   const copy = async (text: string, type: 'npub' | 'nsec') => {
@@ -342,6 +372,41 @@ export function IdentityPanel({ onClose, onOpenNip05 }: Props) {
               </div>
             </div>
             <p className="text-xs text-red-500 flex items-center gap-1.5"><Icon name="alert" className="w-3.5 h-3.5 shrink-0" /> {t('auth.identity.warnSave')}</p>
+            {showDesktopPinPrompt && !showNsec && (
+              <div className="rounded-lg border border-gray-200 dark:border-amoled-border bg-gray-50 dark:bg-amoled-elevated p-3 space-y-2">
+                <label htmlFor="desktop-reveal-pin" className="block text-xs text-gray-700 dark:text-gray-300">
+                  {t('desktop.keychain.revealPinPrompt')}
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    id="desktop-reveal-pin"
+                    type="password"
+                    autoComplete="off"
+                    value={desktopPin}
+                    disabled={desktopPinBusy}
+                    onChange={(e) => { setDesktopPin(e.target.value); setPkMsg(null) }}
+                    onKeyDown={(e) => { if (e.key === 'Enter' && desktopPin && !desktopPinBusy) void handleConfirmDesktopPinReveal() }}
+                    placeholder={t('desktop.lock.pinPlaceholder')}
+                    className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg border border-gray-200 dark:border-amoled-border bg-white dark:bg-amoled-surface text-xs text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-purple-500"
+                  />
+                  <button
+                    type="button"
+                    disabled={!desktopPin || desktopPinBusy}
+                    onClick={() => void handleConfirmDesktopPinReveal()}
+                    className="shrink-0 px-3 py-1.5 rounded-lg bg-primary text-white text-xs font-medium disabled:opacity-50"
+                  >
+                    {t('desktop.keychain.revealPinConfirm')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setShowDesktopPinPrompt(false); setDesktopPin(''); setPkMsg(null) }}
+                    className="shrink-0 px-2.5 py-1.5 rounded-lg border border-gray-200 dark:border-amoled-border text-xs text-gray-600 dark:text-gray-300"
+                  >
+                    {t('desktop.common.cancel')}
+                  </button>
+                </div>
+              </div>
+            )}
             {pkMsg && !canUsePasskey && <p role="alert" className="text-xs text-red-500">{pkMsg}</p>}
           </div>
         )}
