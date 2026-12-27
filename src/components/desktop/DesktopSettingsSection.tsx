@@ -19,9 +19,11 @@ export function DesktopSettingsSection({ section }: { section: 'security' | 'app
   const [confirmPin, setConfirmPin] = useState('')
   const [pinBusy, setPinBusy] = useState(false)
   const [pinMsg, setPinMsg] = useMessaggio()
+  const [pinMsgIsError, setPinMsgIsError] = useState(false)
 
   const [backendInput, setBackendInput] = useState('')
   const [backendMsg, setBackendMsg] = useMessaggio()
+  const [backendMsgIsError, setBackendMsgIsError] = useState(false)
   const [updateBusy, setUpdateBusy] = useState(false)
   const [updateMsg, setUpdateMsg] = useMessaggio()
   const [updateUrl, setUpdateUrl] = useState<string | null>(null)
@@ -59,43 +61,62 @@ export function DesktopSettingsSection({ section }: { section: 'security' | 'app
 
   const handlePinSubmit = async () => {
     setPinMsg(null)
+    setPinMsgIsError(false)
     if (pinMode === 'enable' || pinMode === 'change') {
       if (newPin.length < 4) {
+        setPinMsgIsError(true)
         setPinMsg({ chiave: 'desktop.security.pinTooShort' })
         return
       }
       if (newPin !== confirmPin) {
+        setPinMsgIsError(true)
         setPinMsg({ chiave: 'desktop.security.pinMismatch' })
         return
       }
     }
     setPinBusy(true)
     try {
+      const mapPinError = (res: { error?: string; retryAfterSec?: number }) => {
+        setPinMsgIsError(true)
+        if (res.error === 'rate_limited') {
+          setPinMsg({ chiave: 'desktop.lock.rateLimited', vars: { seconds: res.retryAfterSec ?? 30 } })
+        } else if (res.error === 'wrong_pin') {
+          setPinMsg({ chiave: 'desktop.lock.wrongPin' })
+        } else {
+          setPinMsg({ chiave: 'desktop.security.pinError' })
+        }
+      }
       if (pinMode === 'enable') {
         const res = await bridge.keychain.setPin(newPin)
-        if (!res.ok) setPinMsg({ chiave: 'desktop.security.pinError' })
+        if (!res.ok) mapPinError(res)
         else {
           closePinForm()
+          setPinMsgIsError(false)
           setPinMsg({ chiave: 'desktop.security.pinEnabledOk' })
           await refreshKeyStatus()
         }
       } else if (pinMode === 'change') {
         const res = await bridge.keychain.setPin(newPin, currentPin)
-        if (!res.ok) setPinMsg({ chiave: res.error === 'wrong_pin' ? 'desktop.lock.wrongPin' : 'desktop.security.pinError' })
+        if (!res.ok) mapPinError(res)
         else {
           closePinForm()
+          setPinMsgIsError(false)
           setPinMsg({ chiave: 'desktop.security.pinChangedOk' })
           await refreshKeyStatus()
         }
       } else if (pinMode === 'disable') {
         const res = await bridge.keychain.removePin(currentPin)
-        if (!res.ok) setPinMsg({ chiave: res.error === 'wrong_pin' ? 'desktop.lock.wrongPin' : 'desktop.security.pinError' })
+        if (!res.ok) mapPinError(res)
         else {
           closePinForm()
+          setPinMsgIsError(false)
           setPinMsg({ chiave: 'desktop.security.pinDisabledOk' })
           await refreshKeyStatus()
         }
       }
+    } catch {
+      setPinMsgIsError(true)
+      setPinMsg({ chiave: 'desktop.security.pinError' })
     } finally {
       setPinBusy(false)
     }
@@ -124,14 +145,21 @@ export function DesktopSettingsSection({ section }: { section: 'security' | 'app
 
   const handleSaveBackend = async (next: string) => {
     setBackendMsg(null)
-    const res = await bridge.settings.setBackendOrigin(next)
-    if (!res.ok) {
+    setBackendMsgIsError(false)
+    try {
+      const res = await bridge.settings.setBackendOrigin(next)
+      if (!res.ok) {
+        setBackendMsgIsError(true)
+        setBackendMsg({ chiave: 'desktop.backend.invalid' })
+        return
+      }
+      setSettings((prev) => (prev ? { ...prev, backendOrigin: res.backendOrigin } : prev))
+      setBackendInput(res.backendOrigin)
+      setBackendMsg({ chiave: 'desktop.backend.saved' })
+    } catch {
+      setBackendMsgIsError(true)
       setBackendMsg({ chiave: 'desktop.backend.invalid' })
-      return
     }
-    setSettings((prev) => (prev ? { ...prev, backendOrigin: res.backendOrigin } : prev))
-    setBackendInput(res.backendOrigin)
-    setBackendMsg({ chiave: 'desktop.backend.saved' })
   }
 
   if (section === 'security') {
@@ -152,10 +180,10 @@ export function DesktopSettingsSection({ section }: { section: 'security' | 'app
                 title={t('desktop.security.pinTitle')}
                 description={t('desktop.security.pinActive')}
                 control={
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex flex-wrap justify-end items-center gap-1.5">
                     <button
                       type="button"
-                      onClick={() => void bridge.keychain.lockNow()}
+                      onClick={() => void bridge.keychain.lockNow().catch(() => {})}
                       className="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-primary text-white hover:bg-primary-light transition-colors"
                     >
                       {t('desktop.security.lockNow')}
@@ -186,7 +214,7 @@ export function DesktopSettingsSection({ section }: { section: 'security' | 'app
                     value={keyStatus.autoLockMinutes}
                     onChange={(e) => {
                       const mins = Number(e.target.value)
-                      void bridge.keychain.setAutoLockMinutes(mins).then(() => refreshKeyStatus())
+                      void bridge.keychain.setAutoLockMinutes(mins).then(() => refreshKeyStatus()).catch(() => {})
                     }}
                     className="rounded-lg border border-gray-200 dark:border-amoled-border bg-white dark:bg-amoled-elevated text-gray-900 dark:text-gray-100 text-xs px-2 py-1.5"
                   >
@@ -217,13 +245,17 @@ export function DesktopSettingsSection({ section }: { section: 'security' | 'app
         </SettingGroup>
 
         {pinMode !== 'none' && (
-          <div className="rounded-xl border border-gray-200 dark:border-amoled-border bg-gray-50 dark:bg-amoled-elevated p-3.5 space-y-2.5">
+          <form
+            onSubmit={(e) => { e.preventDefault(); void handlePinSubmit() }}
+            className="rounded-xl border border-gray-200 dark:border-amoled-border bg-gray-50 dark:bg-amoled-elevated p-3.5 space-y-2.5"
+          >
             {(pinMode === 'change' || pinMode === 'disable') && (
               <input
                 type="password"
                 value={currentPin}
                 onChange={(e) => setCurrentPin(e.target.value)}
                 placeholder={t('desktop.security.currentPinPlaceholder')}
+                aria-label={t('desktop.security.currentPinPlaceholder')}
                 autoComplete="off"
                 className="w-full rounded-lg border border-gray-200 dark:border-amoled-border bg-white dark:bg-amoled-surface px-3 py-2 text-sm text-gray-900 dark:text-gray-100"
               />
@@ -235,6 +267,7 @@ export function DesktopSettingsSection({ section }: { section: 'security' | 'app
                   value={newPin}
                   onChange={(e) => setNewPin(e.target.value)}
                   placeholder={t('desktop.security.newPinPlaceholder')}
+                  aria-label={t('desktop.security.newPinPlaceholder')}
                   autoComplete="off"
                   className="w-full rounded-lg border border-gray-200 dark:border-amoled-border bg-white dark:bg-amoled-surface px-3 py-2 text-sm text-gray-900 dark:text-gray-100"
                 />
@@ -243,6 +276,7 @@ export function DesktopSettingsSection({ section }: { section: 'security' | 'app
                   value={confirmPin}
                   onChange={(e) => setConfirmPin(e.target.value)}
                   placeholder={t('desktop.security.confirmPinPlaceholder')}
+                  aria-label={t('desktop.security.confirmPinPlaceholder')}
                   autoComplete="off"
                   className="w-full rounded-lg border border-gray-200 dark:border-amoled-border bg-white dark:bg-amoled-surface px-3 py-2 text-sm text-gray-900 dark:text-gray-100"
                 />
@@ -250,9 +284,8 @@ export function DesktopSettingsSection({ section }: { section: 'security' | 'app
             )}
             <div className="flex gap-2">
               <button
-                type="button"
+                type="submit"
                 disabled={pinBusy}
-                onClick={() => void handlePinSubmit()}
                 className="flex-1 py-1.5 rounded-lg bg-primary text-white text-xs font-medium hover:bg-primary-light disabled:opacity-50"
               >
                 {t('desktop.common.confirm')}
@@ -266,11 +299,16 @@ export function DesktopSettingsSection({ section }: { section: 'security' | 'app
                 {t('desktop.common.cancel')}
               </button>
             </div>
-          </div>
+          </form>
         )}
 
         {pinMsg && (
-          <p className="text-xs text-gray-600 dark:text-gray-400 px-1">{pinMsg}</p>
+          <p
+            role={pinMsgIsError ? 'alert' : 'status'}
+            className={`text-xs px-1 ${pinMsgIsError ? 'text-red-600 dark:text-red-400' : 'text-gray-600 dark:text-gray-400'}`}
+          >
+            {pinMsg}
+          </p>
         )}
       </div>
     )
@@ -289,7 +327,7 @@ export function DesktopSettingsSection({ section }: { section: 'security' | 'app
               onChange={(v) => {
                 void bridge.settings.setAutoLaunch(v).then((res) => {
                   setSettings((prev) => (prev ? { ...prev, autoLaunch: res.enabled } : prev))
-                })
+                }).catch(() => {})
               }}
             />
           }
@@ -304,7 +342,7 @@ export function DesktopSettingsSection({ section }: { section: 'security' | 'app
               onChange={(v) => {
                 void bridge.settings.setMinimizeToTray(v).then(() => {
                   setSettings((prev) => (prev ? { ...prev, minimizeToTray: v } : prev))
-                })
+                }).catch(() => {})
               }}
             />
           }
@@ -319,7 +357,7 @@ export function DesktopSettingsSection({ section }: { section: 'security' | 'app
               onChange={(v) => {
                 void bridge.settings.setCheckUpdates(v).then(() => {
                   setSettings((prev) => (prev ? { ...prev, checkUpdates: v } : prev))
-                })
+                }).catch(() => {})
               }}
             />
           }
@@ -381,7 +419,12 @@ export function DesktopSettingsSection({ section }: { section: 'security' | 'app
           </button>
         </div>
         {backendMsg && (
-          <p className="text-xs text-gray-500 dark:text-gray-400">{backendMsg}</p>
+          <p
+            role={backendMsgIsError ? 'alert' : 'status'}
+            className={`text-xs ${backendMsgIsError ? 'text-red-600 dark:text-red-400' : 'text-gray-500 dark:text-gray-400'}`}
+          >
+            {backendMsg}
+          </p>
         )}
       </div>
     </div>

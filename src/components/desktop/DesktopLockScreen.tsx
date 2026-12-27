@@ -49,7 +49,7 @@ export function DesktopLockScreen({ onUnlocked }: { onUnlocked: () => void }) {
     setBusy(true)
     setError(null)
     try {
-      await bridge.keychain.resetVault()
+      await bridge.keychain.resetVault().catch(() => {})
       await useAuthStore.getState().logout()
       setConfirmReset(false)
       onUnlocked()

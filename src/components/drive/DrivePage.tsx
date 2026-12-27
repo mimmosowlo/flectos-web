@@ -628,8 +628,10 @@ export function DrivePage() {
           </div>
         ) : view.files.length === 0 && view.subfolders.length === 0 ? (
           <div className="max-w-md mx-auto mt-16 text-center space-y-1">
-            <p className="text-sm text-gray-500 dark:text-gray-400">{t('drive.folderEmpty')}</p>
-            <p className="text-xs text-gray-500 dark:text-gray-400">{t('drive.dropHint')}</p>
+            <p className="text-sm text-gray-500 dark:text-gray-400">
+              {searching ? t('chat.search.noResults', { query: query.trim() }) : t('drive.folderEmpty')}
+            </p>
+            {!searching && <p className="text-xs text-gray-500 dark:text-gray-400">{t('drive.dropHint')}</p>}
           </div>
         ) : grid ? (
           <div className="max-w-4xl mx-auto grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
@@ -983,7 +985,7 @@ export function DrivePage() {
           style={{ bottom: 'calc(1.5rem + var(--safe-bottom, env(safe-area-inset-bottom, 0px)))' }}
         >
           <span>{t('drive.undoDeleted', { count: undoable.length })}</span>
-          <button onClick={() => void undoDelete()} className="font-semibold text-primary-light dark:text-purple-300 hover:underline">{t('drive.undo')}</button>
+          <button onClick={() => void undoDelete()} className="font-semibold text-purple-300 hover:underline">{t('drive.undo')}</button>
         </div>
       )}
 

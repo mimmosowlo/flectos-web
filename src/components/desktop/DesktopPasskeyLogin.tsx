@@ -122,6 +122,7 @@ export function DesktopPasskeyLogin() {
             onChange={(e) => { setTokenInput(e.target.value); setError(null) }}
             onKeyDown={(e) => { if (e.key === 'Enter' && !busy) void handleComplete() }}
             placeholder={t('desktop.passkey.tokenPlaceholder')}
+            aria-label={t('desktop.passkey.tokenPlaceholder')}
             autoComplete="off"
             spellCheck={false}
             className="w-full px-3 py-2 rounded-xl border border-[#e6dcf7] dark:border-amoled-border bg-white dark:bg-amoled-elevated text-gray-900 dark:text-gray-100 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-primary/50"

@@ -155,6 +155,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f') {
+        if (document.querySelector('[role="dialog"][aria-modal="true"], [role="alertdialog"][aria-modal="true"]')) return
         e.preventDefault()
         setShowInChatSearch(true)
         queueMicrotask(() => document.querySelector<HTMLInputElement>('[data-chat-search-input]')?.focus())
@@ -1352,7 +1353,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
             aria-haspopup="menu"
             className={`w-11 h-11 rounded-lg flex items-center justify-center transition-colors ${
               ephemeralSeconds > 0
-                ? 'text-primary bg-primary/10'
+                ? 'text-primary dark:text-purple-300 bg-primary/10 dark:bg-purple-500/15'
                 : 'text-gray-400 dark:text-gray-500 hover:bg-gray-100 dark:hover:bg-amoled-elevated'
             }`}
           >
@@ -1430,7 +1431,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
                   role="menuitem"
                   onClick={() => { handleSetEphemeralTimer(opt.seconds); setShowTimerMenu(false) }}
                   className={`w-full flex items-center gap-2.5 text-left px-3 min-h-[44px] text-sm transition-colors hover:bg-gray-50 dark:hover:bg-amoled-muted ${
-                    ephemeralSeconds === opt.seconds ? 'text-primary font-medium' : 'text-gray-700 dark:text-gray-200'
+                    ephemeralSeconds === opt.seconds ? 'text-primary dark:text-purple-300 font-medium' : 'text-gray-700 dark:text-gray-200'
                   }`}
                 >
                   <Icon

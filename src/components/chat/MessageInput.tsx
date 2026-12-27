@@ -513,7 +513,7 @@ export function MessageInput({ onSend, onSendMedia, onSendLocation, disabled, st
         <div className="flex items-center gap-2 px-1 pb-1">
           <div className="w-0.5 h-9 bg-primary rounded-full shrink-0" />
           <div className="flex-1 min-w-0">
-            <p className="text-xs font-semibold text-primary leading-none mb-0.5">{replyToSenderLabel}</p>
+            <p className="text-xs font-semibold text-primary dark:text-purple-300 leading-none mb-0.5">{replyToSenderLabel}</p>
             <p className="text-xs text-gray-500 dark:text-gray-400 truncate leading-snug">
               {replyTo.content.trim() || replyTo.mediaUrl || t('chat.attachment')}
             </p>
@@ -599,6 +599,9 @@ export function MessageInput({ onSend, onSendMedia, onSendLocation, disabled, st
             onPaste={handlePaste}
             rows={1}
             placeholder={
+              disabled ? t('chat.input.placeholderLocked') : t('chat.input.placeholder')
+            }
+            aria-label={
               disabled ? t('chat.input.placeholderLocked') : t('chat.input.placeholder')
             }
             disabled={disabled || uploading}

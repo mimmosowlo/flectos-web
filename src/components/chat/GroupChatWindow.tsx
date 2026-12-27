@@ -10,6 +10,7 @@ import { formatSelectedMessagesForCopy, selectedMessagesInOrder, toggleMessageSe
 import type { MentionCandidate } from '../../lib/chat/mentions'
 import { randomUUID } from '../../lib/uuid'
 import { useGroupStore } from '../../store/groupStore'
+import { useBlockStore } from '../../store/blockStore'
 import { useChatStore } from '../../store/chatStore'
 import { resolveDisplayName } from '../../lib/displayName'
 import { useAuthStore } from '../../store/authStore'
@@ -93,6 +94,7 @@ const HISTORY_EDGE_PX = 400
 export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scrollToMessageId }: Props) {
   const { t } = useTranslation()
   const { publicKey, hasKey } = useAuthStore()
+  const isBlocked = useBlockStore((s) => s.isBlocked)
   const { groups, setGroupMessages, addGroupMessage, updateGroupMessage, upsertGroupConversation, removeGroupMessage, groupKeys, deleteGroup: deleteGroupStore } = useGroupStore()
 
   // Coda di uscita (audit 2026-12-05, W-UX-3): wrap 1059 del Tipo A o evento
@@ -184,6 +186,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f') {
+        if (document.querySelector('[role="dialog"][aria-modal="true"], [role="alertdialog"][aria-modal="true"]')) return
         e.preventDefault()
         setShowInChatSearch(true)
         queueMicrotask(() => document.querySelector<HTMLInputElement>('[data-chat-search-input]')?.focus())
@@ -1027,7 +1030,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
         <button
           onClick={() => setShowInChatSearch(v => !v)}
           className={`w-8 h-8 touch:w-10 touch:h-10 shrink-0 flex items-center justify-center rounded-lg transition-colors ${
-            showInChatSearch ? 'text-primary bg-primary/10' : 'text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-amoled-elevated'
+            showInChatSearch ? 'text-primary dark:text-purple-300 bg-primary/10 dark:bg-purple-500/15' : 'text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-amoled-elevated'
           }`}
           title={t('chat.searchInChat')}
           aria-label={t('chat.searchInChat')}
@@ -1049,7 +1052,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
             aria-label={t('chat.timer.title')}
             aria-expanded={showTimerMenu}
             className={`w-8 h-8 touch:w-10 touch:h-10 flex items-center justify-center rounded-lg transition-colors ${
-              ephemeralSeconds > 0 ? 'text-primary bg-primary/10' : 'text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-amoled-elevated'
+              ephemeralSeconds > 0 ? 'text-primary dark:text-purple-300 bg-primary/10 dark:bg-purple-500/15' : 'text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-amoled-elevated'
             }`}
           >
             <Icon name="timer" className="w-4 h-4" />
@@ -1064,7 +1067,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
                     setShowTimerMenu(false)
                   }}
                   className={`w-full flex items-center gap-1.5 text-left px-3 py-2 text-sm hover:bg-gray-50 dark:hover:bg-amoled-muted ${
-                    ephemeralSeconds === opt.seconds ? 'text-primary font-medium' : 'text-gray-700 dark:text-gray-200'
+                    ephemeralSeconds === opt.seconds ? 'text-primary dark:text-purple-300 font-medium' : 'text-gray-700 dark:text-gray-200'
                   }`}
                 >
                   {ephemeralSeconds === opt.seconds && <Icon name="check" className="w-3.5 h-3.5 shrink-0" />}
@@ -1332,10 +1335,10 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
               </button>
             ))}
 
-            {conversations.length > 0 && (
+            {conversations.filter(c => !(publicKey && isBlocked(publicKey, c.contactPubkey))).length > 0 && (
               <p className="px-4 pt-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">{t('chat.contacts.title')}</p>
             )}
-            {conversations.map(conv => {
+            {conversations.filter(c => !(publicKey && isBlocked(publicKey, c.contactPubkey))).map(conv => {
               const p = getProfile(conv.contactPubkey)
               const name = resolveDisplayName(getNickname(conv.contactPubkey), p, conv.contactPubkey)
               return (

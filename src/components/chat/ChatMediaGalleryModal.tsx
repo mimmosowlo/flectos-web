@@ -350,7 +350,7 @@ export function ChatMediaGalleryModal({
                 onClick={() => setTab(key)}
                 className={`flex-1 min-w-0 px-1.5 py-2.5 touch:min-h-[44px] text-xs font-medium border-b-2 transition-colors whitespace-nowrap truncate ${
                   tab === key
-                    ? 'border-primary text-primary'
+                    ? 'border-primary dark:border-purple-400 text-primary dark:text-purple-300'
                     : 'border-transparent text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200'
                 }`}
               >
@@ -403,7 +403,7 @@ export function ChatMediaGalleryModal({
                       onClick={() => jump(msg.id)}
                       className="w-full flex items-center gap-3 p-3 touch:min-h-[56px] rounded-xl hover:bg-gray-50 dark:hover:bg-amoled-elevated border border-gray-100 dark:border-amoled-border text-left transition-colors"
                     >
-                      <span className="w-9 h-9 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                      <span className="w-9 h-9 rounded-lg bg-primary/10 dark:bg-purple-500/15 text-primary dark:text-purple-300 flex items-center justify-center shrink-0">
                         <Icon name={msg.mediaType === 'audio' ? 'mic' : 'video'} className="w-4 h-4" />
                       </span>
                       <div className="min-w-0 flex-1">
@@ -414,7 +414,7 @@ export function ChatMediaGalleryModal({
                           {formatDateTime(msg.createdAt, locale)}
                         </p>
                       </div>
-                      <span className="text-xs text-primary font-medium shrink-0 whitespace-nowrap">
+                      <span className="text-xs text-primary dark:text-purple-300 font-medium shrink-0 whitespace-nowrap">
                         <span className="hidden sm:inline">{t('chat.gallery.jumpToMessage')}</span>
                         <span className="sm:hidden" aria-label={t('chat.gallery.jumpToMessage')}>→</span>
                       </span>
@@ -438,7 +438,7 @@ export function ChatMediaGalleryModal({
                       onClick={() => jump(msg.id)}
                       className="w-full flex items-center gap-3 p-3 touch:min-h-[56px] rounded-xl hover:bg-gray-50 dark:hover:bg-amoled-elevated border border-gray-100 dark:border-amoled-border text-left transition-colors"
                     >
-                      <span className="w-9 h-9 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                      <span className="w-9 h-9 rounded-lg bg-primary/10 dark:bg-purple-500/15 text-primary dark:text-purple-300 flex items-center justify-center shrink-0">
                         <Icon name="clip" className="w-4 h-4" />
                       </span>
                       <div className="min-w-0 flex-1">
@@ -450,7 +450,7 @@ export function ChatMediaGalleryModal({
                           {formatDateTime(msg.createdAt, locale)}
                         </p>
                       </div>
-                      <span className="text-xs text-primary font-medium shrink-0 whitespace-nowrap">
+                      <span className="text-xs text-primary dark:text-purple-300 font-medium shrink-0 whitespace-nowrap">
                         <span className="hidden sm:inline">{t('chat.gallery.jumpToMessage')}</span>
                         <span className="sm:hidden" aria-label={t('chat.gallery.jumpToMessage')}>→</span>
                       </span>

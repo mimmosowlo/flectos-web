@@ -341,6 +341,7 @@ function IdentityConversationList({ onSelect, onSelectGroup, nostrClient, onNewC
       })
     : baseConversations
   ).filter(conv => {
+    if (q) return true
     if (chatFilter === 'groups') return false
     if (chatFilter === 'unread') return isConvUnread(conv)
     return true
@@ -468,7 +469,7 @@ function IdentityConversationList({ onSelect, onSelectGroup, nostrClient, onNewC
             placeholder={t('chat.search.placeholder')}
             value={search}
             onChange={e => changeSearch(e.target.value)}
-            className="w-full pl-9 pr-3 py-2 rounded-xl text-xs bg-[#f3eeff] dark:bg-amoled-elevated border-0 text-gray-800 dark:text-gray-200 placeholder:text-gray-400 dark:placeholder:text-gray-600 focus:outline-none focus:ring-2 focus:ring-primary/50"
+            className="w-full pl-9 pr-8 py-2 rounded-xl text-xs bg-[#f3eeff] dark:bg-amoled-elevated border-0 text-gray-800 dark:text-gray-200 placeholder:text-gray-400 dark:placeholder:text-gray-600 focus:outline-none focus:ring-2 focus:ring-primary/50"
           />
           {search && (
             <button
@@ -1011,7 +1012,7 @@ function IdentityConversationList({ onSelect, onSelectGroup, nostrClient, onNewC
           className="fixed z-50 bg-white dark:bg-amoled-elevated border border-gray-200 dark:border-amoled-border rounded-xl shadow-xl py-1 min-w-[200px]"
           style={{
             left: Math.max(8, Math.min(ctxMenu.x, window.innerWidth - 216)),
-            top: Math.max(8, Math.min(ctxMenu.y, window.innerHeight - 236)),
+            top: Math.max(8, Math.min(ctxMenu.y, window.innerHeight - ((publicKey ? 4 : 0) + 1) * 46 - 16)),
           }}
         >
           {!ctxMenu.isGroup && confirmDeleteFor === ctxMenu.id ? (

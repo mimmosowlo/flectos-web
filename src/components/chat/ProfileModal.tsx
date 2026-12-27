@@ -170,7 +170,7 @@ export function ProfileModal({ pubkey, nostrClient, onClose }: Props) {
           >
             <span className="text-xs text-gray-500 dark:text-gray-400 shrink-0">npub</span>
             <span className="text-xs font-mono text-gray-600 dark:text-gray-300 truncate flex-1">{npub}</span>
-            <span className="text-xs text-primary shrink-0 inline-flex items-center gap-1">{copied ? <><Icon name="check" className="w-3.5 h-3.5" /> {t('chat.action.copied')}</> : t('chat.action.copy')}</span>
+            <span className="text-xs text-primary dark:text-purple-300 shrink-0 inline-flex items-center gap-1">{copied ? <><Icon name="check" className="w-3.5 h-3.5" /> {t('chat.action.copied')}</> : t('chat.action.copy')}</span>
           </button>
 
           {/* Numero di sicurezza. Nome e badge NIP-05 vengono entrambi da un
@@ -234,7 +234,7 @@ export function ProfileModal({ pubkey, nostrClient, onClose }: Props) {
                       setTimeout(() => setImprontaCopiata(false), 1500)
                     }
                   }}
-                  className="text-xs text-primary shrink-0 inline-flex items-center gap-1"
+                  className="text-xs text-primary dark:text-purple-300 shrink-0 inline-flex items-center gap-1"
                   title={t('chat.profileModal.copySafetyNumber')}
                 >
                   {improntaCopiata ? <><Icon name="check" className="w-3.5 h-3.5" /> {t('chat.action.copied')}</> : t('chat.action.copy')}
@@ -280,7 +280,7 @@ export function ProfileModal({ pubkey, nostrClient, onClose }: Props) {
                       <button
                         type="button"
                         onClick={() => setScanningQr(true)}
-                        className="w-full py-2 px-3 rounded-lg bg-primary text-white dark:text-amoled-bg text-xs font-semibold hover:brightness-110 transition flex items-center justify-center gap-1.5"
+                        className="w-full py-2 px-3 rounded-lg bg-primary dark:bg-purple-500 text-white dark:text-amoled-bg text-xs font-semibold hover:brightness-110 transition flex items-center justify-center gap-1.5"
                       >
                         <Icon name="camera" className="w-3.5 h-3.5" />
                         {t('chat.profileModal.scanQr')}
@@ -316,7 +316,7 @@ export function ProfileModal({ pubkey, nostrClient, onClose }: Props) {
               className="w-full flex items-center gap-2 px-3 py-2 rounded-lg bg-gray-50 dark:bg-amoled-elevated hover:bg-gray-100 dark:hover:bg-amoled-muted transition-colors"
             >
               <span className="text-gray-400 dark:text-gray-600 shrink-0"><Icon name="link" className="w-4 h-4" /></span>
-              <span className="text-xs text-primary truncate flex-1">{website}</span>
+              <span className="text-xs text-primary dark:text-purple-300 truncate flex-1">{website}</span>
             </a>
           )}
           {lud16 && (

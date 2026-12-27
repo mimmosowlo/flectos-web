@@ -105,7 +105,8 @@ export function ImageLightbox({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="absolute top-4 right-4 z-10 flex items-center gap-1 rounded-full bg-black/65 backdrop-blur-sm border border-white/15 px-1.5 py-1 text-white"
+        className="absolute right-4 z-10 flex items-center gap-1 rounded-full bg-black/65 backdrop-blur-sm border border-white/15 px-1.5 py-1 text-white"
+        style={{ top: 'calc(1rem + env(safe-area-inset-top, 0px))' }}
       >
         <button
           type="button"

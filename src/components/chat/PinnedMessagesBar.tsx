@@ -77,9 +77,9 @@ export function PinnedMessagesBar({ messages, onJump, onUnpin }: Props) {
           className="flex-1 min-w-0 flex items-center gap-2.5 text-left rounded-lg px-1.5 py-1 hover:bg-gray-50 dark:hover:bg-amoled-elevated transition-colors touch:min-h-11"
         >
           <span className="w-0.5 self-stretch rounded-full bg-primary shrink-0" aria-hidden="true" />
-          <Icon name="pushPin" className="w-4 h-4 text-primary shrink-0" />
+          <Icon name="pushPin" className="w-4 h-4 text-primary dark:text-purple-300 shrink-0" />
           <div className="min-w-0 flex-1">
-            <p className="text-[11px] font-semibold text-primary leading-tight truncate">{title}</p>
+            <p className="text-[11px] font-semibold text-primary dark:text-purple-300 leading-tight truncate">{title}</p>
             <p className="text-xs text-gray-600 dark:text-gray-300 truncate leading-snug">
               {active.senderLabel ? `${active.senderLabel}: ${preview}` : preview}
             </p>
@@ -132,10 +132,10 @@ export function PinnedMessagesBar({ messages, onJump, onUnpin }: Props) {
                     }}
                     className="flex-1 min-w-0 flex items-start gap-2.5 text-left py-1 touch:min-h-11"
                   >
-                    <Icon name="pushPin" className="w-4 h-4 text-primary shrink-0 mt-0.5" />
+                    <Icon name="pushPin" className="w-4 h-4 text-primary dark:text-purple-300 shrink-0 mt-0.5" />
                     <div className="min-w-0 flex-1">
                       {item.senderLabel && (
-                        <p className="text-[11px] font-semibold text-primary truncate">
+                        <p className="text-[11px] font-semibold text-primary dark:text-purple-300 truncate">
                           {item.senderLabel}
                         </p>
                       )}

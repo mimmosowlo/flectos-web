@@ -1,3 +1,4 @@
+import { useId } from 'react'
 import { parseGeoUri, extractLabel, osmLink } from '../../lib/geo/geohash'
 import { Icon } from '../ui/Icon'
 import { useTranslation } from '../../i18n'
@@ -24,6 +25,7 @@ function formatRadius(m?: number): string | null {
  */
 export function LocationCard({ content, isOwn }: Props) {
   const { t } = useTranslation()
+  const patternId = useId()
   const geo = parseGeoUri(content)
   if (!geo) return null
   const label = extractLabel(content)
@@ -35,16 +37,16 @@ export function LocationCard({ content, isOwn }: Props) {
   const fill = isOwn ? 'rgba(216,180,254,0.18)' : 'rgba(147,51,234,0.14)'
 
   return (
-    <div className={`rounded-xl overflow-hidden mb-1 ${bg}`} style={{ minWidth: '220px', maxWidth: '260px' }}>
+    <div className={`rounded-xl overflow-hidden mb-1 ${bg}`} style={{ minWidth: 'min(220px, 100%)', maxWidth: '260px' }}>
       {/* Anteprima disegnata localmente: griglia neutra + cerchio d'incertezza + pin.
           Nessuna tile scaricata. */}
       <svg viewBox="0 0 260 120" className="w-full block" role="img" aria-label={t('chat.location.previewAria')}>
         <defs>
-          <pattern id="loc-grid" width="26" height="26" patternUnits="userSpaceOnUse">
+          <pattern id={patternId} width="26" height="26" patternUnits="userSpaceOnUse">
             <path d="M 26 0 L 0 0 0 26" fill="none" stroke={grid} strokeWidth="1" />
           </pattern>
         </defs>
-        <rect width="260" height="120" fill="url(#loc-grid)" />
+        <rect width="260" height="120" fill={`url(#${patternId})`} />
         <circle cx="130" cy="60" r="34" fill={fill} stroke={ring} strokeWidth="1.5" />
         {/* pin */}
         <g transform="translate(130,60)">

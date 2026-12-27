@@ -769,13 +769,19 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
               // SVG/HTML (stored XSS same-origin). Il MIME è già sanitizzato a
               // raster in decryptMediaToBlob; qui evitiamo comunque la
               // navigazione top-level e mostriamo solo <img> (mai attivo).
-              <img
-                src={safeMediaUrl}
-                alt={mediaName || t('chat.media.image')}
-                referrerPolicy="no-referrer"
+              <button
+                type="button"
                 onClick={() => { if (!selectionMode) setLightbox(true) }}
-                className="rounded-lg mb-2 max-w-full cursor-zoom-in hover:opacity-90 transition-opacity"
-              />
+                aria-label={mediaName || t('chat.media.image')}
+                className="block rounded-lg mb-2 max-w-full cursor-zoom-in hover:opacity-90 transition-opacity focus:outline-none focus:ring-2 focus:ring-white/60"
+              >
+                <img
+                  src={safeMediaUrl}
+                  alt={mediaName || t('chat.media.image')}
+                  referrerPolicy="no-referrer"
+                  className="rounded-lg max-w-full block"
+                />
+              </button>
             ) : (
               <button
                 onClick={() => setMediaConsented(true)}

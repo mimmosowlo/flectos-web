@@ -4,10 +4,12 @@ import { useAuthStore } from '../../store/authStore'
 import { useChatStore } from '../../store/chatStore'
 import { useGroupStore } from '../../store/groupStore'
 import { useLocaleStore } from '../../store/localeStore'
+import { useTranslation } from '../../i18n'
 import { DesktopLockScreen } from './DesktopLockScreen'
 import { DesktopUpdateBanner, type DesktopUpdateInfo } from './DesktopUpdateBanner'
 
 export function DesktopRuntime() {
+  const { t } = useTranslation()
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated)
   const needsPrivateKey = useAuthStore((s) => s.needsPrivateKey)
   const publicKey = useAuthStore((s) => s.publicKey)
@@ -105,8 +107,9 @@ export function DesktopRuntime() {
         <DesktopUpdateBanner info={updateInfo} onDismiss={() => setUpdateInfo(null)} />
       )}
       {autoUnlocking && !locked && (
-        <div className="fixed inset-0 z-[90] flex items-center justify-center bg-gray-50/90 dark:bg-amoled-bg/90 backdrop-blur-sm">
-          <div className="w-8 h-8 rounded-full border-2 border-purple-500 border-t-transparent animate-spin" />
+        <div role="status" className="fixed inset-0 z-[90] flex items-center justify-center bg-gray-50/90 dark:bg-amoled-bg/90 backdrop-blur-sm">
+          <div className="w-8 h-8 rounded-full border-2 border-purple-500 border-t-transparent animate-spin" aria-hidden="true" />
+          <span className="sr-only">{t('ui.loading')}</span>
         </div>
       )}
       {locked && <DesktopLockScreen onUnlocked={() => setLocked(false)} />}
