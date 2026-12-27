@@ -10,11 +10,14 @@ import { encryptJson, decryptJson, importKeyB64, generateFileKey, exportKeyB64 }
 import { uploadBlobBlossom, deleteBlobBlossom } from '../nostr/blossom'
 import { useAuthStore } from '../../store/authStore'
 import type { DriveEntry, DriveChunk } from './manifest'
+import { readBytesBounded } from './manifestFetch'
+import { sanitizeAttachmentName } from '../media/mediaCrypto'
 import { t } from '../../i18n'
 import { getBackendOrigin } from '../desktop/bridge'
 
 const SHARE_TYPE = 'application/vnd.flectos.drive-share'
 const HEX64 = /^[0-9a-f]{64}$/i
+const MAX_SHARE_DESCRIPTOR_BYTES = 1024 * 1024 // 1 MiB
 export const SHARE_VERSION = 2 // v2: chiave di share dedicata; il descriptor porta la chiave del file
 
 export interface ShareDescriptor {
@@ -71,8 +74,9 @@ export async function resolveShare(sha: string, keyUrl: string, server: string):
   // percorso del link (che contiene la share-key nel FRAGMENT: i browser non lo
   // trasmettono, ma un `Referer` mal calcolato da un proxy non deve poterlo fare).
   const res = await fetch(`${server.replace(/\/+$/, '')}/${sha}`, { referrerPolicy: 'no-referrer' })
-  if (!res.ok) throw new Error('Condivisione non trovata o revocata.')
-  const raw = new Uint8Array(await res.arrayBuffer())
+  if (!res.ok) throw new Error(t('drive.error.shareNotFound'))
+  const raw = await readBytesBounded(res, MAX_SHARE_DESCRIPTOR_BYTES)
+  if (!raw) throw new Error(t('drive.error.shareInvalid'))
   if (bytesToHex(sha256(raw)) !== sha.toLowerCase()) throw new Error(t('drive.error.shareInvalid'))
   const desc = await decryptJson<ShareDescriptor>(raw, shareKey)
   if (
@@ -85,5 +89,6 @@ export async function resolveShare(sha: string, keyUrl: string, server: string):
   ) {
     throw new Error(t('drive.error.shareInvalid'))
   }
-  return { desc, keyB64: desc.fileKey } // keyB64 = chiave del file, per i chunk
+  const safeName = sanitizeAttachmentName(desc.name, desc.mime)
+  return { desc: { ...desc, name: safeName }, keyB64: desc.fileKey } // keyB64 = chiave del file, per i chunk
 }

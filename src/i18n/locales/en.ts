@@ -598,6 +598,7 @@ export const en = {
   'drive.error.manifestSaveFailed': 'manifest save failed',
   'drive.error.shareLinkInvalid': 'Invalid sharing link.',
   'drive.error.shareInvalid': 'Invalid sharing.',
+  'drive.error.shareNotFound': 'Share not found or revoked.',
   'backup.error.keyMissing': 'Backup unavailable: encryption key missing.',
   'backup.error.restoreKeyMissing': 'Restore unavailable: encryption key missing.',
 

@@ -556,6 +556,7 @@ export const it: Record<TranslationKey, TranslationValue> = {
   'drive.error.manifestSaveFailed': 'salvataggio manifest fallito',
   'drive.error.shareLinkInvalid': 'Link di condivisione non valido.',
   'drive.error.shareInvalid': 'Condivisione non valida.',
+  'drive.error.shareNotFound': 'Condivisione non trovata o revocata.',
   'backup.error.keyMissing': 'Backup non disponibile: chiave di cifratura non presente.',
   'backup.error.restoreKeyMissing':
     'Restore non disponibile: chiave di cifratura non presente.',
