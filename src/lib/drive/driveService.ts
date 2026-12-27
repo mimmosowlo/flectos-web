@@ -187,6 +187,10 @@ interface UploadResume {
 
 const resumeByFile = new Map<string, UploadResume>()
 
+export function clearUploadResumeCache(): void {
+  resumeByFile.clear()
+}
+
 /**
  * Impronta del file per la ripresa: nome, dimensione e data di modifica.
  *

@@ -21,6 +21,9 @@ const loadMedia = () => import('../lib/media/mediaCrypto')
 const loadProfile = () => import('../lib/nostr/profile')
 const loadRemoteSigner = () => import('../lib/nostr/remoteSigner')
 const loadShare = () => import('./incomingShareStore')
+const loadDriveStore = () => import('./driveStore')
+const loadDriveDbKey = () => import('../lib/drive/driveDbKey')
+const loadDriveService = () => import('../lib/drive/driveService')
 
 // Helper leggero locale: evita import statico di drafts.ts / database.ts dal
 // chunk della landing (che legge solo `isAuthenticated`).
@@ -115,6 +118,11 @@ export const useAuthStore = create<AuthStore>()(
         clearIceCache()
         svuotaCodaGruppi()
         clearSessionDraftKeys()
+        await Promise.all([
+          loadDriveStore().then(({ useDriveStore }) => useDriveStore.getState().reset()).catch(() => {}),
+          loadDriveDbKey().then(({ clearDriveDbKey }) => clearDriveDbKey()).catch(() => {}),
+          loadDriveService().then(({ clearUploadResumeCache }) => clearUploadResumeCache()).catch(() => {}),
+        ])
         const pk = state.privateKey
         if (pk) {
           await step(t('auth.error.keyNotSet'), () => storeKeyBytes(pk, state.publicKey, false))
@@ -277,6 +285,11 @@ export const useAuthStore = create<AuthStore>()(
         cancelBackgroundProfileRetries()
         // Chiude e dimentica un'eventuale sessione NIP-46 (no-op se assente).
         disconnectBunker()
+        await Promise.all([
+          loadDriveStore().then(({ useDriveStore }) => useDriveStore.getState().reset()).catch(() => {}),
+          loadDriveDbKey().then(({ clearDriveDbKey }) => clearDriveDbKey()).catch(() => {}),
+          loadDriveService().then(({ clearUploadResumeCache }) => clearUploadResumeCache()).catch(() => {}),
+        ])
         set({
           publicKey: '',
           loginMethod: 'generated',

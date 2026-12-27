@@ -52,6 +52,11 @@ const BLOB_PREFIX = 'flectos-dbkey-'
 let _driveKey: CryptoKey | null = null
 let _driveKeyFor: string | null = null
 
+export function clearDriveDbKey(): void {
+  _driveKey = null
+  _driveKeyFor = null
+}
+
 function isLocal(m: LoginMethod): boolean {
   return m === 'generated' || m === 'nsec'
 }

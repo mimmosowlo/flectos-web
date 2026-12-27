@@ -69,6 +69,8 @@ interface DriveState {
   flushPendingGc: () => void // esegue subito la GC differita (es. su chiusura tab)
   /** Rinuncia alle riprese in corso e libera i loro chunk (chiusura pagina). */
   dropResumeChunks: () => void
+  /** Azzera stato e timer pendenti in memoria (logout / cambio account). */
+  reset: () => void
   resyncAttachments: () => Promise<void> // re-indicizza allegati e applica la retention (es. dopo un cambio del limite)
   // Manifest non caricato per un errore (puntatore/blob): la UI va in sola lettura
   // per non sovrascrivere il puntatore ai file reali con un manifest vuoto.
@@ -122,10 +124,13 @@ export const useDriveStore = create<DriveState>((set, get) => {
   // putManifest VERIFICA il blob prima di puntarci (L1): se lancia, lo stato NON
   // cambia e il Drive resta sul manifest precedente valido → mai brick.
   async function commitManifest(next: DriveManifest): Promise<string> {
+    const ownerAtStart = useAuthStore.getState().publicKey
+    if (!ownerAtStart) throw new Error(t('drive.error.readOnly'))
     const prevSha = get().manifestSha
     const grandparent = get().manifestPrevSha
     const prevRef = prevSha ? { sha256: prevSha, server: driveServer() } : undefined
     const sha = await putManifest(next, prevRef)
+    if (useAuthStore.getState().publicKey !== ownerAtStart) return sha
     set({ manifest: next, manifestSha: sha, manifestPrevSha: prevSha })
     if (grandparent && grandparent !== sha && grandparent !== prevSha) void deleteFileBlob(grandparent)
     return sha
@@ -160,14 +165,17 @@ export const useDriveStore = create<DriveState>((set, get) => {
   loadError: null,
 
   load: async () => {
+    const ownerAtStart = useAuthStore.getState().publicKey
     set({ loading: true })
     const r = await loadManifest().catch((): ManifestLoad => ({ ok: false, reason: 'invalid' }))
+    if (useAuthStore.getState().publicKey !== ownerAtStart) return
     if (r.ok) {
       set({ manifest: r.manifest, manifestSha: r.sha, manifestPrevSha: r.prevSha ?? null, loaded: true, loading: false, loadError: null })
       // L2 self-heal: il manifest corrente era illeggibile e siamo tornati al
       // precedente → rendilo il puntatore corrente (scarta il rotto).
       if (r.rolledBack) {
         await repointManifest({ sha256: r.sha, server: driveServer() }).catch(() => {})
+        if (useAuthStore.getState().publicKey !== ownerAtStart) return
         set({ manifestPrevSha: null })
       }
       // Popola /allegati con i media delle chat ed elimina gli allegati scaduti.
@@ -176,6 +184,7 @@ export const useDriveStore = create<DriveState>((set, get) => {
       // L3: manifest illeggibile → prova l'auto-recovery (vecchie DB-key + escrow)
       // PRIMA di andare read-only. Copre il mismatch di chiave tra login diversi.
       const rec = await get().recoverDrive().catch(() => 'error' as const)
+      if (useAuthStore.getState().publicKey !== ownerAtStart) return
       if (rec === 'recovered') {
         set({ loaded: true, loading: false, loadError: null })
         await syncAttachments()
@@ -370,6 +379,26 @@ export const useDriveStore = create<DriveState>((set, get) => {
   },
 
   resyncAttachments: () => syncAttachments(),
+
+  reset: () => {
+    if (gcTimer) {
+      clearTimeout(gcTimer)
+      gcTimer = null
+    }
+    pending = []
+    resumeOrfani.clear()
+    set({
+      manifest: null,
+      manifestSha: null,
+      manifestPrevSha: null,
+      loaded: false,
+      loading: false,
+      folder: '/',
+      progress: null,
+      undoable: null,
+      loadError: null,
+    })
+  },
 
   recoverDrive: async () => {
     const { publicKey, loginMethod } = useAuthStore.getState()
