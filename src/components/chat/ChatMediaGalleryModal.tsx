@@ -143,12 +143,13 @@ function PhotoTile({
           message.mediaKey!,
           message.mediaNonce!,
           message.mediaHash ?? '',
-          message.mediaMime ?? 'image/jpeg',
+          message.mediaMime ?? '',
         )
       : null
   const [consented, setConsented] = useState(() => message.isOwn || Boolean(initialCachedUrl))
   const [url, setUrl] = useState<string | null>(initialCachedUrl)
   const [failed, setFailed] = useState(false)
+  const [retryCount, setRetryCount] = useState(0)
 
   useEffect(() => {
     if (!consented) return
@@ -161,7 +162,7 @@ function PhotoTile({
         message.mediaKey,
         message.mediaNonce,
         message.mediaHash ?? '',
-        message.mediaMime ?? 'image/jpeg',
+        message.mediaMime ?? '',
       )
         .then((objUrl) => { if (active) setUrl(objUrl) })
         .catch((err) => {
@@ -176,7 +177,7 @@ function PhotoTile({
       setUrl(mUrl)
     }
     return () => { active = false }
-  }, [consented, message, onUnavailable])
+  }, [consented, retryCount, message, onUnavailable])
 
   const label = message.mediaName || t('chat.media.image')
 
@@ -190,6 +191,12 @@ function PhotoTile({
           setConsented(true)
           return
         }
+        if (failed) {
+          setFailed(false)
+          setRetryCount((n) => n + 1)
+          return
+        }
+        if (!url) return
         onSelect(message, url)
       }}
       className="relative aspect-square rounded-xl overflow-hidden bg-gray-100 dark:bg-amoled-elevated border border-gray-100 dark:border-amoled-border flex items-center justify-center hover:opacity-90 transition-opacity"

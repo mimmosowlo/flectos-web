@@ -95,13 +95,17 @@ export function SharePage() {
   const isImage = desc?.mime.startsWith('image/')
   const isVideo = desc?.mime.startsWith('video/')
   const isAudio = desc?.mime.startsWith('audio/')
-  const isRisky = desc ? isRiskyAttachmentExtension(desc.name) : false
+  const isRisky = desc ? isRiskyAttachmentExtension(desc.name, desc.mime) : false
 
   function requestDownload() {
-    if (isRisky && !riskyConfirmOpen) {
+    if (isRisky) {
       setRiskyConfirmOpen(true)
       return
     }
+    void doDownload()
+  }
+
+  function confirmRiskyDownload() {
     setRiskyConfirmOpen(false)
     void doDownload()
   }
@@ -231,7 +235,7 @@ export function SharePage() {
                   <button
                     type="button"
                     disabled={busy}
-                    onClick={requestDownload}
+                    onClick={confirmRiskyDownload}
                     className="px-3 py-1.5 rounded-lg bg-amber-600 text-white text-xs font-semibold hover:bg-amber-700 disabled:opacity-60"
                   >
                     {t('chat.bubble.downloadAnyway')}
@@ -246,7 +250,7 @@ export function SharePage() {
                   <Icon name="eye" className="w-4 h-4" /> {t('share.preview')}
                 </button>
               )}
-              <button onClick={requestDownload} disabled={busy} className="flex-1 py-2.5 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium hover:brightness-110 disabled:opacity-60 inline-flex items-center justify-center gap-2">
+              <button onClick={requestDownload} disabled={busy || riskyConfirmOpen} className="flex-1 py-2.5 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium hover:brightness-110 disabled:opacity-60 inline-flex items-center justify-center gap-2">
                 <Icon name="download" className="w-4 h-4" /> {busy ? t('share.wait') : t('share.download')}
               </button>
             </div>

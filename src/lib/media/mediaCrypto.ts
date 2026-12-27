@@ -344,13 +344,6 @@ export function getCachedDecryptedMediaUrl(
   return _decryptedUrlCache.get(_cacheKey(url, keyHex, nonceHex, expectedHash, mimeType))?.url ?? null
 }
 
-export function hasDecryptedMediaUrl(url: string): boolean {
-  for (const key of _decryptedUrlCache.keys()) {
-    if (key === url || key.startsWith(`${url}|`)) return true
-  }
-  return false
-}
-
 /** Revoca eventuali blob decifrati associati a uno specifico URL (delete / NIP-40). */
 export function revokeDecryptedMediaUrl(url: string): void {
   for (const [key, entry] of _decryptedUrlCache.entries()) {

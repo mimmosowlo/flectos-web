@@ -19,6 +19,7 @@ import {
 } from './manifest'
 import { publishDrivePointer, fetchDrivePointerEx, type ManifestRef } from './pointer'
 import { resolveDriveDbKey, driveKeyAvailable, convergeOnCurrentPointer } from './driveDbKey'
+import { fetchVerifiedManifestBytes } from './manifestFetch'
 import { t } from '../../i18n'
 
 // Cap per file INTERO. Il file viene spezzato in chunk (< cap per-blob del server),
@@ -52,8 +53,6 @@ export type ManifestLoad =
 
 // Scarica+decifra+valida un singolo blob manifest. Separa 'unreachable' (blob
 // assente/rete) da 'invalid' (decifratura o validazione fallite).
-import { fetchVerifiedManifestBytes } from './manifestFetch'
-
 async function tryLoadBlob(ref: ManifestRef, key: CryptoKey): Promise<
   { ok: true; manifest: DriveManifest } | { ok: false; reason: 'unreachable' | 'invalid' }
 > {

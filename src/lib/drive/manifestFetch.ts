@@ -70,7 +70,7 @@ export async function fetchVerifiedManifestBytes(
   try {
     bytes = await readBytesBounded(res, maxBytes)
   } catch {
-    return { ok: false, reason: 'invalid' }
+    return { ok: false, reason: 'unreachable' }
   }
   if (!bytes) return { ok: false, reason: 'invalid' }
   if (bytesToHex(sha256(bytes)) !== expectedSha.toLowerCase()) {
