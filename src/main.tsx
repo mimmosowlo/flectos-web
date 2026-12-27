@@ -21,6 +21,7 @@ import { t } from './i18n'
 import { combacia } from './lib/routing/percorsiHash'
 import { installIosVisualViewportSync } from './lib/ui/iosVisualViewport'
 import { isBrowserInjectedGlobalError } from './lib/ui/browserInjectedError'
+import { showNonFatalToast } from './lib/ui/nonFatalToast'
 
 import React from 'react'
 import ReactDOM from 'react-dom/client'
@@ -252,10 +253,9 @@ window.addEventListener('unhandledrejection', (e) => {
     return
   }
 
-  renderErrorScreen(
-    t('app.fatal.unhandledRejection'),
-    `${message}\n${(reason as { stack?: string })?.stack ?? ''}\n\nUA: ${navigator.userAgent}`
-  )
+  e.preventDefault()
+  console.error('[unhandledrejection]', reason)
+  showNonFatalToast(t('app.fatal.unhandledRejection'), message, t('ui.modal.close'))
 })
 
 // Vite preload errors (chunk lazy-load fallito): tipicamente accade quando un

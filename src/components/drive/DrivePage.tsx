@@ -3,6 +3,7 @@ import { copyText } from '../../lib/clipboard'
 import { useNavigate } from 'react-router'
 import { Icon } from '../ui/Icon'
 import { Modal } from '../ui/Modal'
+import { PromptModal } from '../ui/PromptModal'
 import { DriveThumb } from './DriveThumb'
 import { useDriveStore, MAX_FILE_BYTES } from '../../store/driveStore'
 import { useIncomingShareStore } from '../../store/incomingShareStore'
@@ -112,6 +113,12 @@ export function DrivePage() {
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [movePicker, setMovePicker] = useState(false)
   const [manageShares, setManageShares] = useState(false)
+  const [promptState, setPromptState] = useState<
+    | { kind: 'rename-file'; entry: DriveEntry }
+    | { kind: 'rename-folder'; path: string; name: string }
+    | { kind: 'new-folder' }
+    | null
+  >(null)
   const [sort, setSort] = useState<'name' | 'date' | 'size'>('name')
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc')
   const [grid, setGrid] = useState(false)
@@ -225,8 +232,7 @@ export function DrivePage() {
   })
 
   function doRename(entry: DriveEntry) {
-    const name = prompt(t('drive.promptNewName'), entry.name)?.trim()
-    if (name && name !== entry.name) void rename(entry, name)
+    setPromptState({ kind: 'rename-file', entry })
   }
 
   // "Conserva nel Drive": sposta l'allegato fuori da /allegati → diventa permanente
@@ -237,8 +243,7 @@ export function DrivePage() {
   }
 
   function doRenameFolder(path: string, name: string) {
-    const nn = prompt(t('drive.promptNewFolderName'), name)?.trim()
-    if (nn && nn !== name) void renameFolder(path, nn)
+    setPromptState({ kind: 'rename-folder', path, name })
   }
   function doDeleteFolder(path: string, name: string) {
     if (confirm(t('drive.confirmDeleteFolder', { name }))) void deleteFolder(path)
@@ -444,10 +449,7 @@ export function DrivePage() {
         <h1 className="font-semibold text-sm text-gray-900 dark:text-gray-100">{t('drive.title')}</h1>
         <div className="flex-1" />
         <button
-          onClick={() => {
-            const name = prompt(t('drive.promptFolderName'))?.trim()
-            if (name) setFolder(`${folder === '/' ? '' : folder}/${name}`)
-          }}
+          onClick={() => setPromptState({ kind: 'new-folder' })}
           className="px-3 py-1.5 touch:min-h-11 rounded-lg text-sm border border-gray-200 dark:border-amoled-border text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-amoled-elevated"
         >
           {t('drive.newFolder')}
@@ -1032,6 +1034,40 @@ export function DrivePage() {
             </button>
           </div>
         </Modal>
+      )}
+
+      {promptState && (
+        <PromptModal
+          title={
+            promptState.kind === 'rename-file'
+              ? t('drive.promptNewName')
+              : promptState.kind === 'rename-folder'
+                ? t('drive.promptNewFolderName')
+                : t('drive.promptFolderName')
+          }
+          initialValue={
+            promptState.kind === 'rename-file'
+              ? promptState.entry.name
+              : promptState.kind === 'rename-folder'
+                ? promptState.name
+                : ''
+          }
+          confirmLabel={t('desktop.common.save')}
+          cancelLabel={t('desktop.common.cancel')}
+          onClose={() => setPromptState(null)}
+          onSubmit={(value) => {
+            const cur = promptState
+            setPromptState(null)
+            if (cur.kind === 'rename-file') {
+              if (value !== cur.entry.name) void rename(cur.entry, value)
+            } else if (cur.kind === 'rename-folder') {
+              if (value !== cur.name) void renameFolder(cur.path, value)
+            } else {
+              const cleaned = value.replace(/^\/+|\/+$/g, '')
+              if (cleaned) setFolder(`${folder === '/' ? '' : folder}/${cleaned}`)
+            }
+          }}
+        />
       )}
     </main>
   )
