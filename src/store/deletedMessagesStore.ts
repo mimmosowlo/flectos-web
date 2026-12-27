@@ -31,6 +31,7 @@ import { persist, createJSONStorage } from 'zustand/middleware'
 interface DeletedMessagesStore {
   deleted: Record<string, Record<string, string[]>> // owner → { rumorId: [deleterPubkey] }
   markDeleted: (owner: string, rumorId: string, deleter: string) => void
+  clearOwner: (owner: string) => void
   isDeletedBy: (owner: string, rumorId: string, deleter: string) => boolean
 }
 
@@ -82,6 +83,12 @@ export const useDeletedMessagesStore = create<DeletedMessagesStore>()(
           // l'elenco.
           if (deleterDi.includes(deleter)) return state
           return { deleted: { ...state.deleted, [owner]: { ...cur, [rumorId]: [...deleterDi, deleter] } } }
+        }),
+      clearOwner: (owner) =>
+        set((state) => {
+          if (!(owner in state.deleted)) return state
+          const { [owner]: _removed, ...rest } = state.deleted
+          return { deleted: rest }
         }),
       isDeletedBy: (owner, rumorId, deleter) =>
         (get().deleted[owner]?.[rumorId] ?? []).includes(deleter),

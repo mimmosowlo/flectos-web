@@ -13,6 +13,7 @@ import { persist, createJSONStorage } from 'zustand/middleware'
 interface DeclinedGroupInvitesStore {
   declined: Record<string, string[]> // pubkey → "groupId:senderPubkey"[]
   markDeclined: (pubkey: string, groupId: string, senderPubkey: string) => void
+  clearOwner: (pubkey: string) => void
   isDeclined: (pubkey: string, groupId: string, senderPubkey: string) => boolean
 }
 
@@ -28,6 +29,12 @@ export const useDeclinedGroupInvitesStore = create<DeclinedGroupInvitesStore>()(
           const k = keyOf(groupId, senderPubkey)
           if (cur.includes(k)) return state
           return { declined: { ...state.declined, [pubkey]: [...cur, k] } }
+        }),
+      clearOwner: (pubkey) =>
+        set((state) => {
+          if (!(pubkey in state.declined)) return state
+          const { [pubkey]: _removed, ...rest } = state.declined
+          return { declined: rest }
         }),
       isDeclined: (pubkey, groupId, senderPubkey) =>
         (get().declined[pubkey] ?? []).includes(keyOf(groupId, senderPubkey)),

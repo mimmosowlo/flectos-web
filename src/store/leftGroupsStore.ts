@@ -15,6 +15,7 @@ interface LeftGroupsStore {
   left: Record<string, string[]> // pubkey → groupId[]
   markLeft: (pubkey: string, groupId: string) => void
   clearLeft: (pubkey: string, groupId: string) => void
+  clearOwner: (pubkey: string) => void
   isLeft: (pubkey: string, groupId: string) => boolean
 }
 
@@ -33,6 +34,12 @@ export const useLeftGroupsStore = create<LeftGroupsStore>()(
           const cur = state.left[pubkey]
           if (!cur || !cur.includes(groupId)) return state
           return { left: { ...state.left, [pubkey]: cur.filter((id) => id !== groupId) } }
+        }),
+      clearOwner: (pubkey) =>
+        set((state) => {
+          if (!(pubkey in state.left)) return state
+          const { [pubkey]: _removed, ...rest } = state.left
+          return { left: rest }
         }),
       isLeft: (pubkey, groupId) => (get().left[pubkey] ?? []).includes(groupId),
     }),

@@ -24,6 +24,7 @@ const loadShare = () => import('./incomingShareStore')
 const loadDriveStore = () => import('./driveStore')
 const loadDriveDbKey = () => import('../lib/drive/driveDbKey')
 const loadDriveService = () => import('../lib/drive/driveService')
+const loadRingBudget = () => import('../lib/calls/ringBudget')
 
 // Helper leggero locale: evita import statico di drafts.ts / database.ts dal
 // chunk della landing (che legge solo `isAuthenticated`).
@@ -122,6 +123,13 @@ export const useAuthStore = create<AuthStore>()(
           loadDriveStore().then(({ useDriveStore }) => useDriveStore.getState().reset()).catch(() => {}),
           loadDriveDbKey().then(({ clearDriveDbKey }) => clearDriveDbKey()).catch(() => {}),
           loadDriveService().then(({ clearUploadResumeCache }) => clearUploadResumeCache()).catch(() => {}),
+          loadMedia().then(({ revokeAllDecryptedMedia }) => revokeAllDecryptedMedia()).catch(() => {}),
+          loadProfile().then(({ cancelBackgroundProfileRetries }) => cancelBackgroundProfileRetries()).catch(() => {}),
+          loadShare().then(({ useIncomingShareStore }) => useIncomingShareStore.getState().clearAll()).catch(() => {}),
+          loadRingBudget().then(({ azzeraTutto }) => azzeraTutto()).catch(() => {}),
+          ...(state.loginMethod !== 'nip46'
+            ? [loadRemoteSigner().then(({ disconnectBunker }) => disconnectBunker()).catch(() => {})]
+            : []),
         ])
         const pk = state.privateKey
         if (pk) {
@@ -289,6 +297,7 @@ export const useAuthStore = create<AuthStore>()(
           loadDriveStore().then(({ useDriveStore }) => useDriveStore.getState().reset()).catch(() => {}),
           loadDriveDbKey().then(({ clearDriveDbKey }) => clearDriveDbKey()).catch(() => {}),
           loadDriveService().then(({ clearUploadResumeCache }) => clearUploadResumeCache()).catch(() => {}),
+          loadRingBudget().then(({ azzeraTutto }) => azzeraTutto()).catch(() => {}),
         ])
         set({
           publicKey: '',

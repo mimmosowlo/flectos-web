@@ -110,6 +110,16 @@ export const NIP46_PERMS = PERMS
 export const NIP46_KIND_FIRMATI = KIND_FIRMATI
 
 let activeBunker: BunkerSigner | null = null
+let activePool: SimplePool | null = null
+
+function destroyActivePool(): void {
+  try {
+    activePool?.destroy?.()
+  } catch {
+    // pool già morto: ignora
+  }
+  activePool = null
+}
 
 // Timeout per ogni operazione NIP-46 reale (sign/encrypt/decrypt).
 const PER_ATTEMPT_TIMEOUT_MS = 10_000
@@ -199,9 +209,12 @@ async function rebuildActiveBunker(): Promise<boolean> {
   try {
     const { clientSecretKey, bp } = session
     const sk = hexToBytes(clientSecretKey)
+    const pool = makeBunkerPool(sk)
     const old = activeBunker
-    const bunker = BunkerSigner.fromBunker(sk, bp, { onauth: openAuthUrl, pool: makeBunkerPool(sk) })
+    const bunker = BunkerSigner.fromBunker(sk, bp, { onauth: openAuthUrl, pool })
     activeBunker = bunker
+    destroyActivePool()
+    activePool = pool
     try {
       ;(old as unknown as { pool?: { destroy?: () => void } } | null)?.pool?.destroy?.()
     } catch {
@@ -375,17 +388,27 @@ export async function connectBunker(input: string): Promise<string> {
   const bp = await parseBunkerInput(input.trim())
   if (!bp) throw new Error('bunker:// o indirizzo NIP-05 non valido')
   const sk = generateSecretKey()
-  const bunker = BunkerSigner.fromBunker(sk, bp, { onauth: openAuthUrl, pool: makeBunkerPool(sk) })
+  const pool = makeBunkerPool(sk)
+  const bunker = BunkerSigner.fromBunker(sk, bp, { onauth: openAuthUrl, pool })
   // IMPORTANTE: connect() di nostr-tools NON passa i permessi → il signer poi
   // chiede approvazione per OGNI firma (incl. i ~10 AUTH NIP-42 kind:22242 dei
   // relay), che su iOS restano appesi nell'app del signer → i relay non
   // agganciano. Inviamo connect CON la lista permessi: il signer concede tutto
   // in un'unica approvazione e le firme successive non si bloccano più.
-  await bunker.sendRequest('connect', [bp.pubkey, bp.secret || '', PERMS.join(',')])
-  const pubkey = await bunker.getPublicKey()
-  activeBunker = bunker
-  persist(sk, bunker.bp)
-  return pubkey
+  try {
+    await bunker.sendRequest('connect', [bp.pubkey, bp.secret || '', PERMS.join(',')])
+    const pubkey = await bunker.getPublicKey()
+    activeBunker?.close().catch(() => {})
+    destroyActivePool()
+    activeBunker = bunker
+    activePool = pool
+    persist(sk, bunker.bp)
+    return pubkey
+  } catch (err) {
+    bunker.close().catch(() => {})
+    try { pool.destroy?.() } catch { /* noop */ }
+    throw err
+  }
 }
 
 // Flusso nostrconnect://: genera l'URI da mostrare (link/QR) e una Promise che
@@ -402,11 +425,20 @@ export function startNostrConnect(): { uri: string; connected: Promise<string> }
     name: 'FLECTOS',
   })
   const connected = (async () => {
-    const bunker = await BunkerSigner.fromURI(sk, uri, { onauth: openAuthUrl, pool: makeBunkerPool(sk) })
-    const pubkey = await bunker.getPublicKey()
-    activeBunker = bunker
-    persist(sk, bunker.bp)
-    return pubkey
+    const pool = makeBunkerPool(sk)
+    try {
+      const bunker = await BunkerSigner.fromURI(sk, uri, { onauth: openAuthUrl, pool })
+      const pubkey = await bunker.getPublicKey()
+      activeBunker?.close().catch(() => {})
+      destroyActivePool()
+      activeBunker = bunker
+      activePool = pool
+      persist(sk, bunker.bp)
+      return pubkey
+    } catch (err) {
+      try { pool.destroy?.() } catch { /* noop */ }
+      throw err
+    }
   })()
   return { uri, connected }
 }
@@ -419,7 +451,11 @@ export async function restoreBunkerSession(): Promise<boolean> {
     const session = await loadSession()
     if (!session) return false
     const sk = hexToBytes(session.clientSecretKey)
-    activeBunker = BunkerSigner.fromBunker(sk, session.bp, { onauth: openAuthUrl, pool: makeBunkerPool(sk) })
+    const pool = makeBunkerPool(sk)
+    activeBunker?.close().catch(() => {})
+    destroyActivePool()
+    activeBunker = BunkerSigner.fromBunker(sk, session.bp, { onauth: openAuthUrl, pool })
+    activePool = pool
     return true
   } catch {
     localStorage.removeItem(STORAGE_KEY)
@@ -430,6 +466,8 @@ export async function restoreBunkerSession(): Promise<boolean> {
 export function disconnectBunker(): void {
   activeBunker?.close().catch(() => {})
   activeBunker = null
+  destroyActivePool()
+  lastHealthyAt = 0
   sessionCache = null // il segreto non deve sopravvivere in memoria al logout
   localStorage.removeItem(STORAGE_KEY)
 }

@@ -31,6 +31,7 @@ const MAX_PER_OWNER = HIDDEN_MAX_PER_OWNER
 interface HiddenMessagesStore {
   hidden: Record<string, string[]> // owner pubkey → message id[]
   hide: (owner: string, id: string) => void
+  clearOwner: (owner: string) => void
   isHidden: (owner: string, id: string) => boolean
 }
 
@@ -49,6 +50,12 @@ export const useHiddenMessagesStore = create<HiddenMessagesStore>()(
               [owner]: next.length > MAX_PER_OWNER ? next.slice(next.length - MAX_PER_OWNER) : next,
             },
           }
+        }),
+      clearOwner: (owner) =>
+        set((state) => {
+          if (!(owner in state.hidden)) return state
+          const { [owner]: _removed, ...rest } = state.hidden
+          return { hidden: rest }
         }),
       isHidden: (owner, id) => (get().hidden[owner] ?? []).includes(id),
     }),
