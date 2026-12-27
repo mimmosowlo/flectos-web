@@ -3,6 +3,7 @@ import { copyText } from '../../lib/clipboard'
 import { qrToCanvas } from '../../lib/qr'
 import { useNavigate } from 'react-router'
 import { Modal } from '../ui/Modal'
+import { ConfirmModal } from '../ui/ConfirmModal'
 import { Icon } from '../ui/Icon'
 import { Avatar } from '../ui/Avatar'
 import { useAuthStore } from '../../store/authStore'
@@ -70,6 +71,7 @@ export function IdentityPanel({ onClose, onOpenNip05 }: Props) {
   const [showEditor, setShowEditor] = useState(false)
   const [passkeyOn, setPasskeyOn] = useState(() => hasPasskey(publicKey))
   const [pkBusy, setPkBusy] = useState(false)
+  const [confirmDisablePasskey, setConfirmDisablePasskey] = useState(false)
   const [enrollmentNsec, setEnrollmentNsec] = useState('')
   const [pkMsg, setPkMsg] = useMessaggio()
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -421,7 +423,7 @@ export function IdentityPanel({ onClose, onOpenNip05 }: Props) {
               <div className="flex items-center justify-between gap-2 rounded-lg border border-green-200 dark:border-green-900/40 bg-green-50 dark:bg-green-950/20 px-3 py-2">
                 <span className="text-xs text-green-700 dark:text-green-400 flex items-center gap-1.5"><Icon name="check" className="w-3.5 h-3.5 shrink-0" /> {t('auth.identity.passkey.on')}</span>
                 <button
-                  onClick={disablePasskey}
+                  onClick={() => setConfirmDisablePasskey(true)}
                   disabled={pkBusy}
                   className="shrink-0 px-3 py-1 text-xs rounded-lg text-gray-500 dark:text-gray-400 hover:text-red-500 transition-colors disabled:opacity-50"
                 >
@@ -514,6 +516,20 @@ export function IdentityPanel({ onClose, onOpenNip05 }: Props) {
       </div>
     </Modal>
     {showEditor && <ProfileEditor onClose={() => setShowEditor(false)} />}
+    {confirmDisablePasskey && (
+      <ConfirmModal
+        title={t('ui.confirm.disablePasskey.title')}
+        body={t('ui.confirm.disablePasskey.body')}
+        confirmLabel={t('ui.confirm.disablePasskey.action')}
+        cancelLabel={t('ui.confirm.cancel')}
+        busy={pkBusy}
+        onConfirm={() => {
+          setConfirmDisablePasskey(false)
+          void disablePasskey()
+        }}
+        onCancel={() => setConfirmDisablePasskey(false)}
+      />
+    )}
     </>
   )
 }

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Icon } from '../ui/Icon'
+import { ConfirmModal } from '../ui/ConfirmModal'
 import { useRelayStore } from '../../store/relayStore'
 import { useRelayStatusStore } from '../../store/relayStatusStore'
 import { useSettingsStore } from '../../store/settingsStore'
@@ -22,6 +23,7 @@ export function RelayManager() {
   const loginMethod = useAuthStore((s) => s.loginMethod)
   const [retentionDays, setRetentionDays] = useState<number | null>(null)
   const [input, setInput] = useState('')
+  const [confirmReset, setConfirmReset] = useState(false)
   const [error, setError] = useMessaggio()
 
   // Giorni di retention del tier inbox dell'utente (dal catalogo → coerente col server).
@@ -109,7 +111,7 @@ export function RelayManager() {
           </span>
           {/* whitespace-nowrap + shrink-0 impedisce troncamento */}
           <button
-            onClick={resetToDefaults}
+            onClick={() => setConfirmReset(true)}
             className="text-xs text-gray-500 dark:text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 transition-colors shrink-0 whitespace-nowrap"
           >
             {t('settings.relays.reset')}
@@ -163,6 +165,19 @@ export function RelayManager() {
           ))}
         </ul>
       </div>
+      {confirmReset && (
+        <ConfirmModal
+          title={t('ui.confirm.resetRelays.title')}
+          body={t('ui.confirm.resetRelays.body')}
+          confirmLabel={t('ui.confirm.resetRelays.action')}
+          cancelLabel={t('ui.confirm.cancel')}
+          onConfirm={() => {
+            setConfirmReset(false)
+            resetToDefaults()
+          }}
+          onCancel={() => setConfirmReset(false)}
+        />
+      )}
     </div>
   )
 }

@@ -26,6 +26,7 @@ import { ChatMediaGalleryModal } from './ChatMediaGalleryModal'
 import { ChatSearchBar } from './ChatSearchBar'
 import { GroupInfoPanel } from './GroupInfoPanel'
 import { Modal } from '../ui/Modal'
+import { ConfirmModal } from '../ui/ConfirmModal'
 import { isSameDay } from 'date-fns'
 import { createGroupGiftWraps, createGroupControlGiftWraps, buildAndPublishGroupEvent, encodeGroupFileContent, encodeGroupControl, encodePinControl } from '../../lib/nostr/nip17Group'
 import { createGiftWrapsAny } from '../../lib/nostr/nip17'
@@ -134,6 +135,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
     [activePinRecords],
   )
   const [resolvedPins, setResolvedPins] = useState<ResolvedPinnedMessage[]>([])
+  const [confirmDeleteEveryone, setConfirmDeleteEveryone] = useState<DecryptedMessage | null>(null)
   const computeExpiration = (): number | undefined =>
     ephemeralSeconds > 0 ? Math.floor(Date.now() / 1000) + ephemeralSeconds : undefined
 
@@ -1176,7 +1178,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
                         onReact={reactionTargetId(msg) ? (emoji) => handleReact(msg, emoji) : undefined}
                         isPinned={Boolean(reactionTargetId(msg) && pinnedWireIds.has(reactionTargetId(msg)!))}
                         onTogglePin={canPin && reactionTargetId(msg) ? () => void handleTogglePin(reactionTargetId(msg)!) : undefined}
-                        onDeleteForEveryone={msg.isOwn ? () => handleDeleteForEveryone(msg) : undefined}
+                        onDeleteForEveryone={msg.isOwn ? () => setConfirmDeleteEveryone(msg) : undefined}
                         onRetry={msg.isOwn && msg.sendState === 'failed' ? () => { void retryGroupSend(msg) } : undefined}
                       />
                     </div>
@@ -1367,6 +1369,20 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
 
       {profilePubkey && (
         <ProfileModal pubkey={profilePubkey} nostrClient={nostrClient} onClose={() => setProfilePubkey(null)} />
+      )}
+      {confirmDeleteEveryone && (
+        <ConfirmModal
+          title={t('ui.confirm.deleteForEveryone.title')}
+          body={t('ui.confirm.deleteForEveryone.body')}
+          confirmLabel={t('ui.confirm.deleteForEveryone.action')}
+          cancelLabel={t('ui.confirm.cancel')}
+          onConfirm={() => {
+            const target = confirmDeleteEveryone
+            setConfirmDeleteEveryone(null)
+            void handleDeleteForEveryone(target)
+          }}
+          onCancel={() => setConfirmDeleteEveryone(null)}
+        />
       )}
     </div>
   )

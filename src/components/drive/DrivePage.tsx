@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router'
 import { Icon } from '../ui/Icon'
 import { Modal } from '../ui/Modal'
 import { PromptModal } from '../ui/PromptModal'
+import { ConfirmModal } from '../ui/ConfirmModal'
 import { DriveThumb } from './DriveThumb'
 import { useDriveStore, MAX_FILE_BYTES } from '../../store/driveStore'
 import { useIncomingShareStore } from '../../store/incomingShareStore'
@@ -113,6 +114,7 @@ export function DrivePage() {
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [movePicker, setMovePicker] = useState(false)
   const [manageShares, setManageShares] = useState(false)
+  const [confirmRevokeShare, setConfirmRevokeShare] = useState<{ sha: string; name: string } | null>(null)
   const [promptState, setPromptState] = useState<
     | { kind: 'rename-file'; entry: DriveEntry }
     | { kind: 'rename-folder'; path: string; name: string }
@@ -953,7 +955,7 @@ export function DrivePage() {
                     <p className="text-sm text-gray-800 dark:text-gray-200 truncate">{s.name}</p>
                     <p className="text-[11px] text-gray-500 dark:text-gray-400">{t('drive.createdOn', { date: new Date(s.createdAt * 1000).toLocaleDateString(locale) })}</p>
                   </div>
-                  <button onClick={() => void revokeShare(s.sha)} className="px-3 py-1.5 touch:min-h-11 rounded-lg text-sm text-red-600 dark:text-red-400 hover:bg-red-500/10 shrink-0">{t('drive.revoke')}</button>
+                  <button onClick={() => setConfirmRevokeShare({ sha: s.sha, name: s.name })} className="px-3 py-1.5 touch:min-h-11 rounded-lg text-sm text-red-600 dark:text-red-400 hover:bg-red-500/10 shrink-0">{t('drive.revoke')}</button>
                 </div>
               ))
             )}
@@ -1067,6 +1069,20 @@ export function DrivePage() {
               if (cleaned) setFolder(`${folder === '/' ? '' : folder}/${cleaned}`)
             }
           }}
+        />
+      )}
+      {confirmRevokeShare && (
+        <ConfirmModal
+          title={t('ui.confirm.revokeShare.title')}
+          body={t('ui.confirm.revokeShare.body', { name: confirmRevokeShare.name })}
+          confirmLabel={t('ui.confirm.revokeShare.action')}
+          cancelLabel={t('ui.confirm.cancel')}
+          onConfirm={() => {
+            const sha = confirmRevokeShare.sha
+            setConfirmRevokeShare(null)
+            void revokeShare(sha)
+          }}
+          onCancel={() => setConfirmRevokeShare(null)}
         />
       )}
     </main>

@@ -28,6 +28,7 @@ import { PinnedMessagesBar, type ResolvedPinnedMessage } from './PinnedMessagesB
 import { nip19 } from 'nostr-tools'
 import { MessageBubble } from './MessageBubble'
 import { ChatMediaGalleryModal } from './ChatMediaGalleryModal'
+import { ConfirmModal } from '../ui/ConfirmModal'
 import { ChatSearchBar } from './ChatSearchBar'
 import { CallButtons } from './CallButtons'
 import { CallHistoryBubble } from './CallHistoryBubble'
@@ -151,6 +152,8 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
   const [inChatSearchQuery, setInChatSearchQuery] = useState('')
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set())
   const [confirmBatchDelete, setConfirmBatchDelete] = useState(false)
+  const [confirmDeleteEveryone, setConfirmDeleteEveryone] = useState<DecryptedMessage | null>(null)
+  const [confirmBlockAndDelete, setConfirmBlockAndDelete] = useState(false)
   useEffect(() => { setShowInChatSearch(false); setInChatSearchQuery('') }, [contactPubkey])
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -1136,7 +1139,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
           onReact={msg.rumorId ? (emoji) => handleReact(msg, emoji) : undefined}
           isPinned={Boolean(msg.rumorId && pinnedWireIds.has(msg.rumorId))}
           onTogglePin={canPin && msg.rumorId ? () => void handleTogglePin(msg.rumorId!) : undefined}
-          onDeleteForEveryone={msg.isOwn && msg.rumorId ? () => handleDeleteForEveryone(msg) : undefined}
+          onDeleteForEveryone={msg.isOwn && msg.rumorId ? () => setConfirmDeleteEveryone(msg) : undefined}
           onRetry={msg.isOwn && msg.sendState === 'failed' ? () => retrySend(msg) : undefined}
         />
       </div>
@@ -1477,7 +1480,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
             </button>
             <button
               type="button"
-              onClick={() => void handleBlockAndDeleteRequest()}
+              onClick={() => setConfirmBlockAndDelete(true)}
               className="px-3 py-1.5 touch:min-h-[40px] rounded-lg border border-red-300 dark:border-red-800 text-red-700 dark:text-red-300 hover:bg-red-50 dark:hover:bg-red-950/40 text-xs font-medium transition"
             >
               {t('chat.requests.blockAndDelete')}
@@ -1726,6 +1729,33 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
 
       {profilePubkey && (
         <ProfileModal pubkey={profilePubkey} nostrClient={nostrClient} onClose={() => setProfilePubkey(null)} />
+      )}
+      {confirmDeleteEveryone && (
+        <ConfirmModal
+          title={t('ui.confirm.deleteForEveryone.title')}
+          body={t('ui.confirm.deleteForEveryone.body')}
+          confirmLabel={t('ui.confirm.deleteForEveryone.action')}
+          cancelLabel={t('ui.confirm.cancel')}
+          onConfirm={() => {
+            const target = confirmDeleteEveryone
+            setConfirmDeleteEveryone(null)
+            void handleDeleteForEveryone(target)
+          }}
+          onCancel={() => setConfirmDeleteEveryone(null)}
+        />
+      )}
+      {confirmBlockAndDelete && (
+        <ConfirmModal
+          title={t('ui.confirm.blockAndDelete.title')}
+          body={t('ui.confirm.blockAndDelete.body')}
+          confirmLabel={t('ui.confirm.blockAndDelete.action')}
+          cancelLabel={t('ui.confirm.cancel')}
+          onConfirm={() => {
+            setConfirmBlockAndDelete(false)
+            void handleBlockAndDeleteRequest()
+          }}
+          onCancel={() => setConfirmBlockAndDelete(false)}
+        />
       )}
     </div>
   )
