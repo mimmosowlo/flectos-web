@@ -5,7 +5,7 @@
 //
 // NON importare dai punti di ingresso eager (landing): vive solo nella shell chat.
 
-import { SimplePool, type Event, type EventTemplate } from 'nostr-tools'
+import { SimplePool, verifyEvent, type Event, type EventTemplate } from 'nostr-tools'
 import { useRelayStore, DEFAULT_RELAYS } from '../../store/relayStore'
 import type { LoginMethod } from '../../store/authStore'
 import { inboxRelayUrl } from '../nostr/inbox'
@@ -22,6 +22,7 @@ import {
 
 const PUSH_DEBOUNCE_MS = 1_500
 const REPUSH_DEBOUNCE_MS = 2_500
+const MAX_FUTURE_DRIFT_SEC = 300
 const HEX64 = /^[0-9a-f]{64}$/i
 
 interface SyncConfig {
@@ -199,6 +200,17 @@ export async function handleRemoteCallHistoryEvent(event: Event): Promise<void> 
   const dTag = event.tags.find((t) => t[0] === 'd')?.[1]
   if (dTag !== CALL_HISTORY_D) return
   if (!event.content || event.content.includes('?iv=')) return
+  if (
+    !verifyEvent({
+      id: event.id,
+      pubkey: event.pubkey,
+      created_at: event.created_at,
+      kind: event.kind,
+      tags: event.tags,
+      content: event.content,
+      sig: event.sig,
+    })
+  ) return
 
   try {
     const plaintext = await decryptSelf(event.content, cfg.selfPubkey, cfg.loginMethod)
@@ -206,8 +218,12 @@ export async function handleRemoteCallHistoryEvent(event: Event): Promise<void> 
     const parsed = parseCallHistoryPayload(plaintext)
     if (!parsed) return
 
-    if (event.created_at > lastSeenRemoteCreatedAt) {
-      lastSeenRemoteCreatedAt = event.created_at
+    const boundedCreatedAt = Math.min(
+      event.created_at,
+      Math.floor(Date.now() / 1000) + MAX_FUTURE_DRIFT_SEC,
+    )
+    if (boundedCreatedAt > lastSeenRemoteCreatedAt) {
+      lastSeenRemoteCreatedAt = boundedCreatedAt
     }
 
     // Merge monotonico dei tombstone `cleared`.
