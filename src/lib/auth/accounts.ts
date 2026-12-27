@@ -7,6 +7,7 @@ import { useLeftGroupsStore } from '../../store/leftGroupsStore'
 import { useDeclinedGroupInvitesStore } from '../../store/declinedGroupInvitesStore'
 import { useDeletedMessagesStore } from '../../store/deletedMessagesStore'
 import { useHiddenMessagesStore } from '../../store/hiddenMessagesStore'
+import { useBackupStore } from '../../store/backupStore'
 import { useSettingsStore } from '../../store/settingsStore'
 import { deleteIdentityDb } from '../db/database'
 import { unlockWithPasskeyFor, hasPasskey, clearPasskey } from './passkey'
@@ -55,6 +56,7 @@ export async function removeAccount(pubkey: string): Promise<void> {
   useDeclinedGroupInvitesStore.getState().clearOwner(pubkey)
   useDeletedMessagesStore.getState().clearOwner(pubkey)
   useHiddenMessagesStore.getState().clearOwner(pubkey)
+  useBackupStore.getState().clearOwner(pubkey)
   useSettingsStore.getState().clearInboxOptOut(pubkey)
   dimenticaChiaviLocali(pubkey)
 }

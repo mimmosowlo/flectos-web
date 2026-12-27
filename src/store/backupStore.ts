@@ -17,6 +17,7 @@ interface BackupState {
   setAutoEnabled: (v: boolean) => void
   markChange: (pubkey: string) => void
   markBackupDone: (pubkey: string, at: number) => void
+  clearOwner: (pubkey: string) => void
   progressFor: (pubkey: string) => BackupProgress
 }
 
@@ -35,6 +36,13 @@ export const useBackupStore = create<BackupState>()(
         }),
       markBackupDone: (pubkey, at) =>
         set((s) => ({ byPubkey: { ...s.byPubkey, [pubkey]: { lastBackupAt: at, changesSinceBackup: 0 } } })),
+      clearOwner: (pubkey) =>
+        set((s) => {
+          if (!(pubkey in s.byPubkey)) return s
+          const next = { ...s.byPubkey }
+          delete next[pubkey]
+          return { byPubkey: next }
+        }),
       progressFor: (pubkey) => get().byPubkey[pubkey] ?? EMPTY,
     }),
     { name: 'flectos-backup' }

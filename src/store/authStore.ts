@@ -113,6 +113,7 @@ export const useAuthStore = create<AuthStore>()(
       hasKey: false,
 
       setAuth: async (state) => {
+        const prevPubkey = get().publicKey
         const [{ clearIceCache }, { svuotaCodaGruppi }, { storeKeyBytes, adoptStoredKey, zeroizeKeyBytes }] =
           await Promise.all([loadIce(), loadGroupOutbox(), loadKeys()])
         // Le credenziali TURN sono legate all'entitlement di UNA identità:
@@ -128,7 +129,10 @@ export const useAuthStore = create<AuthStore>()(
           loadDriveService().then(({ clearUploadResumeCache }) => clearUploadResumeCache()).catch(() => {}),
           loadMedia().then(({ revokeAllDecryptedMedia }) => revokeAllDecryptedMedia()).catch(() => {}),
           loadProfile().then(({ cancelBackgroundProfileRetries }) => cancelBackgroundProfileRetries()).catch(() => {}),
-          loadShare().then(({ useIncomingShareStore }) => useIncomingShareStore.getState().clearAll()).catch(() => {}),
+          // PRIV-04 fix: preserve pending OS Share Target record on fresh login (prevPubkey === '').
+          ...(prevPubkey && prevPubkey !== state.publicKey
+            ? [loadShare().then(({ useIncomingShareStore }) => useIncomingShareStore.getState().clearAll()).catch(() => {})]
+            : []),
           loadRingBudget().then(({ azzeraTutto }) => azzeraTutto()).catch(() => {}),
           ...(state.loginMethod !== 'nip46'
             ? [loadRemoteSigner().then(({ disconnectBunker }) => disconnectBunker()).catch(() => {})]
