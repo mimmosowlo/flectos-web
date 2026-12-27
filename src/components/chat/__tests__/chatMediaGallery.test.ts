@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { classifySharedMedia, findMissingMediaIds } from '../ChatMediaGalleryModal'
+import { classifySharedMedia, findMissingMediaIds, selectAutoProbeCandidates } from '../ChatMediaGalleryModal'
 import { probeMediaExists, MediaDownloadError, isMediaDefinitelyGoneError } from '../../../lib/media/mediaCrypto'
 import type { DecryptedMessage } from '../../../types/nostr'
 
@@ -106,5 +106,13 @@ describe('findMissingMediaIds & probeMediaExists', () => {
     expect(isMediaDefinitelyGoneError(new MediaDownloadError(410, '410'))).toBe(true)
     expect(isMediaDefinitelyGoneError(new MediaDownloadError(500, '500'))).toBe(false)
     expect(isMediaDefinitelyGoneError(new Error('network'))).toBe(false)
+  })
+
+  it('excludes peer media from automatic HEAD probing [PRIV-01]', () => {
+    const msgs = [
+      makeMsg('own', 10, 'image', 'https://flectos.com/blossom/own', { isOwn: true }),
+      makeMsg('peer', 20, 'image', 'https://tracker.example/pixel', { isOwn: false }),
+    ]
+    expect(selectAutoProbeCandidates(msgs).map((m) => m.id)).toEqual(['own'])
   })
 })

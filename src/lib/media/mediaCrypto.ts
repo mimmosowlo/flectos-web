@@ -344,6 +344,23 @@ export function getCachedDecryptedMediaUrl(
   return _decryptedUrlCache.get(_cacheKey(url, keyHex, nonceHex, expectedHash, mimeType))?.url ?? null
 }
 
+export function hasDecryptedMediaUrl(url: string): boolean {
+  for (const key of _decryptedUrlCache.keys()) {
+    if (key === url || key.startsWith(`${url}|`)) return true
+  }
+  return false
+}
+
+/** Revoca eventuali blob decifrati associati a uno specifico URL (delete / NIP-40). */
+export function revokeDecryptedMediaUrl(url: string): void {
+  for (const [key, entry] of _decryptedUrlCache.entries()) {
+    if (key === url || key.startsWith(`${url}|`)) {
+      URL.revokeObjectURL(entry.url)
+      _decryptedUrlCache.delete(key)
+    }
+  }
+}
+
 /** Revoca tutti i blob decifrati e svuota la cache (usare al logout/wipe). */
 export function revokeAllDecryptedMedia(): void {
   for (const entry of _decryptedUrlCache.values()) URL.revokeObjectURL(entry.url)
@@ -504,6 +521,11 @@ export async function decryptMediaToBlob(
 ): Promise<Blob> {
   if (!KEY_HEX_RE.test(keyHex) || !NONCE_HEX_RE.test(nonceHex)) {
     throw new Error(t('media.error.invalidKey'))
+  }
+  try {
+    if (new URL(url).protocol !== 'https:') throw new Error(t('media.error.downloadFailed', { status: 0 }))
+  } catch {
+    throw new Error(t('media.error.downloadFailed', { status: 0 }))
   }
   const res = await fetch(url, { referrerPolicy: 'no-referrer' })
   if (!res.ok) throw new MediaDownloadError(res.status, t('media.error.downloadFailed', { status: res.status }))
