@@ -5,6 +5,7 @@ import { useAuthStore } from '../../store/authStore'
 import { useProfileStore } from '../../store/profileStore'
 import { useSettingsStore } from '../../store/settingsStore'
 import { uploadFileAny } from '../../lib/nostr/nip96'
+import { prepareImageForUpload } from '../../lib/media/compressImage'
 import { getProfileMeta, publishProfile, type ProfileEditField } from '../../lib/nostr/profilePublish'
 import { useTranslation } from '../../i18n'
 import { useMessaggio, daErrore } from '../../i18n/messaggio'
@@ -75,9 +76,14 @@ export function ProfileEditor({ onClose }: Props) {
     setFields((f) => ({ ...f, [key]: value }))
 
   const handleUpload = async (file: File, field: 'picture' | 'banner') => {
+    if (!file.type.startsWith('image/')) {
+      setError({ chiave: 'auth.profile.uploadFailed' })
+      return
+    }
     setUploading(field); setError(null)
     try {
-      const url = await uploadFileAny(file, uploadServer, loginMethod ?? 'generated')
+      const sanitized = await prepareImageForUpload(file, { compress: true, stripMetadata: true })
+      const url = await uploadFileAny(sanitized, uploadServer, loginMethod ?? 'generated')
       set(field, url)
     } catch {
       setError({ chiave: 'auth.profile.uploadFailed' })
