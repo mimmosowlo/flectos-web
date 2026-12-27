@@ -15,6 +15,7 @@ import { useSettingsStore } from '../../store/settingsStore'
 import { useChatStore } from '../../store/chatStore'
 import { useGroupStore } from '../../store/groupStore'
 import { useRelayStatusStore } from '../../store/relayStatusStore'
+import { revokeDecryptedMediaUrlIfUnused } from '../../lib/media/revokeIfUnused'
 import { useNotificationStore } from '../../store/notificationStore'
 import { NostrClient } from '../../lib/nostr/client'
 import { unwrapGiftWrapAny, createGiftWrapsAny, createRecipientOnlyGiftWrapAny } from '../../lib/nostr/nip17'
@@ -737,6 +738,7 @@ export function ChatLayout() {
               // Elimina per tutti: solo l'AUTORE del messaggio target può eliminarlo.
               const target = await getMessageById(ctrl.target)
               if (target && target.senderPubkey === event.pubkey) {
+                if (target.mediaUrl) revokeDecryptedMediaUrlIfUnused(target.mediaUrl, new Set([target.id]))
                 await deleteMessageById(target.id)
                 useGroupStore.getState().removeGroupMessage(target.id)
               }
@@ -1003,6 +1005,7 @@ export function ChatLayout() {
         // eliminarlo: verifichiamo senderPubkey del delete == autore del target.
         const target = await getMessageByRumorId(targetRumorId)
         if (target && target.senderPubkey === senderPubkey) {
+          if (target.mediaUrl) revokeDecryptedMediaUrlIfUnused(target.mediaUrl, new Set([target.id]))
           await deleteMessageById(target.id)
           useChatStore.getState().removeMessage(target.id)
           // Se il target è un messaggio di gruppo Tipo A, toglilo anche dallo store

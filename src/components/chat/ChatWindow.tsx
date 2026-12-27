@@ -40,7 +40,7 @@ import type { CallRecord } from '../../lib/calls/callHistory'
 import { MessageInput } from './MessageInput'
 import type { FileMeta } from '../../lib/nostr/nip17'
 import { saveMessage, deleteMessageById, deleteMessagesByConversation, getCurrentGroupKey, getMembersForGroup, getMessageById, getMessageByRumorId } from '../../lib/db/database'
-import { revokeDecryptedMediaUrl } from '../../lib/media/mediaCrypto'
+import { revokeDecryptedMediaUrlIfUnused } from '../../lib/media/revokeIfUnused'
 import { useMessageHistory } from '../../hooks/useMessageHistory'
 import { HistoryNotice } from './HistoryNotice'
 import { scrollDecision, useUserScrollIntent } from '../../hooks/useUserScrollIntent'
@@ -693,7 +693,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
       hide(publicKey, id)
       if (target?.rumorId && target.rumorId !== id) hide(publicKey, target.rumorId)
     }
-    if (target?.mediaUrl) revokeDecryptedMediaUrl(target.mediaUrl)
+    if (target?.mediaUrl) revokeDecryptedMediaUrlIfUnused(target.mediaUrl, new Set([id]))
     await deleteMessageById(id)
     removeMessage(id)
   }
@@ -732,7 +732,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
         loginMethod: loginMethod ?? 'generated',
       })
       useDeletedMessagesStore.getState().markDeleted(publicKey, message.rumorId, publicKey)
-      if (message.mediaUrl) revokeDecryptedMediaUrl(message.mediaUrl)
+      if (message.mediaUrl) revokeDecryptedMediaUrlIfUnused(message.mediaUrl, new Set([message.id]))
       await deleteMessageById(message.id)
       removeMessage(message.id)
       await nostrClient.publishDmPair(toRecipient, toSelf, contactPubkey)
@@ -948,7 +948,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
       const now = Math.floor(Date.now() / 1000)
       for (const m of convMessages) {
         if (m.expiresAt && m.expiresAt <= now) {
-          if (m.mediaUrl) revokeDecryptedMediaUrl(m.mediaUrl)
+          if (m.mediaUrl) revokeDecryptedMediaUrlIfUnused(m.mediaUrl, new Set([m.id]))
           deleteMessageById(m.id).catch(() => {})
           removeMessage(m.id)
         }
@@ -1669,7 +1669,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
             )}
 
             {isSelfChat &&
-              conversations.filter(c => c.contactPubkey !== contactPubkey).length === 0 &&
+              conversations.filter(c => c.contactPubkey !== contactPubkey && !(publicKey && (blockedByOwner[publicKey] ?? []).includes(c.contactPubkey))).length === 0 &&
               groups.filter(g => !g.removed && !g.unconfirmed).length === 0 && (
               <p className="text-sm text-gray-500 dark:text-gray-400 text-center py-8">
                 {t('chat.forward.empty')}
@@ -1694,12 +1694,12 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
               </button>
             ))}
 
-            {conversations.filter(c => c.contactPubkey !== contactPubkey && c.contactPubkey !== publicKey).length > 0 && (
+            {conversations.filter(c => c.contactPubkey !== contactPubkey && c.contactPubkey !== publicKey && !(publicKey && (blockedByOwner[publicKey] ?? []).includes(c.contactPubkey))).length > 0 && (
               <p className="px-4 pt-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">
                 {t('chat.contacts.title')}
               </p>
             )}
-            {conversations.filter(c => c.contactPubkey !== contactPubkey && c.contactPubkey !== publicKey).map(conv => {
+            {conversations.filter(c => c.contactPubkey !== contactPubkey && c.contactPubkey !== publicKey && !(publicKey && (blockedByOwner[publicKey] ?? []).includes(c.contactPubkey))).map(conv => {
               const p = getProfile(conv.contactPubkey)
               const nick = getNickname(conv.contactPubkey)
               const name = resolveDisplayName(nick, p, conv.contactPubkey)

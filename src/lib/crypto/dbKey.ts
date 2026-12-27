@@ -73,11 +73,12 @@ export async function dbKeyEscrowCiphertext(privkeyBytes: Uint8Array, selfPubkey
   const key = await deriveDbKeyAes(privkeyBytes, true)
   const raw = await crypto.subtle.exportKey('raw', key)
   const rawBytes = new Uint8Array(raw)
-  const convKey = getConversationKey(privkeyBytes, selfPubkey)
+  let convKey: Uint8Array | null = null
   try {
+    convKey = getConversationKey(privkeyBytes, selfPubkey)
     return encrypt(bytesToHex(rawBytes), convKey)
   } finally {
     rawBytes.fill(0)
-    convKey.fill(0)
+    convKey?.fill(0)
   }
 }
