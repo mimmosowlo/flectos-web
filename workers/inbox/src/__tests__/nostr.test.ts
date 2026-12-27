@@ -113,6 +113,11 @@ describe('isAcceptable (policy inbox)', () => {
   it('non apre la porta agli altri kind ephemeral', () => {
     const altro = finalizeEvent({ kind: 20001, created_at: 1000, tags: [['p', owner]], content: 'x' }, generateSecretKey()) as NostrEvent
     expect(isAcceptable(altro, owner)).toBe(false)
+    const authOwner = finalizeEvent({ kind: 22242, created_at: 1000, tags: [['relay', 'wss://inbox.flectos.com/' + owner], ['challenge', 'c']], content: '' }, sk) as NostrEvent
+    expect(isAcceptable(authOwner, owner)).toBe(false)
+    const nip98Owner = finalizeEvent({ kind: 27235, created_at: 1000, tags: [['u', 'https://flectos.com/api/x'], ['method', 'GET']], content: '' }, sk) as NostrEvent
+    expect(isAcceptable(nip98Owner, owner)).toBe(false)
+    expect(isAcceptable(callFor(owner), owner)).toBe(true)
   })
 })
 
