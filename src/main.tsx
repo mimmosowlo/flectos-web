@@ -94,15 +94,25 @@ if (effectiveDark) {
 function renderErrorScreen(title: string, detail: string): void {
   // textContent al posto di innerHTML, nessun rischio di XSS da messaggi
   // di errore che contengono accidentalmente markup HTML.
+  const dark = document.documentElement.classList.contains('dark')
   document.body.replaceChildren()
   const wrapper = document.createElement('div')
-  wrapper.style.cssText = 'padding:32px;font-family:monospace;color:red;background:white;min-height:100vh'
+  wrapper.style.cssText =
+    `padding:32px;font-family:monospace;height:100%;overflow-y:auto;box-sizing:border-box;` +
+    `color:${dark ? '#f87171' : '#b91c1c'};background:${dark ? '#0a0a0a' : '#ffffff'};`
   const h2 = document.createElement('h2')
   h2.textContent = title
+  const btn = document.createElement('button')
+  btn.type = 'button'
+  btn.textContent = t('app.fatal.reload')
+  btn.style.cssText =
+    `margin:12px 0 16px;padding:8px 16px;border-radius:8px;cursor:pointer;font-family:sans-serif;font-weight:600;` +
+    `border:1px solid ${dark ? '#3f3f46' : '#d4d4d8'};color:${dark ? '#f4f4f5' : '#18181b'};background:${dark ? '#18181b' : '#f4f4f5'};`
+  btn.addEventListener('click', () => window.location.reload())
   const pre = document.createElement('pre')
   pre.style.cssText = 'white-space:pre-wrap;word-break:break-word'
   pre.textContent = detail
-  wrapper.append(h2, pre)
+  wrapper.append(h2, btn, pre)
   document.body.appendChild(wrapper)
 }
 
@@ -243,7 +253,7 @@ window.addEventListener('unhandledrejection', (e) => {
   }
 
   renderErrorScreen(
-    'Promise non gestita',
+    t('app.fatal.unhandledRejection'),
     `${message}\n${(reason as { stack?: string })?.stack ?? ''}\n\nUA: ${navigator.userAgent}`
   )
 })
@@ -274,9 +284,37 @@ class ErrorBoundary extends React.Component<
   }
   render() {
     if (this.state.error) {
+      const dark = typeof document !== 'undefined' && document.documentElement.classList.contains('dark')
       return (
-        <div style={{ padding: 32, fontFamily: 'monospace', color: 'red', background: 'white' }}>
+        <div
+          style={{
+            padding: 32,
+            fontFamily: 'monospace',
+            height: '100%',
+            overflowY: 'auto',
+            boxSizing: 'border-box',
+            color: dark ? '#f87171' : '#b91c1c',
+            background: dark ? '#0a0a0a' : '#ffffff',
+          }}
+        >
           <h2>{t('app.fatal.reactError')}</h2>
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            style={{
+              margin: '12px 0 16px',
+              padding: '8px 16px',
+              borderRadius: 8,
+              cursor: 'pointer',
+              fontFamily: 'sans-serif',
+              fontWeight: 600,
+              border: `1px solid ${dark ? '#3f3f46' : '#d4d4d8'}`,
+              color: dark ? '#f4f4f5' : '#18181b',
+              background: dark ? '#18181b' : '#f4f4f5',
+            }}
+          >
+            {t('app.fatal.reload')}
+          </button>
           <pre style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
             {this.state.error.message}
             {'\n\n'}

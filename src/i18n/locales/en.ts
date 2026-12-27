@@ -647,6 +647,8 @@ export const en = {
   // L'ultima cosa che un utente vede prima che l'app smetta di funzionare.
   'app.fatal.globalError': 'Global error',
   'app.fatal.reactError': 'React error',
+  'app.fatal.unhandledRejection': 'Unhandled error',
+  'app.fatal.reload': 'Reload app',
   'app.fatal.safariDocUrl':
     '(Safari reports the document URL, so the real source may be a JS bundle)',
 
@@ -2146,6 +2148,9 @@ export const en = {
   'ui.update.later': 'Later',
   'ui.update.reload': 'Reload',
   'ui.relay.aria': 'Relay status',
+  'ui.relay.count': '{connected}/{total} relays',
+  'ui.relay.ariaCount': 'Relay status: {connected} of {total} connected',
+  'group.role.admin': 'admin',
   'ui.relay.connected': 'Connected',
   'ui.relay.connecting': 'Connecting…',
   'ui.relay.error': 'Error',
@@ -2202,6 +2207,7 @@ export const en = {
   'donate.generating': 'Generating the request…',
   'donate.donateAmount': 'Donate {amount} sats',
   'donate.donate': 'Donate',
+  'donate.defaultLabel': 'Support',
   'donate.hideAddress': 'Hide address',
   'donate.preferAddress': 'Prefer the Lightning address?',
   'donate.qrAddress': 'QR code of the Lightning address {address}',

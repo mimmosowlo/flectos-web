@@ -604,6 +604,8 @@ export const it: Record<TranslationKey, TranslationValue> = {
   // ── Schermata di errore fatale ─────────────────────────────────────────────
   'app.fatal.globalError': 'Errore globale',
   'app.fatal.reactError': 'Errore React',
+  'app.fatal.unhandledRejection': 'Errore non gestito',
+  'app.fatal.reload': 'Ricarica app',
   'app.fatal.safariDocUrl':
     '(Safari riporta URL documento, la fonte reale potrebbe essere un bundle JS)',
 
@@ -1964,6 +1966,9 @@ export const it: Record<TranslationKey, TranslationValue> = {
   'ui.update.later': 'Più tardi',
   'ui.update.reload': 'Ricarica',
   'ui.relay.aria': 'Stato relay',
+  'ui.relay.count': '{connected}/{total} relay',
+  'ui.relay.ariaCount': 'Stato relay: {connected} su {total} connessi',
+  'group.role.admin': 'admin',
   'ui.relay.connected': 'Connesso',
   'ui.relay.connecting': 'Connessione…',
   'ui.relay.error': 'Errore',
@@ -2015,6 +2020,7 @@ export const it: Record<TranslationKey, TranslationValue> = {
   'donate.generating': 'Genero la richiesta…',
   'donate.donateAmount': 'Dona {amount} sats',
   'donate.donate': 'Dona',
+  'donate.defaultLabel': 'Sostieni',
   'donate.hideAddress': 'Nascondi indirizzo',
   'donate.preferAddress': 'Preferisci l’indirizzo Lightning?',
   'donate.qrAddress': 'QR dell’indirizzo Lightning {address}',

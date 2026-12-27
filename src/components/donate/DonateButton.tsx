@@ -1,5 +1,6 @@
 import { useState, lazy, Suspense, type ReactNode } from 'react'
 import { Icon } from '../ui/Icon'
+import { useTranslation } from '../../i18n'
 
 // Trigger riusabile per il modale di donazione. Gestisce da sé lo stato di
 // apertura e carica il modale (e con esso `qrcode`) solo al primo click.
@@ -15,11 +16,12 @@ interface DonateButtonProps {
 }
 
 export function DonateButton({ className, children }: DonateButtonProps) {
+  const { t } = useTranslation()
   const [open, setOpen] = useState(false)
   return (
     <>
       <button type="button" onClick={() => setOpen(true)} className={className}>
-        {children ?? <span className="inline-flex items-center gap-1.5"><Icon name="bolt" className="w-4 h-4" /> Sostieni</span>}
+        {children ?? <span className="inline-flex items-center gap-1.5"><Icon name="bolt" className="w-4 h-4" /> {t('donate.defaultLabel')}</span>}
       </button>
       {open && (
         <Suspense fallback={null}>

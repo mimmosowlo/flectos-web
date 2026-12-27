@@ -38,7 +38,7 @@ export function RelayStatusBar() {
   // stato reale del relayStatusStore. L'inbox riporta 'connected' solo dopo NIP-42.
   const connected = [...relays, ...managed].filter((u) => statuses[u] === 'connected').length
   const total = relays.length + managed.length
-  const allOk = connected === total
+  const allOk = total > 0 && connected === total
   const allDown = connected === 0
 
   const color = allOk ? 'bg-green-500' : allDown ? 'bg-red-500' : 'bg-yellow-400'
@@ -58,10 +58,10 @@ export function RelayStatusBar() {
         onClick={() => setOpen(v => !v)}
         className="flex items-center gap-1.5 px-2 py-1 touch:min-h-11 touch:px-3 rounded-md hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors"
         aria-expanded={open}
-        aria-label={t('ui.relay.aria')}
+        aria-label={t('ui.relay.ariaCount', { connected, total })}
       >
         <span className={`w-2 h-2 rounded-full shrink-0 ${color} ${allOk ? '' : 'animate-pulse'}`} />
-        <span className="text-xs text-gray-500 dark:text-gray-400 tabular-nums">{connected}/{total} relay</span>
+        <span className="text-xs text-gray-500 dark:text-gray-400 tabular-nums">{t('ui.relay.count', { connected, total })}</span>
         <Icon name="chevronDown" className={`w-3.5 h-3.5 text-gray-400 dark:text-gray-600 transition-transform ${open ? 'rotate-180' : ''}`} />
       </button>
 
