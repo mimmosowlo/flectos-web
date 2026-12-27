@@ -297,6 +297,11 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
     setConfirmBatchDelete(false)
     setEditingNickname(false)
     setSendError(null)
+    setOptimisticText(null)
+    setOptimisticRumorId(null)
+    setShowTimerMenu(false)
+    setShowMediaGallery(false)
+    setProfilePubkey(null)
     setIsAtBottom(true)
     setUnreadBelow(initialUnreadCount)
     lastTrackedMsgIdRef.current = null

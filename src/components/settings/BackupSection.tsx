@@ -107,6 +107,7 @@ export function BackupSection() {
           tone: 'ok',
           messaggio: { chiave: 'settings.backup.restored', vars: { messages: c.messages, groups: c.groups } },
         })
+        if (typeof window !== 'undefined') window.location.reload()
       } else if (r.reason === 'no_backup') {
         setNote({ tone: 'warn', messaggio: { chiave: 'settings.backup.noBackup' } })
       } else if (r.reason === 'unsupported_version') {

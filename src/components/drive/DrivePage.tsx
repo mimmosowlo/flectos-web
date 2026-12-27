@@ -102,6 +102,7 @@ export function DrivePage() {
   const [shareBusy, setShareBusy] = useState(false)
   const [shareNpub, setShareNpub] = useState('')
   const [shareSentTo, setShareSentTo] = useState<string | null>(null)
+  const [shareError, setShareError] = useMessaggio()
   const [preview, setPreview] = useState<{ entry: DriveEntry; url: string; kind: PreviewKind; text?: string } | null>(null)
   const [previewLoading, setPreviewLoading] = useState(false)
   const [dl, setDl] = useState<{ name: string; done: number; total: number } | null>(null)
@@ -340,15 +341,17 @@ export function DrivePage() {
     setShareCopied(false)
     setShareNpub('')
     setShareSentTo(null)
+    setShareError(null)
   }
 
   async function createPublicLink() {
     if (!shareEntry) return
     setShareBusy(true)
+    setShareError(null)
     try {
       setShareUrl(await share(shareEntry))
     } catch {
-      setNote({ chiave: 'drive.linkFailed', vars: { name: shareEntry.name } })
+      setShareError({ chiave: 'drive.linkFailed', vars: { name: shareEntry.name } })
     }
     setShareBusy(false)
   }
@@ -356,11 +359,12 @@ export function DrivePage() {
   async function sendShareTo(pubkey: string, label: string) {
     if (!shareEntry) return
     setShareBusy(true)
+    setShareError(null)
     try {
       await shareToContact(shareEntry, pubkey)
       setShareSentTo(label)
     } catch {
-      setNote({ chiave: 'drive.sendFailed', vars: { name: label } })
+      setShareError({ chiave: 'drive.sendFailed', vars: { name: label } })
     }
     setShareBusy(false)
   }
@@ -371,10 +375,11 @@ export function DrivePage() {
     const v = shareNpub.trim()
     if (!v) return
     setShareBusy(true)
+    setShareError(null)
     const res = await resolvePubkeyInput(v)
     setShareBusy(false)
     if (!res.ok) {
-      setNote(res.reason === 'nip05_not_found'
+      setShareError(res.reason === 'nip05_not_found'
         ? { chiave: 'drive.nip05NotFound' }
         : { chiave: 'drive.invalidRecipient' })
       return
@@ -922,6 +927,9 @@ export function DrivePage() {
                     {t('drive.publicLinkHint')}
                   </p>
                 </div>
+                {shareError && (
+                  <p role="alert" className="text-xs text-red-600 dark:text-red-400">{shareError}</p>
+                )}
               </>
             )}
           </div>

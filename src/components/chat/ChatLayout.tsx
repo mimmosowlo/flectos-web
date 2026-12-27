@@ -151,6 +151,14 @@ export function ChatLayout() {
   } = useGroupStore()
   const { setStatus, clearAll } = useRelayStatusStore()
   const { enabled: notificationsEnabled } = useNotificationStore()
+  const callError = useCallStore((s) => s.error)
+  const callStatus = useCallStore((s) => s.status)
+  const callDirection = useCallStore((s) => s.direction)
+  const callPeerPubkey = useCallStore((s) => s.peerPubkey)
+  const dismissCallError = useCallStore((s) => s.dismissError)
+  const callOverlayVisible =
+    callPeerPubkey != null &&
+    (callStatus === 'connecting' || callStatus === 'connected' || (callStatus === 'offering' && callDirection === 'out'))
   useNotifications() // sincronizza permissionStatus da Notification.permission ad ogni mount
 
   const clientRef = useRef<NostrClient | null>(null)
@@ -2354,6 +2362,14 @@ export function ChatLayout() {
         <div role="alert" className="fixed top-4 left-1/2 -translate-x-1/2 z-50 flex items-start gap-3 w-[calc(100%-2rem)] max-w-xl rounded-xl bg-white dark:bg-amoled-elevated border border-red-400 p-4 shadow-lg text-sm text-red-600 dark:text-red-400">
           <p className="flex-1">{t('chat.group.error.signerTimestamp')}</p>
           <button onClick={() => setGroupSignerErrorOwner(null)} aria-label={t('chat.action.close')}>
+            <Icon name="close" className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+      {callError && !callOverlayVisible && (
+        <div role="alert" className="fixed top-4 left-1/2 -translate-x-1/2 z-50 flex items-start gap-3 w-[calc(100%-2rem)] max-w-xl rounded-xl bg-white dark:bg-amoled-elevated border border-red-400 p-4 shadow-lg text-sm text-red-600 dark:text-red-400">
+          <p className="flex-1">{callError}</p>
+          <button onClick={dismissCallError} aria-label={t('chat.action.close')}>
             <Icon name="close" className="w-4 h-4" />
           </button>
         </div>

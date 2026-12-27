@@ -11,7 +11,7 @@ import { useProfileStore } from '../../store/profileStore'
 import { nip19 } from 'nostr-tools'
 import { exportToNsec, importFromNsec } from '../../lib/crypto/keys'
 import { enrollPasskey, clearPasskey, deletePasskeyBackup, hasPasskey, isPasskeySupported, revealPrivkeyWithPasskey } from '../../lib/auth/passkey'
-import { getDesktopBridge, isDesktop } from '../../lib/desktop/bridge'
+import { getDesktopBridge } from '../../lib/desktop/bridge'
 import { AccountSwitcher } from './AccountSwitcher'
 import { ProfileEditor } from './ProfileEditor'
 import { useTranslation } from '../../i18n'
@@ -342,7 +342,7 @@ export function IdentityPanel({ onClose, onOpenNip05 }: Props) {
               </div>
             </div>
             <p className="text-xs text-red-500 flex items-center gap-1.5"><Icon name="alert" className="w-3.5 h-3.5 shrink-0" /> {t('auth.identity.warnSave')}</p>
-            {isDesktop() && pkMsg && <p className="text-xs text-red-500">{pkMsg}</p>}
+            {pkMsg && !canUsePasskey && <p role="alert" className="text-xs text-red-500">{pkMsg}</p>}
           </div>
         )}
 

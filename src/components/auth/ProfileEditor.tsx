@@ -40,11 +40,13 @@ export function ProfileEditor({ onClose }: Props) {
 
   const pictureInputRef = useRef<HTMLInputElement>(null)
   const bannerInputRef = useRef<HTMLInputElement>(null)
+  const dirtyFieldsRef = useRef<Set<ProfileEditField>>(new Set())
 
   // Pre-compilazione: subito dalla cache (istantaneo), poi rifinita con l'ultimo
   // kind:0 dai relay (contiene anche banner/lud16/website non in cache).
   useEffect(() => {
     if (!publicKey) return
+    dirtyFieldsRef.current.clear()
     setFields({
       ...EMPTY,
       display_name: cached?.display_name ?? '',
@@ -57,23 +59,28 @@ export function ProfileEditor({ onClose }: Props) {
     getProfileMeta(publicKey)
       .then((meta) => {
         if (cancelled || !meta) return
-        setFields({
-          display_name: meta.display_name ?? '',
-          name: meta.name ?? '',
-          about: meta.about ?? '',
-          picture: meta.picture ?? '',
-          banner: meta.banner ?? '',
-          nip05: meta.nip05 ?? '',
-          lud16: meta.lud16 ?? '',
-          website: meta.website ?? '',
+        setFields((prev) => {
+          const dirty = dirtyFieldsRef.current
+          return {
+            display_name: dirty.has('display_name') ? prev.display_name : (meta.display_name ?? ''),
+            name: dirty.has('name') ? prev.name : (meta.name ?? ''),
+            about: dirty.has('about') ? prev.about : (meta.about ?? ''),
+            picture: dirty.has('picture') ? prev.picture : (meta.picture ?? ''),
+            banner: dirty.has('banner') ? prev.banner : (meta.banner ?? ''),
+            nip05: dirty.has('nip05') ? prev.nip05 : (meta.nip05 ?? ''),
+            lud16: dirty.has('lud16') ? prev.lud16 : (meta.lud16 ?? ''),
+            website: dirty.has('website') ? prev.website : (meta.website ?? ''),
+          }
         })
       })
       .finally(() => { if (!cancelled) setLoading(false) })
     return () => { cancelled = true }
   }, [publicKey]) // eslint-disable-line
 
-  const set = (key: ProfileEditField, value: string) =>
+  const set = (key: ProfileEditField, value: string) => {
+    dirtyFieldsRef.current.add(key)
     setFields((f) => ({ ...f, [key]: value }))
+  }
 
   const handleUpload = async (file: File, field: 'picture' | 'banner') => {
     if (!file.type.startsWith('image/')) {
@@ -153,7 +160,7 @@ export function ProfileEditor({ onClose }: Props) {
             </button>
             <button
               onClick={handleSave}
-              disabled={saving || loading}
+              disabled={saving || loading || uploading !== null}
               className="flex-1 py-2 touch:min-h-11 text-sm rounded-xl bg-purple-700 hover:bg-purple-600 active:bg-purple-800 text-white font-medium transition-colors disabled:opacity-50"
             >
               {saving ? t('auth.profile.saving') : t('auth.profile.save')}

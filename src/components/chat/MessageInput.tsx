@@ -93,6 +93,8 @@ export function MessageInput({ onSend, onSendMedia, onSendLocation, disabled, st
     setPendingFileQueue([])
     setPendingQueueTotal(0)
     setPendingQueueIndex(0)
+    setUploadError(null)
+    setShowLocation(false)
     userEditedRef.current = false
     const owner = publicKey
     const sessionDraft = storageKey ? readSessionDraft(storageKey) : ''
