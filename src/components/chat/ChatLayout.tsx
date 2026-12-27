@@ -2318,7 +2318,9 @@ export function ChatLayout() {
     }
     setInitialUnreadCount(0)
     setScrollToMessageId(messageId ?? null)
+    setActiveGroup(null)
     setActiveConversation(pubkey)
+    markConversationRead(pubkey)
     setShowSearch(false)
     setShowSidebar(false)
   }
