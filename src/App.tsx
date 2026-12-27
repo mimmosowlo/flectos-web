@@ -1,6 +1,7 @@
 import { lazy, Suspense } from 'react'
 import { Routes, Route, Navigate } from 'react-router'
 import { useAuthStore } from './store/authStore'
+import { useDesktopLockStore } from './store/desktopLockStore'
 import { LandingPage } from './components/landing/LandingPage'
 import { UpdateBanner } from './components/ui/UpdateBanner'
 import { GlobalUpgradeModal } from './components/blossom/GlobalUpgradeModal'
@@ -74,14 +75,20 @@ const RouteSpinner = (
 // o da un input va validata contro un elenco chiuso di percorsi.
 export default function App() {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated)
+  const desktopPhase = useDesktopLockStore((s) => s.phase)
+  const desktop = isDesktop()
+  const blockedByDesktopLock = desktop && desktopPhase !== 'unlocked'
   const hasIncomingShare =
     typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('share') === '1'
 
   return (
     <>
-    <UpdateBanner />
-    {isDesktop() && <Suspense fallback={null}><DesktopRuntime /></Suspense>}
-    <GlobalUpgradeModal />
+    {!blockedByDesktopLock && <UpdateBanner />}
+    {desktop && <Suspense fallback={RouteSpinner}><DesktopRuntime /></Suspense>}
+    {!blockedByDesktopLock && <GlobalUpgradeModal />}
+    {blockedByDesktopLock ? (
+      desktopPhase === 'locked' ? null : RouteSpinner
+    ) : (
     <Routes>
       <Route
         path="/drive"
@@ -139,6 +146,7 @@ export default function App() {
         }
       />
     </Routes>
+    )}
     </>
   )
 }

@@ -4,6 +4,7 @@ import { flushDbKeyReady } from '../lib/crypto/dbKeyEvents'
 import { useAccountsStore } from './accountsStore'
 import { useSettingsStore } from './settingsStore'
 import { useAtRestStore } from './atRestStore'
+import { useDesktopLockStore } from './desktopLockStore'
 import { atRestRequestedFor, dropDeferredWrites, setDeferredWriteOwner, flushDeferredWrites } from '../lib/db/atRestPolicy'
 import { getDesktopBridge } from '../lib/desktop/bridge'
 import { t } from '../i18n'
@@ -61,6 +62,8 @@ interface AuthStore extends AuthState {
   restorePrivateKey: (privateKey: string) => Promise<void>
   /** Come `restorePrivateKey`, ma per una chiave già nel worker (passkey, FL-07). */
   restoreKeyFromWorker: () => Promise<void>
+  /** Zeroizza la chiave nel worker e revoca i media decifrati durante il lock Desktop (SEC-16). */
+  suspendKeyForLock: () => Promise<void>
   logout: () => Promise<void>
 }
 
@@ -183,18 +186,45 @@ export const useAuthStore = create<AuthStore>()(
 
       restorePrivateKey: async (privateKey) => {
         const pk = get().publicKey
-        const { storeKeyBytes } = await loadKeys()
+        const { storeKeyBytes, zeroizeKeyBytes } = await loadKeys()
+        if (useDesktopLockStore.getState().phase === 'locked') {
+          await zeroizeKeyBytes().catch(() => {})
+          return
+        }
         await step(t('auth.error.keyNotSet'), () => storeKeyBytes(privateKey, pk, false))
+        if (useDesktopLockStore.getState().phase === 'locked') {
+          await zeroizeKeyBytes().catch(() => {})
+          return
+        }
         if (get().publicKey !== pk) return
         const desktop = getDesktopBridge()
         if (desktop && pk) void desktop.keychain.saveKey(pk, privateKey).catch(() => {})
         if (pk) await step('Archivio locale non aperto', () => openDbGuarded(pk))
+        if (useDesktopLockStore.getState().phase === 'locked') {
+          await zeroizeKeyBytes().catch(() => {})
+          return
+        }
         if (get().publicKey !== pk) return
         set({ needsPrivateKey: false, hasKey: true })
         setDeferredWriteOwner(pk)
         useAtRestStore.getState().setRichiesta(true)
         flushDbKeyReady()
         void flushDeferredWrites()
+      },
+
+      suspendKeyForLock: async () => {
+        const [{ zeroizeKeyBytes }, { revokeAllDecryptedMedia }] = await Promise.all([
+          loadKeys(),
+          loadMedia(),
+        ])
+        revokeAllDecryptedMedia()
+        await zeroizeKeyBytes().catch((e) => {
+          console.warn('[suspendKeyForLock] zeroizzazione della chiave fallita:', e)
+        })
+        const { isAuthenticated, loginMethod } = get()
+        if (isAuthenticated && (loginMethod === 'generated' || loginMethod === 'nsec')) {
+          set({ needsPrivateKey: true, hasKey: false })
+        }
       },
 
       // FL-07: la chiave è nel worker (sblocco passkey), non serve l'hex. Il resto
