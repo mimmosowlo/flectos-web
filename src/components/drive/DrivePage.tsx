@@ -112,7 +112,7 @@ export function DrivePage() {
   const [recovering, setRecovering] = useState(false)
   const [recoverNote, setRecoverNote] = useMessaggio()
   const [selected, setSelected] = useState<Set<string>>(new Set())
-  const [movePicker, setMovePicker] = useState(false)
+  const [moveTargets, setMoveTargets] = useState<DriveEntry[] | null>(null)
   const [manageShares, setManageShares] = useState(false)
   const [confirmRevokeShare, setConfirmRevokeShare] = useState<{ sha: string; name: string } | null>(null)
   const [promptState, setPromptState] = useState<
@@ -198,9 +198,15 @@ export function DrivePage() {
     for (const e of selectedEntries) await doDownload(e)
     clearSel()
   }
-  async function bulkMove(target: string) {
-    await moveMany(selectedEntries, target)
-    setMovePicker(false)
+  async function doMoveTargets(target: string) {
+    if (!moveTargets || moveTargets.length === 0) return
+    const entries = moveTargets
+    setMoveTargets(null)
+    if (entries.length === 1) {
+      await move(entries[0], target)
+    } else {
+      await moveMany(entries, target)
+    }
     clearSel()
   }
 
@@ -459,7 +465,7 @@ export function DrivePage() {
         <button
           onClick={() => fileInput.current?.click()}
           disabled={!available || busy || !!loadError}
-          className="px-3 py-1.5 touch:min-h-11 rounded-lg text-sm font-medium bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg hover:brightness-110 disabled:opacity-60"
+          className="px-3 py-1.5 touch:min-h-11 rounded-lg text-sm font-medium bg-gradient-to-br from-primary to-primary-light text-white dark:from-purple-500 dark:to-purple-400 dark:text-amoled-bg hover:brightness-110 disabled:opacity-60"
         >
           {busy ? t('drive.uploading') : t('drive.uploadFiles')}
         </button>
@@ -548,7 +554,7 @@ export function DrivePage() {
         <div className="flex items-center gap-1 px-4 py-2 bg-primary/5 dark:bg-purple-500/10 border-y border-primary/20 dark:border-purple-500/20 shrink-0">
           <span className="text-sm font-medium text-primary dark:text-purple-300">{t('drive.selected', { count: selected.size })}</span>
           <div className="flex-1" />
-          <button onClick={() => setMovePicker(true)} className="px-3 py-1.5 touch:min-h-11 rounded-lg text-sm text-gray-700 dark:text-gray-300 hover:bg-white/60 dark:hover:bg-amoled-elevated">{t('drive.move')}</button>
+          <button onClick={() => setMoveTargets(selectedEntries)} className="px-3 py-1.5 touch:min-h-11 rounded-lg text-sm text-gray-700 dark:text-gray-300 hover:bg-white/60 dark:hover:bg-amoled-elevated">{t('drive.move')}</button>
           <button onClick={bulkDownload} className="px-3 py-1.5 touch:min-h-11 rounded-lg text-sm text-gray-700 dark:text-gray-300 hover:bg-white/60 dark:hover:bg-amoled-elevated">{t('drive.download')}</button>
           <button onClick={bulkDelete} className="px-3 py-1.5 touch:min-h-11 rounded-lg text-sm text-red-600 dark:text-red-400 hover:bg-red-500/10">{t('drive.delete')}</button>
           <button onClick={clearSel} aria-label={t('drive.clearSelection')} className="w-8 h-8 touch:w-11 touch:h-11 rounded-lg flex items-center justify-center text-gray-400 hover:bg-white/60 dark:hover:bg-amoled-elevated"><Icon name="close" className="w-4 h-4" /></button>
@@ -615,7 +621,7 @@ export function DrivePage() {
             {recoverNote && <p className="text-xs text-amber-600 dark:text-amber-400">{recoverNote}</p>}
             <div className="flex flex-col gap-2 pt-1">
               {loadError === 'invalid' && (
-                <button onClick={doRecover} disabled={recovering} className="px-4 py-2 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium inline-flex items-center justify-center gap-2 disabled:opacity-60">
+                <button onClick={doRecover} disabled={recovering} className="px-4 py-2 rounded-xl bg-gradient-to-br from-primary to-primary-light text-white dark:from-purple-500 dark:to-purple-400 dark:text-amoled-bg text-sm font-medium inline-flex items-center justify-center gap-2 disabled:opacity-60">
                   <Icon name="key" className="w-4 h-4" /> {recovering ? t('drive.wait') : t('drive.retryRecovery')}
                 </button>
               )}
@@ -642,20 +648,44 @@ export function DrivePage() {
             {view.subfolders.map((sf) => {
               const path = normFolder(`${folder === '/' ? '' : folder}/${sf}`)
               const isAtt = path === ATTACHMENTS_FOLDER
+              const menuKey = `folder:${path}`
               return (
-                <button
-                  key={sf}
-                  onClick={() => setFolder(path)}
-                  onDragOver={(e) => onFolderDragOver(e, path)}
-                  onDragLeave={() => setDropFolder(null)}
-                  onDrop={(e) => onFolderDrop(e, path)}
-                  className={`flex flex-col items-center justify-center gap-2 p-3 rounded-xl border aspect-square ${dropFolder === path ? 'border-primary bg-primary/10 dark:bg-purple-500/20' : 'border-gray-100 dark:border-amoled-border hover:bg-gray-50 dark:hover:bg-amoled-elevated'}`}
-                >
-                  <span className="w-12 h-12 rounded-xl bg-primary/10 dark:bg-purple-500/10 text-primary dark:text-purple-300 flex items-center justify-center text-lg font-bold">
-                    {isAtt ? <Icon name="clip" className="w-6 h-6" /> : '/'}
-                  </span>
-                  <span className="text-xs text-gray-700 dark:text-gray-300 truncate w-full text-center">{nomeCartella(sf, path)}</span>
-                </button>
+                <div key={sf} className="relative group">
+                  <button
+                    onClick={() => setFolder(path)}
+                    onDragOver={(e) => onFolderDragOver(e, path)}
+                    onDragLeave={() => setDropFolder(null)}
+                    onDrop={(e) => onFolderDrop(e, path)}
+                    className={`w-full flex flex-col items-center justify-center gap-2 p-3 rounded-xl border aspect-square ${dropFolder === path ? 'border-primary bg-primary/10 dark:bg-purple-500/20' : 'border-gray-100 dark:border-amoled-border hover:bg-gray-50 dark:hover:bg-amoled-elevated'}`}
+                  >
+                    <span className="w-12 h-12 rounded-xl bg-primary/10 dark:bg-purple-500/10 text-primary dark:text-purple-300 flex items-center justify-center text-lg font-bold">
+                      {isAtt ? <Icon name="clip" className="w-6 h-6" /> : '/'}
+                    </span>
+                    <span className="text-xs text-gray-700 dark:text-gray-300 truncate w-full text-center">{nomeCartella(sf, path)}</span>
+                  </button>
+                  {!isAtt && (
+                    <>
+                      <button
+                        onClick={(e) => { e.stopPropagation(); setRowMenu(rowMenu === menuKey ? null : menuKey) }}
+                        aria-label={t('drive.actions')}
+                        aria-expanded={rowMenu === menuKey}
+                        className="absolute top-1.5 right-1.5 w-7 h-7 touch:before:absolute touch:before:-inset-2 touch:before:content-[''] rounded-md bg-white/85 dark:bg-black/60 text-gray-500 dark:text-gray-300 flex items-center justify-center opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100 touch:opacity-100 hover:bg-white dark:hover:bg-amoled-elevated"
+                      >
+                        <Icon name="dots" className="w-4 h-4" />
+                      </button>
+                      {rowMenu === menuKey && (
+                        <div className="absolute right-1.5 top-9 z-20 min-w-[10rem] bg-white dark:bg-amoled-elevated border border-gray-100 dark:border-amoled-border rounded-xl shadow-lg py-1">
+                          <button onClick={() => { setRowMenu(null); doRenameFolder(path, sf) }} className="w-full flex items-center gap-2.5 px-3 py-2 touch:min-h-11 text-sm text-left text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-amoled-bg">
+                            <Icon name="edit" className="w-4 h-4 text-gray-400" /> {t('drive.renameFolder')}
+                          </button>
+                          <button onClick={() => { setRowMenu(null); doDeleteFolder(path, sf) }} className="w-full flex items-center gap-2.5 px-3 py-2 touch:min-h-11 text-sm text-left text-red-600 dark:text-red-400 hover:bg-red-500/10">
+                            <Icon name="trash" className="w-4 h-4" /> {t('drive.deleteFolder')}
+                          </button>
+                        </div>
+                      )}
+                    </>
+                  )}
+                </div>
               )
             })}
             {sortedFiles.map((f) => (
@@ -664,11 +694,11 @@ export function DrivePage() {
                 draggable={!searching}
                 onDragStart={(e) => { e.dataTransfer.setData('text/plain', f.id); e.dataTransfer.effectAllowed = 'move'; setDragId(f.id) }}
                 onDragEnd={() => { setDragId(null); setDropFolder(null) }}
-                className={`relative flex flex-col rounded-xl border overflow-hidden group ${selected.has(f.id) ? 'border-primary ring-1 ring-primary/40' : 'border-gray-100 dark:border-amoled-border'} ${dragId === f.id ? 'opacity-40' : ''}`}
+                className={`relative flex flex-col rounded-xl border group ${selected.has(f.id) ? 'border-primary ring-1 ring-primary/40' : 'border-gray-100 dark:border-amoled-border'} ${dragId === f.id ? 'opacity-40' : ''}`}
               >
                 <button
                   onClick={() => (isPreviewable(f) ? doPreview(f) : doDownload(f))}
-                  className="aspect-square bg-gray-50 dark:bg-amoled-bg flex items-center justify-center overflow-hidden"
+                  className="aspect-square rounded-t-xl bg-gray-50 dark:bg-amoled-bg flex items-center justify-center overflow-hidden"
                 >
                   <DriveThumb entry={f} />
                 </button>
@@ -694,9 +724,43 @@ export function DrivePage() {
                 >
                   <Icon name="check" className="w-3.5 h-3.5" />
                 </button>
-                <button onClick={() => doShare(f)} aria-label={t('drive.share')} className="absolute top-1.5 right-1.5 w-7 h-7 touch:before:absolute touch:before:-inset-2 touch:before:content-[''] rounded-md bg-white/80 dark:bg-black/50 text-gray-500 dark:text-gray-300 flex items-center justify-center opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100 touch:opacity-100">
-                  <Icon name="link" className="w-3.5 h-3.5" />
+                <button
+                  onClick={(e) => { e.stopPropagation(); setRowMenu(rowMenu === f.id ? null : f.id) }}
+                  aria-label={t('drive.actions')}
+                  aria-expanded={rowMenu === f.id}
+                  className="absolute top-1.5 right-1.5 w-7 h-7 touch:before:absolute touch:before:-inset-2 touch:before:content-[''] rounded-md bg-white/85 dark:bg-black/60 text-gray-500 dark:text-gray-300 flex items-center justify-center opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100 touch:opacity-100 hover:bg-white dark:hover:bg-amoled-elevated"
+                >
+                  <Icon name="dots" className="w-4 h-4" />
                 </button>
+                {rowMenu === f.id && (
+                  <div className="absolute right-1.5 top-9 z-20 min-w-[10rem] bg-white dark:bg-amoled-elevated border border-gray-100 dark:border-amoled-border rounded-xl shadow-lg py-1">
+                    {isPreviewable(f) && (
+                      <button onClick={() => { setRowMenu(null); doPreview(f) }} className="w-full flex items-center gap-2.5 px-3 py-2 touch:min-h-11 text-sm text-left text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-amoled-bg">
+                        <Icon name="eye" className="w-4 h-4 text-gray-400" /> {t('drive.preview')}
+                      </button>
+                    )}
+                    {f.origin === 'chat' && f.folder === ATTACHMENTS_FOLDER && (
+                      <button onClick={() => { setRowMenu(null); doKeep(f) }} className="w-full flex items-center gap-2.5 px-3 py-2 touch:min-h-11 text-sm text-left text-primary dark:text-purple-300 hover:bg-primary/10">
+                        <Icon name="star" className="w-4 h-4" /> {t('drive.keepInDrive')}
+                      </button>
+                    )}
+                    <button onClick={() => { setRowMenu(null); doShare(f) }} className="w-full flex items-center gap-2.5 px-3 py-2 touch:min-h-11 text-sm text-left text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-amoled-bg">
+                      <Icon name="link" className="w-4 h-4 text-gray-400" /> {t('drive.share')}
+                    </button>
+                    <button onClick={() => { setRowMenu(null); doDownload(f) }} className="w-full flex items-center gap-2.5 px-3 py-2 touch:min-h-11 text-sm text-left text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-amoled-bg">
+                      <Icon name="download" className="w-4 h-4 text-gray-400" /> {t('drive.download')}
+                    </button>
+                    <button onClick={() => { setRowMenu(null); doRename(f) }} className="w-full flex items-center gap-2.5 px-3 py-2 touch:min-h-11 text-sm text-left text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-amoled-bg">
+                      <Icon name="edit" className="w-4 h-4 text-gray-400" /> {t('drive.rename')}
+                    </button>
+                    <button onClick={() => { setRowMenu(null); setMoveTargets([f]) }} className="w-full flex items-center gap-2.5 px-3 py-2 touch:min-h-11 text-sm text-left text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-amoled-bg">
+                      <Icon name="forward" className="w-4 h-4 text-gray-400" /> {t('drive.move')}
+                    </button>
+                    <button onClick={() => { setRowMenu(null); if (confirm(t('drive.confirmDeleteFile', { name: f.name }))) void remove(f) }} className="w-full flex items-center gap-2.5 px-3 py-2 touch:min-h-11 text-sm text-left text-red-600 dark:text-red-400 hover:bg-red-500/10">
+                      <Icon name="trash" className="w-4 h-4" /> {t('drive.delete')}
+                    </button>
+                  </div>
+                )}
               </div>
             ))}
           </div>
@@ -800,6 +864,9 @@ export function DrivePage() {
                   <button onClick={() => doRename(f)} aria-label={t('drive.rename')} className="w-8 h-8 touch:w-11 touch:h-11 rounded-lg flex items-center justify-center text-gray-400 hover:bg-gray-100 dark:hover:bg-amoled-elevated hover:text-gray-700 dark:hover:text-gray-300">
                     <Icon name="edit" className="w-4 h-4" />
                   </button>
+                  <button onClick={() => setMoveTargets([f])} aria-label={t('drive.move')} className="w-8 h-8 touch:w-11 touch:h-11 rounded-lg flex items-center justify-center text-gray-400 hover:bg-gray-100 dark:hover:bg-amoled-elevated hover:text-gray-700 dark:hover:text-gray-300">
+                    <Icon name="forward" className="w-4 h-4" />
+                  </button>
                   <button onClick={() => doDownload(f)} aria-label={t('drive.download')} className="w-8 h-8 touch:w-11 touch:h-11 rounded-lg flex items-center justify-center text-gray-400 hover:bg-gray-100 dark:hover:bg-amoled-elevated hover:text-gray-700 dark:hover:text-gray-300">
                     <Icon name="download" className="w-4 h-4" />
                   </button>
@@ -835,6 +902,9 @@ export function DrivePage() {
                       </button>
                       <button onClick={() => { setRowMenu(null); doRename(f) }} className="w-full flex items-center gap-2.5 px-3 py-2 touch:min-h-11 text-sm text-left text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-amoled-bg">
                         <Icon name="edit" className="w-4 h-4 text-gray-400" /> {t('drive.rename')}
+                      </button>
+                      <button onClick={() => { setRowMenu(null); setMoveTargets([f]) }} className="w-full flex items-center gap-2.5 px-3 py-2 touch:min-h-11 text-sm text-left text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-amoled-bg">
+                        <Icon name="forward" className="w-4 h-4 text-gray-400" /> {t('drive.move')}
                       </button>
                       <button onClick={() => { setRowMenu(null); if (confirm(t('drive.confirmDeleteFile', { name: f.name }))) void remove(f) }} className="w-full flex items-center gap-2.5 px-3 py-2 touch:min-h-11 text-sm text-left text-red-600 dark:text-red-400 hover:bg-red-500/10">
                         <Icon name="trash" className="w-4 h-4" /> {t('drive.delete')}
@@ -874,7 +944,7 @@ export function DrivePage() {
                   <Icon name="check" className="w-6 h-6" />
                 </div>
                 <p className="text-sm text-gray-700 dark:text-gray-300"><Trans k="drive.sentTo" vars={{ name: shareSentTo }} code={Medio} /></p>
-                <button onClick={() => setShareEntry(null)} className="w-full py-2.5 touch:min-h-11 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium">{t('drive.done')}</button>
+                <button onClick={() => setShareEntry(null)} className="w-full py-2.5 touch:min-h-11 rounded-xl bg-gradient-to-br from-primary to-primary-light text-white dark:from-purple-500 dark:to-purple-400 dark:text-amoled-bg text-sm font-medium">{t('drive.done')}</button>
               </div>
             ) : (
               <>
@@ -966,16 +1036,16 @@ export function DrivePage() {
         </Modal>
       )}
 
-      {movePicker && manifest && (
-        <Modal onClose={() => setMovePicker(false)} title={t('drive.moveTitle', { count: selected.size })} maxWidth="max-w-sm">
+      {moveTargets && moveTargets.length > 0 && manifest && (
+        <Modal onClose={() => setMoveTargets(null)} title={t('drive.moveTitle', { count: moveTargets.length })} maxWidth="max-w-sm">
           <div className="p-2 max-h-[60vh] overflow-y-auto">
             {allFolders(manifest).map((path) => (
               <button
                 key={path}
-                onClick={() => bulkMove(path)}
+                onClick={() => doMoveTargets(path)}
                 className="w-full flex items-center gap-2 text-left px-3 py-2 rounded-lg text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-amoled-elevated"
               >
-                <Icon name={path === '/' ? 'clip' : 'clip'} className="w-4 h-4 text-gray-400" />
+                <Icon name="clip" className="w-4 h-4 text-gray-400" />
                 {path === '/' ? t('drive.home') : path}
               </button>
             ))}
@@ -1030,7 +1100,7 @@ export function DrivePage() {
             </div>
             <button
               onClick={() => doDownload(preview.entry)}
-              className="w-full py-2.5 touch:min-h-11 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium hover:brightness-110 inline-flex items-center justify-center gap-2"
+              className="w-full py-2.5 touch:min-h-11 rounded-xl bg-gradient-to-br from-primary to-primary-light text-white dark:from-purple-500 dark:to-purple-400 dark:text-amoled-bg text-sm font-medium hover:brightness-110 inline-flex items-center justify-center gap-2"
             >
               <Icon name="download" className="w-4 h-4" /> {t('drive.download')}
             </button>
