@@ -110,6 +110,16 @@ export const NIP46_PERMS = PERMS
 export const NIP46_KIND_FIRMATI = KIND_FIRMATI
 
 let activeBunker: BunkerSigner | null = null
+let activePool: SimplePool | null = null
+
+function destroyActivePool(): void {
+  try {
+    activePool?.destroy?.()
+  } catch {
+    // pool già morto: ignora
+  }
+  activePool = null
+}
 
 // Timeout per ogni operazione NIP-46 reale (sign/encrypt/decrypt).
 const PER_ATTEMPT_TIMEOUT_MS = 10_000
@@ -196,12 +206,22 @@ async function rebuildActiveBunker(): Promise<boolean> {
   // far comparire un prompt biometrico a metà di un invio.
   const session = sessionCache
   if (!session) return false
+  const gen = bunkerGen
+  let pool: ReturnType<typeof makeBunkerPool> | null = null
   try {
     const { clientSecretKey, bp } = session
     const sk = hexToBytes(clientSecretKey)
+    pool = makeBunkerPool(sk)
     const old = activeBunker
-    const bunker = BunkerSigner.fromBunker(sk, bp, { onauth: openAuthUrl, pool: makeBunkerPool(sk) })
+    const bunker = BunkerSigner.fromBunker(sk, bp, { onauth: openAuthUrl, pool })
+    if (gen !== bunkerGen) {
+      try { pool.destroy() } catch { /* noop */ }
+      try { bunker.close().catch(() => {}) } catch { /* noop */ }
+      return false
+    }
     activeBunker = bunker
+    destroyActivePool()
+    activePool = pool
     try {
       ;(old as unknown as { pool?: { destroy?: () => void } } | null)?.pool?.destroy?.()
     } catch {
@@ -209,6 +229,7 @@ async function rebuildActiveBunker(): Promise<boolean> {
     }
     return await tryWarm(bunker, WARM_REBUILD_ATTEMPTS)
   } catch {
+    try { pool?.destroy() } catch { /* noop */ }
     return false
   }
 }
@@ -216,22 +237,30 @@ async function rebuildActiveBunker(): Promise<boolean> {
 // Salute condivisa del canale. UNA sola riconnessione alla volta: tutte le operazioni
 // concorrenti (invio E ricezione) aspettano la stessa Promise invece di ricostruire
 // ognuna per conto suo, questo elimina il sabotaggio reciproco dei log #4.
+let bunkerGen = 0
 let healthPromise: Promise<boolean> | null = null
 let lastHealthyAt = 0
-function markHealthy(): void { lastHealthyAt = Date.now() }
+function markHealthy(gen: number = bunkerGen): void {
+  if (gen === bunkerGen) lastHealthyAt = Date.now()
+}
 
 async function ensureHealthy(): Promise<boolean> {
   if (Date.now() - lastHealthyAt < HEALTHY_TTL_MS) return true
   if (healthPromise) return healthPromise
-  healthPromise = (async () => {
-    if (await tryWarm(currentBunker(), 1)) { markHealthy(); return true }
+  const gen = bunkerGen
+  const p = (async () => {
+    if (await tryWarm(currentBunker(), 1)) { markHealthy(gen); return gen === bunkerGen }
+    if (gen !== bunkerGen) return false
     nip46log('error', 'canale NIP-46 non risponde, ricostruisco la connessione da zero (nuovo pool)')
     const ok = await rebuildActiveBunker()
-    if (ok) { markHealthy(); nip46log('info', 'connessione NIP-46 ricostruita') }
-    else nip46log('error', 'ricostruzione non riuscita')
-    return ok
-  })().finally(() => { healthPromise = null })
-  return healthPromise
+    if (ok && gen === bunkerGen) { markHealthy(gen); nip46log('info', 'connessione NIP-46 ricostruita') }
+    else if (gen === bunkerGen) nip46log('error', 'ricostruzione non riuscita')
+    return ok && gen === bunkerGen
+  })().finally(() => {
+    if (healthPromise === p) healthPromise = null
+  })
+  healthPromise = p
+  return p
 }
 
 // Esegue un'operazione NIP-46 leggendo SEMPRE il bunker corrente. Su fallimento innesca
@@ -375,17 +404,27 @@ export async function connectBunker(input: string): Promise<string> {
   const bp = await parseBunkerInput(input.trim())
   if (!bp) throw new Error('bunker:// o indirizzo NIP-05 non valido')
   const sk = generateSecretKey()
-  const bunker = BunkerSigner.fromBunker(sk, bp, { onauth: openAuthUrl, pool: makeBunkerPool(sk) })
+  const pool = makeBunkerPool(sk)
+  const bunker = BunkerSigner.fromBunker(sk, bp, { onauth: openAuthUrl, pool })
   // IMPORTANTE: connect() di nostr-tools NON passa i permessi → il signer poi
   // chiede approvazione per OGNI firma (incl. i ~10 AUTH NIP-42 kind:22242 dei
   // relay), che su iOS restano appesi nell'app del signer → i relay non
   // agganciano. Inviamo connect CON la lista permessi: il signer concede tutto
   // in un'unica approvazione e le firme successive non si bloccano più.
-  await bunker.sendRequest('connect', [bp.pubkey, bp.secret || '', PERMS.join(',')])
-  const pubkey = await bunker.getPublicKey()
-  activeBunker = bunker
-  persist(sk, bunker.bp)
-  return pubkey
+  try {
+    await bunker.sendRequest('connect', [bp.pubkey, bp.secret || '', PERMS.join(',')])
+    const pubkey = await bunker.getPublicKey()
+    activeBunker?.close().catch(() => {})
+    destroyActivePool()
+    activeBunker = bunker
+    activePool = pool
+    persist(sk, bunker.bp)
+    return pubkey
+  } catch (err) {
+    bunker.close().catch(() => {})
+    try { pool.destroy?.() } catch { /* noop */ }
+    throw err
+  }
 }
 
 // Flusso nostrconnect://: genera l'URI da mostrare (link/QR) e una Promise che
@@ -402,11 +441,20 @@ export function startNostrConnect(): { uri: string; connected: Promise<string> }
     name: 'FLECTOS',
   })
   const connected = (async () => {
-    const bunker = await BunkerSigner.fromURI(sk, uri, { onauth: openAuthUrl, pool: makeBunkerPool(sk) })
-    const pubkey = await bunker.getPublicKey()
-    activeBunker = bunker
-    persist(sk, bunker.bp)
-    return pubkey
+    const pool = makeBunkerPool(sk)
+    try {
+      const bunker = await BunkerSigner.fromURI(sk, uri, { onauth: openAuthUrl, pool })
+      const pubkey = await bunker.getPublicKey()
+      activeBunker?.close().catch(() => {})
+      destroyActivePool()
+      activeBunker = bunker
+      activePool = pool
+      persist(sk, bunker.bp)
+      return pubkey
+    } catch (err) {
+      try { pool.destroy?.() } catch { /* noop */ }
+      throw err
+    }
   })()
   return { uri, connected }
 }
@@ -415,21 +463,39 @@ export function startNostrConnect(): { uri: string; connected: Promise<string> }
 // Async: un blob sigillato richiede il biometrico per essere aperto. Senza sessione
 // (o con biometrico rifiutato) l'utente rifà il login col bunker.
 export async function restoreBunkerSession(): Promise<boolean> {
+  const gen = ++bunkerGen
+  healthPromise = null
+  let pool: ReturnType<typeof makeBunkerPool> | null = null
   try {
     const session = await loadSession()
-    if (!session) return false
+    if (!session || gen !== bunkerGen) return false
     const sk = hexToBytes(session.clientSecretKey)
-    activeBunker = BunkerSigner.fromBunker(sk, session.bp, { onauth: openAuthUrl, pool: makeBunkerPool(sk) })
+    pool = makeBunkerPool(sk)
+    const bunker = BunkerSigner.fromBunker(sk, session.bp, { onauth: openAuthUrl, pool })
+    if (gen !== bunkerGen) {
+      try { pool.destroy() } catch { /* noop */ }
+      try { bunker.close().catch(() => {}) } catch { /* noop */ }
+      return false
+    }
+    activeBunker?.close().catch(() => {})
+    destroyActivePool()
+    activeBunker = bunker
+    activePool = pool
     return true
   } catch {
-    localStorage.removeItem(STORAGE_KEY)
+    try { pool?.destroy() } catch { /* noop */ }
+    if (gen === bunkerGen) localStorage.removeItem(STORAGE_KEY)
     return false
   }
 }
 
 export function disconnectBunker(): void {
+  bunkerGen++
+  healthPromise = null
   activeBunker?.close().catch(() => {})
   activeBunker = null
+  destroyActivePool()
+  lastHealthyAt = 0
   sessionCache = null // il segreto non deve sopravvivere in memoria al logout
   localStorage.removeItem(STORAGE_KEY)
 }

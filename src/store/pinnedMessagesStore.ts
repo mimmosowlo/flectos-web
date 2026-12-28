@@ -21,6 +21,7 @@ interface PinnedMessagesStore {
     pinnedBy: string,
   ) => void
   clearConversation: (owner: string, conversationId: string) => void
+  clearOwner: (owner: string) => void
   getEntry: (owner: string, conversationId: string, targetId: string) => PinRecord | undefined
 }
 
@@ -70,6 +71,15 @@ export const usePinnedMessagesStore = create<PinnedMessagesStore>()(
               [owner]: restOwner,
             },
           }
+        })
+      },
+
+      clearOwner: (owner) => {
+        if (!owner) return
+        set((state) => {
+          if (!(owner in state.pins)) return state
+          const { [owner]: _removed, ...rest } = state.pins
+          return { pins: rest }
         })
       },
 

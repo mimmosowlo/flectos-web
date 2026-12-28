@@ -52,7 +52,7 @@ export function parseShareMessage(
   return { url: m[1], name: name || ripiego }
 }
 
-export function DriveShareCard({ content }: { content: string; isOwn?: boolean }) {
+export function DriveShareCard({ content, isOwn }: { content: string; isOwn?: boolean }) {
   const { t } = useTranslation()
   const parsed = parseShareMessage(content)
   if (!parsed) return null
@@ -63,16 +63,24 @@ export function DriveShareCard({ content }: { content: string; isOwn?: boolean }
       // come cintura di sicurezza se un domani qualcuno allentasse quel
       // controllo.
       rel="noopener noreferrer"
-      className="flex items-center gap-3 p-2.5 rounded-xl bg-black/5 dark:bg-white/5 hover:bg-black/10 dark:hover:bg-white/10 transition-colors max-w-xs"
+      className={`flex items-center gap-3 p-2.5 rounded-xl transition-colors max-w-xs ${
+        isOwn
+          ? 'bg-white/15 hover:bg-white/20 text-white'
+          : 'bg-black/5 dark:bg-white/5 hover:bg-black/10 dark:hover:bg-white/10'
+      }`}
     >
-      <span className="w-10 h-10 rounded-lg bg-primary/15 dark:bg-purple-500/20 text-primary dark:text-purple-300 flex items-center justify-center shrink-0">
+      <span className={`w-10 h-10 rounded-lg flex items-center justify-center shrink-0 ${
+        isOwn
+          ? 'bg-white/20 text-white'
+          : 'bg-primary/15 dark:bg-purple-500/20 text-primary dark:text-purple-300'
+      }`}>
         <Icon name="clip" className="w-5 h-5" />
       </span>
       <div className="min-w-0 flex-1">
         <p className="text-sm font-medium truncate">{parsed.name}</p>
-        <p className="text-[11px] opacity-70">{t('chat.share.cardSubtitle')}</p>
+        <p className={`text-[11px] ${isOwn ? 'text-purple-100/85' : 'opacity-70'}`}>{t('chat.share.cardSubtitle')}</p>
       </div>
-      <Icon name="download" className="w-4 h-4 opacity-60 shrink-0" />
+      <Icon name="download" className={`w-4 h-4 shrink-0 ${isOwn ? 'text-white/90' : 'opacity-60'}`} />
     </a>
   )
 }

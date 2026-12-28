@@ -38,7 +38,7 @@ export function RelayStatusBar() {
   // stato reale del relayStatusStore. L'inbox riporta 'connected' solo dopo NIP-42.
   const connected = [...relays, ...managed].filter((u) => statuses[u] === 'connected').length
   const total = relays.length + managed.length
-  const allOk = connected === total
+  const allOk = total > 0 && connected === total
   const allDown = connected === 0
 
   const color = allOk ? 'bg-green-500' : allDown ? 'bg-red-500' : 'bg-yellow-400'
@@ -58,15 +58,15 @@ export function RelayStatusBar() {
         onClick={() => setOpen(v => !v)}
         className="flex items-center gap-1.5 px-2 py-1 touch:min-h-11 touch:px-3 rounded-md hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors"
         aria-expanded={open}
-        aria-label={t('ui.relay.aria')}
+        aria-label={t('ui.relay.ariaCount', { connected, total })}
       >
         <span className={`w-2 h-2 rounded-full shrink-0 ${color} ${allOk ? '' : 'animate-pulse'}`} />
-        <span className="text-xs text-gray-500 dark:text-gray-400 tabular-nums">{connected}/{total} relay</span>
+        <span className="text-xs text-gray-500 dark:text-gray-400 tabular-nums">{t('ui.relay.count', { connected, total })}</span>
         <Icon name="chevronDown" className={`w-3.5 h-3.5 text-gray-400 dark:text-gray-600 transition-transform ${open ? 'rotate-180' : ''}`} />
       </button>
 
       {open && (
-        <div className="absolute left-0 top-full mt-1 z-50 bg-white dark:bg-amoled-elevated border border-gray-200 dark:border-amoled-border rounded-xl shadow-xl py-2 min-w-[260px]">
+        <div className="absolute left-0 top-full mt-1 z-50 bg-white dark:bg-amoled-elevated border border-gray-200 dark:border-amoled-border rounded-xl shadow-xl py-2 min-w-[260px] max-w-[calc(100vw-1.5rem)]">
           <p className="px-3 pb-1.5 text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">
             {t('ui.relay.configured')}
           </p>
@@ -94,7 +94,8 @@ export function RelayStatusBar() {
                 const s = statuses[url]
                 return (
                   <div key={url} className="flex items-center gap-2.5 px-3 py-2 hover:bg-gray-50 dark:hover:bg-amoled-muted">
-                    <span className={`w-2 h-2 rounded-full shrink-0 ${statusDot(s)} ${s !== 'connected' ? 'animate-pulse' : ''}`} />
+                    <span className={`w-2 h-2 rounded-full shrink-0 ${statusDot(s)} ${s !== 'connected' ? 'animate-pulse' : ''}`} aria-hidden="true" />
+                    <span className="sr-only">{statusLabel(s, t)}</span>
                     <span className="flex-1 text-xs text-gray-700 dark:text-gray-300 truncate font-mono">{hostOf(url)}</span>
                     <span className="shrink-0 text-[10px] px-1.5 py-0.5 rounded bg-primary/15 dark:bg-purple-500/20 text-primary dark:text-purple-300">
                       {t('ui.relay.inbox')}

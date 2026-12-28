@@ -107,16 +107,24 @@ self.onmessage = async (e: MessageEvent) => {
       case 'NIP44_ENCRYPT': {
         if (!_privkeyBytes) throw new Error(CODICE_CHIAVE_ASSENTE)
         const convKey = getConversationKey(_privkeyBytes, payload.recipientPubkey as string)
-        const ciphertext = encrypt(payload.content as string, convKey)
-        self.postMessage({ id, type: 'NIP44_ENCRYPT', result: ciphertext })
+        try {
+          const ciphertext = encrypt(payload.content as string, convKey)
+          self.postMessage({ id, type: 'NIP44_ENCRYPT', result: ciphertext })
+        } finally {
+          convKey.fill(0)
+        }
         break
       }
 
       case 'NIP44_DECRYPT': {
         if (!_privkeyBytes) throw new Error(CODICE_CHIAVE_ASSENTE)
         const convKey = getConversationKey(_privkeyBytes, payload.senderPubkey as string)
-        const plaintext = decrypt(payload.ciphertext as string, convKey)
-        self.postMessage({ id, type: 'NIP44_DECRYPT', result: plaintext })
+        try {
+          const plaintext = decrypt(payload.ciphertext as string, convKey)
+          self.postMessage({ id, type: 'NIP44_DECRYPT', result: plaintext })
+        } finally {
+          convKey.fill(0)
+        }
         break
       }
 
@@ -188,7 +196,7 @@ self.onmessage = async (e: MessageEvent) => {
           }
           const ephem = await crypto.subtle.generateKey(
             { name: 'ECDH', namedCurve: 'P-256' },
-            true,
+            false,
             ['deriveBits'],
           )
           const desktopKey = await crypto.subtle.importKey(
@@ -203,39 +211,46 @@ self.onmessage = async (e: MessageEvent) => {
             ephem.privateKey,
             256,
           )
-          const hkdfBase = await crypto.subtle.importKey(
-            'raw',
-            sharedBits,
-            'HKDF',
-            false,
-            ['deriveKey'],
-          )
-          const enc = new TextEncoder()
-          const wrapKey = await crypto.subtle.deriveKey(
-            {
-              name: 'HKDF',
-              hash: 'SHA-256',
-              salt: enc.encode(sessionId),
-              info: enc.encode(HANDOFF_HKDF_INFO),
-            },
-            hkdfBase,
-            { name: 'AES-GCM', length: 256 },
-            false,
-            ['encrypt'],
-          )
-          const iv = crypto.getRandomValues(new Uint8Array(12))
-          const additionalData = enc.encode(`${sessionId}:${expectedPubkey}`)
-          const ct = await crypto.subtle.encrypt(
-            { name: 'AES-GCM', iv, additionalData },
-            wrapKey,
-            new Uint8Array(plain),
-          )
-          const ephemPub = await crypto.subtle.exportKey('raw', ephem.publicKey)
-          self.postMessage({
-            id,
-            type: 'PASSKEY_DESKTOP_HANDOFF',
-            result: { pubkey: expectedPubkey, ephemPub, iv: iv.buffer, ct },
-          })
+          const sharedView = new Uint8Array(sharedBits)
+          const plainCopy = new Uint8Array(plain)
+          try {
+            const hkdfBase = await crypto.subtle.importKey(
+              'raw',
+              sharedView,
+              'HKDF',
+              false,
+              ['deriveKey'],
+            )
+            const enc = new TextEncoder()
+            const wrapKey = await crypto.subtle.deriveKey(
+              {
+                name: 'HKDF',
+                hash: 'SHA-256',
+                salt: enc.encode(sessionId),
+                info: enc.encode(HANDOFF_HKDF_INFO),
+              },
+              hkdfBase,
+              { name: 'AES-GCM', length: 256 },
+              false,
+              ['encrypt'],
+            )
+            const iv = crypto.getRandomValues(new Uint8Array(12))
+            const additionalData = enc.encode(`${sessionId}:${expectedPubkey}`)
+            const ct = await crypto.subtle.encrypt(
+              { name: 'AES-GCM', iv, additionalData },
+              wrapKey,
+              plainCopy,
+            )
+            const ephemPub = await crypto.subtle.exportKey('raw', ephem.publicKey)
+            self.postMessage({
+              id,
+              type: 'PASSKEY_DESKTOP_HANDOFF',
+              result: { pubkey: expectedPubkey, ephemPub, iv: iv.buffer, ct },
+            })
+          } finally {
+            sharedView.fill(0)
+            plainCopy.fill(0)
+          }
         } finally {
           plain.fill(0)
         }

@@ -71,4 +71,12 @@ describe('endpoint che puntano all\'interno (F-60)', () => {
     const endpoint = 'http://fcm.googleapis.com/fcm/send/abc'
     expect(parsePushSubscription({ subscription: { endpoint, keys: { p256dh: 'p', auth: 'a' } } })).toBeNull()
   })
+
+  it('rifiuta campi oversize o con whitespace/control chars [SEC-07]', () => {
+    const longEndpoint = `https://fcm.googleapis.com/fcm/send/${'a'.repeat(2050)}`
+    expect(parsePushSubscription({ subscription: { endpoint: longEndpoint, keys: { p256dh: 'p', auth: 'a' } } })).toBeNull()
+    expect(parsePushSubscription({ subscription: { endpoint: 'https://fcm.googleapis.com/fcm/send/abc', keys: { p256dh: 'p'.repeat(257), auth: 'a' } } })).toBeNull()
+    expect(parsePushSubscription({ subscription: { endpoint: 'https://fcm.googleapis.com/fcm/send/abc', keys: { p256dh: 'p', auth: 'a'.repeat(129) } } })).toBeNull()
+    expect(parsePushSubscription({ subscription: { endpoint: 'https://fcm.googleapis.com/fcm/send/abc', keys: { p256dh: 'bad key', auth: 'a' } } })).toBeNull()
+  })
 })

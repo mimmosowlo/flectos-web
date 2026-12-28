@@ -4,6 +4,7 @@ import { flushDbKeyReady } from '../lib/crypto/dbKeyEvents'
 import { useAccountsStore } from './accountsStore'
 import { useSettingsStore } from './settingsStore'
 import { useAtRestStore } from './atRestStore'
+import { useDesktopLockStore } from './desktopLockStore'
 import { atRestRequestedFor, dropDeferredWrites, setDeferredWriteOwner, flushDeferredWrites } from '../lib/db/atRestPolicy'
 import { getDesktopBridge } from '../lib/desktop/bridge'
 import { t } from '../i18n'
@@ -21,6 +22,10 @@ const loadMedia = () => import('../lib/media/mediaCrypto')
 const loadProfile = () => import('../lib/nostr/profile')
 const loadRemoteSigner = () => import('../lib/nostr/remoteSigner')
 const loadShare = () => import('./incomingShareStore')
+const loadDriveStore = () => import('./driveStore')
+const loadDriveDbKey = () => import('../lib/drive/driveDbKey')
+const loadDriveService = () => import('../lib/drive/driveService')
+const loadRingBudget = () => import('../lib/calls/ringBudget')
 
 // Helper leggero locale: evita import statico di drafts.ts / database.ts dal
 // chunk della landing (che legge solo `isAuthenticated`).
@@ -57,6 +62,8 @@ interface AuthStore extends AuthState {
   restorePrivateKey: (privateKey: string) => Promise<void>
   /** Come `restorePrivateKey`, ma per una chiave già nel worker (passkey, FL-07). */
   restoreKeyFromWorker: () => Promise<void>
+  /** Zeroizza la chiave nel worker e revoca i media decifrati durante il lock Desktop (SEC-16). */
+  suspendKeyForLock: () => Promise<void>
   logout: () => Promise<void>
 }
 
@@ -106,6 +113,7 @@ export const useAuthStore = create<AuthStore>()(
       hasKey: false,
 
       setAuth: async (state) => {
+        const prevPubkey = get().publicKey
         const [{ clearIceCache }, { svuotaCodaGruppi }, { storeKeyBytes, adoptStoredKey, zeroizeKeyBytes }] =
           await Promise.all([loadIce(), loadGroupOutbox(), loadKeys()])
         // Le credenziali TURN sono legate all'entitlement di UNA identità:
@@ -115,6 +123,21 @@ export const useAuthStore = create<AuthStore>()(
         clearIceCache()
         svuotaCodaGruppi()
         clearSessionDraftKeys()
+        await Promise.all([
+          loadDriveStore().then(({ useDriveStore }) => useDriveStore.getState().reset()).catch(() => {}),
+          loadDriveDbKey().then(({ clearDriveDbKey }) => clearDriveDbKey()).catch(() => {}),
+          loadDriveService().then(({ clearUploadResumeCache }) => clearUploadResumeCache()).catch(() => {}),
+          loadMedia().then(({ revokeAllDecryptedMedia }) => revokeAllDecryptedMedia()).catch(() => {}),
+          loadProfile().then(({ cancelBackgroundProfileRetries }) => cancelBackgroundProfileRetries()).catch(() => {}),
+          // PRIV-04 fix: preserve pending OS Share Target record on fresh login (prevPubkey === '').
+          ...(prevPubkey && prevPubkey !== state.publicKey
+            ? [loadShare().then(({ useIncomingShareStore }) => useIncomingShareStore.getState().clearAll()).catch(() => {})]
+            : []),
+          loadRingBudget().then(({ azzeraTutto }) => azzeraTutto()).catch(() => {}),
+          ...(state.loginMethod !== 'nip46'
+            ? [loadRemoteSigner().then(({ disconnectBunker }) => disconnectBunker()).catch(() => {})]
+            : []),
+        ])
         const pk = state.privateKey
         if (pk) {
           await step(t('auth.error.keyNotSet'), () => storeKeyBytes(pk, state.publicKey, false))
@@ -167,18 +190,45 @@ export const useAuthStore = create<AuthStore>()(
 
       restorePrivateKey: async (privateKey) => {
         const pk = get().publicKey
-        const { storeKeyBytes } = await loadKeys()
+        const { storeKeyBytes, zeroizeKeyBytes } = await loadKeys()
+        if (useDesktopLockStore.getState().phase === 'locked') {
+          await zeroizeKeyBytes().catch(() => {})
+          return
+        }
         await step(t('auth.error.keyNotSet'), () => storeKeyBytes(privateKey, pk, false))
+        if (useDesktopLockStore.getState().phase === 'locked') {
+          await zeroizeKeyBytes().catch(() => {})
+          return
+        }
         if (get().publicKey !== pk) return
         const desktop = getDesktopBridge()
         if (desktop && pk) void desktop.keychain.saveKey(pk, privateKey).catch(() => {})
         if (pk) await step('Archivio locale non aperto', () => openDbGuarded(pk))
+        if (useDesktopLockStore.getState().phase === 'locked') {
+          await zeroizeKeyBytes().catch(() => {})
+          return
+        }
         if (get().publicKey !== pk) return
         set({ needsPrivateKey: false, hasKey: true })
         setDeferredWriteOwner(pk)
         useAtRestStore.getState().setRichiesta(true)
         flushDbKeyReady()
         void flushDeferredWrites()
+      },
+
+      suspendKeyForLock: async () => {
+        const [{ zeroizeKeyBytes }, { revokeAllDecryptedMedia }] = await Promise.all([
+          loadKeys(),
+          loadMedia(),
+        ])
+        revokeAllDecryptedMedia()
+        await zeroizeKeyBytes().catch((e) => {
+          console.warn('[suspendKeyForLock] zeroizzazione della chiave fallita:', e)
+        })
+        const { isAuthenticated, loginMethod } = get()
+        if (isAuthenticated && (loginMethod === 'generated' || loginMethod === 'nsec')) {
+          set({ needsPrivateKey: true, hasKey: false })
+        }
       },
 
       // FL-07: la chiave è nel worker (sblocco passkey), non serve l'hex. Il resto
@@ -277,6 +327,12 @@ export const useAuthStore = create<AuthStore>()(
         cancelBackgroundProfileRetries()
         // Chiude e dimentica un'eventuale sessione NIP-46 (no-op se assente).
         disconnectBunker()
+        await Promise.all([
+          loadDriveStore().then(({ useDriveStore }) => useDriveStore.getState().reset()).catch(() => {}),
+          loadDriveDbKey().then(({ clearDriveDbKey }) => clearDriveDbKey()).catch(() => {}),
+          loadDriveService().then(({ clearUploadResumeCache }) => clearUploadResumeCache()).catch(() => {}),
+          loadRingBudget().then(({ azzeraTutto }) => azzeraTutto()).catch(() => {}),
+        ])
         set({
           publicKey: '',
           loginMethod: 'generated',

@@ -3,14 +3,17 @@ import { copyText } from '../../lib/clipboard'
 import { qrToCanvas } from '../../lib/qr'
 import { useNavigate } from 'react-router'
 import { Modal } from '../ui/Modal'
+import { ConfirmModal } from '../ui/ConfirmModal'
 import { Icon } from '../ui/Icon'
+import { Avatar } from '../ui/Avatar'
 import { useAuthStore } from '../../store/authStore'
 import { useThemeStore } from '../../store/themeStore'
 import { useProfileStore } from '../../store/profileStore'
 import { nip19 } from 'nostr-tools'
 import { exportToNsec, importFromNsec } from '../../lib/crypto/keys'
 import { enrollPasskey, clearPasskey, deletePasskeyBackup, hasPasskey, isPasskeySupported, revealPrivkeyWithPasskey } from '../../lib/auth/passkey'
-import { getDesktopBridge, isDesktop } from '../../lib/desktop/bridge'
+import { getDesktopBridge } from '../../lib/desktop/bridge'
+import { requestDesktopRevealKey } from '../../lib/desktop/revealKey'
 import { AccountSwitcher } from './AccountSwitcher'
 import { ProfileEditor } from './ProfileEditor'
 import { useTranslation } from '../../i18n'
@@ -61,10 +64,14 @@ export function IdentityPanel({ onClose, onOpenNip05 }: Props) {
   const [copied, setCopied] = useState<'npub' | 'nsec' | null>(null)
   const [showNsec, setShowNsec] = useState(false)
   const [nsec, setNsec] = useState<string | null>(null)
+  const [showDesktopPinPrompt, setShowDesktopPinPrompt] = useState(false)
+  const [desktopPin, setDesktopPin] = useState('')
+  const [desktopPinBusy, setDesktopPinBusy] = useState(false)
   const [confirmLogout, setConfirmLogout] = useState(false)
   const [showEditor, setShowEditor] = useState(false)
   const [passkeyOn, setPasskeyOn] = useState(() => hasPasskey(publicKey))
   const [pkBusy, setPkBusy] = useState(false)
+  const [confirmDisablePasskey, setConfirmDisablePasskey] = useState(false)
   const [enrollmentNsec, setEnrollmentNsec] = useState('')
   const [pkMsg, setPkMsg] = useMessaggio()
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -151,23 +158,23 @@ export function IdentityPanel({ onClose, onOpenNip05 }: Props) {
   }, [npub, theme])
 
   const handleShowNsec = async () => {
-    if (showNsec) { setShowNsec(false); return }
+    if (showNsec) { setShowNsec(false); setNsec(null); setShowDesktopPinPrompt(false); setDesktopPin(''); return }
     if (!hasKey) return
     if (!nsec) {
       const desktop = getDesktopBridge()
       if (desktop) {
         setPkMsg(null)
-        try {
-          const hex = await desktop.keychain.revealKey(publicKey)
-          if (!hex) {
-            setPkMsg({ chiave: 'desktop.keychain.revealUnavailable' })
-            return
-          }
-          setNsec(exportToNsec(hex))
-        } catch {
+        const res = await requestDesktopRevealKey(desktop, publicKey)
+        if (res.status === 'needs-pin') {
+          setShowDesktopPinPrompt(true)
+          setDesktopPin('')
+          return
+        }
+        if (res.status !== 'revealed') {
           setPkMsg({ chiave: 'desktop.keychain.revealUnavailable' })
           return
         }
+        setNsec(exportToNsec(res.hex))
         setShowNsec(true)
         return
       }
@@ -188,6 +195,32 @@ export function IdentityPanel({ onClose, onOpenNip05 }: Props) {
       }
     }
     setShowNsec(true)
+  }
+
+  const handleConfirmDesktopPinReveal = async () => {
+    const desktop = getDesktopBridge()
+    if (!desktop || !desktopPin || desktopPinBusy) return
+    setDesktopPinBusy(true)
+    setPkMsg(null)
+    try {
+      const res = await requestDesktopRevealKey(desktop, publicKey, desktopPin)
+      if (res.status !== 'revealed') {
+        if (res.status === 'rate-limited') {
+          setPkMsg({ chiave: 'desktop.lock.rateLimited', vars: { seconds: res.seconds } })
+        } else if (res.status === 'wrong-pin') {
+          setPkMsg({ chiave: 'desktop.lock.wrongPin' })
+        } else {
+          setPkMsg({ chiave: 'desktop.keychain.revealUnavailable' })
+        }
+        return
+      }
+      setNsec(exportToNsec(res.hex))
+      setDesktopPin('')
+      setShowDesktopPinPrompt(false)
+      setShowNsec(true)
+    } finally {
+      setDesktopPinBusy(false)
+    }
   }
 
   const copy = async (text: string, type: 'npub' | 'nsec') => {
@@ -211,12 +244,12 @@ export function IdentityPanel({ onClose, onOpenNip05 }: Props) {
 
         {/* Avatar + nome del profilo + modifica */}
         <div className="flex flex-col items-center gap-2 py-2">
-          <div
-            className="w-16 h-16 rounded-full bg-purple-100 dark:bg-amoled-elevated text-primary text-2xl flex items-center justify-center bg-cover bg-center overflow-hidden"
-            style={myProfile?.picture ? { backgroundImage: `url(${myProfile.picture})` } : undefined}
-          >
-            {!myProfile?.picture && <Icon name="user" className="w-8 h-8" />}
-          </div>
+          <Avatar
+            pubkey={publicKey}
+            picture={myProfile?.picture}
+            name={myProfile?.display_name || myProfile?.name}
+            size="lg"
+          />
           {(myProfile?.display_name || myProfile?.name) && (
             <span className="text-sm font-semibold text-gray-900 dark:text-gray-100">
               {myProfile.display_name || myProfile.name}
@@ -341,7 +374,42 @@ export function IdentityPanel({ onClose, onOpenNip05 }: Props) {
               </div>
             </div>
             <p className="text-xs text-red-500 flex items-center gap-1.5"><Icon name="alert" className="w-3.5 h-3.5 shrink-0" /> {t('auth.identity.warnSave')}</p>
-            {isDesktop() && pkMsg && <p className="text-xs text-red-500">{pkMsg}</p>}
+            {showDesktopPinPrompt && !showNsec && (
+              <div className="rounded-lg border border-gray-200 dark:border-amoled-border bg-gray-50 dark:bg-amoled-elevated p-3 space-y-2">
+                <label htmlFor="desktop-reveal-pin" className="block text-xs text-gray-700 dark:text-gray-300">
+                  {t('desktop.keychain.revealPinPrompt')}
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    id="desktop-reveal-pin"
+                    type="password"
+                    autoComplete="off"
+                    value={desktopPin}
+                    disabled={desktopPinBusy}
+                    onChange={(e) => { setDesktopPin(e.target.value); setPkMsg(null) }}
+                    onKeyDown={(e) => { if (e.key === 'Enter' && desktopPin && !desktopPinBusy) void handleConfirmDesktopPinReveal() }}
+                    placeholder={t('desktop.lock.pinPlaceholder')}
+                    className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg border border-gray-200 dark:border-amoled-border bg-white dark:bg-amoled-surface text-xs text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-purple-500"
+                  />
+                  <button
+                    type="button"
+                    disabled={!desktopPin || desktopPinBusy}
+                    onClick={() => void handleConfirmDesktopPinReveal()}
+                    className="shrink-0 px-3 py-1.5 rounded-lg bg-primary text-white text-xs font-medium disabled:opacity-50"
+                  >
+                    {t('desktop.keychain.revealPinConfirm')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setShowDesktopPinPrompt(false); setDesktopPin(''); setPkMsg(null) }}
+                    className="shrink-0 px-2.5 py-1.5 rounded-lg border border-gray-200 dark:border-amoled-border text-xs text-gray-600 dark:text-gray-300"
+                  >
+                    {t('desktop.common.cancel')}
+                  </button>
+                </div>
+              </div>
+            )}
+            {pkMsg && !canUsePasskey && <p role="alert" className="text-xs text-red-500">{pkMsg}</p>}
           </div>
         )}
 
@@ -355,7 +423,7 @@ export function IdentityPanel({ onClose, onOpenNip05 }: Props) {
               <div className="flex items-center justify-between gap-2 rounded-lg border border-green-200 dark:border-green-900/40 bg-green-50 dark:bg-green-950/20 px-3 py-2">
                 <span className="text-xs text-green-700 dark:text-green-400 flex items-center gap-1.5"><Icon name="check" className="w-3.5 h-3.5 shrink-0" /> {t('auth.identity.passkey.on')}</span>
                 <button
-                  onClick={disablePasskey}
+                  onClick={() => setConfirmDisablePasskey(true)}
                   disabled={pkBusy}
                   className="shrink-0 px-3 py-1 text-xs rounded-lg text-gray-500 dark:text-gray-400 hover:text-red-500 transition-colors disabled:opacity-50"
                 >
@@ -448,6 +516,20 @@ export function IdentityPanel({ onClose, onOpenNip05 }: Props) {
       </div>
     </Modal>
     {showEditor && <ProfileEditor onClose={() => setShowEditor(false)} />}
+    {confirmDisablePasskey && (
+      <ConfirmModal
+        title={t('ui.confirm.disablePasskey.title')}
+        body={t('ui.confirm.disablePasskey.body')}
+        confirmLabel={t('ui.confirm.disablePasskey.action')}
+        cancelLabel={t('ui.confirm.cancel')}
+        busy={pkBusy}
+        onConfirm={() => {
+          setConfirmDisablePasskey(false)
+          void disablePasskey()
+        }}
+        onCancel={() => setConfirmDisablePasskey(false)}
+      />
+    )}
     </>
   )
 }

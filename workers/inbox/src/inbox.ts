@@ -4,7 +4,7 @@
 // (owner-authored / kind:1059 #p==owner) e gating sull'entitlement `inbox` (D1).
 // Retention e sostituzione sono persistenti; le query applicano i filtri in SQL.
 
-import { verifyEvent, matchFilters, authedPubkey, isAcceptable, isReplaceable, isAddressable, CALL_SIGNAL_KIND, type NostrEvent, type Filter } from './nostr'
+import { verifyEvent, matchFilters, authedPubkey, isAcceptable, requiresOwnerAuth, isReplaceable, isAddressable, CALL_SIGNAL_KIND, type NostrEvent, type Filter } from './nostr'
 // Fonte di verità della retention: il registry dei tier (services.ts). Evita il
 // drift di valori cablati, la retention dichiarata dal tier è quella applicata.
 import { getTierDef } from '../../../functions/lib/pay/services'
@@ -514,6 +514,12 @@ export class Inbox {
       times.push(now)
       this.saveConn(ws, isCall ? { ...conn, callTimes: times } : { ...conn, evTimes: times }, true)
     }
+    // Reject unauthenticated writes claiming event.pubkey === owner so third parties
+    // cannot replay public owner history into the inbox [SEC-21].
+    if (requiresOwnerAuth(event, this.owner, conn.authed)) {
+      this.send(ws, ['OK', event.id, false, 'auth-required: autenticazione NIP-42 richiesta per eventi del titolare'])
+      return
+    }
     const ent = await this.ownerInbox(now)
     if (!ent.active) {
       this.send(ws, ['OK', event.id, false, 'restricted: inbox non attivo per questo utente'])
@@ -521,12 +527,17 @@ export class Inbox {
     }
     // Preservazione dello storico: il relay non può identificare gli
     // sconosciuti dal ciphertext. Rifiuto esplicito, mai eviction indiscriminata.
-    if (event.kind === 1059) {
+    // La quota totale si applica a tutti gli eventi salvati (non solo kind:1059)
+    // per impedire saturazione dello storage con eventi del titolare rigiocati.
+    if (!isCall) {
       const bytes = new TextEncoder().encode(raw).byteLength
-      if (this.giftWrapBytes() + bytes > GIFT_WRAP_BUDGET_BYTES ||
-          this.sql.databaseSize + bytes > INBOX_QUOTA_BYTES) {
-        this.quotaRejected = true
-        void this.storage.put('quotaRejected', true).catch(() => {})
+      const exceedsGiftWrapBudget =
+        event.kind === 1059 && this.giftWrapBytes() + bytes > GIFT_WRAP_BUDGET_BYTES
+      if (exceedsGiftWrapBudget || this.sql.databaseSize + bytes > INBOX_QUOTA_BYTES) {
+        if (event.kind === 1059) {
+          this.quotaRejected = true
+          void this.storage.put('quotaRejected', true).catch(() => {})
+        }
         this.send(ws, ['OK', event.id, false, 'full: inbox full; owner must selectively clear messages'])
         if (now - this.lastFullNoticeAt >= 60) {
           this.lastFullNoticeAt = now

@@ -7,6 +7,8 @@ interface Props {
   onRecordingComplete: (file: File) => void
   /** Notifica un errore leggibile (permesso negato, niente mic, non supportato…). */
   onError?: (messaggio: Messaggio) => void
+  /** Notifica il genitore quando inizia/finisce la registrazione per evitare overflow su mobile. */
+  onRecordingChange?: (recording: boolean) => void
 }
 
 // Traduce l'errore di getUserMedia/MediaRecorder in un messaggio per l'utente. I
@@ -30,7 +32,7 @@ export function micErrorMessage(err: unknown): string {
   }
 }
 
-export function VoiceRecorder({ onRecordingComplete, onError }: Props) {
+export function VoiceRecorder({ onRecordingComplete, onError, onRecordingChange }: Props) {
   const [isRecording, setIsRecording] = useState(false)
   const [isPaused, setIsPaused] = useState(false)
   const [canPause, setCanPause] = useState(false)
@@ -56,9 +58,16 @@ export function VoiceRecorder({ onRecordingComplete, onError }: Props) {
     streamRef.current = null
   }
 
+  const onRecordingChangeRef = useRef(onRecordingChange)
+  onRecordingChangeRef.current = onRecordingChange
+
   // Smontaggio (cambio chat, chiusura del pannello) durante una registrazione:
   // prima il microfono restava acceso finché la pagina restava aperta, e la
   // registrazione partiva poi verso chissà quale chat. Si scarta e si spegne.
+  useEffect(() => {
+    onRecordingChangeRef.current?.(isRecording)
+  }, [isRecording])
+
   useEffect(() => {
     montato.current = true
     return () => {
@@ -67,6 +76,7 @@ export function VoiceRecorder({ onRecordingComplete, onError }: Props) {
       const mr = mediaRecorder.current
       if (mr && mr.state !== 'inactive') mr.stop()
       spegniMicrofono()
+      onRecordingChangeRef.current?.(false)
     }
   }, [])
 

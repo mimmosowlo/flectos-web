@@ -96,9 +96,11 @@ interface BackupScreenProps {
   privateKey: string
   onConfirm: () => void
   onBack: () => void
+  error?: string | null
+  isLoading?: boolean
 }
 
-function BackupScreen({ publicKey, privateKey, onConfirm, onBack }: BackupScreenProps) {
+function BackupScreen({ publicKey, privateKey, onConfirm, onBack, error, isLoading }: BackupScreenProps) {
   const { t } = useTranslation()
   const nsec = exportToNsec(privateKey)
   const [nsecVisible, setNsecVisible] = useState(false)
@@ -207,10 +209,10 @@ function BackupScreen({ publicKey, privateKey, onConfirm, onBack }: BackupScreen
         <div className="space-y-2">
           <button
             onClick={handleProtectAndEnter}
-            disabled={!confirmed || enrolling}
+            disabled={!confirmed || enrolling || isLoading}
             className={BTN_PRIMARY}
           >
-            {enrolling ? (
+            {enrolling || isLoading ? (
               <>
                 <span className="inline-block w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
                 {t('auth.backup.activating')}
@@ -224,21 +226,27 @@ function BackupScreen({ publicKey, privateKey, onConfirm, onBack }: BackupScreen
           </button>
           <button
             onClick={onConfirm}
-            disabled={!confirmed || enrolling}
+            disabled={!confirmed || enrolling || isLoading}
             className="w-full py-2 touch:min-h-11 text-sm text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
           >
             {t('auth.backup.skip')}
           </button>
-          {enrollError && <p className="text-xs text-red-500 text-center">{enrollError}</p>}
+          {(enrollError || error) && <p role="alert" className="text-xs text-red-500 text-center">{enrollError || error}</p>}
         </div>
       ) : (
-        <button
-          onClick={onConfirm}
-          disabled={!confirmed}
-          className={BTN_PRIMARY}
-        >
-          {t('auth.backup.enter')}
-        </button>
+        <div className="space-y-2">
+          <button
+            onClick={onConfirm}
+            disabled={!confirmed || isLoading}
+            className={BTN_PRIMARY}
+          >
+            {isLoading ? (
+              <span className="inline-block w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+            ) : null}
+            {t('auth.backup.enter')}
+          </button>
+          {error && <p role="alert" className="text-xs text-red-500 text-center">{error}</p>}
+        </div>
       )}
     </div>
   )
@@ -457,6 +465,8 @@ export function LoginScreen() {
           privateKey={pendingAuth.privateKey}
           onConfirm={handleConfirmBackup}
           onBack={handleCancelBackup}
+          error={error}
+          isLoading={isLoading}
         />
       ) : (
         <div className={CARD}>

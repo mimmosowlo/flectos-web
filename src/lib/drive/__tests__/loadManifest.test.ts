@@ -73,21 +73,34 @@ beforeEach(() => {
 describe('loadManifest, rollback (L2)', () => {
   it('usa il corrente quando è leggibile', async () => {
     const good = addEntry(emptyManifest(), { id: 'x', name: 'f', folder: '/', size: 1, mime: 't', createdAt: 1, key: 'k', chunks: [{ sha256: 'c'.repeat(64), size: 1 }] })
-    blobs.set(CUR, await encrypted(good))
-    pointerState.value = { status: 'ok', pointer: { sha256: CUR, server: SERVER, prev: { sha256: PREV, server: SERVER } } }
+    const enc = await encrypted(good)
+    const curSha = bytesToHex(sha256(enc))
+    blobs.set(curSha, enc)
+    pointerState.value = { status: 'ok', pointer: { sha256: curSha, server: SERVER, prev: { sha256: PREV, server: SERVER } } }
     const r = await loadManifest()
     expect(r.ok).toBe(true)
-    if (r.ok) { expect(r.sha).toBe(CUR); expect(r.rolledBack).toBeFalsy(); expect(r.prevSha).toBe(PREV) }
+    if (r.ok) { expect(r.sha).toBe(curSha); expect(r.rolledBack).toBeFalsy(); expect(r.prevSha).toBe(PREV) }
   })
 
   it('rollback al precedente se il corrente è corrotto', async () => {
     const good = addEntry(emptyManifest(), { id: 'y', name: 'g', folder: '/', size: 1, mime: 't', createdAt: 1, key: 'k', chunks: [{ sha256: 'd'.repeat(64), size: 1 }] })
+    const prevEnc = await encrypted(good)
+    const prevSha = bytesToHex(sha256(prevEnc))
     blobs.set(CUR, new Uint8Array([1, 2, 3, 4, 5])) // spazzatura non decifrabile
-    blobs.set(PREV, await encrypted(good))
-    pointerState.value = { status: 'ok', pointer: { sha256: CUR, server: SERVER, prev: { sha256: PREV, server: SERVER } } }
+    blobs.set(prevSha, prevEnc)
+    pointerState.value = { status: 'ok', pointer: { sha256: CUR, server: SERVER, prev: { sha256: prevSha, server: SERVER } } }
     const r = await loadManifest()
     expect(r.ok).toBe(true)
-    if (r.ok) { expect(r.sha).toBe(PREV); expect(r.rolledBack).toBe(true); expect(r.manifest.files[0].id).toBe('y') }
+    if (r.ok) { expect(r.sha).toBe(prevSha); expect(r.rolledBack).toBe(true); expect(r.manifest.files[0].id).toBe('y') }
+  })
+
+  it('rifiuta un manifest sostituito dal server (SHA-256 mismatch) [SEC-09]', async () => {
+    const stale = addEntry(emptyManifest(), { id: 'old', name: 'old', folder: '/', size: 1, mime: 't', createdAt: 1, key: 'k', chunks: [] })
+    blobs.set(CUR, await encrypted(stale)) // blob valido ma con sha diverso da CUR
+    pointerState.value = { status: 'ok', pointer: { sha256: CUR, server: SERVER } }
+    const r = await loadManifest()
+    expect(r.ok).toBe(false)
+    if (!r.ok) expect(r.reason).toBe('invalid')
   })
 
   it('invalid se sia corrente sia precedente sono illeggibili', async () => {

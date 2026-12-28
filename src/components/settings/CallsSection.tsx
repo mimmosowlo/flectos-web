@@ -136,6 +136,7 @@ export function CallsSection() {
                 <button
                   key={valore}
                   type="button"
+                  disabled={!callsEnabled}
                   aria-pressed={callsAllowFrom === valore}
                   onClick={() => setCallsAllowFrom(valore)}
                   className={`min-h-[36px] px-3 rounded-lg text-[13px] transition-colors ${

@@ -41,16 +41,21 @@ export const DB_KEY_HKDF_INFO = new TextEncoder().encode('messages')
  * estraibile solo per poter pubblicare un blob.
  */
 export async function deriveDbKeyAes(privkeyBytes: Uint8Array, estraibile: boolean): Promise<CryptoKey> {
-  const baseKey = await crypto.subtle.importKey(
-    'raw', new Uint8Array(privkeyBytes), { name: 'HKDF' }, false, ['deriveKey'],
-  )
-  return crypto.subtle.deriveKey(
-    { name: 'HKDF', hash: 'SHA-256', salt: DB_KEY_HKDF_SALT, info: DB_KEY_HKDF_INFO },
-    baseKey,
-    { name: 'AES-GCM', length: 256 },
-    estraibile,
-    ['encrypt', 'decrypt'],
-  )
+  const copy = new Uint8Array(privkeyBytes)
+  try {
+    const baseKey = await crypto.subtle.importKey(
+      'raw', copy, { name: 'HKDF' }, false, ['deriveKey'],
+    )
+    return await crypto.subtle.deriveKey(
+      { name: 'HKDF', hash: 'SHA-256', salt: DB_KEY_HKDF_SALT, info: DB_KEY_HKDF_INFO },
+      baseKey,
+      { name: 'AES-GCM', length: 256 },
+      estraibile,
+      ['encrypt', 'decrypt'],
+    )
+  } finally {
+    copy.fill(0)
+  }
 }
 
 /**
@@ -67,6 +72,13 @@ export async function deriveDbKeyAes(privkeyBytes: Uint8Array, estraibile: boole
 export async function dbKeyEscrowCiphertext(privkeyBytes: Uint8Array, selfPubkey: string): Promise<string> {
   const key = await deriveDbKeyAes(privkeyBytes, true)
   const raw = await crypto.subtle.exportKey('raw', key)
-  const convKey = getConversationKey(privkeyBytes, selfPubkey)
-  return encrypt(bytesToHex(new Uint8Array(raw)), convKey)
+  const rawBytes = new Uint8Array(raw)
+  let convKey: Uint8Array | null = null
+  try {
+    convKey = getConversationKey(privkeyBytes, selfPubkey)
+    return encrypt(bytesToHex(rawBytes), convKey)
+  } finally {
+    rawBytes.fill(0)
+    convKey?.fill(0)
+  }
 }

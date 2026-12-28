@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { copyText } from '../../lib/clipboard'
 import { Modal } from '../ui/Modal'
+import { ConfirmModal } from '../ui/ConfirmModal'
 import { Icon } from '../ui/Icon'
 import { useGroupStore } from '../../store/groupStore'
 import { resolveDisplayName } from '../../lib/displayName'
@@ -53,6 +54,7 @@ export function GroupInfoPanel({ groupId, onClose, nostrClient }: Props) {
   const [editName, setEditName] = useState('')
   const [editPicture, setEditPicture] = useState<string | undefined>(undefined)
   const [savingMeta, setSavingMeta] = useState(false)
+  const [confirmRemoveMember, setConfirmRemoveMember] = useState<{ pubkey: string; name: string } | null>(null)
 
   const group = groups.find(g => g.groupId === groupId)
   const groupKey = groupKeys[groupId]
@@ -216,6 +218,7 @@ export function GroupInfoPanel({ groupId, onClose, nostrClient }: Props) {
   }
 
   return (
+    <>
     <Modal
       onClose={onClose}
       title={t('chat.groupInfo.title')}
@@ -350,17 +353,17 @@ export function GroupInfoPanel({ groupId, onClose, nostrClient }: Props) {
                     <div className="flex-1 min-w-0">
                       <p className="text-sm text-gray-900 dark:text-gray-100 truncate">
                         {displayName}
-                        {isSelf && <span className="ml-1 text-xs text-gray-500 dark:text-gray-400">(tu)</span>}
+                        {isSelf && <span className="ml-1 text-xs text-gray-500 dark:text-gray-400">({t('chat.you').toLowerCase()})</span>}
                       </p>
                     </div>
                     {member.role === 'admin' && (
                       <span className="text-xs px-1.5 py-0.5 bg-purple-100 dark:bg-purple-900/40 text-purple-600 dark:text-purple-400 rounded-full font-medium">
-                        admin
+                        {t('group.role.admin')}
                       </span>
                     )}
                     {isAdmin && !isSelf && (
                       <button
-                        onClick={() => handleRemoveMember(member.pubkey)}
+                        onClick={() => setConfirmRemoveMember({ pubkey: member.pubkey, name: displayName })}
                         disabled={isRemoving}
                         className="w-6 h-6 flex items-center justify-center rounded-full text-gray-500 dark:text-gray-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors disabled:opacity-40"
                         title={t('chat.groupForm.removeMember')}
@@ -481,5 +484,20 @@ export function GroupInfoPanel({ groupId, onClose, nostrClient }: Props) {
           )}
       </div>
     </Modal>
+    {confirmRemoveMember && (
+      <ConfirmModal
+        title={t('ui.confirm.removeMember.title')}
+        body={t('ui.confirm.removeMember.body', { name: confirmRemoveMember.name })}
+        confirmLabel={t('ui.confirm.removeMember.action')}
+        cancelLabel={t('ui.confirm.cancel')}
+        onConfirm={() => {
+          const pk = confirmRemoveMember.pubkey
+          setConfirmRemoveMember(null)
+          void handleRemoveMember(pk)
+        }}
+        onCancel={() => setConfirmRemoveMember(null)}
+      />
+    )}
+    </>
   )
 }

@@ -5,10 +5,10 @@
 //
 // NON importare dai punti di ingresso eager (landing): vive solo nella shell chat.
 
-import { SimplePool, type Event, type EventTemplate } from 'nostr-tools'
+import { SimplePool, verifyEvent, type Event, type EventTemplate } from 'nostr-tools'
 import { useRelayStore, DEFAULT_RELAYS } from '../../store/relayStore'
 import type { LoginMethod } from '../../store/authStore'
-import { inboxRelayUrl } from '../nostr/inbox'
+import { inboxRelayUrl, hasActiveInbox, publishEventToInbox } from '../nostr/inbox'
 import { signEventAny, encryptSelf, decryptSelf } from '../nostr/nip51Mute'
 import { getAllCalls, mergeCallRecords, deleteCallsOlderThan } from '../db/database'
 import {
@@ -22,6 +22,7 @@ import {
 
 const PUSH_DEBOUNCE_MS = 1_500
 const REPUSH_DEBOUNCE_MS = 2_500
+const MAX_FUTURE_DRIFT_SEC = 300
 const HEX64 = /^[0-9a-f]{64}$/i
 
 interface SyncConfig {
@@ -71,6 +72,14 @@ function getCallHistoryRelays(pubkey: string): string[] {
   const user = useRelayStore.getState().relays
   const inbox = inboxRelayUrl(pubkey)
   return [...new Set([...DEFAULT_RELAYS, ...user, ...(inbox ? [inbox] : [])])]
+}
+
+function getPublicCallHistoryRelays(pubkey: string): string[] {
+  const user = useRelayStore.getState().relays
+  const inbox = inboxRelayUrl(pubkey).toLowerCase()
+  return [...new Set([...DEFAULT_RELAYS, ...user])].filter(
+    (u) => !inbox || u.toLowerCase() !== inbox,
+  )
 }
 
 function clearedMapsDiffer(a: Record<string, number>, b: Record<string, number>): boolean {
@@ -147,8 +156,9 @@ async function flushPushCallHistory(): Promise<void> {
   }
   pushInFlight = true
   try {
-    const relays = getCallHistoryRelays(cfg.selfPubkey)
-    if (relays.length === 0) return
+    const publicRelays = getPublicCallHistoryRelays(cfg.selfPubkey)
+    const inboxActive = hasActiveInbox(cfg.selfPubkey)
+    if (publicRelays.length === 0 && !inboxActive) return
 
     const calls = await getAllCalls()
     const cleared = readClearedMap(cfg.selfPubkey)
@@ -170,15 +180,25 @@ async function flushPushCallHistory(): Promise<void> {
     const signed = await signEventAny(tmpl, cfg.loginMethod)
     if (activeConfig?.selfPubkey !== cfg.selfPubkey) return
 
-    const pool = new SimplePool()
-    try {
-      const results = await Promise.allSettled(pool.publish(relays, signed))
-      if (results.some((r) => r.status === 'fulfilled')) {
-        lastSeenRemoteCreatedAt = Math.max(lastSeenRemoteCreatedAt, signed.created_at)
-        lastPublishedDigest = payload
+    const publishPublic = async (): Promise<boolean> => {
+      if (publicRelays.length === 0) return false
+      const pool = new SimplePool()
+      try {
+        const results = await Promise.allSettled(pool.publish(publicRelays, signed))
+        return results.some((r) => r.status === 'fulfilled')
+      } finally {
+        pool.close(publicRelays)
       }
-    } finally {
-      pool.close(relays)
+    }
+    const [poolAccepted, inboxAccepted] = await Promise.all([
+      publishPublic(),
+      inboxActive
+        ? publishEventToInbox(cfg.selfPubkey, cfg.loginMethod, signed)
+        : Promise.resolve(false),
+    ])
+    if (poolAccepted || inboxAccepted) {
+      lastSeenRemoteCreatedAt = Math.max(lastSeenRemoteCreatedAt, signed.created_at)
+      lastPublishedDigest = payload
     }
   } catch (e) {
     console.debug('[calls-sync] push flectos/calls fallito:', e)
@@ -199,6 +219,17 @@ export async function handleRemoteCallHistoryEvent(event: Event): Promise<void> 
   const dTag = event.tags.find((t) => t[0] === 'd')?.[1]
   if (dTag !== CALL_HISTORY_D) return
   if (!event.content || event.content.includes('?iv=')) return
+  if (
+    !verifyEvent({
+      id: event.id,
+      pubkey: event.pubkey,
+      created_at: event.created_at,
+      kind: event.kind,
+      tags: event.tags,
+      content: event.content,
+      sig: event.sig,
+    })
+  ) return
 
   try {
     const plaintext = await decryptSelf(event.content, cfg.selfPubkey, cfg.loginMethod)
@@ -206,8 +237,12 @@ export async function handleRemoteCallHistoryEvent(event: Event): Promise<void> 
     const parsed = parseCallHistoryPayload(plaintext)
     if (!parsed) return
 
-    if (event.created_at > lastSeenRemoteCreatedAt) {
-      lastSeenRemoteCreatedAt = event.created_at
+    const boundedCreatedAt = Math.min(
+      event.created_at,
+      Math.floor(Date.now() / 1000) + MAX_FUTURE_DRIFT_SEC,
+    )
+    if (boundedCreatedAt > lastSeenRemoteCreatedAt) {
+      lastSeenRemoteCreatedAt = boundedCreatedAt
     }
 
     // Merge monotonico dei tombstone `cleared`.

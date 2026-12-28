@@ -131,6 +131,9 @@ export function authedPubkey(event: unknown, challenge: string, now: number, exp
 export const CALL_SIGNAL_KIND = 21059
 
 export function isAcceptable(e: NostrEvent, owner: string): boolean {
+  // Never persist non-call ephemeral events (e.g. leaked NIP-42 kind:22242 or
+  // NIP-98 kind:27235), even if signed by the owner.
+  if (isEphemeralKind(e.kind) && e.kind !== CALL_SIGNAL_KIND) return false
   if (e.pubkey === owner) return true
   const perIlTitolare = e.tags.some((t) => t[0] === 'p' && t[1] === owner)
   if (e.kind === 1059 && perIlTitolare) return true
@@ -138,6 +141,15 @@ export function isAcceptable(e: NostrEvent, owner: string): boolean {
   // titolare), ma conservato pochi secondi, vedi la retention in inbox.ts.
   if (e.kind === CALL_SIGNAL_KIND && perIlTitolare) return true
   return false
+}
+
+/**
+ * Returns true when an event signed by the inbox owner must be rejected
+ * because the WebSocket connection has not completed NIP-42 AUTH [SEC-21].
+ * Gift wraps (kind:1059) and call signals (kind:21059) from other senders remain open.
+ */
+export function requiresOwnerAuth(e: NostrEvent, owner: string, authed: boolean): boolean {
+  return e.pubkey === owner && !authed
 }
 
 // Semantica NIP-01 dei kind (per la retention del Pezzo 3).

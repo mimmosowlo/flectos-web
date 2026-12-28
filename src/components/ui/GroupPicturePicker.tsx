@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { Icon } from './Icon'
 import { uploadFileAny } from '../../lib/nostr/nip96'
+import { prepareImageForUpload } from '../../lib/media/compressImage'
 import { useSettingsStore } from '../../store/settingsStore'
 import { useTranslation } from '../../i18n'
 import type { LoginMethod } from '../../lib/nostr/nip17Group'
@@ -25,10 +26,15 @@ export function GroupPicturePicker({ picture, name, loginMethod, onChange }: Pro
 
   const handleFile = async (file: File | undefined) => {
     if (!file) return
+    if (!file.type.startsWith('image/') || file.type === 'image/svg+xml') {
+      setFailed(true)
+      return
+    }
     setUploading(true)
     setFailed(false)
     try {
-      const url = await uploadFileAny(file, uploadServer, loginMethod)
+      const sanitized = await prepareImageForUpload(file, { compress: true, stripMetadata: true })
+      const url = await uploadFileAny(sanitized, uploadServer, loginMethod)
       onChange(url)
     } catch {
       setFailed(true)

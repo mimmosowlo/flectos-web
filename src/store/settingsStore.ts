@@ -188,6 +188,7 @@ interface SettingsState {
   // Da chiamare SOLO da un'azione esplicita dell'utente: mai dalle
   // riconciliazioni automatiche, che è il motivo per cui questo campo esiste.
   setInboxOptOut: (pubkey: string, optOut: boolean) => void
+  clearInboxOptOut: (pubkey: string) => void
   setSyncBlocks: (v: boolean) => void
   setSyncContacts: (v: boolean) => void
   setSyncNicknames: (v: boolean) => void
@@ -240,6 +241,13 @@ export const useSettingsStore = create<SettingsState>()(
       removeDmRelayExtra: (url) => set((s) => ({ dmRelayExtras: s.dmRelayExtras.filter((u) => u !== url) })),
       setInboxOptOut: (pubkey, optOut) =>
         set((s) => ({ inboxOptOut: { ...s.inboxOptOut, [pubkey]: optOut } })),
+      clearInboxOptOut: (pubkey) =>
+        set((s) => {
+          if (!(pubkey in s.inboxOptOut)) return s
+          const next = { ...s.inboxOptOut }
+          delete next[pubkey]
+          return { inboxOptOut: next }
+        }),
       setSyncBlocks: (syncBlocks) => set({ syncBlocks }),
       setSyncContacts: (syncContacts) => set({ syncContacts }),
       setSyncNicknames: (syncNicknames) => set({ syncNicknames }),

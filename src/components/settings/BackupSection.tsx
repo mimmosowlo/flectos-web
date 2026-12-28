@@ -51,6 +51,7 @@ export function BackupSection() {
   const [busy, setBusy] = useState<null | 'backup' | 'restore'>(null)
   const [note, setNote] = useState<Note | null>(null)
   const [quotaFull, setQuotaFull] = useState(false)
+  const [needsReload, setNeedsReload] = useState(false)
   // createdAt del puntatore di backup in CLOUD (kind:30078). A differenza di
   // lastBackupAt (store locale, solo i backup fatti su QUESTO device), riflette
   // l'ultimo backup fatto da qualunque device, incluso Android. null = non
@@ -99,6 +100,7 @@ export function BackupSection() {
   async function onRestore() {
     setBusy('restore')
     setNote(null)
+    setNeedsReload(false)
     try {
       const r = await doRestore()
       if (r.restored) {
@@ -107,6 +109,7 @@ export function BackupSection() {
           tone: 'ok',
           messaggio: { chiave: 'settings.backup.restored', vars: { messages: c.messages, groups: c.groups } },
         })
+        setNeedsReload(true)
       } else if (r.reason === 'no_backup') {
         setNote({ tone: 'warn', messaggio: { chiave: 'settings.backup.noBackup' } })
       } else if (r.reason === 'unsupported_version') {
@@ -178,6 +181,16 @@ export function BackupSection() {
           </div>
 
           {note && <p className={`text-xs ${noteClass}`}>{risolviMessaggio(note.messaggio, t)}</p>}
+
+          {needsReload && (
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="w-full py-2 touch:min-h-11 rounded-xl border border-primary/40 text-primary dark:text-purple-300 hover:bg-[#f3eeff] dark:hover:bg-purple-500/10 text-sm font-medium transition-colors"
+            >
+              {t('ui.update.reload')}
+            </button>
+          )}
 
           {quotaFull && (
             <button

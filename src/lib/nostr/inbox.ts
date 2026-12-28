@@ -247,6 +247,7 @@ async function runInboxVerb(
     let ws: WebSocket | null = null
     let done = false
     let inviato = false
+    let authId = ''
     const finish = (v: InboxVerbResult) => {
       if (done) return
       done = true
@@ -280,6 +281,8 @@ async function runInboxVerb(
             },
             loginMethod,
           )
+          if (done) return
+          authId = auth.id
           ws?.send(JSON.stringify(['AUTH', auth]))
         } catch {
           // Senza AUTH il verbo non ha senso: il DO pretende la firma del titolare.
@@ -287,18 +290,51 @@ async function runInboxVerb(
         }
         return
       }
-      // Il primo OK positivo è la risposta all'AUTH (il DO risponde con l'id
-      // dell'evento di auth): solo allora si manda il verbo, una volta sola.
-      if (!inviato && msg[0] === 'OK' && msg[2] === true) {
+      // Attendi l'esito dell'AUTH (match su authId quando noto): solo se ok si
+      // invia il verbo una volta sola; su rifiuto esci subito senza attendere timeout.
+      if (!inviato && msg[0] === 'OK' && (!authId || msg[1] === authId)) {
+        if (msg[2] !== true) {
+          finish({ ok: false, reason: 'unreachable' })
+          return
+        }
         inviato = true
         ws?.send(JSON.stringify(verb))
         return
       }
-      if (match(msg)) finish({ ok: true, msg })
+      if (inviato && match(msg)) finish({ ok: true, msg })
     }
     ws.onerror = () => finish({ ok: false, reason: 'unreachable' })
     ws.onclose = () => finish({ ok: false, reason: 'unreachable' })
   })
+}
+
+/** True when the personal inbox URL is configured and currently enabled in `dmRelayExtras`. */
+export function hasActiveInbox(pubkey: string): boolean {
+  const url = inboxRelayUrl(pubkey)
+  if (!url) return false
+  const target = url.toLowerCase()
+  return useSettingsStore.getState().dmRelayExtras.some((u) => u.toLowerCase() === target)
+}
+
+/**
+ * Publishes an owner-signed event to the personal inbox after completing NIP-42 AUTH [SEC-21].
+ * Returns false immediately without opening a WebSocket when the inbox is not active.
+ */
+export async function publishEventToInbox(
+  pubkey: string,
+  loginMethod: LoginMethod,
+  event: Event,
+  timeoutMs = 8000,
+): Promise<boolean> {
+  if (!hasActiveInbox(pubkey)) return false
+  const r = await runInboxVerb(
+    pubkey,
+    loginMethod,
+    ['EVENT', event],
+    (m) => m[0] === 'OK' && m[1] === event.id,
+    timeoutMs,
+  )
+  return r.ok && r.msg[2] === true
 }
 
 /**

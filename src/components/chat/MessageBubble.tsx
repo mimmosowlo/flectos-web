@@ -187,13 +187,13 @@ function fileNameFromUrl(url: string, fallbackMime?: string): string {
 // Immagine inline da Markdown: non caricata automaticamente per evitare
 // IP leak tramite tracking pixel inviati da mittenti malevoli.
 // L'utente decide esplicitamente se caricare ogni immagine.
-function InlineImage({ src, alt }: { src?: string; alt?: string }) {
+function InlineImage({ src, alt, isOwn }: { src?: string; alt?: string; isOwn?: boolean }) {
   const { t } = useTranslation()
   const [loaded, setLoaded] = useState(false)
 
   if (!src || !isSafeUrl(src)) {
     return (
-      <span className="inline-flex items-center gap-1 text-xs italic text-gray-500 dark:text-gray-400">
+      <span className={`inline-flex items-center gap-1 text-xs italic ${isOwn ? 'text-purple-100' : 'text-gray-500 dark:text-gray-400'}`}>
         <Icon name="image" className="w-3.5 h-3.5" /> {t('chat.bubble.imageRemoved')}
       </span>
     )
@@ -202,7 +202,11 @@ function InlineImage({ src, alt }: { src?: string; alt?: string }) {
     return (
       <button
         onClick={() => setLoaded(true)}
-        className="inline-flex items-center gap-1 text-xs text-purple-500 dark:text-purple-400 underline underline-offset-2 hover:text-purple-700 dark:hover:text-purple-300 transition-colors"
+        className={`inline-flex items-center gap-1 text-xs underline underline-offset-2 transition-colors ${
+          isOwn
+            ? 'text-white hover:text-purple-100'
+            : 'text-purple-500 dark:text-purple-400 hover:text-purple-700 dark:hover:text-purple-300'
+        }`}
         title={src}
       >
         <Icon name="image" className="w-3.5 h-3.5" /> {t('chat.bubble.loadImage')}
@@ -506,7 +510,7 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
   // components deve essere stabile (useMemo) per evitare che ReactMarkdown
   // smontimRemontare InlineImage ad ogni re-render, perdendone lo state `loaded`.
   const markdownComponents = useMemo(() => ({
-    img: (props: { src?: string; alt?: string }) => <InlineImage src={props.src} alt={props.alt} />,
+    img: (props: { src?: string; alt?: string }) => <InlineImage src={props.src} alt={props.alt} isOwn={isOwn} />,
     a: ({ href, children }: { href?: string; children?: React.ReactNode }) => (
       <a
         href={href}
@@ -647,7 +651,7 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
 
           {/* Media E2EE: stato decrypt / errore integrità */}
           {mediaError && (
-            <span className="flex items-center gap-1.5 text-xs italic text-red-500 dark:text-red-400 mb-2">
+            <span className={`flex items-center gap-1.5 text-xs italic mb-2 ${isOwn ? 'text-red-100' : 'text-red-500 dark:text-red-400'}`}>
               <Icon name="alert" className="w-3.5 h-3.5 shrink-0" /> {mediaError}
             </span>
           )}
@@ -658,7 +662,7 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
               <Icon name="lock" className="w-4 h-4 text-gray-400 dark:text-gray-500" />
             </div>
           ) : mediaPending ? (
-            <span className="flex items-center gap-1.5 text-xs italic text-gray-500 dark:text-gray-400 mb-2 animate-pulse">
+            <span className={`flex items-center gap-1.5 text-xs italic mb-2 animate-pulse ${isOwn ? 'text-purple-100' : 'text-gray-500 dark:text-gray-400'}`}>
               <Icon name="lock" className="w-3.5 h-3.5 shrink-0" /> {t('chat.bubble.decrypting')}
             </span>
           ) : null}
@@ -714,7 +718,11 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
                     <button
                       type="button"
                       onClick={() => setRiskyConfirmOpen(false)}
-                      className="px-2.5 py-1 rounded-lg text-[11px] font-medium text-gray-600 dark:text-gray-300 hover:bg-gray-200/70 dark:hover:bg-amoled-elevated transition-colors"
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors ${
+                      isOwn
+                        ? 'text-purple-100 hover:bg-white/15'
+                        : 'text-gray-600 dark:text-gray-300 hover:bg-gray-200/70 dark:hover:bg-amoled-elevated'
+                    }`}
                     >
                       {t('chat.bubble.cancel')}
                     </button>
@@ -734,7 +742,11 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
                   setMediaError(null)
                   setMediaConsented(true)
                 }}
-                className="inline-flex items-center gap-1.5 text-xs text-purple-500 dark:text-purple-400 underline underline-offset-2 hover:text-purple-700 dark:hover:text-purple-300 transition-colors mb-2"
+                className={`inline-flex items-center gap-1.5 text-xs underline underline-offset-2 transition-colors mb-2 ${
+                  isOwn
+                    ? 'text-white hover:text-purple-100'
+                    : 'text-purple-500 dark:text-purple-400 hover:text-purple-700 dark:hover:text-purple-300'
+                }`}
               >
                 <Icon name="lock" className="w-3.5 h-3.5 shrink-0" />{' '}
                 {t(
@@ -757,17 +769,27 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
               // SVG/HTML (stored XSS same-origin). Il MIME è già sanitizzato a
               // raster in decryptMediaToBlob; qui evitiamo comunque la
               // navigazione top-level e mostriamo solo <img> (mai attivo).
-              <img
-                src={safeMediaUrl}
-                alt={mediaName || t('chat.media.image')}
-                referrerPolicy="no-referrer"
+              <button
+                type="button"
                 onClick={() => { if (!selectionMode) setLightbox(true) }}
-                className="rounded-lg mb-2 max-w-full cursor-zoom-in hover:opacity-90 transition-opacity"
-              />
+                aria-label={mediaName || t('chat.media.image')}
+                className="block rounded-lg mb-2 max-w-full cursor-zoom-in hover:opacity-90 transition-opacity focus:outline-none focus:ring-2 focus:ring-white/60"
+              >
+                <img
+                  src={safeMediaUrl}
+                  alt={mediaName || t('chat.media.image')}
+                  referrerPolicy="no-referrer"
+                  className="rounded-lg max-w-full block"
+                />
+              </button>
             ) : (
               <button
                 onClick={() => setMediaConsented(true)}
-                className="inline-flex items-center gap-1 text-xs text-purple-500 dark:text-purple-400 underline underline-offset-2 hover:text-purple-700 dark:hover:text-purple-300 transition-colors mb-2"
+                className={`inline-flex items-center gap-1 text-xs underline underline-offset-2 transition-colors mb-2 ${
+                  isOwn
+                    ? 'text-white hover:text-purple-100'
+                    : 'text-purple-500 dark:text-purple-400 hover:text-purple-700 dark:hover:text-purple-300'
+                }`}
                 title={safeMediaUrl}
               >
                 <Icon name="image" className="w-3.5 h-3.5" /> {t('chat.bubble.loadImage')}
@@ -782,7 +804,11 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
             ) : (
               <button
                 onClick={() => setMediaConsented(true)}
-                className="inline-flex items-center gap-1.5 text-xs text-purple-500 dark:text-purple-400 underline underline-offset-2 hover:text-purple-700 dark:hover:text-purple-300 transition-colors mb-2"
+                className={`inline-flex items-center gap-1.5 text-xs underline underline-offset-2 transition-colors mb-2 ${
+                  isOwn
+                    ? 'text-white hover:text-purple-100'
+                    : 'text-purple-500 dark:text-purple-400 hover:text-purple-700 dark:hover:text-purple-300'
+                }`}
               >
                 <Icon name="music" className="w-3.5 h-3.5" /> {t('chat.bubble.loadAudio')}
               </button>
@@ -802,7 +828,11 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
             ) : (
               <button
                 onClick={() => setMediaConsented(true)}
-                className="inline-flex items-center gap-1.5 text-xs text-purple-500 dark:text-purple-400 underline underline-offset-2 hover:text-purple-700 dark:hover:text-purple-300 transition-colors mb-2"
+                className={`inline-flex items-center gap-1.5 text-xs underline underline-offset-2 transition-colors mb-2 ${
+                  isOwn
+                    ? 'text-white hover:text-purple-100'
+                    : 'text-purple-500 dark:text-purple-400 hover:text-purple-700 dark:hover:text-purple-300'
+                }`}
               >
                 <Icon name="video" className="w-3.5 h-3.5" /> {t('chat.bubble.loadVideo')}
               </button>
@@ -859,7 +889,11 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
                   <button
                     type="button"
                     onClick={() => setRiskyConfirmOpen(false)}
-                    className="px-2.5 py-1 rounded-lg text-[11px] font-medium text-gray-600 dark:text-gray-300 hover:bg-gray-200/70 dark:hover:bg-amoled-elevated transition-colors"
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors ${
+                      isOwn
+                        ? 'text-purple-100 hover:bg-white/15'
+                        : 'text-gray-600 dark:text-gray-300 hover:bg-gray-200/70 dark:hover:bg-amoled-elevated'
+                    }`}
                   >
                     {t('chat.bubble.cancel')}
                   </button>
@@ -880,7 +914,7 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
               in quel caso lo stato è già mostrato da consenso/spinner/errore sopra,
               e questo messaggio sarebbe fuorviante. */}
           {mediaUrl && !safeMediaUrl && !isEncryptedMedia && (
-            <span className="block text-xs italic text-gray-500 dark:text-gray-400 mb-2">
+            <span className={`block text-xs italic mb-2 ${isOwn ? 'text-purple-100' : 'text-gray-500 dark:text-gray-400'}`}>
               {t('chat.bubble.mediaRemoved')}
             </span>
           )}

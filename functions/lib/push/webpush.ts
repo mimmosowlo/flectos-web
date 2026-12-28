@@ -89,6 +89,7 @@ export async function sendEmptyWebPush(
   const jwt = await signVapidJwt(endpoint, vapid, now)
   const res = await fetch(endpoint, {
     method: 'POST',
+    redirect: 'error',
     signal: AbortSignal.timeout(timeoutMs),
     headers: {
       Authorization: `vapid t=${jwt}, k=${vapid.publicKey}`,

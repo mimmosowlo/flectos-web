@@ -40,6 +40,7 @@ import { isRemoteLogin } from '../nostr/remoteSigner'
 import { fetchDbKeyEscrowStatus, publishDbKeyEscrowAny } from '../nostr/dbKeyEscrow'
 import { encryptSelf, decryptSelf } from '../nostr/nip51Mute'
 import { fetchDrivePointerEx } from './pointer'
+import { fetchVerifiedManifestBytes } from './manifestFetch'
 import { decryptManifest, validateManifest, type DriveManifest } from './manifest'
 
 const HEX64 = /^[0-9a-f]{64}$/i
@@ -51,6 +52,11 @@ const BLOB_PREFIX = 'flectos-dbkey-'
 // operazione deve poter convergere davvero (chiave di escrow, non ripiego).
 let _driveKey: CryptoKey | null = null
 let _driveKeyFor: string | null = null
+
+export function clearDriveDbKey(): void {
+  _driveKey = null
+  _driveKeyFor = null
+}
 
 function isLocal(m: LoginMethod): boolean {
   return m === 'generated' || m === 'nsec'
@@ -146,14 +152,9 @@ export interface ConvergenceResult {
 export async function convergeOnCurrentPointer(pubkey: string, loginMethod: LoginMethod): Promise<ConvergenceResult | null> {
   const pf = await fetchDrivePointerEx(pubkey, loginMethod)
   if (pf.status !== 'ok') return null
-  let bytes: Uint8Array
-  try {
-    const res = await fetch(`${pf.pointer.server.replace(/\/+$/, '')}/${pf.pointer.sha256}`)
-    if (!res.ok) return null
-    bytes = new Uint8Array(await res.arrayBuffer())
-  } catch {
-    return null
-  }
+  const fetched = await fetchVerifiedManifestBytes(pf.pointer.server, pf.pointer.sha256)
+  if (!fetched.ok) return null
+  const bytes = fetched.bytes
   for (const c of await candidateKeys(pubkey, loginMethod)) {
     let manifest: DriveManifest | null = null
     try { manifest = validateManifest(await decryptManifest(bytes, c.key)) } catch { manifest = null }

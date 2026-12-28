@@ -17,6 +17,7 @@ describe('drive pointer', () => {
     expect(parseDrivePointer('{bad')).toBeNull()
     expect(parseDrivePointer(JSON.stringify({ ...sample, sha256: 'xyz' }))).toBeNull()
     expect(parseDrivePointer(JSON.stringify({ sha256: H }))).toBeNull() // server mancante
+    expect(parseDrivePointer(JSON.stringify({ sha256: H, server: 'http://flectos.com/blossom' }))).toBeNull() // solo https
   })
   it('template kind 30078 + d-tag', () => {
     const t = buildDrivePointerTemplate('CT', 1700000000)

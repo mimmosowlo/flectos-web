@@ -3,6 +3,8 @@ import { copyText } from '../../lib/clipboard'
 import { useNavigate } from 'react-router'
 import { Icon } from '../ui/Icon'
 import { Modal } from '../ui/Modal'
+import { PromptModal } from '../ui/PromptModal'
+import { ConfirmModal } from '../ui/ConfirmModal'
 import { DriveThumb } from './DriveThumb'
 import { useDriveStore, MAX_FILE_BYTES } from '../../store/driveStore'
 import { useIncomingShareStore } from '../../store/incomingShareStore'
@@ -102,6 +104,7 @@ export function DrivePage() {
   const [shareBusy, setShareBusy] = useState(false)
   const [shareNpub, setShareNpub] = useState('')
   const [shareSentTo, setShareSentTo] = useState<string | null>(null)
+  const [shareError, setShareError] = useMessaggio()
   const [preview, setPreview] = useState<{ entry: DriveEntry; url: string; kind: PreviewKind; text?: string } | null>(null)
   const [previewLoading, setPreviewLoading] = useState(false)
   const [dl, setDl] = useState<{ name: string; done: number; total: number } | null>(null)
@@ -111,6 +114,13 @@ export function DrivePage() {
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [movePicker, setMovePicker] = useState(false)
   const [manageShares, setManageShares] = useState(false)
+  const [confirmRevokeShare, setConfirmRevokeShare] = useState<{ sha: string; name: string } | null>(null)
+  const [promptState, setPromptState] = useState<
+    | { kind: 'rename-file'; entry: DriveEntry }
+    | { kind: 'rename-folder'; path: string; name: string }
+    | { kind: 'new-folder' }
+    | null
+  >(null)
   const [sort, setSort] = useState<'name' | 'date' | 'size'>('name')
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc')
   const [grid, setGrid] = useState(false)
@@ -224,8 +234,7 @@ export function DrivePage() {
   })
 
   function doRename(entry: DriveEntry) {
-    const name = prompt(t('drive.promptNewName'), entry.name)?.trim()
-    if (name && name !== entry.name) void rename(entry, name)
+    setPromptState({ kind: 'rename-file', entry })
   }
 
   // "Conserva nel Drive": sposta l'allegato fuori da /allegati → diventa permanente
@@ -236,8 +245,7 @@ export function DrivePage() {
   }
 
   function doRenameFolder(path: string, name: string) {
-    const nn = prompt(t('drive.promptNewFolderName'), name)?.trim()
-    if (nn && nn !== name) void renameFolder(path, nn)
+    setPromptState({ kind: 'rename-folder', path, name })
   }
   function doDeleteFolder(path: string, name: string) {
     if (confirm(t('drive.confirmDeleteFolder', { name }))) void deleteFolder(path)
@@ -340,15 +348,17 @@ export function DrivePage() {
     setShareCopied(false)
     setShareNpub('')
     setShareSentTo(null)
+    setShareError(null)
   }
 
   async function createPublicLink() {
     if (!shareEntry) return
     setShareBusy(true)
+    setShareError(null)
     try {
       setShareUrl(await share(shareEntry))
     } catch {
-      setNote({ chiave: 'drive.linkFailed', vars: { name: shareEntry.name } })
+      setShareError({ chiave: 'drive.linkFailed', vars: { name: shareEntry.name } })
     }
     setShareBusy(false)
   }
@@ -356,11 +366,12 @@ export function DrivePage() {
   async function sendShareTo(pubkey: string, label: string) {
     if (!shareEntry) return
     setShareBusy(true)
+    setShareError(null)
     try {
       await shareToContact(shareEntry, pubkey)
       setShareSentTo(label)
     } catch {
-      setNote({ chiave: 'drive.sendFailed', vars: { name: label } })
+      setShareError({ chiave: 'drive.sendFailed', vars: { name: label } })
     }
     setShareBusy(false)
   }
@@ -371,10 +382,11 @@ export function DrivePage() {
     const v = shareNpub.trim()
     if (!v) return
     setShareBusy(true)
+    setShareError(null)
     const res = await resolvePubkeyInput(v)
     setShareBusy(false)
     if (!res.ok) {
-      setNote(res.reason === 'nip05_not_found'
+      setShareError(res.reason === 'nip05_not_found'
         ? { chiave: 'drive.nip05NotFound' }
         : { chiave: 'drive.invalidRecipient' })
       return
@@ -439,10 +451,7 @@ export function DrivePage() {
         <h1 className="font-semibold text-sm text-gray-900 dark:text-gray-100">{t('drive.title')}</h1>
         <div className="flex-1" />
         <button
-          onClick={() => {
-            const name = prompt(t('drive.promptFolderName'))?.trim()
-            if (name) setFolder(`${folder === '/' ? '' : folder}/${name}`)
-          }}
+          onClick={() => setPromptState({ kind: 'new-folder' })}
           className="px-3 py-1.5 touch:min-h-11 rounded-lg text-sm border border-gray-200 dark:border-amoled-border text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-amoled-elevated"
         >
           {t('drive.newFolder')}
@@ -623,8 +632,10 @@ export function DrivePage() {
           </div>
         ) : view.files.length === 0 && view.subfolders.length === 0 ? (
           <div className="max-w-md mx-auto mt-16 text-center space-y-1">
-            <p className="text-sm text-gray-500 dark:text-gray-400">{t('drive.folderEmpty')}</p>
-            <p className="text-xs text-gray-500 dark:text-gray-400">{t('drive.dropHint')}</p>
+            <p className="text-sm text-gray-500 dark:text-gray-400">
+              {searching ? t('chat.search.noResults', { query: query.trim() }) : t('drive.folderEmpty')}
+            </p>
+            {!searching && <p className="text-xs text-gray-500 dark:text-gray-400">{t('drive.dropHint')}</p>}
           </div>
         ) : grid ? (
           <div className="max-w-4xl mx-auto grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
@@ -922,6 +933,9 @@ export function DrivePage() {
                     {t('drive.publicLinkHint')}
                   </p>
                 </div>
+                {shareError && (
+                  <p role="alert" className="text-xs text-red-600 dark:text-red-400">{shareError}</p>
+                )}
               </>
             )}
           </div>
@@ -941,7 +955,7 @@ export function DrivePage() {
                     <p className="text-sm text-gray-800 dark:text-gray-200 truncate">{s.name}</p>
                     <p className="text-[11px] text-gray-500 dark:text-gray-400">{t('drive.createdOn', { date: new Date(s.createdAt * 1000).toLocaleDateString(locale) })}</p>
                   </div>
-                  <button onClick={() => void revokeShare(s.sha)} className="px-3 py-1.5 touch:min-h-11 rounded-lg text-sm text-red-600 dark:text-red-400 hover:bg-red-500/10 shrink-0">{t('drive.revoke')}</button>
+                  <button onClick={() => setConfirmRevokeShare({ sha: s.sha, name: s.name })} className="px-3 py-1.5 touch:min-h-11 rounded-lg text-sm text-red-600 dark:text-red-400 hover:bg-red-500/10 shrink-0">{t('drive.revoke')}</button>
                 </div>
               ))
             )}
@@ -975,7 +989,7 @@ export function DrivePage() {
           style={{ bottom: 'calc(1.5rem + var(--safe-bottom, env(safe-area-inset-bottom, 0px)))' }}
         >
           <span>{t('drive.undoDeleted', { count: undoable.length })}</span>
-          <button onClick={() => void undoDelete()} className="font-semibold text-primary-light dark:text-purple-300 hover:underline">{t('drive.undo')}</button>
+          <button onClick={() => void undoDelete()} className="font-semibold text-purple-300 hover:underline">{t('drive.undo')}</button>
         </div>
       )}
 
@@ -1022,6 +1036,54 @@ export function DrivePage() {
             </button>
           </div>
         </Modal>
+      )}
+
+      {promptState && (
+        <PromptModal
+          title={
+            promptState.kind === 'rename-file'
+              ? t('drive.promptNewName')
+              : promptState.kind === 'rename-folder'
+                ? t('drive.promptNewFolderName')
+                : t('drive.promptFolderName')
+          }
+          initialValue={
+            promptState.kind === 'rename-file'
+              ? promptState.entry.name
+              : promptState.kind === 'rename-folder'
+                ? promptState.name
+                : ''
+          }
+          confirmLabel={t('desktop.common.save')}
+          cancelLabel={t('desktop.common.cancel')}
+          onClose={() => setPromptState(null)}
+          onSubmit={(value) => {
+            const cur = promptState
+            setPromptState(null)
+            if (cur.kind === 'rename-file') {
+              if (value !== cur.entry.name) void rename(cur.entry, value)
+            } else if (cur.kind === 'rename-folder') {
+              if (value !== cur.name) void renameFolder(cur.path, value)
+            } else {
+              const cleaned = value.replace(/^\/+|\/+$/g, '')
+              if (cleaned) setFolder(`${folder === '/' ? '' : folder}/${cleaned}`)
+            }
+          }}
+        />
+      )}
+      {confirmRevokeShare && (
+        <ConfirmModal
+          title={t('ui.confirm.revokeShare.title')}
+          body={t('ui.confirm.revokeShare.body', { name: confirmRevokeShare.name })}
+          confirmLabel={t('ui.confirm.revokeShare.action')}
+          cancelLabel={t('ui.confirm.cancel')}
+          onConfirm={() => {
+            const sha = confirmRevokeShare.sha
+            setConfirmRevokeShare(null)
+            void revokeShare(sha)
+          }}
+          onCancel={() => setConfirmRevokeShare(null)}
+        />
       )}
     </main>
   )

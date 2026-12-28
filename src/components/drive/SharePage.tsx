@@ -7,6 +7,7 @@ import { serveConsenso, hostDi } from '../../lib/drive/shareHost'
 import { useSettingsStore } from '../../store/settingsStore'
 import { resolveShare, type ShareDescriptor } from '../../lib/drive/share'
 import { downloadChunks, streamChunks } from '../../lib/drive/driveService'
+import { isRiskyAttachmentExtension } from '../../lib/media/mediaCrypto'
 import { getBackendOrigin } from '../../lib/desktop/bridge'
 
 // Pagina pubblica di un file condiviso (rotta /s/:sha). NON richiede login: la
@@ -36,6 +37,7 @@ export function SharePage() {
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [preview, setPreview] = useState<string | null>(null)
+  const [riskyConfirmOpen, setRiskyConfirmOpen] = useState(false)
   // FL-33: il consenso a contattare un host che l'utente non ha scelto. `pending`
   // e' l'unico stato in cui NON e' partita nessuna richiesta. I tre valori sono
   // in inglese perche' sono discriminanti di codice, non testo: il guardiano
@@ -77,6 +79,7 @@ export function SharePage() {
       setLoading(false)
       return
     }
+    setLoading(true)
     resolveShare(sha, k, srv)
       .then(({ desc, keyB64 }) => {
         setDesc(desc)
@@ -92,6 +95,20 @@ export function SharePage() {
   const isImage = desc?.mime.startsWith('image/')
   const isVideo = desc?.mime.startsWith('video/')
   const isAudio = desc?.mime.startsWith('audio/')
+  const isRisky = desc ? isRiskyAttachmentExtension(desc.name, desc.mime) : false
+
+  function requestDownload() {
+    if (isRisky) {
+      setRiskyConfirmOpen(true)
+      return
+    }
+    void doDownload()
+  }
+
+  function confirmRiskyDownload() {
+    setRiskyConfirmOpen(false)
+    void doDownload()
+  }
 
   async function doDownload() {
     if (!desc || !keyB64) return
@@ -202,13 +219,38 @@ export function SharePage() {
 
             {errText && <p className="text-xs text-red-500 dark:text-red-400">{errText}</p>}
 
+            {isRisky && riskyConfirmOpen && (
+              <div role="alert" className="rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/50 p-3 space-y-2">
+                <p className="text-xs text-amber-800 dark:text-amber-200">
+                  {t('chat.bubble.riskyFileWarning')}
+                </p>
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setRiskyConfirmOpen(false)}
+                    className="px-3 py-1.5 rounded-lg border border-gray-200 dark:border-amoled-border text-xs font-medium text-gray-700 dark:text-gray-200"
+                  >
+                    {t('chat.bubble.cancel')}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={confirmRiskyDownload}
+                    className="px-3 py-1.5 rounded-lg bg-amber-600 text-white text-xs font-semibold hover:bg-amber-700 disabled:opacity-60"
+                  >
+                    {t('chat.bubble.downloadAnyway')}
+                  </button>
+                </div>
+              </div>
+            )}
+
             <div className="flex gap-2">
               {(isImage || isVideo || isAudio) && !preview && (
                 <button onClick={doPreview} disabled={busy} className="flex-1 py-2.5 rounded-xl border border-gray-200 dark:border-amoled-border text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-amoled-bg disabled:opacity-60 inline-flex items-center justify-center gap-2">
                   <Icon name="eye" className="w-4 h-4" /> {t('share.preview')}
                 </button>
               )}
-              <button onClick={doDownload} disabled={busy} className="flex-1 py-2.5 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium hover:brightness-110 disabled:opacity-60 inline-flex items-center justify-center gap-2">
+              <button onClick={requestDownload} disabled={busy || riskyConfirmOpen} className="flex-1 py-2.5 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium hover:brightness-110 disabled:opacity-60 inline-flex items-center justify-center gap-2">
                 <Icon name="download" className="w-4 h-4" /> {busy ? t('share.wait') : t('share.download')}
               </button>
             </div>

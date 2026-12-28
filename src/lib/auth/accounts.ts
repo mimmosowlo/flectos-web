@@ -1,5 +1,14 @@
 import { useAuthStore } from '../../store/authStore'
 import { useAccountsStore } from '../../store/accountsStore'
+import { useConversationPrefsStore } from '../../store/conversationPrefsStore'
+import { useEphemeralTimerStore } from '../../store/ephemeralTimerStore'
+import { usePinnedMessagesStore } from '../../store/pinnedMessagesStore'
+import { useLeftGroupsStore } from '../../store/leftGroupsStore'
+import { useDeclinedGroupInvitesStore } from '../../store/declinedGroupInvitesStore'
+import { useDeletedMessagesStore } from '../../store/deletedMessagesStore'
+import { useHiddenMessagesStore } from '../../store/hiddenMessagesStore'
+import { useBackupStore } from '../../store/backupStore'
+import { useSettingsStore } from '../../store/settingsStore'
 import { deleteIdentityDb } from '../db/database'
 import { unlockWithPasskeyFor, hasPasskey, clearPasskey } from './passkey'
 import { getDesktopBridge } from '../desktop/bridge'
@@ -40,6 +49,15 @@ export async function removeAccount(pubkey: string): Promise<void> {
   const desktop = getDesktopBridge()
   if (desktop) await desktop.keychain.deleteKey(pubkey).catch(() => {})
   useAccountsStore.getState().removeAccount(pubkey)
+  useConversationPrefsStore.getState().clearOwner(pubkey)
+  useEphemeralTimerStore.getState().clearOwner(pubkey)
+  usePinnedMessagesStore.getState().clearOwner(pubkey)
+  useLeftGroupsStore.getState().clearOwner(pubkey)
+  useDeclinedGroupInvitesStore.getState().clearOwner(pubkey)
+  useDeletedMessagesStore.getState().clearOwner(pubkey)
+  useHiddenMessagesStore.getState().clearOwner(pubkey)
+  useBackupStore.getState().clearOwner(pubkey)
+  useSettingsStore.getState().clearInboxOptOut(pubkey)
   dimenticaChiaviLocali(pubkey)
 }
 
@@ -50,10 +68,20 @@ export async function removeAccount(pubkey: string): Promise<void> {
  * 2026-12-05, W-SEC-5). Si tolgono solo le chiavi di QUESTA identità.
  */
 export function dimenticaChiaviLocali(pubkey: string, storage: Storage = localStorage): void {
+  const prefix16 = pubkey.slice(0, 16).toLowerCase()
   const daTogliere: string[] = []
   for (let i = 0; i < storage.length; i++) {
     const k = storage.key(i)
-    if (k && (k.endsWith('::' + pubkey) || k.startsWith('flectos-dbkey-' + pubkey))) daTogliere.push(k)
+    if (
+      k && (
+        k.endsWith('::' + pubkey) ||
+        k.startsWith('flectos-dbkey-' + pubkey) ||
+        k === 'flectos-calls-cleared:' + prefix16 ||
+        k === 'flectos-backup-prompt:' + prefix16
+      )
+    ) {
+      daTogliere.push(k)
+    }
   }
   for (const k of daTogliere) storage.removeItem(k)
 }

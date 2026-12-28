@@ -19,6 +19,7 @@ import {
 } from './manifest'
 import { publishDrivePointer, fetchDrivePointerEx, type ManifestRef } from './pointer'
 import { resolveDriveDbKey, driveKeyAvailable, convergeOnCurrentPointer } from './driveDbKey'
+import { fetchVerifiedManifestBytes } from './manifestFetch'
 import { t } from '../../i18n'
 
 // Cap per file INTERO. Il file viene spezzato in chunk (< cap per-blob del server),
@@ -55,15 +56,10 @@ export type ManifestLoad =
 async function tryLoadBlob(ref: ManifestRef, key: CryptoKey): Promise<
   { ok: true; manifest: DriveManifest } | { ok: false; reason: 'unreachable' | 'invalid' }
 > {
-  let res: Response
+  const fetched = await fetchVerifiedManifestBytes(ref.server, ref.sha256)
+  if (!fetched.ok) return fetched
   try {
-    res = await fetch(`${ref.server.replace(/\/+$/, '')}/${ref.sha256}`)
-  } catch {
-    return { ok: false, reason: 'unreachable' }
-  }
-  if (!res.ok) return { ok: false, reason: 'unreachable' }
-  try {
-    const m = validateManifest(await decryptManifest(new Uint8Array(await res.arrayBuffer()), key))
+    const m = validateManifest(await decryptManifest(fetched.bytes, key))
     return m ? { ok: true, manifest: m } : { ok: false, reason: 'invalid' }
   } catch {
     return { ok: false, reason: 'invalid' }
@@ -119,9 +115,11 @@ export async function fetchManifest(): Promise<{ manifest: DriveManifest; sha: s
 // Rilegge dal server il blob appena caricato e lo decifra/valida: garanzia
 // read-after-write. Se fallisce, il chiamante NON deve pubblicare il puntatore.
 async function verifyManifestReadable(server: string, sha: string, key: CryptoKey): Promise<void> {
-  const res = await fetch(`${server.replace(/\/+$/, '')}/${sha}`)
-  if (!res.ok) throw new Error(t('drive.error.manifestUnreadable', { status: res.status }))
-  const m = validateManifest(await decryptManifest(new Uint8Array(await res.arrayBuffer()), key))
+  const fetched = await fetchVerifiedManifestBytes(server, sha)
+  if (!fetched.ok) {
+    throw new Error(t('drive.error.manifestUnreadable', { status: fetched.reason }))
+  }
+  const m = validateManifest(await decryptManifest(fetched.bytes, key))
   if (!m) throw new Error(t('drive.error.manifestVerifyFailed'))
 }
 
@@ -186,6 +184,10 @@ interface UploadResume {
 }
 
 const resumeByFile = new Map<string, UploadResume>()
+
+export function clearUploadResumeCache(): void {
+  resumeByFile.clear()
+}
 
 /**
  * Impronta del file per la ripresa: nome, dimensione e data di modifica.

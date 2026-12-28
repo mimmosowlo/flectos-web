@@ -77,7 +77,15 @@ export function ChatSearchBar({ conversationId, onJumpToMessage, onQueryChange, 
   }
 
   return (
-    <div className="shrink-0 flex items-center gap-1.5 px-3 py-2 border-b border-gray-100 dark:border-amoled-border bg-white/95 dark:bg-amoled-surface/95">
+    <div
+      className="shrink-0 flex items-center gap-1.5 px-3 py-2 border-b border-gray-100 dark:border-amoled-border bg-white/95 dark:bg-amoled-surface/95"
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') {
+          e.preventDefault()
+          onClose()
+        }
+      }}
+    >
       <Icon name="search" className="w-4 h-4 shrink-0 text-gray-400" />
       <input
         ref={inputRef}
@@ -86,10 +94,7 @@ export function ChatSearchBar({ conversationId, onJumpToMessage, onQueryChange, 
         value={query}
         onChange={(e) => setQuery(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === 'Escape') {
-            e.preventDefault()
-            onClose()
-          } else if (e.key === 'Enter') {
+          if (e.key === 'Enter') {
             e.preventDefault()
             step(e.shiftKey ? -1 : 1)
           }

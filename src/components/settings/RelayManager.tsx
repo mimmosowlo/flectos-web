@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Icon } from '../ui/Icon'
+import { ConfirmModal } from '../ui/ConfirmModal'
 import { useRelayStore } from '../../store/relayStore'
 import { useRelayStatusStore } from '../../store/relayStatusStore'
 import { useSettingsStore } from '../../store/settingsStore'
@@ -22,6 +23,7 @@ export function RelayManager() {
   const loginMethod = useAuthStore((s) => s.loginMethod)
   const [retentionDays, setRetentionDays] = useState<number | null>(null)
   const [input, setInput] = useState('')
+  const [confirmReset, setConfirmReset] = useState(false)
   const [error, setError] = useMessaggio()
 
   // Giorni di retention del tier inbox dell'utente (dal catalogo → coerente col server).
@@ -109,7 +111,7 @@ export function RelayManager() {
           </span>
           {/* whitespace-nowrap + shrink-0 impedisce troncamento */}
           <button
-            onClick={resetToDefaults}
+            onClick={() => setConfirmReset(true)}
             className="text-xs text-gray-500 dark:text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 transition-colors shrink-0 whitespace-nowrap"
           >
             {t('settings.relays.reset')}
@@ -124,7 +126,8 @@ export function RelayManager() {
             >
               {/* min-w-0 + overflow-hidden + flex-1 consentono il truncate dell'URL */}
               <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
-                <span className={`w-2 h-2 rounded-full shrink-0 ${statusDot(url)}`} />
+                <span className={`w-2 h-2 rounded-full shrink-0 ${statusDot(url)}`} aria-hidden="true" />
+                <span className="sr-only">{statuses[url] === 'connected' ? t('ui.relay.connected') : statuses[url] === 'connecting' ? t('ui.relay.connecting') : t('ui.relay.error')}</span>
                 <span className="text-gray-700 dark:text-gray-200 truncate text-xs sm:text-sm">
                   {url}
                 </span>
@@ -150,7 +153,8 @@ export function RelayManager() {
               className="flex items-center gap-2 px-3 py-2 bg-primary/5 dark:bg-purple-500/10 rounded-lg text-sm min-w-0"
             >
               <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
-                <span className={`w-2 h-2 rounded-full shrink-0 ${statusDot(url)}`} />
+                <span className={`w-2 h-2 rounded-full shrink-0 ${statusDot(url)}`} aria-hidden="true" />
+                <span className="sr-only">{statuses[url] === 'connected' ? t('ui.relay.connected') : statuses[url] === 'connecting' ? t('ui.relay.connecting') : t('ui.relay.error')}</span>
                 <span className="text-gray-700 dark:text-gray-200 truncate text-xs sm:text-sm">{hostOf(url)}</span>
                 <span className="shrink-0 text-[10px] px-1.5 py-0.5 rounded bg-primary/15 dark:bg-purple-500/20 text-primary dark:text-purple-300">
                   Flectos Inbox{retentionDays != null ? ` · ${t('settings.relays.retentionDays', { count: retentionDays })}` : ''}
@@ -161,6 +165,19 @@ export function RelayManager() {
           ))}
         </ul>
       </div>
+      {confirmReset && (
+        <ConfirmModal
+          title={t('ui.confirm.resetRelays.title')}
+          body={t('ui.confirm.resetRelays.body')}
+          confirmLabel={t('ui.confirm.resetRelays.action')}
+          cancelLabel={t('ui.confirm.cancel')}
+          onConfirm={() => {
+            setConfirmReset(false)
+            resetToDefaults()
+          }}
+          onCancel={() => setConfirmReset(false)}
+        />
+      )}
     </div>
   )
 }

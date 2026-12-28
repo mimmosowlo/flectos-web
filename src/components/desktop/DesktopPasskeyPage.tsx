@@ -63,7 +63,8 @@ export function DesktopPasskeyPage() {
   }
 
   return (
-    <main className="hero-glow min-h-[100dvh] flex items-center justify-center p-4 relative overflow-y-auto">
+    <main className="hero-glow h-full overflow-y-auto relative">
+      <div className="min-h-full flex items-center justify-center p-4">
       <div className="absolute right-4 top-4 z-10 flex items-center gap-2">
         <LocaleSwitcher />
         <ThemeToggle />
@@ -154,6 +155,7 @@ export function DesktopPasskeyPage() {
             )}
           </div>
         )}
+      </div>
       </div>
     </main>
   )

@@ -9,6 +9,7 @@ import { getSigner, isRemoteLogin } from '../../lib/nostr/remoteSigner'
 import logoSvg from '../../assets/logo.svg'
 import { Icon } from '../ui/Icon'
 import { LocaleSwitcher } from '../ui/LocaleSwitcher'
+import { RestoreKeyBanner } from '../auth/RestoreKeyBanner'
 import { useTranslation, type TranslationKey } from '../../i18n'
 import { Trans } from '../../i18n/Trans'
 
@@ -210,6 +211,16 @@ export function GroupJoinPage() {
   }
 
   // idle / processing
+  if (isAuthenticated && !isRemoteLogin(loginMethod ?? 'generated') && !hasKey) {
+    return (
+      <Shell>
+        <GroupAvatar name={groupName} />
+        <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-100">{groupName}</h2>
+        <RestoreKeyBanner />
+      </Shell>
+    )
+  }
+
   return (
     <Shell>
       <GroupAvatar name={groupName} />

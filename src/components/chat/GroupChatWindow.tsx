@@ -10,6 +10,7 @@ import { formatSelectedMessagesForCopy, selectedMessagesInOrder, toggleMessageSe
 import type { MentionCandidate } from '../../lib/chat/mentions'
 import { randomUUID } from '../../lib/uuid'
 import { useGroupStore } from '../../store/groupStore'
+import { useBlockStore } from '../../store/blockStore'
 import { useChatStore } from '../../store/chatStore'
 import { resolveDisplayName } from '../../lib/displayName'
 import { useAuthStore } from '../../store/authStore'
@@ -25,6 +26,7 @@ import { ChatMediaGalleryModal } from './ChatMediaGalleryModal'
 import { ChatSearchBar } from './ChatSearchBar'
 import { GroupInfoPanel } from './GroupInfoPanel'
 import { Modal } from '../ui/Modal'
+import { ConfirmModal } from '../ui/ConfirmModal'
 import { isSameDay } from 'date-fns'
 import { createGroupGiftWraps, createGroupControlGiftWraps, buildAndPublishGroupEvent, encodeGroupFileContent, encodeGroupControl, encodePinControl } from '../../lib/nostr/nip17Group'
 import { createGiftWrapsAny } from '../../lib/nostr/nip17'
@@ -40,6 +42,7 @@ import { PinnedMessagesBar, type ResolvedPinnedMessage } from './PinnedMessagesB
 import { isRemoteLogin } from '../../lib/nostr/remoteSigner'
 import { fetchAndStoreProfile } from '../../lib/nostr/profile'
 import { saveMessage, getCurrentGroupKey, deleteMessageById, getMembersForGroup, deleteGroup, getMessageById, getMessageByRumorId } from '../../lib/db/database'
+import { revokeDecryptedMediaUrlIfUnused } from '../../lib/media/revokeIfUnused'
 import { confirmUnconfirmedGroup, withGroupMutation } from '../../lib/nostr/groupConsent'
 import { useLeftGroupsStore } from '../../store/leftGroupsStore'
 import type { NostrClient } from '../../lib/nostr/client'
@@ -92,6 +95,7 @@ const HISTORY_EDGE_PX = 400
 export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scrollToMessageId }: Props) {
   const { t } = useTranslation()
   const { publicKey, hasKey } = useAuthStore()
+  const isBlocked = useBlockStore((s) => s.isBlocked)
   const { groups, setGroupMessages, addGroupMessage, updateGroupMessage, upsertGroupConversation, removeGroupMessage, groupKeys, deleteGroup: deleteGroupStore } = useGroupStore()
 
   // Coda di uscita (audit 2026-12-05, W-UX-3): wrap 1059 del Tipo A o evento
@@ -131,6 +135,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
     [activePinRecords],
   )
   const [resolvedPins, setResolvedPins] = useState<ResolvedPinnedMessage[]>([])
+  const [confirmDeleteEveryone, setConfirmDeleteEveryone] = useState<DecryptedMessage | null>(null)
   const computeExpiration = (): number | undefined =>
     ephemeralSeconds > 0 ? Math.floor(Date.now() / 1000) + ephemeralSeconds : undefined
 
@@ -183,6 +188,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f') {
+        if (document.querySelector('[role="dialog"][aria-modal="true"], [role="alertdialog"][aria-modal="true"]')) return
         e.preventDefault()
         setShowInChatSearch(true)
         queueMicrotask(() => document.querySelector<HTMLInputElement>('[data-chat-search-input]')?.focus())
@@ -317,7 +323,11 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
       const now = Math.floor(Date.now() / 1000)
       const expired = msgs.filter(m => m.expiresAt != null && m.expiresAt <= now)
       if (expired.length === 0) return
-      expired.forEach(m => { deleteMessageById(m.id).catch(() => {}) })
+      const expiredIds = new Set(expired.map(m => m.id))
+      expired.forEach(m => {
+        if (m.mediaUrl) revokeDecryptedMediaUrlIfUnused(m.mediaUrl, expiredIds)
+        deleteMessageById(m.id).catch(() => {})
+      })
       setGroupMessages(groupId, msgs.filter(m => m.expiresAt == null || m.expiresAt > now))
     }
     purge()
@@ -630,6 +640,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
       hide(publicKey, m.id)
       if (m.rumorId && m.rumorId !== m.id) hide(publicKey, m.rumorId)
     }
+    if (m.mediaUrl) revokeDecryptedMediaUrlIfUnused(m.mediaUrl, new Set([m.id]))
     await deleteMessageById(m.id)
     removeGroupMessage(m.id)
   }
@@ -644,6 +655,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
           5, '', groupId, memberPubkeys, publicKey, loginMethod, [['e', message.rumorId]]
         )
         useDeletedMessagesStore.getState().markDeleted(publicKey, message.rumorId, publicKey)
+        if (message.mediaUrl) revokeDecryptedMediaUrlIfUnused(message.mediaUrl, new Set([message.id]))
         await deleteMessageById(message.id)
         removeGroupMessage(message.id)
         await Promise.all(wraps.map(w => nostrClient.publish(w)))
@@ -654,6 +666,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
           encodeGroupControl('delete', message.id), groupId, key.keyHex, loginMethod, key.keyVersion
         )
         useDeletedMessagesStore.getState().markDeleted(publicKey, message.id, publicKey)
+        if (message.mediaUrl) revokeDecryptedMediaUrlIfUnused(message.mediaUrl, new Set([message.id]))
         await deleteMessageById(message.id)
         removeGroupMessage(message.id)
         await nostrClient.publishGroupEvent(event as any)  // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -1020,7 +1033,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
         <button
           onClick={() => setShowInChatSearch(v => !v)}
           className={`w-8 h-8 touch:w-10 touch:h-10 shrink-0 flex items-center justify-center rounded-lg transition-colors ${
-            showInChatSearch ? 'text-primary bg-primary/10' : 'text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-amoled-elevated'
+            showInChatSearch ? 'text-primary dark:text-purple-300 bg-primary/10 dark:bg-purple-500/15' : 'text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-amoled-elevated'
           }`}
           title={t('chat.searchInChat')}
           aria-label={t('chat.searchInChat')}
@@ -1042,7 +1055,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
             aria-label={t('chat.timer.title')}
             aria-expanded={showTimerMenu}
             className={`w-8 h-8 touch:w-10 touch:h-10 flex items-center justify-center rounded-lg transition-colors ${
-              ephemeralSeconds > 0 ? 'text-primary bg-primary/10' : 'text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-amoled-elevated'
+              ephemeralSeconds > 0 ? 'text-primary dark:text-purple-300 bg-primary/10 dark:bg-purple-500/15' : 'text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-amoled-elevated'
             }`}
           >
             <Icon name="timer" className="w-4 h-4" />
@@ -1057,7 +1070,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
                     setShowTimerMenu(false)
                   }}
                   className={`w-full flex items-center gap-1.5 text-left px-3 py-2 text-sm hover:bg-gray-50 dark:hover:bg-amoled-muted ${
-                    ephemeralSeconds === opt.seconds ? 'text-primary font-medium' : 'text-gray-700 dark:text-gray-200'
+                    ephemeralSeconds === opt.seconds ? 'text-primary dark:text-purple-300 font-medium' : 'text-gray-700 dark:text-gray-200'
                   }`}
                 >
                   {ephemeralSeconds === opt.seconds && <Icon name="check" className="w-3.5 h-3.5 shrink-0" />}
@@ -1166,7 +1179,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
                         onReact={reactionTargetId(msg) ? (emoji) => handleReact(msg, emoji) : undefined}
                         isPinned={Boolean(reactionTargetId(msg) && pinnedWireIds.has(reactionTargetId(msg)!))}
                         onTogglePin={canPin && reactionTargetId(msg) ? () => void handleTogglePin(reactionTargetId(msg)!) : undefined}
-                        onDeleteForEveryone={msg.isOwn ? () => handleDeleteForEveryone(msg) : undefined}
+                        onDeleteForEveryone={msg.isOwn ? () => setConfirmDeleteEveryone(msg) : undefined}
                         onRetry={msg.isOwn && msg.sendState === 'failed' ? () => { void retryGroupSend(msg) } : undefined}
                       />
                     </div>
@@ -1325,10 +1338,10 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
               </button>
             ))}
 
-            {conversations.length > 0 && (
+            {conversations.filter(c => !(publicKey && isBlocked(publicKey, c.contactPubkey))).length > 0 && (
               <p className="px-4 pt-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">{t('chat.contacts.title')}</p>
             )}
-            {conversations.map(conv => {
+            {conversations.filter(c => !(publicKey && isBlocked(publicKey, c.contactPubkey))).map(conv => {
               const p = getProfile(conv.contactPubkey)
               const name = resolveDisplayName(getNickname(conv.contactPubkey), p, conv.contactPubkey)
               return (
@@ -1357,6 +1370,20 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
 
       {profilePubkey && (
         <ProfileModal pubkey={profilePubkey} nostrClient={nostrClient} onClose={() => setProfilePubkey(null)} />
+      )}
+      {confirmDeleteEveryone && (
+        <ConfirmModal
+          title={t('ui.confirm.deleteForEveryone.title')}
+          body={t('ui.confirm.deleteForEveryone.body')}
+          confirmLabel={t('ui.confirm.deleteForEveryone.action')}
+          cancelLabel={t('ui.confirm.cancel')}
+          onConfirm={() => {
+            const target = confirmDeleteEveryone
+            setConfirmDeleteEveryone(null)
+            void handleDeleteForEveryone(target)
+          }}
+          onCancel={() => setConfirmDeleteEveryone(null)}
+        />
       )}
     </div>
   )

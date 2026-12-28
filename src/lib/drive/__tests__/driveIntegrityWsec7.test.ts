@@ -116,4 +116,23 @@ describe('W-SEC-7: integrità Drive/Share e allegati legacy', () => {
     expect(fetchSpy).toHaveBeenCalledWith('https://cdn.example/evil.svg', { referrerPolicy: 'no-referrer' })
     expect(blob.type).toBe('application/octet-stream')
   })
+
+  it('resolveShare sanitizes BiDi RTLO and traversal filenames [SEC-10]', async () => {
+    const shareKey = await generateFileKey()
+    const fileKey = await generateFileKey()
+    const desc = {
+      v: SHARE_VERSION,
+      name: '../../invoice\u202efdp.exe',
+      mime: 'application/octet-stream',
+      size: 10,
+      chunks: [{ sha256: 'a'.repeat(64), size: 10 }],
+      fileKey: await exportKeyB64(fileKey),
+    }
+    const raw = await encryptJson(desc, shareKey)
+    const sha = bytesToHex(sha256(raw))
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(raw as BodyInit, { status: 200 })))
+
+    const resolved = await resolveShare(sha, b64ToUrl(await exportKeyB64(shareKey)), 'https://blossom.example')
+    expect(resolved.desc.name).toBe('invoicefdp.exe')
+  })
 })

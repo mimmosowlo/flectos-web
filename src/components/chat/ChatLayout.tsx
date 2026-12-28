@@ -15,6 +15,7 @@ import { useSettingsStore } from '../../store/settingsStore'
 import { useChatStore } from '../../store/chatStore'
 import { useGroupStore } from '../../store/groupStore'
 import { useRelayStatusStore } from '../../store/relayStatusStore'
+import { revokeDecryptedMediaUrlIfUnused } from '../../lib/media/revokeIfUnused'
 import { useNotificationStore } from '../../store/notificationStore'
 import { NostrClient } from '../../lib/nostr/client'
 import { unwrapGiftWrapAny, createGiftWrapsAny, createRecipientOnlyGiftWrapAny } from '../../lib/nostr/nip17'
@@ -151,6 +152,14 @@ export function ChatLayout() {
   } = useGroupStore()
   const { setStatus, clearAll } = useRelayStatusStore()
   const { enabled: notificationsEnabled } = useNotificationStore()
+  const callError = useCallStore((s) => s.error)
+  const callStatus = useCallStore((s) => s.status)
+  const callDirection = useCallStore((s) => s.direction)
+  const callPeerPubkey = useCallStore((s) => s.peerPubkey)
+  const dismissCallError = useCallStore((s) => s.dismissError)
+  const callOverlayVisible =
+    callPeerPubkey != null &&
+    (callStatus === 'connecting' || callStatus === 'connected' || (callStatus === 'offering' && callDirection === 'out'))
   useNotifications() // sincronizza permissionStatus da Notification.permission ad ogni mount
 
   const clientRef = useRef<NostrClient | null>(null)
@@ -729,6 +738,7 @@ export function ChatLayout() {
               // Elimina per tutti: solo l'AUTORE del messaggio target può eliminarlo.
               const target = await getMessageById(ctrl.target)
               if (target && target.senderPubkey === event.pubkey) {
+                if (target.mediaUrl) revokeDecryptedMediaUrlIfUnused(target.mediaUrl, new Set([target.id]))
                 await deleteMessageById(target.id)
                 useGroupStore.getState().removeGroupMessage(target.id)
               }
@@ -995,6 +1005,7 @@ export function ChatLayout() {
         // eliminarlo: verifichiamo senderPubkey del delete == autore del target.
         const target = await getMessageByRumorId(targetRumorId)
         if (target && target.senderPubkey === senderPubkey) {
+          if (target.mediaUrl) revokeDecryptedMediaUrlIfUnused(target.mediaUrl, new Set([target.id]))
           await deleteMessageById(target.id)
           useChatStore.getState().removeMessage(target.id)
           // Se il target è un messaggio di gruppo Tipo A, toglilo anche dallo store
@@ -2318,7 +2329,9 @@ export function ChatLayout() {
     }
     setInitialUnreadCount(0)
     setScrollToMessageId(messageId ?? null)
+    setActiveGroup(null)
     setActiveConversation(pubkey)
+    markConversationRead(pubkey)
     setShowSearch(false)
     setShowSidebar(false)
   }
@@ -2352,6 +2365,14 @@ export function ChatLayout() {
         <div role="alert" className="fixed top-4 left-1/2 -translate-x-1/2 z-50 flex items-start gap-3 w-[calc(100%-2rem)] max-w-xl rounded-xl bg-white dark:bg-amoled-elevated border border-red-400 p-4 shadow-lg text-sm text-red-600 dark:text-red-400">
           <p className="flex-1">{t('chat.group.error.signerTimestamp')}</p>
           <button onClick={() => setGroupSignerErrorOwner(null)} aria-label={t('chat.action.close')}>
+            <Icon name="close" className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+      {callError && !callOverlayVisible && (
+        <div role="alert" className="fixed top-4 left-1/2 -translate-x-1/2 z-50 flex items-start gap-3 w-[calc(100%-2rem)] max-w-xl rounded-xl bg-white dark:bg-amoled-elevated border border-red-400 p-4 shadow-lg text-sm text-red-600 dark:text-red-400">
+          <p className="flex-1">{callError}</p>
+          <button onClick={dismissCallError} aria-label={t('chat.action.close')}>
             <Icon name="close" className="w-4 h-4" />
           </button>
         </div>

@@ -5,6 +5,7 @@ import { useAuthStore } from '../../store/authStore'
 import { useProfileStore } from '../../store/profileStore'
 import { useSettingsStore } from '../../store/settingsStore'
 import { uploadFileAny } from '../../lib/nostr/nip96'
+import { prepareImageForUpload } from '../../lib/media/compressImage'
 import { getProfileMeta, publishProfile, type ProfileEditField } from '../../lib/nostr/profilePublish'
 import { useTranslation } from '../../i18n'
 import { useMessaggio, daErrore } from '../../i18n/messaggio'
@@ -29,7 +30,7 @@ export function ProfileEditor({ onClose }: Props) {
   const { publicKey, loginMethod } = useAuthStore()
   const setProfile = useProfileStore((s) => s.setProfile)
   const cached = useProfileStore((s) => (publicKey ? s.profiles[publicKey] : null))
-  const { uploadServer } = useSettingsStore()
+  const { uploadServer, showExternalAvatars } = useSettingsStore()
 
   const [fields, setFields] = useState<Fields>(EMPTY)
   const [loading, setLoading] = useState(true)
@@ -39,11 +40,13 @@ export function ProfileEditor({ onClose }: Props) {
 
   const pictureInputRef = useRef<HTMLInputElement>(null)
   const bannerInputRef = useRef<HTMLInputElement>(null)
+  const dirtyFieldsRef = useRef<Set<ProfileEditField>>(new Set())
 
   // Pre-compilazione: subito dalla cache (istantaneo), poi rifinita con l'ultimo
   // kind:0 dai relay (contiene anche banner/lud16/website non in cache).
   useEffect(() => {
     if (!publicKey) return
+    dirtyFieldsRef.current.clear()
     setFields({
       ...EMPTY,
       display_name: cached?.display_name ?? '',
@@ -56,28 +59,38 @@ export function ProfileEditor({ onClose }: Props) {
     getProfileMeta(publicKey)
       .then((meta) => {
         if (cancelled || !meta) return
-        setFields({
-          display_name: meta.display_name ?? '',
-          name: meta.name ?? '',
-          about: meta.about ?? '',
-          picture: meta.picture ?? '',
-          banner: meta.banner ?? '',
-          nip05: meta.nip05 ?? '',
-          lud16: meta.lud16 ?? '',
-          website: meta.website ?? '',
+        setFields((prev) => {
+          const dirty = dirtyFieldsRef.current
+          return {
+            display_name: dirty.has('display_name') ? prev.display_name : (meta.display_name ?? ''),
+            name: dirty.has('name') ? prev.name : (meta.name ?? ''),
+            about: dirty.has('about') ? prev.about : (meta.about ?? ''),
+            picture: dirty.has('picture') ? prev.picture : (meta.picture ?? ''),
+            banner: dirty.has('banner') ? prev.banner : (meta.banner ?? ''),
+            nip05: dirty.has('nip05') ? prev.nip05 : (meta.nip05 ?? ''),
+            lud16: dirty.has('lud16') ? prev.lud16 : (meta.lud16 ?? ''),
+            website: dirty.has('website') ? prev.website : (meta.website ?? ''),
+          }
         })
       })
       .finally(() => { if (!cancelled) setLoading(false) })
     return () => { cancelled = true }
   }, [publicKey]) // eslint-disable-line
 
-  const set = (key: ProfileEditField, value: string) =>
+  const set = (key: ProfileEditField, value: string) => {
+    dirtyFieldsRef.current.add(key)
     setFields((f) => ({ ...f, [key]: value }))
+  }
 
   const handleUpload = async (file: File, field: 'picture' | 'banner') => {
+    if (!file.type.startsWith('image/') || file.type === 'image/svg+xml') {
+      setError({ chiave: 'auth.profile.uploadFailed' })
+      return
+    }
     setUploading(field); setError(null)
     try {
-      const url = await uploadFileAny(file, uploadServer, loginMethod ?? 'generated')
+      const sanitized = await prepareImageForUpload(file, { compress: true, stripMetadata: true })
+      const url = await uploadFileAny(sanitized, uploadServer, loginMethod ?? 'generated')
       set(field, url)
     } catch {
       setError({ chiave: 'auth.profile.uploadFailed' })
@@ -147,7 +160,7 @@ export function ProfileEditor({ onClose }: Props) {
             </button>
             <button
               onClick={handleSave}
-              disabled={saving || loading}
+              disabled={saving || loading || uploading !== null}
               className="flex-1 py-2 touch:min-h-11 text-sm rounded-xl bg-purple-700 hover:bg-purple-600 active:bg-purple-800 text-white font-medium transition-colors disabled:opacity-50"
             >
               {saving ? t('auth.profile.saving') : t('auth.profile.save')}
@@ -161,27 +174,45 @@ export function ProfileEditor({ onClose }: Props) {
         <div className="relative">
           <button
             type="button"
-            className="block h-24 w-full rounded-xl bg-gray-100 dark:bg-amoled-elevated bg-cover bg-center cursor-pointer overflow-hidden focus:outline-none focus:ring-2 focus:ring-primary"
-            style={fields.banner ? { backgroundImage: `url(${fields.banner})` } : undefined}
+            className="relative block h-24 w-full rounded-xl bg-gray-100 dark:bg-amoled-elevated cursor-pointer overflow-hidden focus:outline-none focus:ring-2 focus:ring-primary"
             onClick={() => bannerInputRef.current?.click()}
             title={t('auth.profile.banner')}
             aria-label={t('auth.profile.banner')}
           >
+            {showExternalAvatars && /^https:\/\//i.test(fields.banner) && (
+              <img
+                src={fields.banner}
+                alt=""
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover"
+              />
+            )}
             {uploading === 'banner' && (
-              <span className="h-full flex items-center justify-center text-xs text-gray-500 dark:text-gray-400">{t('auth.profile.loading')}</span>
+              <span className="absolute inset-0 bg-black/30 flex items-center justify-center text-xs text-white">{t('auth.profile.loading')}</span>
             )}
           </button>
           <button
             type="button"
             onClick={() => pictureInputRef.current?.click()}
-            className="absolute -bottom-6 left-4 w-16 h-16 rounded-full border-4 border-white dark:border-amoled-surface bg-gray-200 dark:bg-amoled-elevated bg-cover bg-center overflow-hidden flex items-center justify-center focus:outline-none focus:ring-2 focus:ring-primary"
-            style={fields.picture ? { backgroundImage: `url(${fields.picture})` } : undefined}
+            className="absolute -bottom-6 left-4 w-16 h-16 rounded-full border-4 border-white dark:border-amoled-surface bg-gray-200 dark:bg-amoled-elevated overflow-hidden flex items-center justify-center focus:outline-none focus:ring-2 focus:ring-primary"
             title={t('auth.profile.avatar')}
             aria-label={t('auth.profile.avatar')}
           >
-            {uploading === 'picture'
-              ? <span className="text-[10px] text-gray-500 dark:text-gray-400">…</span>
-              : (!fields.picture && <span className="text-gray-400 dark:text-gray-500"><Icon name="camera" className="w-6 h-6" /></span>)}
+            {showExternalAvatars && /^https:\/\//i.test(fields.picture) ? (
+              <img
+                src={fields.picture}
+                alt=""
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover"
+              />
+            ) : uploading === 'picture' ? (
+              <span className="text-[10px] text-gray-500 dark:text-gray-400">…</span>
+            ) : (
+              <span className="text-gray-400 dark:text-gray-500"><Icon name="camera" className="w-6 h-6" /></span>
+            )}
+            {uploading === 'picture' && showExternalAvatars && /^https:\/\//i.test(fields.picture) && (
+              <span className="absolute inset-0 bg-black/30 flex items-center justify-center text-[10px] text-white">…</span>
+            )}
           </button>
         </div>
         <input ref={pictureInputRef} type="file" accept="image/*" className="hidden"

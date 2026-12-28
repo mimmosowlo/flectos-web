@@ -116,6 +116,7 @@ describe('sendEmptyWebPush', () => {
   it('manda Urgency: high, senza, FCM non sveglia Android in Doze', async () => {
     const { init } = await captureRequest()
     expect((init.headers as Record<string, string>).Urgency).toBe('high')
+    expect(init.redirect).toBe('error')
   })
 
   it('manda un Topic valido per RFC 8030 (<=32 char, alfabeto base64url)', async () => {

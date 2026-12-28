@@ -92,7 +92,7 @@ export function RestoreKeyBanner() {
   }
 
   return (
-    <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm px-4">
+    <div className="fixed inset-0 ios-viewport-fixed z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm px-4">
       <div
         ref={dialogRef}
         role="dialog"
@@ -100,7 +100,7 @@ export function RestoreKeyBanner() {
         aria-labelledby="restore-key-title"
         aria-describedby="restore-key-desc"
         tabIndex={-1}
-        className="w-full max-w-sm bg-white dark:bg-amoled-surface rounded-2xl shadow-2xl p-6 space-y-4 focus:outline-none border border-gray-200 dark:border-amoled-border"
+        className="w-full max-w-sm max-h-[90dvh] overflow-y-auto bg-white dark:bg-amoled-surface rounded-2xl shadow-2xl p-6 space-y-4 focus:outline-none border border-gray-200 dark:border-amoled-border"
       >
         <div className="flex items-start gap-3">
           <span className="text-primary dark:text-purple-300 shrink-0" aria-hidden="true"><Icon name="key" className="w-6 h-6" /></span>

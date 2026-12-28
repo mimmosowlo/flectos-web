@@ -10,9 +10,14 @@
  * Sta in un modulo a parte per non importare tutto `cron.ts` (e i suoi
  * dipendenze) dentro `notify.ts`: il confronto è tre righe, il modulo pure.
  */
+import { sha256 } from '@noble/hashes/sha2.js'
+
+const enc = new TextEncoder()
+
 export function timingSafeEqual(a: string, b: string): boolean {
-  if (a.length !== b.length) return false
+  const ha = sha256(enc.encode(a))
+  const hb = sha256(enc.encode(b))
   let diff = 0
-  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i)
+  for (let i = 0; i < 32; i++) diff |= ha[i] ^ hb[i]
   return diff === 0
 }

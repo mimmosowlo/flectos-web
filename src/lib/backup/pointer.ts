@@ -7,7 +7,7 @@
 
 import { SimplePool, type EventTemplate } from 'nostr-tools'
 import { useRelayStore, DEFAULT_RELAYS } from '../../store/relayStore'
-import { inboxRelayUrl } from '../nostr/inbox'
+import { inboxRelayUrl, hasActiveInbox, publishEventToInbox } from '../nostr/inbox'
 import { signEventAny, encryptSelf, decryptSelf } from '../nostr/nip51Mute'
 import type { LoginMethod } from '../../store/authStore'
 import { t } from '../../i18n'
@@ -84,22 +84,41 @@ function getBackupRelays(pubkey: string): string[] {
   return [...new Set([...DEFAULT_RELAYS, ...user, ...(inbox ? [inbox] : [])])]
 }
 
-/** Pubblica il puntatore (content self-encrypted) sui relay dell'utente. */
+function getPublicBackupRelays(pubkey: string): string[] {
+  const user = useRelayStore.getState().relays
+  const inbox = inboxRelayUrl(pubkey).toLowerCase()
+  return [...new Set([...DEFAULT_RELAYS, ...user])].filter(
+    (u) => !inbox || u.toLowerCase() !== inbox,
+  )
+}
+
+/** Pubblica il puntatore (content self-encrypted) sui relay pubblici e, via NIP-42 AUTH, sull'inbox. */
 export async function publishBackupPointer(pubkey: string, pointer: BackupPointer, loginMethod: LoginMethod): Promise<void> {
-  const relays = getBackupRelays(pubkey)
-  if (relays.length === 0) throw new Error(t('errors.noRelay'))
+  const publicRelays = getPublicBackupRelays(pubkey)
+  const inboxActive = hasActiveInbox(pubkey)
+  if (publicRelays.length === 0 && !inboxActive) throw new Error(t('errors.noRelay'))
 
   const content = await encryptSelf(serializePointer(pointer), pubkey, loginMethod)
   const signed = await signEventAny(buildPointerTemplate(content, Math.floor(Date.now() / 1000)), loginMethod)
 
-  const pool = new SimplePool()
-  try {
-    const results = await Promise.allSettled(pool.publish(relays, signed))
-    if (!results.some((r) => r.status === 'fulfilled')) {
-      throw new Error(t('errors.noRelayAccepted.backupPointer'))
+  const publishPublic = async (): Promise<boolean> => {
+    if (publicRelays.length === 0) return false
+    const pool = new SimplePool()
+    try {
+      const results = await Promise.allSettled(pool.publish(publicRelays, signed))
+      return results.some((r) => r.status === 'fulfilled')
+    } finally {
+      pool.close(publicRelays)
     }
-  } finally {
-    pool.close(relays)
+  }
+  const [poolAccepted, inboxAccepted] = await Promise.all([
+    publishPublic(),
+    inboxActive
+      ? publishEventToInbox(pubkey, loginMethod, signed)
+      : Promise.resolve(false),
+  ])
+  if (!poolAccepted && !inboxAccepted) {
+    throw new Error(t('errors.noRelayAccepted.backupPointer'))
   }
 }
 

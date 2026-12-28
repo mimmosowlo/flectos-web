@@ -6,6 +6,7 @@ import { ImageLightbox } from './ImageLightbox'
 import {
   decryptMediaToObjectUrl,
   formatAttachmentSize,
+  getCachedDecryptedMediaUrl,
   isMediaDefinitelyGoneError,
   probeMediaExists,
   sanitizeAttachmentName,
@@ -102,6 +103,15 @@ export async function findMissingMediaIds(
   return missing
 }
 
+/**
+ * Filtra i candidati per la verifica HEAD automatica nella galleria: solo i media
+ * inviati dall'utente (isOwn), evitando qualsiasi IP-leak zero-consent verso URL
+ * scelti da terzi.
+ */
+export function selectAutoProbeCandidates(messages: readonly DecryptedMessage[]): DecryptedMessage[] {
+  return messages.filter((m) => m.isOwn)
+}
+
 function formatDateTime(tsSec: number, locale: string): string {
   try {
     return new Intl.DateTimeFormat(locale, {
@@ -124,10 +134,25 @@ function PhotoTile({
   onSelect: (msg: DecryptedMessage, url: string | null) => void
   onUnavailable: (messageId: string) => void
 }) {
-  const [url, setUrl] = useState<string | null>(null)
+  const { t } = useTranslation()
+  const isEncrypted = Boolean(message.mediaKey && message.mediaNonce)
+  const initialCachedUrl =
+    message.mediaUrl && isEncrypted
+      ? getCachedDecryptedMediaUrl(
+          message.mediaUrl,
+          message.mediaKey!,
+          message.mediaNonce!,
+          message.mediaHash ?? '',
+          message.mediaMime ?? '',
+        )
+      : null
+  const [consented, setConsented] = useState(() => message.isOwn || Boolean(initialCachedUrl))
+  const [url, setUrl] = useState<string | null>(initialCachedUrl)
   const [failed, setFailed] = useState(false)
+  const [retryCount, setRetryCount] = useState(0)
 
   useEffect(() => {
+    if (!consented) return
     let active = true
     const mUrl = message.mediaUrl
     if (!mUrl) return
@@ -137,7 +162,7 @@ function PhotoTile({
         message.mediaKey,
         message.mediaNonce,
         message.mediaHash ?? '',
-        message.mediaMime ?? 'image/jpeg',
+        message.mediaMime ?? '',
       )
         .then((objUrl) => { if (active) setUrl(objUrl) })
         .catch((err) => {
@@ -152,15 +177,36 @@ function PhotoTile({
       setUrl(mUrl)
     }
     return () => { active = false }
-  }, [message, onUnavailable])
+  }, [consented, retryCount, message, onUnavailable])
+
+  const label = message.mediaName || t('chat.media.image')
 
   return (
     <button
       type="button"
-      onClick={() => onSelect(message, url)}
+      aria-label={label}
+      onClick={() => {
+        if (!consented) {
+          setFailed(false)
+          setConsented(true)
+          return
+        }
+        if (failed) {
+          setFailed(false)
+          setRetryCount((n) => n + 1)
+          return
+        }
+        if (!url) return
+        onSelect(message, url)
+      }}
       className="relative aspect-square rounded-xl overflow-hidden bg-gray-100 dark:bg-amoled-elevated border border-gray-100 dark:border-amoled-border flex items-center justify-center hover:opacity-90 transition-opacity"
     >
-      {url ? (
+      {!consented ? (
+        <span className="flex flex-col items-center justify-center gap-1 px-2 text-gray-500 dark:text-gray-400">
+          <Icon name={isEncrypted ? 'lock' : 'image'} className="w-5 h-5" />
+          <span className="text-[10px] leading-tight line-clamp-2">{t('chat.bubble.loadImage')}</span>
+        </span>
+      ) : url ? (
         <img
           src={url}
           alt=""
@@ -245,12 +291,14 @@ export function ChatMediaGalleryModal({
       setAllMedia(merged)
 
       // Esclude subito i media gia' eliminati/nascosti/scaduti prima di fare HEAD.
+      // Verifica automatica HEAD limitata ai soli media propri (isOwn) per non
+      // esporre IP/orario verso host di terzi senza consenso esplicito.
       const preFiltered = classifySharedMedia(merged, { isExcluded })
-      const candidates = [
+      const candidates = selectAutoProbeCandidates([
         ...preFiltered.photos,
         ...preFiltered.audioVideo,
         ...preFiltered.files,
-      ]
+      ])
       const gone = await findMissingMediaIds(candidates, probeMediaExists, ac.signal)
       if (!active) return
       if (gone.size > 0) {
@@ -309,7 +357,7 @@ export function ChatMediaGalleryModal({
                 onClick={() => setTab(key)}
                 className={`flex-1 min-w-0 px-1.5 py-2.5 touch:min-h-[44px] text-xs font-medium border-b-2 transition-colors whitespace-nowrap truncate ${
                   tab === key
-                    ? 'border-primary text-primary'
+                    ? 'border-primary dark:border-purple-400 text-primary dark:text-purple-300'
                     : 'border-transparent text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200'
                 }`}
               >
@@ -362,7 +410,7 @@ export function ChatMediaGalleryModal({
                       onClick={() => jump(msg.id)}
                       className="w-full flex items-center gap-3 p-3 touch:min-h-[56px] rounded-xl hover:bg-gray-50 dark:hover:bg-amoled-elevated border border-gray-100 dark:border-amoled-border text-left transition-colors"
                     >
-                      <span className="w-9 h-9 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                      <span className="w-9 h-9 rounded-lg bg-primary/10 dark:bg-purple-500/15 text-primary dark:text-purple-300 flex items-center justify-center shrink-0">
                         <Icon name={msg.mediaType === 'audio' ? 'mic' : 'video'} className="w-4 h-4" />
                       </span>
                       <div className="min-w-0 flex-1">
@@ -373,7 +421,7 @@ export function ChatMediaGalleryModal({
                           {formatDateTime(msg.createdAt, locale)}
                         </p>
                       </div>
-                      <span className="text-xs text-primary font-medium shrink-0 whitespace-nowrap">
+                      <span className="text-xs text-primary dark:text-purple-300 font-medium shrink-0 whitespace-nowrap">
                         <span className="hidden sm:inline">{t('chat.gallery.jumpToMessage')}</span>
                         <span className="sm:hidden" aria-label={t('chat.gallery.jumpToMessage')}>→</span>
                       </span>
@@ -397,7 +445,7 @@ export function ChatMediaGalleryModal({
                       onClick={() => jump(msg.id)}
                       className="w-full flex items-center gap-3 p-3 touch:min-h-[56px] rounded-xl hover:bg-gray-50 dark:hover:bg-amoled-elevated border border-gray-100 dark:border-amoled-border text-left transition-colors"
                     >
-                      <span className="w-9 h-9 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                      <span className="w-9 h-9 rounded-lg bg-primary/10 dark:bg-purple-500/15 text-primary dark:text-purple-300 flex items-center justify-center shrink-0">
                         <Icon name="clip" className="w-4 h-4" />
                       </span>
                       <div className="min-w-0 flex-1">
@@ -409,7 +457,7 @@ export function ChatMediaGalleryModal({
                           {formatDateTime(msg.createdAt, locale)}
                         </p>
                       </div>
-                      <span className="text-xs text-primary font-medium shrink-0 whitespace-nowrap">
+                      <span className="text-xs text-primary dark:text-purple-300 font-medium shrink-0 whitespace-nowrap">
                         <span className="hidden sm:inline">{t('chat.gallery.jumpToMessage')}</span>
                         <span className="sm:hidden" aria-label={t('chat.gallery.jumpToMessage')}>→</span>
                       </span>

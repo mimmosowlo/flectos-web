@@ -28,6 +28,7 @@ import { PinnedMessagesBar, type ResolvedPinnedMessage } from './PinnedMessagesB
 import { nip19 } from 'nostr-tools'
 import { MessageBubble } from './MessageBubble'
 import { ChatMediaGalleryModal } from './ChatMediaGalleryModal'
+import { ConfirmModal } from '../ui/ConfirmModal'
 import { ChatSearchBar } from './ChatSearchBar'
 import { CallButtons } from './CallButtons'
 import { CallHistoryBubble } from './CallHistoryBubble'
@@ -39,6 +40,7 @@ import type { CallRecord } from '../../lib/calls/callHistory'
 import { MessageInput } from './MessageInput'
 import type { FileMeta } from '../../lib/nostr/nip17'
 import { saveMessage, deleteMessageById, deleteMessagesByConversation, getCurrentGroupKey, getMembersForGroup, getMessageById, getMessageByRumorId } from '../../lib/db/database'
+import { revokeDecryptedMediaUrlIfUnused } from '../../lib/media/revokeIfUnused'
 import { useMessageHistory } from '../../hooks/useMessageHistory'
 import { HistoryNotice } from './HistoryNotice'
 import { scrollDecision, useUserScrollIntent } from '../../hooks/useUserScrollIntent'
@@ -150,10 +152,13 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
   const [inChatSearchQuery, setInChatSearchQuery] = useState('')
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set())
   const [confirmBatchDelete, setConfirmBatchDelete] = useState(false)
+  const [confirmDeleteEveryone, setConfirmDeleteEveryone] = useState<DecryptedMessage | null>(null)
+  const [confirmBlockAndDelete, setConfirmBlockAndDelete] = useState(false)
   useEffect(() => { setShowInChatSearch(false); setInChatSearchQuery('') }, [contactPubkey])
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f') {
+        if (document.querySelector('[role="dialog"][aria-modal="true"], [role="alertdialog"][aria-modal="true"]')) return
         e.preventDefault()
         setShowInChatSearch(true)
         queueMicrotask(() => document.querySelector<HTMLInputElement>('[data-chat-search-input]')?.focus())
@@ -296,6 +301,11 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
     setConfirmBatchDelete(false)
     setEditingNickname(false)
     setSendError(null)
+    setOptimisticText(null)
+    setOptimisticRumorId(null)
+    setShowTimerMenu(false)
+    setShowMediaGallery(false)
+    setProfilePubkey(null)
     setIsAtBottom(true)
     setUnreadBelow(initialUnreadCount)
     lastTrackedMsgIdRef.current = null
@@ -677,12 +687,13 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
     // qui, da prima dei gruppi, il messaggio tornava al reload. Si nasconde anche
     // il rumorId: nella 1:1 oggi coincide col percorso per id, ma l'invariante e'
     // "nascondi tutti gli id sotto cui questo messaggio puo' essere risalvato".
+    const target = convMessages.find(x => x.id === id)
     if (publicKey) {
-      const m = convMessages.find(x => x.id === id)
       const hide = useHiddenMessagesStore.getState().hide
       hide(publicKey, id)
-      if (m?.rumorId && m.rumorId !== id) hide(publicKey, m.rumorId)
+      if (target?.rumorId && target.rumorId !== id) hide(publicKey, target.rumorId)
     }
+    if (target?.mediaUrl) revokeDecryptedMediaUrlIfUnused(target.mediaUrl, new Set([id]))
     await deleteMessageById(id)
     removeMessage(id)
   }
@@ -721,6 +732,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
         loginMethod: loginMethod ?? 'generated',
       })
       useDeletedMessagesStore.getState().markDeleted(publicKey, message.rumorId, publicKey)
+      if (message.mediaUrl) revokeDecryptedMediaUrlIfUnused(message.mediaUrl, new Set([message.id]))
       await deleteMessageById(message.id)
       removeMessage(message.id)
       await nostrClient.publishDmPair(toRecipient, toSelf, contactPubkey)
@@ -936,6 +948,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
       const now = Math.floor(Date.now() / 1000)
       for (const m of convMessages) {
         if (m.expiresAt && m.expiresAt <= now) {
+          if (m.mediaUrl) revokeDecryptedMediaUrlIfUnused(m.mediaUrl, new Set([m.id]))
           deleteMessageById(m.id).catch(() => {})
           removeMessage(m.id)
         }
@@ -1126,7 +1139,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
           onReact={msg.rumorId ? (emoji) => handleReact(msg, emoji) : undefined}
           isPinned={Boolean(msg.rumorId && pinnedWireIds.has(msg.rumorId))}
           onTogglePin={canPin && msg.rumorId ? () => void handleTogglePin(msg.rumorId!) : undefined}
-          onDeleteForEveryone={msg.isOwn && msg.rumorId ? () => handleDeleteForEveryone(msg) : undefined}
+          onDeleteForEveryone={msg.isOwn && msg.rumorId ? () => setConfirmDeleteEveryone(msg) : undefined}
           onRetry={msg.isOwn && msg.sendState === 'failed' ? () => retrySend(msg) : undefined}
         />
       </div>
@@ -1343,7 +1356,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
             aria-haspopup="menu"
             className={`w-11 h-11 rounded-lg flex items-center justify-center transition-colors ${
               ephemeralSeconds > 0
-                ? 'text-primary bg-primary/10'
+                ? 'text-primary dark:text-purple-300 bg-primary/10 dark:bg-purple-500/15'
                 : 'text-gray-400 dark:text-gray-500 hover:bg-gray-100 dark:hover:bg-amoled-elevated'
             }`}
           >
@@ -1421,7 +1434,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
                   role="menuitem"
                   onClick={() => { handleSetEphemeralTimer(opt.seconds); setShowTimerMenu(false) }}
                   className={`w-full flex items-center gap-2.5 text-left px-3 min-h-[44px] text-sm transition-colors hover:bg-gray-50 dark:hover:bg-amoled-muted ${
-                    ephemeralSeconds === opt.seconds ? 'text-primary font-medium' : 'text-gray-700 dark:text-gray-200'
+                    ephemeralSeconds === opt.seconds ? 'text-primary dark:text-purple-300 font-medium' : 'text-gray-700 dark:text-gray-200'
                   }`}
                 >
                   <Icon
@@ -1467,7 +1480,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
             </button>
             <button
               type="button"
-              onClick={() => void handleBlockAndDeleteRequest()}
+              onClick={() => setConfirmBlockAndDelete(true)}
               className="px-3 py-1.5 touch:min-h-[40px] rounded-lg border border-red-300 dark:border-red-800 text-red-700 dark:text-red-300 hover:bg-red-50 dark:hover:bg-red-950/40 text-xs font-medium transition"
             >
               {t('chat.requests.blockAndDelete')}
@@ -1656,7 +1669,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
             )}
 
             {isSelfChat &&
-              conversations.filter(c => c.contactPubkey !== contactPubkey).length === 0 &&
+              conversations.filter(c => c.contactPubkey !== contactPubkey && !(publicKey && (blockedByOwner[publicKey] ?? []).includes(c.contactPubkey))).length === 0 &&
               groups.filter(g => !g.removed && !g.unconfirmed).length === 0 && (
               <p className="text-sm text-gray-500 dark:text-gray-400 text-center py-8">
                 {t('chat.forward.empty')}
@@ -1681,12 +1694,12 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
               </button>
             ))}
 
-            {conversations.filter(c => c.contactPubkey !== contactPubkey && c.contactPubkey !== publicKey).length > 0 && (
+            {conversations.filter(c => c.contactPubkey !== contactPubkey && c.contactPubkey !== publicKey && !(publicKey && (blockedByOwner[publicKey] ?? []).includes(c.contactPubkey))).length > 0 && (
               <p className="px-4 pt-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">
                 {t('chat.contacts.title')}
               </p>
             )}
-            {conversations.filter(c => c.contactPubkey !== contactPubkey && c.contactPubkey !== publicKey).map(conv => {
+            {conversations.filter(c => c.contactPubkey !== contactPubkey && c.contactPubkey !== publicKey && !(publicKey && (blockedByOwner[publicKey] ?? []).includes(c.contactPubkey))).map(conv => {
               const p = getProfile(conv.contactPubkey)
               const nick = getNickname(conv.contactPubkey)
               const name = resolveDisplayName(nick, p, conv.contactPubkey)
@@ -1716,6 +1729,33 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
 
       {profilePubkey && (
         <ProfileModal pubkey={profilePubkey} nostrClient={nostrClient} onClose={() => setProfilePubkey(null)} />
+      )}
+      {confirmDeleteEveryone && (
+        <ConfirmModal
+          title={t('ui.confirm.deleteForEveryone.title')}
+          body={t('ui.confirm.deleteForEveryone.body')}
+          confirmLabel={t('ui.confirm.deleteForEveryone.action')}
+          cancelLabel={t('ui.confirm.cancel')}
+          onConfirm={() => {
+            const target = confirmDeleteEveryone
+            setConfirmDeleteEveryone(null)
+            void handleDeleteForEveryone(target)
+          }}
+          onCancel={() => setConfirmDeleteEveryone(null)}
+        />
+      )}
+      {confirmBlockAndDelete && (
+        <ConfirmModal
+          title={t('ui.confirm.blockAndDelete.title')}
+          body={t('ui.confirm.blockAndDelete.body')}
+          confirmLabel={t('ui.confirm.blockAndDelete.action')}
+          cancelLabel={t('ui.confirm.cancel')}
+          onConfirm={() => {
+            setConfirmBlockAndDelete(false)
+            void handleBlockAndDeleteRequest()
+          }}
+          onCancel={() => setConfirmBlockAndDelete(false)}
+        />
       )}
     </div>
   )

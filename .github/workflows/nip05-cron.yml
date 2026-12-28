@@ -53,7 +53,6 @@ jobs:
           # questo controllo, cambiarla bastava a farsi recapitare il segreto.
           case "$URL" in
             https://flectos.com/api/*) ;;
-            https://*.pages.dev/api/*) ;;
             *)
               echo "::error::NIP05_CRON_URL punta a un host non consentito"
               exit 1

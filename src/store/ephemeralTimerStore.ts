@@ -22,6 +22,7 @@ interface EphemeralTimerStore {
   getTimer: (owner: string, peer: string) => number
   // Applica il timer solo se `ts` è >= a quello già registrato (last-write-wins reale).
   setTimer: (owner: string, peer: string, seconds: number, ts: number) => void
+  clearOwner: (owner: string) => void
 }
 
 export const useEphemeralTimerStore = create<EphemeralTimerStore>()(
@@ -40,6 +41,12 @@ export const useEphemeralTimerStore = create<EphemeralTimerStore>()(
               [owner]: { ...(state.timers[owner] ?? {}), [peer]: { seconds, ts } },
             },
           }
+        }),
+      clearOwner: (owner) =>
+        set((state) => {
+          if (!(owner in state.timers)) return state
+          const { [owner]: _removed, ...rest } = state.timers
+          return { timers: rest }
         }),
     }),
     {

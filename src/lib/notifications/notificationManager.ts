@@ -280,7 +280,11 @@ export function closeCallNotification(): void {
 /** Notifica di chiamata persa. Tag diverso: non deve sostituire lo squillo. */
 export function showMissedCallNotification(displayName: string, conversationId: string): void {
   if (!canNotify()) return
-  mostra(displayName, {
+  const owner = useAuthStore.getState().publicKey
+  if (owner && useConversationPrefsStore.getState().isMuted(owner, conversationId)) return
+  const showPreview = useNotificationStore.getState().showPreview
+  const title = showPreview ? displayName : 'Flectos'
+  mostra(title, {
     body: t('notifications.missedCall'),
     icon: NOTIFICATION_ICON,
     badge: NOTIFICATION_BADGE,
