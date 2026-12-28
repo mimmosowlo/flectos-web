@@ -110,7 +110,7 @@ function Nip46LogPanel() {
       <div className="flex gap-2">
         <button
           onClick={copy}
-          className="flex-1 py-1.5 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium hover:brightness-110 transition"
+          className="flex-1 py-1.5 rounded-xl bg-gradient-to-br from-primary to-primary-light text-white dark:from-purple-500 dark:to-purple-400 dark:text-amoled-bg text-sm font-medium hover:brightness-110 transition"
         >
           {copied ? t('settings.nip46.copied') : t('settings.nip46.copy')}
         </button>
@@ -308,7 +308,7 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
             {permissionStatus === 'default' && (
               <button
                 onClick={requestPermission}
-                className="w-full mb-3 py-2 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium hover:brightness-110 transition"
+                className="w-full mb-3 py-2 rounded-xl bg-gradient-to-br from-primary to-primary-light text-white dark:from-purple-500 dark:to-purple-400 dark:text-amoled-bg text-sm font-medium hover:brightness-110 transition"
               >
                 {t('settings.notifications.request')}
               </button>
@@ -788,7 +788,7 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
                     const trimmed = uploadServerInput.trim()
                     if (trimmed) setUploadServer(trimmed)
                   }}
-                  className="flex-1 py-1.5 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium hover:brightness-110 transition"
+                  className="flex-1 py-1.5 rounded-xl bg-gradient-to-br from-primary to-primary-light text-white dark:from-purple-500 dark:to-purple-400 dark:text-amoled-bg text-sm font-medium hover:brightness-110 transition"
                 >
                   {t('settings.save')}
                 </button>
@@ -829,7 +829,7 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
                     const trimmed = blossomServerInput.trim()
                     if (trimmed) setBlossomServer(trimmed)
                   }}
-                  className="flex-1 py-1.5 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium hover:brightness-110 transition"
+                  className="flex-1 py-1.5 rounded-xl bg-gradient-to-br from-primary to-primary-light text-white dark:from-purple-500 dark:to-purple-400 dark:text-amoled-bg text-sm font-medium hover:brightness-110 transition"
                 >
                   {t('settings.save')}
                 </button>
@@ -873,7 +873,7 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
                     onClick={() => applyRetention(d)}
                     className={`px-3 py-1.5 rounded-full text-xs border transition-colors ${
                       attachmentRetentionDays === d
-                        ? 'border-primary-light text-white bg-gradient-to-br from-primary-light to-purple-500'
+                        ? 'border-primary text-white bg-gradient-to-br from-primary to-primary-light'
                         : 'border-gray-200 dark:border-amoled-border text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-amoled-elevated'
                     }`}
                   >
@@ -946,7 +946,7 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
                           setTimeout(() => setInvitoCopiato(false), 2500)
                         }
                       }}
-                      className="shrink-0 px-3 py-2 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-xs font-medium hover:brightness-110 transition"
+                      className="shrink-0 px-3 py-2 rounded-xl bg-gradient-to-br from-primary to-primary-light text-white dark:from-purple-500 dark:to-purple-400 dark:text-amoled-bg text-xs font-medium hover:brightness-110 transition"
                     >
                       {invitoCopiato ? t('settings.identity.inviteLink.copied') : t('settings.identity.inviteLink.action')}
                     </button>
@@ -1012,7 +1012,7 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
             <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">
               {t('settings.support.body')}
             </p>
-            <DonateButton className="w-full inline-flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium hover:brightness-110 transition">
+            <DonateButton className="w-full inline-flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-gradient-to-br from-primary to-primary-light text-white dark:from-purple-500 dark:to-purple-400 dark:text-amoled-bg text-sm font-medium hover:brightness-110 transition">
               <Icon name="bolt" className="w-4 h-4" />
               {t('settings.support.button')}
             </DonateButton>

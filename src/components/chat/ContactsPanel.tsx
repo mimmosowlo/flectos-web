@@ -137,7 +137,7 @@ export function ContactsPanel({ onClose, onStartChat, nostrClient }: Props) {
                   </div>
                   <button
                     onClick={() => onStartChat(pubkey)}
-                    className="shrink-0 px-3 py-1.5 text-xs rounded-lg bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg hover:brightness-110 transition font-medium"
+                    className="shrink-0 px-3 py-1.5 text-xs rounded-lg bg-gradient-to-br from-primary to-primary-light text-white dark:from-purple-500 dark:to-purple-400 dark:text-amoled-bg hover:brightness-110 transition font-medium"
                   >
                     {t('chat.contactsPanel.chat')}
                   </button>

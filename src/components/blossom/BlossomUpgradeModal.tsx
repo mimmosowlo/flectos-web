@@ -204,7 +204,7 @@ export function BlossomUpgradeModal({ onClose, onActivated }: Props) {
             <p className="text-sm text-gray-500 dark:text-gray-400">
               {t('upgrade.space.activatedBody', { label: boughtLabel })}
             </p>
-            <button onClick={onClose} className="w-full py-2.5 touch:min-h-11 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium">{t('upgrade.done')}</button>
+            <button onClick={onClose} className="w-full py-2.5 touch:min-h-11 rounded-xl bg-gradient-to-br from-primary to-primary-light text-white dark:from-purple-500 dark:to-purple-400 dark:text-amoled-bg text-sm font-medium">{t('upgrade.done')}</button>
           </div>
         ) : flow && bolt11 ? (
           <EntitlementInvoice
@@ -307,7 +307,7 @@ export function BlossomUpgradeModal({ onClose, onActivated }: Props) {
             <button
               onClick={() => void buy(`${gb}gb_${period}`, `${gb} GB`)}
               disabled={!gbValid || busy || !rinuncia}
-              className="w-full py-2.5 touch:min-h-11 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium hover:brightness-110 transition disabled:opacity-60"
+              className="w-full py-2.5 touch:min-h-11 rounded-xl bg-gradient-to-br from-primary to-primary-light text-white dark:from-purple-500 dark:to-purple-400 dark:text-amoled-bg text-sm font-medium hover:brightness-110 transition disabled:opacity-60"
             >
               {busy ? t('upgrade.waitingShort') : t('upgrade.space.buy', { gb })}
             </button>

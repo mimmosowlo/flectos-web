@@ -97,7 +97,7 @@ export function BackupRestoreBanner() {
               type="button"
               disabled={restoring}
               onClick={() => void handleRestore()}
-              className="px-3 py-1 rounded-lg text-xs font-medium bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg hover:brightness-110 disabled:opacity-60 transition"
+              className="px-3 py-1 rounded-lg text-xs font-medium bg-gradient-to-br from-primary to-primary-light text-white dark:from-purple-500 dark:to-purple-400 dark:text-amoled-bg hover:brightness-110 disabled:opacity-60 transition"
             >
               {restoring ? t('settings.backup.restoring') : t('settings.backup.restore')}
             </button>

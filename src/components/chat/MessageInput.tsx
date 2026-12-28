@@ -638,7 +638,7 @@ export function MessageInput({ onSend, onSendMedia, onSendLocation, disabled, st
             // Insieme al focus() in handleSend rende l'invio multiplo fluido.
             onMouseDown={(e) => e.preventDefault()}
             disabled={disabled || uploading}
-            className="w-10 h-10 rounded-full bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg flex items-center justify-center hover:brightness-110 transition disabled:opacity-40 shrink-0"
+            className="w-10 h-10 rounded-full bg-gradient-to-br from-primary to-primary-light text-white dark:from-purple-500 dark:to-purple-400 dark:text-amoled-bg flex items-center justify-center hover:brightness-110 transition disabled:opacity-40 shrink-0"
             aria-label={t('chat.input.send')}
           >
             <Icon name="send" className="w-[18px] h-[18px]" />

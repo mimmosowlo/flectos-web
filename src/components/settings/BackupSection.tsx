@@ -166,7 +166,7 @@ export function BackupSection() {
             <button
               onClick={onBackup}
               disabled={busy !== null}
-              className="flex-1 py-2 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium hover:brightness-110 transition disabled:opacity-60"
+              className="flex-1 py-2 rounded-xl bg-gradient-to-br from-primary to-primary-light text-white dark:from-purple-500 dark:to-purple-400 dark:text-amoled-bg text-sm font-medium hover:brightness-110 transition disabled:opacity-60"
             >
               {busy === 'backup' ? t('settings.backup.running') : effectiveLastBackupAt ? t('settings.backup.now') : t('settings.backup.first')}
             </button>
@@ -195,7 +195,7 @@ export function BackupSection() {
           {quotaFull && (
             <button
               onClick={() => useUpgradeStore.getState().show(() => { setQuotaFull(false); void onBackup() })}
-              className="w-full py-2 touch:min-h-11 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium hover:brightness-110 transition"
+              className="w-full py-2 touch:min-h-11 rounded-xl bg-gradient-to-br from-primary to-primary-light text-white dark:from-purple-500 dark:to-purple-400 dark:text-amoled-bg text-sm font-medium hover:brightness-110 transition"
             >
               {t('settings.storage.upgrade')}
             </button>

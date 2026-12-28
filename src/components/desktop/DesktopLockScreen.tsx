@@ -111,7 +111,7 @@ export function DesktopLockScreen({ onUnlocked }: { onUnlocked: () => void }) {
           type="button"
           onClick={() => void handleUnlock()}
           disabled={!pin || busy}
-          className="w-full py-2.5 bg-gradient-to-br from-primary-light to-purple-500 hover:brightness-110 disabled:opacity-40 disabled:cursor-not-allowed text-white dark:text-amoled-bg rounded-xl text-sm font-medium transition"
+          className="w-full py-2.5 bg-gradient-to-br from-primary to-primary-light dark:from-purple-500 dark:to-purple-400 hover:brightness-110 disabled:opacity-40 disabled:cursor-not-allowed text-white dark:text-amoled-bg rounded-xl text-sm font-medium transition"
         >
           {t('desktop.lock.unlock')}
         </button>

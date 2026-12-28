@@ -235,7 +235,7 @@ export function DesktopSettingsSection({ section }: { section: 'security' | 'app
                 <button
                   type="button"
                   onClick={() => { setPinMsg(null); setPinMode('enable') }}
-                  className="px-3 py-1.5 rounded-lg text-xs font-medium bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg hover:brightness-110 transition"
+                  className="px-3 py-1.5 rounded-lg text-xs font-medium bg-gradient-to-br from-primary to-primary-light text-white dark:from-purple-500 dark:to-purple-400 dark:text-amoled-bg hover:brightness-110 transition"
                 >
                   {t('desktop.security.enablePin')}
                 </button>
@@ -406,7 +406,7 @@ export function DesktopSettingsSection({ section }: { section: 'security' | 'app
           <button
             type="button"
             onClick={() => void handleSaveBackend(backendInput.trim())}
-            className="flex-1 py-1.5 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium hover:brightness-110 transition"
+            className="flex-1 py-1.5 rounded-xl bg-gradient-to-br from-primary to-primary-light text-white dark:from-purple-500 dark:to-purple-400 dark:text-amoled-bg text-sm font-medium hover:brightness-110 transition"
           >
             {t('desktop.common.save')}
           </button>

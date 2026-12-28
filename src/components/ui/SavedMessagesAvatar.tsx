@@ -15,7 +15,7 @@ export function SavedMessagesAvatar({ size = 'md' }: Props) {
   return (
     <div
       aria-hidden="true"
-      className={`${box} rounded-full bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg flex items-center justify-center shrink-0`}
+      className={`${box} rounded-full bg-gradient-to-br from-primary to-primary-light text-white dark:from-purple-500 dark:to-purple-400 dark:text-amoled-bg flex items-center justify-center shrink-0`}
     >
       <Icon name="bookmark" className={icon} />
     </div>

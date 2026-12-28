@@ -626,7 +626,7 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
           onDoubleClick={handleBubbleDoubleClick}
           className={`max-w-[75%] rounded-2xl px-4 py-2 shadow-sm select-none ${
             isOwn
-              ? `bg-gradient-to-br from-primary-light to-purple-500 text-white rounded-br-sm${grouped ? ' rounded-tr-sm' : ''}`
+              ? `bg-gradient-to-br from-primary to-primary-light text-white rounded-br-sm${grouped ? ' rounded-tr-sm' : ''}`
               : `bg-white dark:bg-amoled-elevated text-gray-900 dark:text-gray-100 rounded-bl-sm border border-gray-100 dark:border-amoled-border${grouped ? ' rounded-tl-sm' : ''}`
           }`}
         >

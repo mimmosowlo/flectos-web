@@ -275,7 +275,7 @@ export function InboxSection() {
 
         <button
           onClick={() => (unknown ? load() : setModal(true))}
-          className="w-full py-2 touch:min-h-11 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium hover:brightness-110 transition"
+          className="w-full py-2 touch:min-h-11 rounded-xl bg-gradient-to-br from-primary to-primary-light text-white dark:from-purple-500 dark:to-purple-400 dark:text-amoled-bg text-sm font-medium hover:brightness-110 transition"
         >
           {unknown ? t('settings.retry') : active ? t('settings.inbox.changePlan') : t('settings.inbox.activate')}
         </button>

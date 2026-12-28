@@ -2417,7 +2417,7 @@ export function ChatLayout() {
                 onClick={() => setShowNewChat(true)}
                 title={t('chat.newConversation')}
                 aria-label={t('chat.newConversation.long')}
-                className="w-10 h-10 touch:w-11 touch:h-11 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg flex items-center justify-center hover:brightness-110 transition shadow-sm shadow-purple-600/30"
+                className="w-10 h-10 touch:w-11 touch:h-11 rounded-xl bg-gradient-to-br from-primary to-primary-light text-white dark:from-purple-500 dark:to-purple-400 dark:text-amoled-bg flex items-center justify-center hover:brightness-110 transition shadow-sm shadow-purple-600/30"
               >
                 <Icon name="plus" className="w-5 h-5" />
               </button>
@@ -2577,7 +2577,7 @@ export function ChatLayout() {
               </p>
               <button
                 onClick={() => setShowNewChat(true)}
-                className="mt-2 inline-flex items-center gap-1.5 px-5 py-2 touch:min-h-11 bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg rounded-xl text-sm hover:brightness-110 transition font-medium"
+                className="mt-2 inline-flex items-center gap-1.5 px-5 py-2 touch:min-h-11 bg-gradient-to-br from-primary to-primary-light text-white dark:from-purple-500 dark:to-purple-400 dark:text-amoled-bg rounded-xl text-sm hover:brightness-110 transition font-medium"
               >
                 <Icon name="plus" className="w-4 h-4" />
                 {t('chat.newChat')}

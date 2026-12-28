@@ -14,7 +14,7 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
-import { findLowContrastText, tsxFiles, type Uso } from './contrastoAnalisi'
+import { findLowContrastGradientCta, findLowContrastText, tsxFiles, type Uso } from './contrastoAnalisi'
 
 const ROOT = join(__dirname, '..')
 
@@ -60,5 +60,12 @@ describe('contrasto dei testi', () => {
       '4:input:text-gray-400',
       '5:div:dark:text-gray-600',
     ])
+  })
+
+  it('nessuna CTA con gradiente scende sotto WCAG AA 4.5:1 (UX-16)', () => {
+    const violazioni = tsxFiles(ROOT)
+      .flatMap((f) => findLowContrastGradientCta(readFileSync(f, 'utf8'), relative(ROOT, f)))
+      .map((v) => `${v.file}:${v.line} ${v.text}`)
+    expect(violazioni).toEqual([])
   })
 })

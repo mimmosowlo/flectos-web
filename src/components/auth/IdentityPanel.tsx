@@ -334,7 +334,7 @@ export function IdentityPanel({ onClose, onOpenNip05 }: Props) {
             <div className="space-y-1.5">
               <button
                 onClick={goToNip05}
-                className="w-full inline-flex items-center justify-center gap-1.5 py-2.5 bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg rounded-xl text-sm font-medium hover:brightness-110 transition"
+                className="w-full inline-flex items-center justify-center gap-1.5 py-2.5 bg-gradient-to-br from-primary to-primary-light text-white dark:from-purple-500 dark:to-purple-400 dark:text-amoled-bg rounded-xl text-sm font-medium hover:brightness-110 transition"
               >
                 <Icon name="contacts" className="w-4 h-4" />
                 {t('auth.identity.nip05.register')}
@@ -440,7 +440,7 @@ export function IdentityPanel({ onClose, onOpenNip05 }: Props) {
               <button
                 onClick={enablePasskey}
                 disabled={pkBusy || !enrollmentNsec.trim()}
-                className="w-full inline-flex items-center justify-center gap-1.5 py-2.5 bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg rounded-xl text-sm font-medium hover:brightness-110 transition disabled:opacity-60"
+                className="w-full inline-flex items-center justify-center gap-1.5 py-2.5 bg-gradient-to-br from-primary to-primary-light text-white dark:from-purple-500 dark:to-purple-400 dark:text-amoled-bg rounded-xl text-sm font-medium hover:brightness-110 transition disabled:opacity-60"
               >
                 {pkBusy ? t('auth.identity.passkey.activating') : <><Icon name="fingerprint" className="w-4 h-4" /> {t('auth.identity.passkey.enable')}</>}
               </button>

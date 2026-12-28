@@ -93,7 +93,7 @@ export function RelayManager() {
           />
           <button
             onClick={handleAdd}
-            className="shrink-0 px-4 py-2 bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm rounded-lg hover:brightness-110 transition whitespace-nowrap"
+            className="shrink-0 px-4 py-2 bg-gradient-to-br from-primary to-primary-light text-white dark:from-purple-500 dark:to-purple-400 dark:text-amoled-bg text-sm rounded-lg hover:brightness-110 transition whitespace-nowrap"
           >
             {t('settings.relays.addButton')}
           </button>

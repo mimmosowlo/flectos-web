@@ -331,7 +331,7 @@ export function ProfileModal({ pubkey, nostrClient, onClose }: Props) {
           <div className="w-full flex gap-2 pt-1">
             <button
               onClick={openChat}
-              className="flex-1 py-2 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium hover:brightness-110 transition"
+              className="flex-1 py-2 rounded-xl bg-gradient-to-br from-primary to-primary-light text-white dark:from-purple-500 dark:to-purple-400 dark:text-amoled-bg text-sm font-medium hover:brightness-110 transition"
             >
               {t('chat.profileModal.openChat')}
             </button>

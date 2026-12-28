@@ -43,7 +43,7 @@ export function ConfirmModal({
             className={
               danger
                 ? 'px-4 py-2 touch:min-h-11 rounded-xl bg-red-600 hover:bg-red-700 text-white text-sm font-medium disabled:opacity-50 transition-colors'
-                : 'px-4 py-2 touch:min-h-11 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium hover:brightness-110 disabled:opacity-50 transition'
+                : 'px-4 py-2 touch:min-h-11 rounded-xl bg-gradient-to-br from-primary to-primary-light text-white dark:from-purple-500 dark:to-purple-400 dark:text-amoled-bg text-sm font-medium hover:brightness-110 disabled:opacity-50 transition'
             }
           >
             {confirmLabel}

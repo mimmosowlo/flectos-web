@@ -250,7 +250,7 @@ export function SharePage() {
                   <Icon name="eye" className="w-4 h-4" /> {t('share.preview')}
                 </button>
               )}
-              <button onClick={requestDownload} disabled={busy || riskyConfirmOpen} className="flex-1 py-2.5 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium hover:brightness-110 disabled:opacity-60 inline-flex items-center justify-center gap-2">
+              <button onClick={requestDownload} disabled={busy || riskyConfirmOpen} className="flex-1 py-2.5 rounded-xl bg-gradient-to-br from-primary to-primary-light text-white dark:from-purple-500 dark:to-purple-400 dark:text-amoled-bg text-sm font-medium hover:brightness-110 disabled:opacity-60 inline-flex items-center justify-center gap-2">
                 <Icon name="download" className="w-4 h-4" /> {busy ? t('share.wait') : t('share.download')}
               </button>
             </div>

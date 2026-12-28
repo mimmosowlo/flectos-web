@@ -118,7 +118,7 @@ export function RestoreKeyBanner() {
               ref={biometricBtnRef}
               onClick={handleBiometric}
               disabled={unlocking}
-              className="w-full py-2.5 touch:min-h-11 bg-gradient-to-br from-primary-light to-purple-500 hover:brightness-110 disabled:opacity-50 text-white dark:text-amoled-bg rounded-xl text-sm font-medium transition flex items-center justify-center gap-2"
+              className="w-full py-2.5 touch:min-h-11 bg-gradient-to-br from-primary to-primary-light dark:from-purple-500 dark:to-purple-400 hover:brightness-110 disabled:opacity-50 text-white dark:text-amoled-bg rounded-xl text-sm font-medium transition flex items-center justify-center gap-2"
             >
               {unlocking ? (
                 <>

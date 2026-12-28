@@ -142,7 +142,7 @@ export function NewChatModal({ onClose, onStart, onGroupCreated, nostrClient, in
         <div className="flex rounded-xl overflow-hidden border border-gray-200 dark:border-amoled-border text-xs font-medium">
           <button
             onClick={() => setTab('dm')}
-            className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 touch:min-h-11 bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg"
+            className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 touch:min-h-11 bg-gradient-to-br from-primary to-primary-light text-white dark:from-purple-500 dark:to-purple-400 dark:text-amoled-bg"
           >
             <Icon name="chat" className="w-4 h-4" />
             {t('chat.newChatModal.tabPrivate')}

@@ -151,7 +151,7 @@ export function CallsList({ calls, nostrClient, onSelectChat, onOpenSettings, on
               onClick={onNewCall}
               title={t('calls.tab.newCall')}
               aria-label={t('calls.tab.newCall')}
-              className="shrink-0 w-9 h-9 touch:w-11 touch:h-11 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg flex items-center justify-center hover:brightness-110 transition shadow-sm shadow-purple-600/30"
+              className="shrink-0 w-9 h-9 touch:w-11 touch:h-11 rounded-xl bg-gradient-to-br from-primary to-primary-light text-white dark:from-purple-500 dark:to-purple-400 dark:text-amoled-bg flex items-center justify-center hover:brightness-110 transition shadow-sm shadow-purple-600/30"
             >
               <Icon name="phone" className="w-4 h-4" />
             </button>
@@ -218,7 +218,7 @@ export function CallsList({ calls, nostrClient, onSelectChat, onOpenSettings, on
             <button
               type="button"
               onClick={onNewCall}
-              className="inline-flex items-center gap-1.5 px-5 py-2 touch:min-h-11 bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium rounded-xl hover:brightness-110 transition"
+              className="inline-flex items-center gap-1.5 px-5 py-2 touch:min-h-11 bg-gradient-to-br from-primary to-primary-light text-white dark:from-purple-500 dark:to-purple-400 dark:text-amoled-bg text-sm font-medium rounded-xl hover:brightness-110 transition"
             >
               <Icon name="phone" className="w-4 h-4" />
               {t('calls.tab.newCall')}

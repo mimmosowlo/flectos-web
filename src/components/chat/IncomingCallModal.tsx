@@ -123,7 +123,7 @@ function IncomingCallDialog({
           </button>
           <button
             onClick={onAccept}
-            className="flex-1 py-2.5 min-h-[44px] rounded-2xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg font-medium text-sm hover:brightness-110 transition"
+            className="flex-1 py-2.5 min-h-[44px] rounded-2xl bg-gradient-to-br from-primary to-primary-light text-white dark:from-purple-500 dark:to-purple-400 dark:text-amoled-bg font-medium text-sm hover:brightness-110 transition"
           >
             {t('calls.incoming.accept')}
           </button>

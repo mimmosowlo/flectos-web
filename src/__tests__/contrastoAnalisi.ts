@@ -86,3 +86,26 @@ export function findLowContrastText(src: string, file: string): Uso[] {
   return found
 }
 
+export interface GradientCtaViolation { file: string; line: number; text: string }
+
+/**
+ * Rileva gradienti `from-primary-light to-purple-500` usati con testo bianco o
+ * `dark:text-amoled-bg` (UX-16): scendono a 3.96:1 in chiaro e 3.69:1 in scuro,
+ * sotto la soglia WCAG AA 4.5:1.
+ * Gli elementi puramente decorativi senza testo (barra progresso, dot legenda,
+ * track toggle) restano ammessi.
+ */
+export function findLowContrastGradientCta(src: string, file: string): GradientCtaViolation[] {
+  const out: GradientCtaViolation[] = []
+  const lines = src.split('\n')
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]
+    if (!line.includes('from-primary-light') || !line.includes('to-purple-500')) continue
+    const windowText = `${line} ${lines[i + 1] ?? ''}`
+    if (/\btext-white\b|\bdark:text-amoled-bg\b/.test(windowText)) {
+      out.push({ file, line: i + 1, text: line.trim() })
+    }
+  }
+  return out
+}
+

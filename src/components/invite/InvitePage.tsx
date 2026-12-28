@@ -94,7 +94,7 @@ export function InvitePage() {
           </div>
         ) : (
           <div className="rounded-2xl border border-gray-200 dark:border-amoled-border bg-white dark:bg-amoled-surface p-6 sm:p-8 shadow-sm space-y-6 text-center">
-            <div className="w-14 h-14 mx-auto rounded-2xl bg-gradient-to-br from-primary-light to-purple-500 text-white flex items-center justify-center shadow-md">
+            <div className="w-14 h-14 mx-auto rounded-2xl bg-gradient-to-br from-primary to-primary-light text-white flex items-center justify-center shadow-md">
               <Icon name="chat" className="w-7 h-7" />
             </div>
 
@@ -116,7 +116,7 @@ export function InvitePage() {
               <button
                 type="button"
                 onClick={openWebLogin}
-                className="w-full py-3 px-4 rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-semibold hover:brightness-110 transition flex items-center justify-center gap-2"
+                className="w-full py-3 px-4 rounded-xl bg-gradient-to-br from-primary to-primary-light text-white dark:from-purple-500 dark:to-purple-400 dark:text-amoled-bg text-sm font-semibold hover:brightness-110 transition flex items-center justify-center gap-2"
               >
                 <Icon name="chat" className="w-4 h-4" />
                 {t('invite.page.openWeb')}

@@ -110,7 +110,7 @@ export function ProductPreview() {
               <div className="px-3.5 py-3 border-b border-gray-100 dark:border-amoled-border space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">
-                    <span className="w-8 h-8 rounded-full bg-gradient-to-br from-primary-light to-purple-500 text-white text-xs font-bold flex items-center justify-center shrink-0">
+                    <span className="w-8 h-8 rounded-full bg-gradient-to-br from-primary to-primary-light text-white text-xs font-bold flex items-center justify-center shrink-0">
                       S
                     </span>
                     <span className="font-semibold text-sm text-gray-900 dark:text-gray-100 truncate">
@@ -121,7 +121,7 @@ export function ProductPreview() {
                     <span className="w-8 h-8 rounded-lg bg-gray-100 dark:bg-amoled-elevated text-gray-500 dark:text-gray-400 flex items-center justify-center">
                       <Icon name="search" className="w-4 h-4" />
                     </span>
-                    <span className="w-8 h-8 rounded-lg bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg flex items-center justify-center">
+                    <span className="w-8 h-8 rounded-lg bg-gradient-to-br from-primary to-primary-light text-white dark:from-purple-500 dark:to-purple-400 dark:text-amoled-bg flex items-center justify-center">
                       <Icon name="plus" className="w-4 h-4" />
                     </span>
                   </div>
@@ -159,7 +159,7 @@ export function ProductPreview() {
                 <div className="p-2.5 space-y-1.5 flex-1">
                   {/* Pinned active DM */}
                   <div className="p-2.5 rounded-xl bg-primary/10 dark:bg-purple-500/15 border border-primary/20 dark:border-purple-400/25 flex items-center gap-2.5">
-                    <span className="w-9 h-9 rounded-full bg-gradient-to-br from-primary-light to-purple-500 text-white text-xs font-bold flex items-center justify-center shrink-0">
+                    <span className="w-9 h-9 rounded-full bg-gradient-to-br from-primary to-primary-light text-white text-xs font-bold flex items-center justify-center shrink-0">
                       A
                     </span>
                     <div className="min-w-0 flex-1">
@@ -246,7 +246,7 @@ export function ProductPreview() {
                   </div>
 
                   <div className="p-2.5 rounded-xl flex items-center gap-2.5">
-                    <span className="w-9 h-9 rounded-full bg-gradient-to-br from-primary-light to-purple-500 text-white text-xs font-bold flex items-center justify-center shrink-0">
+                    <span className="w-9 h-9 rounded-full bg-gradient-to-br from-primary to-primary-light text-white text-xs font-bold flex items-center justify-center shrink-0">
                       A
                     </span>
                     <div className="min-w-0 flex-1">
@@ -270,7 +270,7 @@ export function ProductPreview() {
                 <>
                   {/* Chat header */}
                   <div className="px-4 py-3 border-b border-gray-200 dark:border-amoled-border bg-white dark:bg-amoled-surface flex items-center gap-3">
-                    <span className="w-9 h-9 rounded-full bg-gradient-to-br from-primary-light to-purple-500 text-white text-xs font-bold flex items-center justify-center shrink-0">
+                    <span className="w-9 h-9 rounded-full bg-gradient-to-br from-primary to-primary-light text-white text-xs font-bold flex items-center justify-center shrink-0">
                       A
                     </span>
                     <div className="min-w-0 flex-1">

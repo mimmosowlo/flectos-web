@@ -215,7 +215,7 @@ export function AttachmentPreviewModal({ file, defaultCompress, queuePosition, q
               compress: canCompress ? compress : false,
               stripMetadata: canCompress ? stripMetadata : false,
             })}
-            className="px-4 py-2 touch:min-h-[44px] rounded-xl text-sm font-semibold bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg hover:brightness-110 transition flex items-center gap-1.5"
+            className="px-4 py-2 touch:min-h-[44px] rounded-xl text-sm font-semibold bg-gradient-to-br from-primary to-primary-light text-white dark:from-purple-500 dark:to-purple-400 dark:text-amoled-bg hover:brightness-110 transition flex items-center gap-1.5"
           >
             <Icon name="send" className="w-4 h-4" />
             {t('chat.attachPreview.send')}

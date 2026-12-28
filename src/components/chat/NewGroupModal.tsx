@@ -198,7 +198,7 @@ export function NewGroupModal({ onClose, onCreated, nostrClient, onBack }: Props
               onClick={addMember}
               disabled={resolving || !npubInput.trim()}
               aria-label={t('chat.groupForm.addMember')}
-              className="px-3 py-2 bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-xs rounded-xl hover:brightness-110 transition font-medium disabled:opacity-50 inline-flex items-center justify-center"
+              className="px-3 py-2 bg-gradient-to-br from-primary to-primary-light text-white dark:from-purple-500 dark:to-purple-400 dark:text-amoled-bg text-xs rounded-xl hover:brightness-110 transition font-medium disabled:opacity-50 inline-flex items-center justify-center"
             >
               {resolving ? '…' : <Icon name="plus" className="w-4 h-4" />}
             </button>

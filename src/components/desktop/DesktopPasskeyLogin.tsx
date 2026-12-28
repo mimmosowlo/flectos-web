@@ -8,7 +8,7 @@ import { useMessaggio } from '../../i18n/messaggio'
 
 const BTN_PRIMARY =
   'w-full inline-flex items-center justify-center gap-2 py-3 rounded-xl font-medium transition ' +
-  'bg-gradient-to-br from-primary-light to-purple-500 text-white hover:brightness-110 ' +
+  'bg-gradient-to-br from-primary to-primary-light text-white hover:brightness-110 ' +
   'dark:from-purple-500 dark:to-purple-400 dark:text-amoled-bg ' +
   'disabled:opacity-40 disabled:cursor-not-allowed'
 

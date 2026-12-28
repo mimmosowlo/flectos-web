@@ -215,7 +215,7 @@ export function CallsSection() {
             <button
               type="button"
               onClick={() => setUpgrade(true)}
-              className="w-full min-h-[40px] rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium hover:brightness-110 transition"
+              className="w-full min-h-[40px] rounded-xl bg-gradient-to-br from-primary to-primary-light text-white dark:from-purple-500 dark:to-purple-400 dark:text-amoled-bg text-sm font-medium hover:brightness-110 transition"
             >
               {t('settings.calls.upgrade.seePlans')}
             </button>
@@ -267,7 +267,7 @@ export function CallsSection() {
             <button
               type="button"
               onClick={salvaTurn}
-              className="w-full min-h-[40px] rounded-xl bg-gradient-to-br from-primary-light to-purple-500 text-white dark:text-amoled-bg text-sm font-medium hover:brightness-110 transition"
+              className="w-full min-h-[40px] rounded-xl bg-gradient-to-br from-primary to-primary-light text-white dark:from-purple-500 dark:to-purple-400 dark:text-amoled-bg text-sm font-medium hover:brightness-110 transition"
             >
               {salvato ? t('settings.calls.turn.saved') : t('settings.save')}
             </button>

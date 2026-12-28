@@ -106,7 +106,7 @@ export function DesktopPasskeyPage() {
             <button
               type="button"
               onClick={() => void handleCopy()}
-              className="w-full inline-flex items-center justify-center gap-2 py-3 rounded-xl font-medium transition bg-gradient-to-br from-primary-light to-purple-500 text-white dark:from-purple-500 dark:to-purple-400 dark:text-amoled-bg hover:brightness-110"
+              className="w-full inline-flex items-center justify-center gap-2 py-3 rounded-xl font-medium transition bg-gradient-to-br from-primary to-primary-light text-white dark:from-purple-500 dark:to-purple-400 dark:text-amoled-bg hover:brightness-110"
             >
               <Icon name={copied ? 'check' : 'copy'} className="w-5 h-5" />
               {copied ? t('desktop.passkey.codeCopied') : t('desktop.passkey.copyCode')}
@@ -138,7 +138,7 @@ export function DesktopPasskeyPage() {
               type="button"
               disabled={busy || !sasCode}
               onClick={() => void handleAuthorize()}
-              className="w-full inline-flex items-center justify-center gap-2 py-3 rounded-xl font-medium transition bg-gradient-to-br from-primary-light to-purple-500 text-white dark:from-purple-500 dark:to-purple-400 dark:text-amoled-bg hover:brightness-110 disabled:opacity-40"
+              className="w-full inline-flex items-center justify-center gap-2 py-3 rounded-xl font-medium transition bg-gradient-to-br from-primary to-primary-light text-white dark:from-purple-500 dark:to-purple-400 dark:text-amoled-bg hover:brightness-110 disabled:opacity-40"
             >
               <Icon name="fingerprint" className="w-5 h-5" />
               {busy ? t('auth.biometric.unlocking') : t('desktop.passkey.unlockButton')}
