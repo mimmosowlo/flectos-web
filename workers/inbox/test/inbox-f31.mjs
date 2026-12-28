@@ -62,10 +62,10 @@ console.log(ok
 for (const c of conns) c.ws.close()
 
 // ── Eventi del TITOLARE da una connessione non autenticata ────────────────
-// Firmati sono pubblici: chiunque può rigiocarli. Prima passavano senza tetto
-// anche da una connessione senza AUTH; ora contano come quelli di un estraneo.
-// Il tetto qui sopra è già pieno, quindi uno solo deve essere rifiutato, mentre
-// lo stesso tipo di evento dal titolare autenticato passa.
+// Firmati sono pubblici: chiunque può rigiocarli. Con SEC-21 gli eventi con
+// `pubkey === owner` senza AUTH NIP-42 vengono rifiutati subito con
+// `auth-required:`, prima ancora del tetto per-inbox; lo stesso tipo di evento
+// dal titolare autenticato continua invece a passare senza toccare il tetto.
 const skTitolare = hexToBytes('1'.repeat(64))
 const anonima = await apri()
 await attesa(300)
@@ -73,10 +73,10 @@ const rigiocato = finalizeEvent({ kind: 1, created_at: Math.floor(Date.now() / 1
 anonima.invia(['EVENT', rigiocato])
 await attesa(1000)
 const esitoAnonimo = anonima.msgs.find((m) => m[0] === 'OK' && m[1] === rigiocato.id)
-const okAnonimo = esitoAnonimo?.[2] === false && String(esitoAnonimo[3]).includes('inbox troppo sollecitata')
+const okAnonimo = esitoAnonimo?.[2] === false && String(esitoAnonimo[3]).startsWith('auth-required:')
 console.log(okAnonimo
-  ? '  OK   un evento del titolare senza AUTH rispetta il tetto per-inbox'
-  : `  FAIL evento del titolare senza AUTH accettato oltre il tetto: ${JSON.stringify(esitoAnonimo)}`)
+  ? '  OK   un evento del titolare senza AUTH viene rifiutato con auth-required'
+  : `  FAIL evento del titolare senza AUTH non rifiutato con auth-required: ${JSON.stringify(esitoAnonimo)}`)
 
 const sfida = anonima.msgs.find((m) => m[0] === 'AUTH')?.[1]
 anonima.invia(['AUTH', finalizeEvent({
