@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-const revokeMock = vi.fn()
+const { revokeMock } = vi.hoisted(() => ({ revokeMock: vi.fn() }))
 vi.mock('../mediaCrypto', () => ({
   revokeDecryptedMediaUrl: revokeMock,
 }))
