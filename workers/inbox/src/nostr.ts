@@ -143,6 +143,15 @@ export function isAcceptable(e: NostrEvent, owner: string): boolean {
   return false
 }
 
+/**
+ * Returns true when an event signed by the inbox owner must be rejected
+ * because the WebSocket connection has not completed NIP-42 AUTH [SEC-21].
+ * Gift wraps (kind:1059) and call signals (kind:21059) from other senders remain open.
+ */
+export function requiresOwnerAuth(e: NostrEvent, owner: string, authed: boolean): boolean {
+  return e.pubkey === owner && !authed
+}
+
 // Semantica NIP-01 dei kind (per la retention del Pezzo 3).
 export function isReplaceable(kind: number): boolean {
   return kind === 0 || kind === 3 || (kind >= 10000 && kind < 20000)

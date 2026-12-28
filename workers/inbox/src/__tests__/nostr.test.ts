@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { finalizeEvent, generateSecretKey } from 'nostr-tools'
 import { getPublicKey } from 'nostr-tools'
-import { getEventId, verifyEvent, matchFilter, matchFilters, isReplaceable, isAddressable, authedPubkey, canonicalRelayUrl, isAcceptable, CALL_SIGNAL_KIND, type NostrEvent } from '../nostr'
+import { getEventId, verifyEvent, matchFilter, matchFilters, isReplaceable, isAddressable, authedPubkey, canonicalRelayUrl, isAcceptable, requiresOwnerAuth, CALL_SIGNAL_KIND, type NostrEvent } from '../nostr'
 
 const P = 'a'.repeat(64)
 const sk = generateSecretKey()
@@ -118,6 +118,12 @@ describe('isAcceptable (policy inbox)', () => {
     const nip98Owner = finalizeEvent({ kind: 27235, created_at: 1000, tags: [['u', 'https://flectos.com/api/x'], ['method', 'GET']], content: '' }, sk) as NostrEvent
     expect(isAcceptable(nip98Owner, owner)).toBe(false)
     expect(isAcceptable(callFor(owner), owner)).toBe(true)
+  })
+  it('richiede AUTH NIP-42 per eventi del titolare ma non per wrap/chiamate altrui [SEC-21]', () => {
+    expect(requiresOwnerAuth(signed as NostrEvent, owner, false)).toBe(true)
+    expect(requiresOwnerAuth(signed as NostrEvent, owner, true)).toBe(false)
+    expect(requiresOwnerAuth(gwFor(owner), owner, false)).toBe(false)
+    expect(requiresOwnerAuth(callFor(owner), owner, false)).toBe(false)
   })
 })
 
