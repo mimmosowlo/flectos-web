@@ -1,5 +1,7 @@
 import { create } from 'zustand'
-import { persist, createJSONStorage } from 'zustand/middleware'
+import { persist } from 'zustand/middleware'
+import { ownerSlicedPersist } from './identityScopedPersist'
+import { registerRehydrate } from '../lib/crypto/dbKeyEvents'
 
 // Tombstone per-identità degli inviti di gruppo rifiutati (stesso pattern di
 // leftGroupsStore): il gift wrap kind:1059 resta sui relay e viene ri-consegnato
@@ -18,6 +20,9 @@ interface DeclinedGroupInvitesStore {
 }
 
 const keyOf = (groupId: string, senderPubkey: string) => `${groupId}:${senderPubkey}`
+
+const STORAGE_NAME = 'flectos-declined-group-invites'
+const MAP_FIELDS = ['declined'] as const
 
 export const useDeclinedGroupInvitesStore = create<DeclinedGroupInvitesStore>()(
   persist(
@@ -40,8 +45,12 @@ export const useDeclinedGroupInvitesStore = create<DeclinedGroupInvitesStore>()(
         (get().declined[pubkey] ?? []).includes(keyOf(groupId, senderPubkey)),
     }),
     {
-      name: 'flectos-declined-group-invites',
-      storage: createJSONStorage(() => localStorage),
+      name: STORAGE_NAME,
+      ...ownerSlicedPersist<DeclinedGroupInvitesStore>(STORAGE_NAME, () => ({ declined: {} }), MAP_FIELDS),
+      partialize: (state) => ({ declined: state.declined }),
     }
   )
 )
+
+// Ricarica quando la DB key diventa disponibile (PRIV-11).
+registerRehydrate(() => { useDeclinedGroupInvitesStore.persist.rehydrate() })

@@ -1,5 +1,7 @@
 import { create } from 'zustand'
-import { persist, createJSONStorage } from 'zustand/middleware'
+import { persist } from 'zustand/middleware'
+import { ownerSlicedPersist } from './identityScopedPersist'
+import { registerRehydrate } from '../lib/crypto/dbKeyEvents'
 
 // Tombstone persistente dei messaggi eliminati "per tutti" (NIP-09 kind:5 wrappato).
 //
@@ -71,6 +73,9 @@ export function migraTombstoneV1(persistito: unknown): { deleted: Record<string,
   return { deleted: out }
 }
 
+const STORAGE_NAME = 'flectos-deleted-messages'
+const MAP_FIELDS = ['deleted'] as const
+
 export const useDeletedMessagesStore = create<DeletedMessagesStore>()(
   persist(
     (set, get) => ({
@@ -94,13 +99,23 @@ export const useDeletedMessagesStore = create<DeletedMessagesStore>()(
         (get().deleted[owner]?.[rumorId] ?? []).includes(deleter),
     }),
     {
-      name: 'flectos-deleted-messages',
+      name: STORAGE_NAME,
       // v2: da "un deleter per rumorId" a "l'insieme dei deleter" (FL-37). La
-      // migrazione converte ciò che è già salvato: senza, i tombstone esistenti
-      // resterebbero stringhe e il confronto diventerebbe per sottostringa.
+      // migrazione gira nel `merge` sui dati decifrati prima dello slicing per
+      // owner: senza, i tombstone V1 resterebbero stringhe.
       version: 2,
-      migrate: (persistito) => migraTombstoneV1(persistito),
-      storage: createJSONStorage(() => localStorage),
+      // Passthrough: Zustand scarta lo stato quando `version` sale senza `migrate`.
+      // La conversione vera V1→V2 avviene nel `merge` sui dati decifrati dal marker
+      // prima dello slicing per owner.
+      migrate: (persisted) => persisted as Partial<DeletedMessagesStore>,
+      ...ownerSlicedPersist<DeletedMessagesStore>(STORAGE_NAME, () => ({ deleted: {} }), MAP_FIELDS, {
+        version: 2,
+        normalize: (persistito) => migraTombstoneV1(persistito),
+      }),
+      partialize: (state) => ({ deleted: state.deleted }),
     }
   )
 )
+
+// Ricarica quando la DB key diventa disponibile (PRIV-11).
+registerRehydrate(() => { useDeletedMessagesStore.persist.rehydrate() })

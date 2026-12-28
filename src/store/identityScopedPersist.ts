@@ -1,6 +1,12 @@
 import { createJSONStorage, type PersistOptions, type PersistStorage } from 'zustand/middleware'
 import { useAuthStore } from './authStore'
-import { createEncryptedStorage, hasUnreadableBlob } from '../lib/crypto/encryptedStorage'
+import {
+  createEncryptedStorage,
+  encryptLegacySliceIfAbsent,
+  hasUnreadableBlob,
+  isEncryptedScopedBlob,
+  pruneLegacyOwnerSlice,
+} from '../lib/crypto/encryptedStorage'
 
 /** Safe during circular module initialization; the next key-ready rehydrate
  * supplies the authenticated owner once authStore has finished initializing. */
@@ -11,6 +17,7 @@ export function activePersistenceOwner(): string {
 interface Hooks<S> {
   merge?: (persisted: Partial<S> | undefined, current: S) => S
   onRehydrateStorage?: (state: S) => ((state?: S, error?: unknown) => void) | void
+  version?: number
 }
 
 /** Zustand's default merge retains the previous identity when getItem returns
@@ -63,7 +70,8 @@ export function identityScopedPersist<S extends object>(
       const stored = owner && owner === activePersistenceOwner() ? await backingStorage().getItem(key) : null
       const marker = {}
       reads.set(marker, { owner, data: stored?.state })
-      return { state: marker, version: stored?.version ?? 0 }
+      // Missing blob must not look like an outdated version (avoids premature empty writes on versioned stores).
+      return { state: marker, version: stored ? (stored.version ?? 0) : (hooks.version ?? 0) }
     },
     setItem: (key, value) => activePersistenceOwner() ? backingStorage().setItem(key, value) : undefined,
     removeItem: key => activePersistenceOwner() ? backingStorage().removeItem(key) : undefined,
@@ -105,4 +113,85 @@ export function identityScopedPersist<S extends object>(
       return { ...current, ...restored }
     },
   }
+}
+
+interface OwnerSlicedOptions<S> {
+  version?: number
+  normalize?: (data: unknown) => Partial<S>
+}
+
+/**
+ * Variante di `identityScopedPersist` per gli store a mappe `Record<owner, ...>`
+ * che in passato vivevano in un unico record legacy unscoped (PRIV-11).
+ *
+ * Estrae sempre solo la slice dell'identità attiva (evitando che A assorba i
+ * dati legacy di B), cifra una tantum la slice su `${name}::${owner}` appena la
+ * DB key è disponibile e cancella dal record legacy in chiaro solo ciò che è già
+ * stato cifrato.
+ */
+export function ownerSlicedPersist<S extends object>(
+  name: string,
+  defaults: () => Partial<S>,
+  mapFields: readonly (keyof S & string)[],
+  options: OwnerSlicedOptions<S> = {},
+): Pick<PersistOptions<S, Partial<S>>, 'storage' | 'merge' | 'onRehydrateStorage'> {
+  const version = options.version ?? 0
+  const base = identityScopedPersist<S>(name, defaults, {
+    version,
+    merge: (data, current) => {
+      if (data === undefined) return { ...current }
+      const owner = activePersistenceOwner()
+      const normalized = options.normalize ? options.normalize(data) : data
+      const fresh = defaults()
+      const restored: Partial<S> = { ...fresh }
+      if (owner && normalized && typeof normalized === 'object') {
+        for (const field of mapFields) {
+          const rawMap = (normalized as Record<string, unknown>)[field]
+          if (rawMap && typeof rawMap === 'object' && !Array.isArray(rawMap)) {
+            if (Object.prototype.hasOwnProperty.call(rawMap, owner)) {
+              restored[field] = { [owner]: (rawMap as Record<string, unknown>)[owner] } as S[keyof S & string]
+            }
+          }
+        }
+      }
+      return { ...current, ...restored }
+    },
+    onRehydrateStorage: () => {
+      const owner = activePersistenceOwner()
+      return (state, error) => {
+        if (error != null || !state || !owner || owner !== activePersistenceOwner()) return
+        try {
+          if (hasUnreadableBlob(name)) return
+        } catch {
+          return
+        }
+        const slice: Record<string, unknown> = {}
+        for (const field of mapFields) slice[field] = state[field]
+        encryptLegacySliceIfAbsent(name, owner, JSON.stringify({ state: slice, version }), mapFields)
+      }
+    },
+  })
+
+  const baseStorage = base.storage!
+  const storage: PersistStorage<Partial<S>> = {
+    getItem: (key) => baseStorage.getItem(key),
+    removeItem: (key) => baseStorage.removeItem(key),
+    setItem: (key, value) => {
+      const owner = activePersistenceOwner()
+      const res = baseStorage.setItem(key, value)
+      if (!owner) return res
+      const afterWrite = () => {
+        if (activePersistenceOwner() === owner && isEncryptedScopedBlob(name, owner)) {
+          pruneLegacyOwnerSlice(name, owner, mapFields)
+        }
+      }
+      if (res && typeof (res as Promise<void>).then === 'function') {
+        return (res as Promise<void>).then(afterWrite)
+      }
+      afterWrite()
+      return res
+    },
+  }
+
+  return { ...base, storage }
 }

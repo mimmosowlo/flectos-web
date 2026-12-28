@@ -1,5 +1,7 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
+import { ownerSlicedPersist } from './identityScopedPersist'
+import { registerRehydrate } from '../lib/crypto/dbKeyEvents'
 
 interface ConversationPrefsState {
   /** Per-identity pinned conversation/group IDs (ownerPubkey -> id[]). */
@@ -64,6 +66,17 @@ export function sortWithPinned<T>(
   }
   return [...top, ...rest]
 }
+
+const STORAGE_NAME = 'nostr-conversation-prefs'
+const MAP_FIELDS = [
+  'pinned',
+  'muted',
+  'verified',
+  'manualUnread',
+  'archived',
+  'callsTabSeenAt',
+  'chatCallsReadAt',
+] as const
 
 export const useConversationPrefsStore = create<ConversationPrefsState>()(
   persist(
@@ -158,6 +171,33 @@ export const useConversationPrefsStore = create<ConversationPrefsState>()(
           return { pinned, muted, verified, manualUnread, archived, callsTabSeenAt, chatCallsReadAt }
         }),
     }),
-    { name: 'nostr-conversation-prefs' },
+    {
+      name: STORAGE_NAME,
+      ...ownerSlicedPersist<ConversationPrefsState>(
+        STORAGE_NAME,
+        () => ({
+          pinned: {},
+          muted: {},
+          verified: {},
+          manualUnread: {},
+          archived: {},
+          callsTabSeenAt: {},
+          chatCallsReadAt: {},
+        }),
+        MAP_FIELDS,
+      ),
+      partialize: (state) => ({
+        pinned: state.pinned,
+        muted: state.muted,
+        verified: state.verified,
+        manualUnread: state.manualUnread,
+        archived: state.archived,
+        callsTabSeenAt: state.callsTabSeenAt,
+        chatCallsReadAt: state.chatCallsReadAt,
+      }),
+    },
   ),
 )
+
+// Ricarica quando la DB key diventa disponibile (PRIV-11).
+registerRehydrate(() => { useConversationPrefsStore.persist.rehydrate() })

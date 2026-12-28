@@ -1,5 +1,7 @@
 import { create } from 'zustand'
-import { persist, createJSONStorage } from 'zustand/middleware'
+import { persist } from 'zustand/middleware'
+import { ownerSlicedPersist } from './identityScopedPersist'
+import { registerRehydrate } from '../lib/crypto/dbKeyEvents'
 
 // Tombstone per-identità dei gruppi da cui l'utente è uscito.
 //
@@ -18,6 +20,9 @@ interface LeftGroupsStore {
   clearOwner: (pubkey: string) => void
   isLeft: (pubkey: string, groupId: string) => boolean
 }
+
+const STORAGE_NAME = 'flectos-left-groups'
+const MAP_FIELDS = ['left'] as const
 
 export const useLeftGroupsStore = create<LeftGroupsStore>()(
   persist(
@@ -44,8 +49,12 @@ export const useLeftGroupsStore = create<LeftGroupsStore>()(
       isLeft: (pubkey, groupId) => (get().left[pubkey] ?? []).includes(groupId),
     }),
     {
-      name: 'flectos-left-groups',
-      storage: createJSONStorage(() => localStorage),
+      name: STORAGE_NAME,
+      ...ownerSlicedPersist<LeftGroupsStore>(STORAGE_NAME, () => ({ left: {} }), MAP_FIELDS),
+      partialize: (state) => ({ left: state.left }),
     }
   )
 )
+
+// Ricarica quando la DB key diventa disponibile (PRIV-11).
+registerRehydrate(() => { useLeftGroupsStore.persist.rehydrate() })

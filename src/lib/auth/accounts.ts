@@ -9,6 +9,7 @@ import { useDeletedMessagesStore } from '../../store/deletedMessagesStore'
 import { useHiddenMessagesStore } from '../../store/hiddenMessagesStore'
 import { useBackupStore } from '../../store/backupStore'
 import { useSettingsStore } from '../../store/settingsStore'
+import { pruneLegacyOwnerSlice } from '../crypto/encryptedStorage'
 import { deleteIdentityDb } from '../db/database'
 import { unlockWithPasskeyFor, hasPasskey, clearPasskey } from './passkey'
 import { getDesktopBridge } from '../desktop/bridge'
@@ -58,6 +59,18 @@ export async function removeAccount(pubkey: string): Promise<void> {
   useHiddenMessagesStore.getState().clearOwner(pubkey)
   useBackupStore.getState().clearOwner(pubkey)
   useSettingsStore.getState().clearInboxOptOut(pubkey)
+  const legacySlices: readonly [string, readonly string[]][] = [
+    ['flectos-pinned-messages', ['pins']],
+    ['flectos-declined-group-invites', ['declined']],
+    ['flectos-deleted-messages', ['deleted']],
+    ['flectos-ephemeral-timers', ['timers']],
+    ['flectos-hidden-messages', ['hidden']],
+    ['flectos-left-groups', ['left']],
+    ['nostr-conversation-prefs', ['pinned', 'muted', 'verified', 'manualUnread', 'archived', 'callsTabSeenAt', 'chatCallsReadAt']],
+  ]
+  for (const [storeName, fields] of legacySlices) {
+    pruneLegacyOwnerSlice(storeName, pubkey, fields)
+  }
   dimenticaChiaviLocali(pubkey)
 }
 

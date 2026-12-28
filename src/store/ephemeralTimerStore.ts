@@ -1,5 +1,7 @@
 import { create } from 'zustand'
-import { persist, createJSONStorage } from 'zustand/middleware'
+import { persist } from 'zustand/middleware'
+import { ownerSlicedPersist } from './identityScopedPersist'
+import { registerRehydrate } from '../lib/crypto/dbKeyEvents'
 
 // Timer dei messaggi effimeri (NIP-40), per-conversazione. Il valore è la durata in
 // secondi: i messaggi inviati in quella conversazione ricevono un tag `expiration`
@@ -24,6 +26,9 @@ interface EphemeralTimerStore {
   setTimer: (owner: string, peer: string, seconds: number, ts: number) => void
   clearOwner: (owner: string) => void
 }
+
+const STORAGE_NAME = 'flectos-ephemeral-timers'
+const MAP_FIELDS = ['timers'] as const
 
 export const useEphemeralTimerStore = create<EphemeralTimerStore>()(
   persist(
@@ -50,8 +55,12 @@ export const useEphemeralTimerStore = create<EphemeralTimerStore>()(
         }),
     }),
     {
-      name: 'flectos-ephemeral-timers',
-      storage: createJSONStorage(() => localStorage),
+      name: STORAGE_NAME,
+      ...ownerSlicedPersist<EphemeralTimerStore>(STORAGE_NAME, () => ({ timers: {} }), MAP_FIELDS),
+      partialize: (state) => ({ timers: state.timers }),
     }
   )
 )
+
+// Ricarica quando la DB key diventa disponibile (PRIV-11).
+registerRehydrate(() => { useEphemeralTimerStore.persist.rehydrate() })

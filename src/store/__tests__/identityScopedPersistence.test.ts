@@ -26,6 +26,20 @@ const cases = [
     write: (s: any, owner: string) => s.segnala(owner === A ? PEER_A : PEER_B, [{ campo: 'nome', prima: 'before', dopo: owner === A ? 'ONLY-A' : 'ONLY-B' }], 1700000000), field: 'pending' },
   { name: 'flectos-turn-override', load: async () => (await import('../turnOverrideStore')).useTurnOverrideStore,
     write: (s: any, owner: string) => s.setOverride(`turn:${owner === A ? 'ONLY-A' : 'ONLY-B'}.example`, 'user', 'credential'), field: 'url' },
+  { name: 'flectos-pinned-messages', load: async () => (await import('../pinnedMessagesStore')).usePinnedMessagesStore,
+    write: (s: any, owner: string) => s.applyPin(owner, owner === A ? PEER_A : PEER_B, owner === A ? 'ONLY-A' : 'ONLY-B', true, 1700000000, owner), field: 'pins' },
+  { name: 'flectos-declined-group-invites', load: async () => (await import('../declinedGroupInvitesStore')).useDeclinedGroupInvitesStore,
+    write: (s: any, owner: string) => s.markDeclined(owner, owner === A ? 'ONLY-A' : 'ONLY-B', owner === A ? PEER_A : PEER_B), field: 'declined' },
+  { name: 'flectos-deleted-messages', load: async () => (await import('../deletedMessagesStore')).useDeletedMessagesStore,
+    write: (s: any, owner: string) => s.markDeleted(owner, owner === A ? 'ONLY-A' : 'ONLY-B', owner === A ? PEER_A : PEER_B), field: 'deleted' },
+  { name: 'flectos-ephemeral-timers', load: async () => (await import('../ephemeralTimerStore')).useEphemeralTimerStore,
+    write: (s: any, owner: string) => s.setTimer(owner, owner === A ? PEER_A : PEER_B, owner === A ? 60 : 120, 1700000000), field: 'timers' },
+  { name: 'flectos-hidden-messages', load: async () => (await import('../hiddenMessagesStore')).useHiddenMessagesStore,
+    write: (s: any, owner: string) => s.hide(owner, owner === A ? 'ONLY-A' : 'ONLY-B'), field: 'hidden' },
+  { name: 'flectos-left-groups', load: async () => (await import('../leftGroupsStore')).useLeftGroupsStore,
+    write: (s: any, owner: string) => s.markLeft(owner, owner === A ? 'ONLY-A' : 'ONLY-B'), field: 'left' },
+  { name: 'nostr-conversation-prefs', load: async () => (await import('../conversationPrefsStore')).useConversationPrefsStore,
+    write: (s: any, owner: string) => s.toggleMute(owner, owner === A ? PEER_A : PEER_B), field: 'muted' },
 ]
 let auth: typeof import('../authStore').useAuthStore
 let keys: typeof import('../../lib/crypto/keys')

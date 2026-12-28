@@ -1,5 +1,7 @@
 import { create } from 'zustand'
-import { persist, createJSONStorage } from 'zustand/middleware'
+import { persist } from 'zustand/middleware'
+import { ownerSlicedPersist } from './identityScopedPersist'
+import { registerRehydrate } from '../lib/crypto/dbKeyEvents'
 import {
   MAX_PIN_TARGET_ID_LEN,
   pruneConversationPins,
@@ -24,6 +26,9 @@ interface PinnedMessagesStore {
   clearOwner: (owner: string) => void
   getEntry: (owner: string, conversationId: string, targetId: string) => PinRecord | undefined
 }
+
+const STORAGE_NAME = 'flectos-pinned-messages'
+const MAP_FIELDS = ['pins'] as const
 
 export const usePinnedMessagesStore = create<PinnedMessagesStore>()(
   persist(
@@ -87,8 +92,12 @@ export const usePinnedMessagesStore = create<PinnedMessagesStore>()(
         get().pins[owner]?.[conversationId]?.[targetId.trim()],
     }),
     {
-      name: 'flectos-pinned-messages',
-      storage: createJSONStorage(() => localStorage),
+      name: STORAGE_NAME,
+      ...ownerSlicedPersist<PinnedMessagesStore>(STORAGE_NAME, () => ({ pins: {} }), MAP_FIELDS),
+      partialize: (state) => ({ pins: state.pins }),
     },
   ),
 )
+
+// Ricarica quando la DB key diventa disponibile (PRIV-11).
+registerRehydrate(() => { usePinnedMessagesStore.persist.rehydrate() })

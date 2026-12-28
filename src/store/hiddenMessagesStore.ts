@@ -1,5 +1,7 @@
 import { create } from 'zustand'
-import { persist, createJSONStorage } from 'zustand/middleware'
+import { persist } from 'zustand/middleware'
+import { ownerSlicedPersist } from './identityScopedPersist'
+import { registerRehydrate } from '../lib/crypto/dbKeyEvents'
 
 // Tombstone dei messaggi eliminati SOLO PER SÉ ("Elimina", non "Elimina per tutti").
 //
@@ -35,6 +37,9 @@ interface HiddenMessagesStore {
   isHidden: (owner: string, id: string) => boolean
 }
 
+const STORAGE_NAME = 'flectos-hidden-messages'
+const MAP_FIELDS = ['hidden'] as const
+
 export const useHiddenMessagesStore = create<HiddenMessagesStore>()(
   persist(
     (set, get) => ({
@@ -60,8 +65,12 @@ export const useHiddenMessagesStore = create<HiddenMessagesStore>()(
       isHidden: (owner, id) => (get().hidden[owner] ?? []).includes(id),
     }),
     {
-      name: 'flectos-hidden-messages',
-      storage: createJSONStorage(() => localStorage),
+      name: STORAGE_NAME,
+      ...ownerSlicedPersist<HiddenMessagesStore>(STORAGE_NAME, () => ({ hidden: {} }), MAP_FIELDS),
+      partialize: (state) => ({ hidden: state.hidden }),
     }
   )
 )
+
+// Ricarica quando la DB key diventa disponibile (PRIV-11).
+registerRehydrate(() => { useHiddenMessagesStore.persist.rehydrate() })

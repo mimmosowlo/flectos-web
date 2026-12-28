@@ -205,3 +205,119 @@ export async function rewriteEncryptedStoragePlaintext(owner: string): Promise<v
     }
   }
 }
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+/**
+ * Rimuove dal record legacy unscoped (`name`) solo la slice dell'identità `owner`
+ * per i campi mappa indicati. Se tutte le mappe restano vuote, elimina del tutto
+ * la chiave legacy in chiaro; se restano altri account, li preserva intatti fino
+ * al loro accesso (PRIV-11).
+ */
+export function pruneLegacyOwnerSlice(
+  name: string,
+  owner: string,
+  mapFields: readonly string[],
+  storage?: Storage,
+): void {
+  try {
+    const store = storage ?? localStorage
+    if (!owner) return
+    const raw = store.getItem(name)
+    if (!raw || raw.startsWith(ENC_PREFIX)) return
+    const parsed: unknown = JSON.parse(raw)
+    if (!isPlainRecord(parsed) || !isPlainRecord(parsed.state)) return
+    const state = parsed.state
+    let changed = false
+    for (const field of mapFields) {
+      const map = state[field]
+      if (isPlainRecord(map) && Object.prototype.hasOwnProperty.call(map, owner)) {
+        delete map[owner]
+        changed = true
+      }
+    }
+    if (!changed) return
+    const anyLeft = mapFields.some((field) => {
+      const map = state[field]
+      return isPlainRecord(map) && Object.keys(map).length > 0
+    })
+    if (!anyLeft) {
+      store.removeItem(name)
+    } else {
+      store.setItem(name, JSON.stringify(parsed))
+    }
+  } catch {
+    /* storage non disponibile o JSON legacy malformato */
+  }
+}
+
+export function legacyHasOwnerSlice(name: string, owner: string, mapFields: readonly string[]): boolean {
+  try {
+    if (!owner) return false
+    const raw = localStorage.getItem(name)
+    if (!raw || raw.startsWith(ENC_PREFIX)) return false
+    const parsed: unknown = JSON.parse(raw)
+    if (!isPlainRecord(parsed) || !isPlainRecord(parsed.state)) return false
+    const state = parsed.state
+    return mapFields.some((field) => {
+      const map = state[field]
+      return isPlainRecord(map) && Object.prototype.hasOwnProperty.call(map, owner)
+    })
+  } catch {
+    return false
+  }
+}
+
+export function isEncryptedScopedBlob(name: string, owner: string): boolean {
+  try {
+    return !!owner && !!localStorage.getItem(`${name}::${owner}`)?.startsWith(ENC_PREFIX)
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Migra una tantum la slice di `owner` dal record legacy unscoped `name` verso
+ * `${name}::${owner}` cifrato AES-GCM, senza attendere una modifica utente.
+ * Rimuove `owner` dal chiaro solo dopo che il blob `enc:` è persistito (PRIV-11).
+ */
+export function encryptLegacySliceIfAbsent(
+  name: string,
+  owner: string,
+  serializedValue: string,
+  mapFields: readonly string[],
+): void {
+  try {
+    if (!owner || useAuthStore.getState().publicKey !== owner) return
+    const scoped = `${name}::${owner}`
+    if (isEncryptedScopedBlob(name, owner)) {
+      pruneLegacyOwnerSlice(name, owner, mapFields)
+      return
+    }
+    const key = getDbKey()
+    if (!key || !useAtRestStore.getState().richiesta || atRestWritesPaused(owner)) return
+    if (localStorage.getItem(scoped) != null) return
+    const legacy = localStorage.getItem(name)
+    if (!legacy || legacy.startsWith(ENC_PREFIX)) return
+    if (!legacyHasOwnerSlice(name, owner, mapFields)) return
+    const version = revisions.get(scoped) ?? 0
+    void trackAtRestWrite(owner, async () => {
+      const encrypted = await encryptValue(serializedValue, key)
+      if (
+        useAuthStore.getState().publicKey !== owner ||
+        getDbKey() !== key ||
+        !useAtRestStore.getState().richiesta ||
+        atRestWritesPaused(owner) ||
+        (revisions.get(scoped) ?? 0) !== version ||
+        localStorage.getItem(scoped) != null ||
+        localStorage.getItem(name) !== legacy
+      ) return
+      localStorage.setItem(scoped, encrypted)
+      pruneLegacyOwnerSlice(name, owner, mapFields)
+    }).catch(() => {})
+  } catch {
+    /* storage non disponibile o modalità privata */
+  }
+}
