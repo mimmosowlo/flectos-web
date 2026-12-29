@@ -26,7 +26,7 @@ import { useSettingsStore } from '../../store/settingsStore'
 import { useIncomingShareStore } from '../../store/incomingShareStore'
 import type { DecryptedMessage } from '../../types/nostr'
 import { useTranslation } from '../../i18n'
-import { useMessaggio, daErrore } from '../../i18n/messaggio'
+import { useMessaggio, daErrore, type Messaggio } from '../../i18n/messaggio'
 import { readDraft, readSessionDraft, shouldFlushDraft, writeDraft } from '../../lib/chat/drafts'
 import { getDbKey } from '../../lib/crypto/keys'
 import { registerRehydrate } from '../../lib/crypto/dbKeyEvents'
@@ -52,6 +52,34 @@ interface Props {
   onCancelReply?: () => void
   /** Membri del gruppo suggeribili con `@nome`. */
   mentionCandidates?: MentionCandidate[]
+}
+
+/**
+ * Classifica l'errore di upload di un allegato chat in un descrittore traducibile
+ * e segnala se proporre la modale di upgrade dello spazio (402 / 507).
+ */
+export function classifyUploadError(
+  e: unknown,
+  kind: string,
+  online: boolean,
+): { error: Messaggio; showUpgrade: boolean } {
+  const m = e instanceof Error ? e.message : ''
+  if (e instanceof AttachmentTooLargeError || (e instanceof BlossomUploadError && e.status === 413)) {
+    return { error: { chiave: 'chat.input.tooLarge' }, showUpgrade: false }
+  }
+  if ((e instanceof BlossomUploadError && e.status === 402) || m.includes('402')) {
+    return { error: { chiave: 'chat.input.outOfSpace', vars: { kind } }, showUpgrade: true }
+  }
+  if (e instanceof BlossomUploadError && e.status === 507) {
+    return { error: daErrore(e, 'chat.input.uploadFailed', { kind }), showUpgrade: true }
+  }
+  if (e instanceof BlossomUploadError && e.status === 429) {
+    return { error: daErrore(e, 'chat.input.uploadFailed', { kind }), showUpgrade: false }
+  }
+  if (!online) {
+    return { error: { chiave: 'chat.input.offline', vars: { kind } }, showUpgrade: false }
+  }
+  return { error: { chiave: 'chat.input.uploadFailed', vars: { kind } }, showUpgrade: false }
 }
 
 export function MessageInput({ onSend, onSendMedia, onSendLocation, disabled, storageKey, shareTargetKind, shareTargetId, externalFiles, onExternalFilesConsumed, replyTo, replyToSenderLabel, onCancelReply, encryptMedia, mentionCandidates }: Props) {
@@ -354,7 +382,10 @@ export function MessageInput({ onSend, onSendMedia, onSendLocation, disabled, st
     file: File,
     options?: { compress?: boolean; stripMetadata?: boolean },
   ) => {
-    if (!canUpload) return
+    if (!canUpload) {
+      setUploadError({ chiave: 'chat.input.uploadUnavailable' })
+      return
+    }
     setUploading(true)
     setUploadProgress(0)
     setUploadError(null)
@@ -397,23 +428,10 @@ export function MessageInput({ onSend, onSendMedia, onSendLocation, disabled, st
       const kind = t(
         classifyMediaType(file.type) === 'audio' ? 'chat.mediaKind.audio' : 'chat.mediaKind.attachment',
       )
-      const m = e instanceof Error ? e.message : ''
-      if (e instanceof AttachmentTooLargeError || (e instanceof BlossomUploadError && e.status === 413)) {
-        setUploadError({ chiave: 'chat.input.tooLarge' })
-      } else if ((e instanceof BlossomUploadError && e.status === 402) || m.includes('402')) {
-        // 402 = spazio Blossom esaurito: offri l'acquisto invece di un errore secco.
-        setUploadError({ chiave: 'chat.input.outOfSpace', vars: { kind } })
+      const classified = classifyUploadError(e, kind, navigator.onLine)
+      setUploadError(classified.error)
+      if (classified.showUpgrade) {
         useUpgradeStore.getState().show()
-      } else if (e instanceof BlossomUploadError && (e.status === 429 || e.status === 507)) {
-        setUploadError(daErrore(e, 'chat.input.uploadFailed', { kind }))
-      } else if (!navigator.onLine) {
-        // A differenza del testo (outbox con retry), un media fallisce all'UPLOAD,
-        // prima che esista una bolla da ritentare. Il file però non è perso: sta
-        // sul disco. Diciamo di ri-allegarlo online invece di un "Riprova" che
-        // suggerirebbe un bottone di retry inesistente.
-        setUploadError({ chiave: 'chat.input.offline', vars: { kind } })
-      } else {
-        setUploadError({ chiave: 'chat.input.uploadFailed', vars: { kind } })
       }
       console.error('upload error:', e)
     } finally {
@@ -425,7 +443,11 @@ export function MessageInput({ onSend, onSendMedia, onSendLocation, disabled, st
   const handleRecordingComplete = (file: File) => handleUploadFile(file)
 
   const enqueueFiles = (files: File[]) => {
-    if (files.length === 0 || disabled || !canUpload) return
+    if (files.length === 0 || disabled) return
+    if (!canUpload) {
+      setUploadError({ chiave: 'chat.input.uploadUnavailable' })
+      return
+    }
     if (!pendingFile && !uploading && pendingFileQueue.length === 0 && files.length === 1) {
       const single = files[0]
       if (single.size > MAX_ATTACHMENT_BYTES) {
@@ -456,7 +478,7 @@ export function MessageInput({ onSend, onSendMedia, onSendLocation, disabled, st
   }
 
   const handlePaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
-    if (disabled || uploading || !canUpload) return
+    if (disabled || uploading) return
     const items = e.clipboardData?.items
     if (!items) return
     const pasted: File[] = []

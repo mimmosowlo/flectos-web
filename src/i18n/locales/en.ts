@@ -1597,6 +1597,8 @@ export const en = {
   'chat.input.offline': 'No connection: re-attach the {kind} when you are back online.',
   'chat.input.uploadFailed':
     'Upload failed: the {kind} was not sent. Re-attach it and try again.',
+  'chat.input.uploadUnavailable':
+    'Attachments are unavailable with this sign-in method. Sign in with a private key or remote signer.',
   'chat.input.cancelReply': 'Cancel reply',
   'chat.input.dismissError': 'Dismiss error',
   'chat.input.attachFile': 'Attach file',

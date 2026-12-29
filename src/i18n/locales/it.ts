@@ -1486,6 +1486,8 @@ export const it: Record<TranslationKey, TranslationValue> = {
   'chat.input.tooLarge': 'Il file è troppo grande da allegare. Scegli un file più piccolo di 100 MiB.',
   'chat.input.offline': 'Nessuna connessione: ri-allega l’{kind} quando torni online.',
   'chat.input.uploadFailed': 'Invio {kind} non riuscito. Ri-allegalo e riprova.',
+  'chat.input.uploadUnavailable':
+    'Invio allegati non disponibile con questo accesso. Accedi con chiave privata o signer remoto.',
   'chat.input.cancelReply': 'Annulla risposta',
   'chat.input.dismissError': 'Chiudi errore',
   'chat.input.attachFile': 'Allega file',
