@@ -1,6 +1,7 @@
 import { useEffect, useState, useRef } from 'react'
 import { Icon } from '../ui/Icon'
 import { t, useTranslation } from '../../i18n'
+import { prefersReducedMotion } from '../../hooks/usePresence'
 import type { Messaggio } from '../../i18n/messaggio'
 
 interface Props {
@@ -39,6 +40,7 @@ export function VoiceRecorder({ onRecordingComplete, onError, onRecordingChange 
   const [seconds, setSeconds] = useState(0)
   const mediaRecorder = useRef<MediaRecorder | null>(null)
   const streamRef = useRef<MediaStream | null>(null)
+  const barRefs = useRef<(HTMLSpanElement | null)[]>([])
   const isStarting = useRef(false)
   // Ogni registrazione ha il SUO stato. Con flag condivisi, "Annulla" seguito
   // subito da una nuova registrazione faceva leggere alla fermata della vecchia
@@ -85,6 +87,50 @@ export function VoiceRecorder({ onRecordingComplete, onError, onRecordingChange 
     if (!isRecording || isPaused) return
     const id = setInterval(() => setSeconds(s => s + 1), 1000)
     return () => clearInterval(id)
+  }, [isRecording, isPaused])
+
+  // Live 12-bar audio level visualizer via Web Audio AnalyserNode (zero React re-renders per frame).
+  useEffect(() => {
+    if (!isRecording || isPaused || !streamRef.current || prefersReducedMotion()) {
+      for (const bar of barRefs.current) {
+        if (bar) bar.style.transform = 'scaleY(0.22)'
+      }
+      return
+    }
+    const AudioCtx = window.AudioContext ?? (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+    if (!AudioCtx) return
+    let ctx: AudioContext | null = null
+    let source: MediaStreamAudioSourceNode | null = null
+    let rafId = 0
+    try {
+      ctx = new AudioCtx()
+      source = ctx.createMediaStreamSource(streamRef.current)
+      const analyser = ctx.createAnalyser()
+      analyser.fftSize = 64
+      analyser.smoothingTimeConstant = 0.72
+      source.connect(analyser)
+      const bins = new Uint8Array(analyser.frequencyBinCount)
+      const tick = () => {
+        analyser.getByteFrequencyData(bins)
+        for (let i = 0; i < 12; i++) {
+          const bar = barRefs.current[i]
+          if (!bar) continue
+          const sample = bins[Math.min(bins.length - 1, i + 1)] ?? 0
+          const scale = 0.18 + (sample / 255) * 0.82
+          bar.style.transform = `scaleY(${scale.toFixed(3)})`
+        }
+        rafId = window.requestAnimationFrame(tick)
+      }
+      rafId = window.requestAnimationFrame(tick)
+    } catch {
+      if (ctx) void ctx.close().catch(() => {})
+      return
+    }
+    return () => {
+      if (rafId) window.cancelAnimationFrame(rafId)
+      try { source?.disconnect() } catch { /* ignore */ }
+      if (ctx) void ctx.close().catch(() => {})
+    }
   }, [isRecording, isPaused])
 
   const stop = () => {
@@ -201,7 +247,7 @@ export function VoiceRecorder({ onRecordingComplete, onError, onRecordingChange 
           <button
             type="button"
             onClick={cancel}
-            className="w-10 h-10 rounded-full flex items-center justify-center shrink-0 text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors"
+            className="w-10 h-10 rounded-full flex items-center justify-center shrink-0 text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-amoled-elevated press-scale transition-colors"
             aria-label={tr('chat.voice.cancel')}
             title={tr('chat.voice.cancel')}
           >
@@ -211,13 +257,26 @@ export function VoiceRecorder({ onRecordingComplete, onError, onRecordingChange 
             <button
               type="button"
               onClick={togglePause}
-              className="w-10 h-10 rounded-full flex items-center justify-center shrink-0 text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors"
+              className="w-10 h-10 rounded-full flex items-center justify-center shrink-0 text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-amoled-elevated press-scale transition-colors"
               aria-label={tr(isPaused ? 'chat.voice.resume' : 'chat.voice.pause')}
               title={tr(isPaused ? 'chat.voice.resume' : 'chat.voice.pause')}
             >
               <Icon name={isPaused ? 'play' : 'pause'} className="w-4 h-4" />
             </button>
           )}
+          <div
+            aria-hidden="true"
+            className="hidden sm:flex items-center gap-[3px] h-7 px-2.5 self-center rounded-full bg-red-500/10 dark:bg-red-500/15 border border-red-500/20"
+          >
+            {Array.from({ length: 12 }, (_, i) => (
+              <span
+                key={i}
+                ref={(el) => { barRefs.current[i] = el }}
+                className="w-[3px] h-4 rounded-full bg-red-500 dark:bg-red-400 origin-center transition-transform duration-75"
+                style={{ transform: 'scaleY(0.22)' }}
+              />
+            ))}
+          </div>
           <span
             className={`text-sm tabular-nums shrink-0 self-center ${
               isPaused ? 'text-amber-700 dark:text-amber-300' : 'text-red-600 dark:text-red-400'
@@ -229,20 +288,28 @@ export function VoiceRecorder({ onRecordingComplete, onError, onRecordingChange 
           </span>
         </>
       )}
-      <button
-        type="button"
-        onClick={handleClick}
-        className={`w-10 h-10 rounded-full transition-colors flex items-center justify-center shrink-0 ${
-          isRecording
-            ? isPaused
-              ? 'bg-red-600 text-white'
-              : 'bg-red-500 animate-pulse text-white'
-            : 'bg-gray-100 dark:bg-amoled-elevated text-gray-500 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-amoled-muted'
-        }`}
-        aria-label={isRecording ? tr('chat.voice.stop') : tr('chat.voice.record')}
-      >
-        <Icon name="mic" className="w-5 h-5" />
-      </button>
+      <span className="relative inline-flex shrink-0">
+        {isRecording && !isPaused && (
+          <span
+            aria-hidden="true"
+            className="motion-call-ripple pointer-events-none absolute inset-0 rounded-full border-2 border-red-500/60"
+          />
+        )}
+        <button
+          type="button"
+          onClick={handleClick}
+          className={`relative w-10 h-10 rounded-full press-scale transition-colors flex items-center justify-center shrink-0 ${
+            isRecording
+              ? isPaused
+                ? 'bg-red-600 text-white'
+                : 'bg-red-500 text-white shadow-sm'
+              : 'bg-gray-100 dark:bg-amoled-elevated text-gray-500 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-amoled-muted'
+          }`}
+          aria-label={isRecording ? tr('chat.voice.stop') : tr('chat.voice.record')}
+        >
+          <Icon name="mic" className="w-5 h-5" />
+        </button>
+      </span>
     </>
   )
 }

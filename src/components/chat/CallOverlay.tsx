@@ -131,14 +131,14 @@ function AudioOutputPicker({ uscita }: { uscita: ReturnType<typeof useAudioOutpu
         title={t('calls.overlay.audioDevice')}
         aria-label={t('calls.overlay.chooseAudio')}
         aria-expanded={aperto}
-        className="w-12 h-12 rounded-full flex items-center justify-center transition-colors bg-white/10 text-white hover:bg-white/20"
+        className="w-12 h-12 rounded-full flex items-center justify-center press-scale transition-colors bg-white/10 text-white hover:bg-white/20"
       >
         <Icon name="devices" className="w-5 h-5" />
       </button>
 
       {aperto && (
         <div
-          className="absolute bottom-full mb-2 left-1/2 -translate-x-1/2 min-w-[13rem] max-w-[16rem] rounded-xl bg-gray-800 dark:bg-amoled-surface border border-white/10 shadow-xl py-1 z-10"
+          className="motion-popover-in origin-bottom absolute bottom-full mb-2 left-1/2 -translate-x-1/2 min-w-[13rem] max-w-[16rem] rounded-xl bg-gray-900/95 dark:bg-amoled-surface/95 backdrop-blur-md border border-white/15 shadow-modal-dark py-1 z-10"
           role="menu"
         >
           {uscita.devices.map((d, i) => (
@@ -175,7 +175,7 @@ function CallDialogShell({ label, children }: { label: string; children: ReactNo
       aria-modal="true"
       aria-label={label}
       tabIndex={-1}
-      className="fixed inset-0 z-[60] bg-gray-900 dark:bg-amoled-bg flex flex-col focus:outline-none"
+      className="motion-backdrop-in fixed inset-0 z-[60] bg-[#07050c] dark:bg-amoled-bg bg-[radial-gradient(65%_55%_at_50%_42%,rgba(124,58,237,0.22),transparent_70%)] flex flex-col focus:outline-none"
     >
       {children}
     </div>
@@ -286,8 +286,8 @@ export function CallOverlay() {
         <div
           role="region"
           aria-label={nome}
-          className="fixed left-1/2 -translate-x-1/2 z-[60] w-[calc(100%-1.5rem)] max-w-md rounded-2xl bg-emerald-600 dark:bg-emerald-700 text-white shadow-xl border border-white/15 flex items-center gap-2 px-3 py-2"
-          style={{ top: 'calc(0.5rem + env(safe-area-inset-top, 0px))' }}
+          className="motion-toast-in fixed left-1/2 -translate-x-1/2 z-[60] w-[calc(100%-1.5rem)] max-w-md rounded-2xl bg-emerald-600/95 dark:bg-emerald-700/95 backdrop-blur-md text-white shadow-modal-dark border border-white/15 flex items-center gap-2 px-3 py-2"
+          style={{ top: 'calc(var(--desktop-titlebar-h, 0px) + 0.5rem + env(safe-area-inset-top, 0px))' }}
         >
           <button
             type="button"
@@ -306,7 +306,7 @@ export function CallOverlay() {
             title={micMuted ? t('calls.overlay.micOn') : t('calls.overlay.micOff')}
             aria-label={micMuted ? t('calls.overlay.micOn') : t('calls.overlay.micOff')}
             aria-pressed={micMuted}
-            className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition-colors ${
+            className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 press-scale transition-colors ${
               micMuted ? 'bg-white text-gray-900' : 'bg-white/15 text-white hover:bg-white/25'
             }`}
           >
@@ -317,7 +317,7 @@ export function CallOverlay() {
             onClick={() => void hangup()}
             title={t('calls.overlay.hangup')}
             aria-label={t('calls.overlay.hangup')}
-            className="w-9 h-9 rounded-full bg-red-500 hover:bg-red-600 text-white flex items-center justify-center shrink-0 transition-colors"
+            className="w-9 h-9 rounded-full bg-red-500 hover:bg-red-600 text-white flex items-center justify-center shrink-0 press-scale transition-colors"
           >
             <Icon name="phoneOff" className="w-4 h-4" />
           </button>
@@ -356,14 +356,35 @@ export function CallOverlay() {
             {remoteVideo && remoteStream ? (
               <Video stream={remoteStream} muted className="w-full h-full object-contain bg-black" />
             ) : (
-              <div className="flex flex-col items-center gap-4">
-                <Avatar pubkey={peerPubkey} picture={profile?.picture} name={nome} size="lg" />
+              <div className="flex flex-col items-center gap-5">
+                <div className="relative flex items-center justify-center">
+                  {!connected && (
+                    <>
+                      <span
+                        aria-hidden="true"
+                        className="motion-call-ripple pointer-events-none absolute inset-0 rounded-full border-2 border-purple-400/55"
+                      />
+                      <span
+                        aria-hidden="true"
+                        className="motion-call-ripple pointer-events-none absolute inset-0 rounded-full border-2 border-purple-400/40"
+                        style={{ animationDelay: '0.7s' }}
+                      />
+                    </>
+                  )}
+                  <div
+                    className={`relative rounded-full transition-shadow duration-500 ${
+                      connected ? 'ring-2 ring-purple-400/45 shadow-[0_0_38px_rgba(124,58,237,0.38)]' : ''
+                    }`}
+                  >
+                    <Avatar pubkey={peerPubkey} picture={profile?.picture} name={nome} size="lg" />
+                  </div>
+                </div>
                 <p className="text-lg font-semibold text-white break-all px-6 text-center">{nome}</p>
               </div>
             )}
 
             {localVideo && localStream && (
-              <div className="absolute bottom-4 right-4 max-w-[8rem] max-h-[10rem] rounded-xl overflow-hidden border border-white/20 shadow-lg bg-black">
+              <div className="motion-pop-in absolute bottom-4 right-4 max-w-[8rem] max-h-[10rem] rounded-2xl overflow-hidden border border-white/25 shadow-2xl bg-black">
                 {/* muted sul proprio video: senza, si sente l'eco della propria voce.
                     Specchiatura orizzontale solo per la camera frontale; object-contain
                     adatta il PiP sia a webcam orizzontali sia a telefoni ruotati. */}
@@ -419,13 +440,14 @@ export function CallOverlay() {
           </div>
 
           {/* Controlli */}
-          <div className="shrink-0 flex items-center justify-center gap-4 py-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))]">
+          <div className="shrink-0 flex items-center justify-center py-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))]">
+            <div className="flex items-center gap-3 px-4 py-2.5 rounded-full bg-white/10 backdrop-blur-md border border-white/15 shadow-2xl">
             <button
               onClick={toggleMic}
               title={micMuted ? t('calls.overlay.micOn') : t('calls.overlay.micOff')}
               aria-label={micMuted ? t('calls.overlay.micOn') : t('calls.overlay.micOff')}
               aria-pressed={micMuted}
-              className={`w-12 h-12 rounded-full flex items-center justify-center transition-colors ${
+              className={`w-12 h-12 rounded-full flex items-center justify-center press-scale transition-colors ${
                 micMuted ? 'bg-white text-gray-900' : 'bg-white/10 text-white hover:bg-white/20'
               }`}
             >
@@ -443,7 +465,7 @@ export function CallOverlay() {
                 title={localVideo ? t('calls.overlay.cameraOn') : t('calls.overlay.cameraOff')}
                 aria-label={localVideo ? t('calls.overlay.cameraOn') : t('calls.overlay.cameraOff')}
                 aria-pressed={localVideo}
-                className={`w-12 h-12 rounded-full flex items-center justify-center transition-colors disabled:opacity-50 ${
+                className={`w-12 h-12 rounded-full flex items-center justify-center press-scale transition-colors disabled:opacity-50 ${
                   localVideo ? 'bg-white text-gray-900' : 'bg-white/10 text-white hover:bg-white/20'
                 }`}
               >
@@ -457,7 +479,7 @@ export function CallOverlay() {
                 disabled={videoBusy}
                 title={t('calls.overlay.switchCamera')}
                 aria-label={t('calls.overlay.switchCamera')}
-                className="w-12 h-12 rounded-full flex items-center justify-center transition-colors bg-white/10 text-white hover:bg-white/20 disabled:opacity-50"
+                className="w-12 h-12 rounded-full flex items-center justify-center press-scale transition-colors bg-white/10 text-white hover:bg-white/20 disabled:opacity-50"
               >
                 <Icon name="refresh" className="w-5 h-5" />
               </button>
@@ -469,10 +491,11 @@ export function CallOverlay() {
               onClick={() => void hangup()}
               title={t('calls.overlay.hangup')}
               aria-label={t('calls.overlay.hangup')}
-              className="w-14 h-14 rounded-full bg-red-500 text-white flex items-center justify-center hover:bg-red-600 transition-colors"
+              className="w-14 h-14 rounded-full bg-red-500 text-white flex items-center justify-center hover:bg-red-600 press-scale transition-colors shadow-lg"
             >
               <Icon name="phoneOff" className="w-6 h-6" />
             </button>
+            </div>
           </div>
         </CallDialogShell>
       )}

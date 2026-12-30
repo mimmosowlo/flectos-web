@@ -24,6 +24,7 @@ import { Icon } from '../ui/Icon'
 import { DeliveryDetails } from './DeliveryDetails'
 import { useTranslation } from '../../i18n'
 import { useMessaggio, daErrore } from '../../i18n/messaggio'
+import { buildWaveformBars, formatAudioTime } from '../../lib/media/voiceWaveform'
 
 const MarkdownMessage = lazy(() => import('./MarkdownMessage'))
 
@@ -126,10 +127,58 @@ function renderHighlightedText(text: string, query: string, isOwn: boolean): Rea
 
 const AUDIO_SPEEDS = [1, 1.5, 2] as const
 
-function VoiceAudioPlayer({ src, speedLabel }: { src: string; speedLabel: string }) {
+function VoiceAudioPlayer({ src, speedLabel, isOwn }: { src: string; speedLabel: string; isOwn: boolean }) {
+  const { t } = useTranslation()
   const audioRef = useRef<HTMLAudioElement>(null)
+  const trackRef = useRef<HTMLDivElement>(null)
   const [speedIdx, setSpeedIdx] = useState(0)
+  const [playing, setPlaying] = useState(false)
+  const [currentTime, setCurrentTime] = useState(0)
+  const [duration, setDuration] = useState(0)
   const speed = AUDIO_SPEEDS[speedIdx]
+  const bars = useMemo(() => buildWaveformBars(src, 24), [src])
+
+  const ratio = duration > 0 ? Math.min(1, Math.max(0, currentTime / duration)) : 0
+
+  const togglePlay = () => {
+    const el = audioRef.current
+    if (!el) return
+    if (el.paused) {
+      el.playbackRate = speed
+      void el.play().catch(() => {})
+    } else {
+      el.pause()
+    }
+  }
+
+  const seekTo = (nextTime: number) => {
+    const el = audioRef.current
+    if (!el || !Number.isFinite(el.duration) || el.duration <= 0) return
+    const clamped = Math.min(el.duration, Math.max(0, nextTime))
+    el.currentTime = clamped
+    setCurrentTime(clamped)
+  }
+
+  const handleTrackClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    e.stopPropagation()
+    const el = audioRef.current
+    const track = trackRef.current
+    if (!el || !track || !Number.isFinite(el.duration) || el.duration <= 0) return
+    const rect = track.getBoundingClientRect()
+    if (rect.width <= 0) return
+    const pct = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width))
+    seekTo(pct * el.duration)
+  }
+
+  const handleTrackKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === 'ArrowRight') {
+      e.preventDefault()
+      seekTo(currentTime + 5)
+    } else if (e.key === 'ArrowLeft') {
+      e.preventDefault()
+      seekTo(currentTime - 5)
+    }
+  }
 
   const cycleSpeed = () => {
     const nextIdx = (speedIdx + 1) % AUDIO_SPEEDS.length
@@ -138,23 +187,95 @@ function VoiceAudioPlayer({ src, speedLabel }: { src: string; speedLabel: string
   }
 
   return (
-    <div className="mb-2 flex items-center gap-1.5 w-full max-w-full">
+    <div
+      className={`mb-2 flex items-center gap-2.5 px-2.5 py-2 rounded-xl w-full min-w-[220px] max-w-[300px] ${
+        isOwn
+          ? 'bg-white/12'
+          : 'bg-obsidian-tint/75 dark:bg-white/[0.06] border border-obsidian-line/60 dark:border-white/10'
+      }`}
+    >
       <audio
         ref={audioRef}
-        controls
         src={src}
-        onPlay={(e) => { e.currentTarget.playbackRate = speed }}
-        className="flex-1 min-w-0"
+        preload="metadata"
+        onLoadedMetadata={(e) => {
+          const d = e.currentTarget.duration
+          setDuration(Number.isFinite(d) && d > 0 ? d : 0)
+        }}
+        onDurationChange={(e) => {
+          const d = e.currentTarget.duration
+          setDuration(Number.isFinite(d) && d > 0 ? d : 0)
+        }}
+        onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
+        onPlay={(e) => {
+          e.currentTarget.playbackRate = speed
+          setPlaying(true)
+        }}
+        onPause={() => setPlaying(false)}
+        onEnded={() => {
+          setPlaying(false)
+          setCurrentTime(0)
+        }}
       />
       <button
         type="button"
-        onClick={cycleSpeed}
-        aria-label={speedLabel}
-        title={speedLabel}
-        className="shrink-0 px-2 py-1 rounded-full text-[11px] font-semibold tabular-nums bg-black/10 dark:bg-white/15 hover:bg-black/20 dark:hover:bg-white/25 transition"
+        onClick={(e) => { e.stopPropagation(); togglePlay() }}
+        aria-label={playing ? t('chat.audio.pause') : t('chat.audio.play')}
+        className={`w-9 h-9 rounded-full shrink-0 flex items-center justify-center press-scale transition-colors ${
+          isOwn
+            ? 'bg-white/20 hover:bg-white/30 text-white'
+            : 'bg-primary/15 dark:bg-purple-500/20 hover:bg-primary/25 dark:hover:bg-purple-500/30 text-primary dark:text-purple-300'
+        }`}
       >
-        {speed}×
+        <Icon name={playing ? 'pause' : 'play'} className="w-4 h-4" />
       </button>
+      <div className="flex-1 min-w-0 flex flex-col gap-1">
+        <div
+          ref={trackRef}
+          role="slider"
+          tabIndex={0}
+          aria-label={t('chat.audio.seek')}
+          aria-valuemin={0}
+          aria-valuemax={Math.max(1, Math.round(duration || 0))}
+          aria-valuenow={Math.round(currentTime)}
+          onClick={handleTrackClick}
+          onKeyDown={handleTrackKeyDown}
+          className="h-6 flex items-center gap-[2px] cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 rounded"
+        >
+          {bars.map((amp, i) => {
+            const filled = (i + 0.5) / bars.length <= ratio
+            return (
+              <span
+                key={i}
+                className={`flex-1 min-w-[2px] max-w-[4px] rounded-full transition-colors duration-100 ${
+                  filled
+                    ? (isOwn ? 'bg-white' : 'bg-primary dark:bg-purple-400')
+                    : (isOwn ? 'bg-white/35' : 'bg-gray-300 dark:bg-white/20')
+                }`}
+                style={{ height: `${Math.round(amp * 20)}px` }}
+              />
+            )
+          })}
+        </div>
+        <div className="flex items-center justify-between gap-2">
+          <span className={`text-[11px] tabular-nums leading-none ${isOwn ? 'text-purple-100' : 'text-gray-500 dark:text-gray-400'}`}>
+            {formatAudioTime(playing || currentTime > 0 ? currentTime : duration)}
+          </span>
+          <button
+            type="button"
+            onClick={(e) => { e.stopPropagation(); cycleSpeed() }}
+            aria-label={speedLabel}
+            title={speedLabel}
+            className={`shrink-0 px-1.5 py-0.5 rounded-full text-[10px] font-semibold tabular-nums leading-none press-scale transition ${
+              isOwn
+                ? 'bg-white/20 hover:bg-white/30 text-white'
+                : 'bg-black/10 dark:bg-white/15 hover:bg-black/20 dark:hover:bg-white/25 text-gray-700 dark:text-gray-200'
+            }`}
+          >
+            {speed}×
+          </button>
+        </div>
+      </div>
     </div>
   )
 }
@@ -804,7 +925,7 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
           {/* Audio */}
           {safeMediaUrl && effectiveMediaType === 'audio' && (
             mediaConsented ? (
-              <VoiceAudioPlayer src={safeMediaUrl} speedLabel={t('chat.bubble.audioSpeed')} />
+              <VoiceAudioPlayer src={safeMediaUrl} speedLabel={t('chat.bubble.audioSpeed')} isOwn={isOwn} />
             ) : (
               <button
                 onClick={() => setMediaConsented(true)}

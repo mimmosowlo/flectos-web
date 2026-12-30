@@ -362,6 +362,14 @@ summary::-webkit-details-marker {
   animation: flectosToastOut 150ms ease-in both;
 }
 
+@keyframes flectosBottomToastIn {
+  from { opacity: 0; transform: translate(-50%, 10px) scale(0.97); }
+  to { opacity: 1; transform: translate(-50%, 0) scale(1); }
+}
+.motion-bottom-toast-in {
+  animation: flectosBottomToastIn 210ms var(--ease-out-expo) both;
+}
+
 @keyframes flectosBannerIn {
   from { opacity: 0; transform: translateY(-6px); }
   to { opacity: 1; transform: translateY(0); }

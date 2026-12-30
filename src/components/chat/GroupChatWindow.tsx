@@ -1191,9 +1191,14 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
           </div>
         ) : msgs.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-full gap-3 text-gray-500 dark:text-gray-400 px-8">
-            <div className="w-14 h-14 rounded-2xl bg-[#f3eeff] dark:bg-purple-500/10 text-primary dark:text-purple-300 flex items-center justify-center">
-              <Icon name="chat" className="w-7 h-7" />
-            </div>
+            <img
+              src="/app/empty-chat-3d.webp"
+              alt=""
+              aria-hidden="true"
+              loading="lazy"
+              decoding="async"
+              className="w-24 h-24 object-contain"
+            />
             <p className="text-sm text-center text-gray-600 dark:text-gray-300">{t('chat.group.noMessages')}<br />{t('chat.group.writeFirst')}</p>
             <p className="text-xs text-center inline-flex items-center gap-1.5 text-gray-500 dark:text-gray-400">
               <Icon name="lock" className="w-3.5 h-3.5" /> {t('chat.group.encrypted')}

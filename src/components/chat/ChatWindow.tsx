@@ -1589,9 +1589,20 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
             </div>
           ) : convMessages.length === 0 && calls.length === 0 ? (
             <div className="flex flex-col items-center justify-center h-full gap-3 text-gray-500 dark:text-gray-400 px-8">
-              <div className="w-14 h-14 rounded-2xl bg-[#f3eeff] dark:bg-purple-500/10 text-primary dark:text-purple-300 flex items-center justify-center">
-                <Icon name={isSelfChat ? 'bookmark' : 'chat'} className="w-7 h-7" />
-              </div>
+              {isSelfChat ? (
+                <div className="w-14 h-14 rounded-2xl bg-[#f3eeff] dark:bg-purple-500/10 text-primary dark:text-purple-300 flex items-center justify-center">
+                  <Icon name="bookmark" className="w-7 h-7" />
+                </div>
+              ) : (
+                <img
+                  src="/app/empty-chat-3d.webp"
+                  alt=""
+                  aria-hidden="true"
+                  loading="lazy"
+                  decoding="async"
+                  className="w-24 h-24 object-contain"
+                />
+              )}
               {isSelfChat ? (
                 <p className="text-sm text-center text-gray-600 dark:text-gray-300 max-w-sm leading-relaxed">
                   {t('chat.savedMessages.empty')}

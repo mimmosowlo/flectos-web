@@ -1,5 +1,4 @@
 import { useState, useRef, useEffect } from 'react'
-import { Icon } from '../ui/Icon'
 import { useTranslation } from '../../i18n'
 import { useMessaggio } from '../../i18n/messaggio'
 import { useDialogFocus } from '../ui/useDialogFocus'
@@ -99,10 +98,15 @@ export function DesktopLockScreen({ onUnlocked }: { onUnlocked: () => void }) {
           shaking ? 'motion-shake' : ''
         }`}
       >
-        <div className="flex items-start gap-3">
-          <span className="w-10 h-10 rounded-xl bg-[#f3eeff] dark:bg-purple-500/15 text-primary dark:text-purple-300 flex items-center justify-center shrink-0">
-            <Icon name="lock" className="w-5 h-5" />
-          </span>
+        <div className="flex flex-col items-center text-center gap-2">
+          <img
+            src="/app/vault-lock-3d.webp"
+            alt=""
+            aria-hidden="true"
+            loading="lazy"
+            decoding="async"
+            className="w-16 h-16 object-contain"
+          />
           <div>
             <h2 id="desktop-lock-title" className="font-semibold text-gray-900 dark:text-gray-100">
               {t('desktop.lock.title')}

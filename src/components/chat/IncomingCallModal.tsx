@@ -85,16 +85,29 @@ function IncomingCallDialog({
   useDialogFocus(dialogRef)
 
   return createPortal(
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 dark:bg-black/80 p-4">
+    <div className="motion-backdrop-in fixed inset-0 z-[60] flex items-center justify-center bg-black/65 dark:bg-black/85 backdrop-blur-md p-4">
       <div
         ref={dialogRef}
         role="alertdialog"
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        className="w-full max-w-xs rounded-3xl bg-white dark:bg-amoled-surface border border-gray-200 dark:border-amoled-border shadow-2xl p-6 flex flex-col items-center gap-4 focus:outline-none"
+        className="motion-modal-in w-full max-w-xs rounded-3xl bg-white dark:bg-amoled-surface border border-obsidian-line/80 dark:border-purple-500/25 shadow-modal-light dark:shadow-modal-dark p-6 flex flex-col items-center gap-4 focus:outline-none"
       >
-        <Avatar pubkey={peerPubkey} picture={picture} name={nome} size="lg" />
+        <div className="relative flex items-center justify-center my-1">
+          <span
+            aria-hidden="true"
+            className="motion-call-ripple pointer-events-none absolute inset-0 rounded-full border-2 border-primary/50 dark:border-purple-400/50"
+          />
+          <span
+            aria-hidden="true"
+            className="motion-call-ripple pointer-events-none absolute inset-0 rounded-full border-2 border-primary/40 dark:border-purple-400/40"
+            style={{ animationDelay: '0.7s' }}
+          />
+          <div className="relative">
+            <Avatar pubkey={peerPubkey} picture={picture} name={nome} size="lg" />
+          </div>
+        </div>
 
         <div className="text-center">
           <p id={titleId} className="text-base font-semibold text-gray-900 dark:text-gray-100 break-all">{nome}</p>
@@ -117,14 +130,16 @@ function IncomingCallDialog({
         <div className="flex gap-3 w-full">
           <button
             onClick={onReject}
-            className="flex-1 py-2.5 min-h-[44px] rounded-2xl bg-red-500/10 text-red-600 dark:text-red-400 font-medium text-sm hover:bg-red-500/20 transition-colors"
+            className="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 min-h-[44px] rounded-2xl bg-red-500/10 text-red-600 dark:text-red-400 font-medium text-sm hover:bg-red-500/20 press-scale transition-colors"
           >
+            <Icon name="phoneOff" className="w-4 h-4" />
             {t('calls.incoming.reject')}
           </button>
           <button
             onClick={onAccept}
-            className="flex-1 py-2.5 min-h-[44px] rounded-2xl bg-gradient-to-br from-primary to-primary-light text-white dark:from-purple-500 dark:to-purple-400 dark:text-amoled-bg font-medium text-sm hover:brightness-110 transition"
+            className="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 min-h-[44px] rounded-2xl bg-gradient-to-br from-primary to-primary-light text-white dark:from-purple-500 dark:to-purple-400 dark:text-amoled-bg font-medium text-sm hover:brightness-110 press-scale shadow-violet-sm transition"
           >
+            <Icon name={isVideo ? 'video' : 'phone'} className="w-4 h-4" />
             {t('calls.incoming.accept')}
           </button>
         </div>
