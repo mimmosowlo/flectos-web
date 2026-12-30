@@ -19,6 +19,7 @@ import { useBlockStore } from '../../store/blockStore'
 import { useDeletedMessagesStore } from '../../store/deletedMessagesStore'
 import { useEphemeralTimerStore } from '../../store/ephemeralTimerStore'
 import { useHiddenMessagesStore, HIDDEN_MAX_PER_OWNER } from '../../store/hiddenMessagesStore'
+import { usePinnedMessagesStore } from '../../store/pinnedMessagesStore'
 import { useProfileStore } from '../../store/profileStore'
 import type { NostrProfile } from '../../types/nostr'
 import type {
@@ -30,11 +31,12 @@ import type {
   CanonicalEphemeralTimer,
   CanonicalSavedContact,
   CanonicalHiddenMessage,
+  CanonicalPinnedMessage,
 } from './canonical'
 
 export type CanonicalStoresDump = Pick<
   CanonicalTables,
-  'contacts' | 'profiles' | 'blocked_users' | 'deleted_messages' | 'ephemeral_timers' | 'saved_contacts' | 'hidden_messages'
+  'contacts' | 'profiles' | 'blocked_users' | 'deleted_messages' | 'ephemeral_timers' | 'saved_contacts' | 'hidden_messages' | 'pinned_messages'
 >
 
 /** Dump dei metadati dell'identità corrente in righe canoniche. */
@@ -80,7 +82,19 @@ export function dumpCanonicalStores(pubkey: string): CanonicalStoresDump {
   const hidden_messages: CanonicalHiddenMessage[] = (useHiddenMessagesStore.getState().hidden[owner] ?? [])
     .map((messageId) => ({ messageId, ownerPubkey: owner }))
 
-  return { contacts, profiles, blocked_users, deleted_messages, ephemeral_timers, saved_contacts, hidden_messages }
+  const pinnedByConv = usePinnedMessagesStore.getState().pins[owner] ?? {}
+  const pinned_messages: CanonicalPinnedMessage[] = Object.entries(pinnedByConv).flatMap(
+    ([conversationId, convMap]) =>
+      Object.values(convMap).map((entry) => ({
+        conversationId,
+        targetId: entry.targetId,
+        pinned: entry.pinned,
+        updatedAt: entry.updatedAt,
+        pinnedBy: entry.pinnedBy,
+      })),
+  )
+
+  return { contacts, profiles, blocked_users, deleted_messages, ephemeral_timers, saved_contacts, hidden_messages, pinned_messages }
 }
 
 function _isHex64(s: unknown): s is string {
@@ -173,6 +187,22 @@ export function mergeCanonicalStores(pubkey: string, tables: CanonicalTables): v
         const capped = merged.length > HIDDEN_MAX_PER_OWNER ? merged.slice(merged.length - HIDDEN_MAX_PER_OWNER) : merged
         return { hidden: { ...s.hidden, [owner]: capped } }
       })
+    }
+  }
+
+  if (Array.isArray(tables.pinned_messages)) {
+    const { applyPin } = usePinnedMessagesStore.getState()
+    for (const row of tables.pinned_messages) {
+      if (
+        row &&
+        typeof row.conversationId === 'string' && row.conversationId.trim() !== '' &&
+        typeof row.targetId === 'string' && row.targetId.trim() !== '' &&
+        typeof row.pinned === 'boolean' &&
+        typeof row.updatedAt === 'number' && Number.isFinite(row.updatedAt) &&
+        typeof row.pinnedBy === 'string'
+      ) {
+        applyPin(owner, row.conversationId, row.targetId, row.pinned, row.updatedAt, row.pinnedBy)
+      }
     }
   }
 }

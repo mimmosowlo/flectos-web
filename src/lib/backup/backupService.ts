@@ -225,7 +225,8 @@ export async function doRestore(): Promise<RestoreResult> {
         (snap.tables.contacts?.length ?? 0) + (snap.tables.profiles?.length ?? 0) +
         (snap.tables.blocked_users?.length ?? 0) + (snap.tables.deleted_messages?.length ?? 0) +
         (snap.tables.ephemeral_timers?.length ?? 0) + (snap.tables.saved_contacts?.length ?? 0) +
-        (snap.tables.hidden_messages?.length ?? 0) + (snap.tables.calls?.length ?? 0)
+        (snap.tables.hidden_messages?.length ?? 0) + (snap.tables.calls?.length ?? 0) +
+        (snap.tables.pinned_messages?.length ?? 0)
       return {
         restored: true,
         counts: {

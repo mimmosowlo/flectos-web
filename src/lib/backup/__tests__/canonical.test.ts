@@ -40,6 +40,7 @@ function sampleTables() {
     saved_contacts: [{ pubkey: 'b'.repeat(64), savedAt: 0 }],
     hidden_messages: [{ messageId: 'm0', ownerPubkey: PK }],
     calls: [{ callId: 'c1', conversationId: 'b'.repeat(64), peerPubkey: 'b'.repeat(64), direction: 'in' as const, outcome: 'missed' as const, media: 'video' as const, startedAt: 100, durationSec: 0, relayUsed: false }],
+    pinned_messages: [{ conversationId: 'b'.repeat(64), targetId: 'm1', pinned: true, updatedAt: 120, pinnedBy: PK }],
   }
 }
 
@@ -78,10 +79,13 @@ describe('validateCanonicalSnapshot', () => {
     expect(validateCanonicalSnapshot(bad, PK)).toMatchObject({ ok: false, reason: 'bad_tables' })
     const badCalls = { ...good(), tables: { ...sampleTables(), calls: 'no' } }
     expect(validateCanonicalSnapshot(badCalls, PK)).toMatchObject({ ok: false, reason: 'bad_tables' })
+    const badPinned = { ...good(), tables: { ...sampleTables(), pinned_messages: 'no' } }
+    expect(validateCanonicalSnapshot(badPinned, PK)).toMatchObject({ ok: false, reason: 'bad_tables' })
   })
-  it('snapshot senza tabella opzionale calls resta valido (retrocompatibilità)', () => {
+  it('snapshot senza tabelle opzionali calls/pinned_messages resta valido (retrocompatibilità)', () => {
     const t = sampleTables() as Record<string, unknown>
     delete t.calls
+    delete t.pinned_messages
     const old = buildCanonicalSnapshot({ pubkey: PK, dbVersion: 4, platform: 'web', createdAt: 1, tables: t as never })
     expect(validateCanonicalSnapshot(old, PK).ok).toBe(true)
   })

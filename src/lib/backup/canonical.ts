@@ -41,6 +41,7 @@ export const CANONICAL_TABLES = [
   'saved_contacts',
   'hidden_messages',
   'calls',
+  'pinned_messages',
 ] as const
 export type CanonicalTableName = (typeof CANONICAL_TABLES)[number]
 
@@ -168,6 +169,14 @@ export interface CanonicalCallRecord {
   addressExposed?: boolean
 }
 
+export interface CanonicalPinnedMessage {
+  conversationId: string
+  targetId: string
+  pinned: boolean
+  updatedAt: number
+  pinnedBy: string
+}
+
 export interface CanonicalTables {
   messages: CanonicalMessage[]
   contacts?: CanonicalContact[]
@@ -181,6 +190,7 @@ export interface CanonicalTables {
   saved_contacts?: CanonicalSavedContact[]
   hidden_messages?: CanonicalHiddenMessage[]
   calls?: CanonicalCallRecord[]
+  pinned_messages?: CanonicalPinnedMessage[]
 }
 
 export interface CanonicalSnapshot {
@@ -244,7 +254,7 @@ export function validateCanonicalSnapshot(s: unknown, expectedPubkey: string): C
     if (!Array.isArray(t[name])) return { ok: false, reason: 'bad_tables' }
   }
   // Le tabelle opzionali, se presenti, devono essere array.
-  for (const name of ['contacts', 'profiles', 'blocked_users', 'deleted_messages', 'ephemeral_timers', 'saved_contacts', 'hidden_messages', 'calls'] as const) {
+  for (const name of ['contacts', 'profiles', 'blocked_users', 'deleted_messages', 'ephemeral_timers', 'saved_contacts', 'hidden_messages', 'calls', 'pinned_messages'] as const) {
     if (t[name] != null && !Array.isArray(t[name])) return { ok: false, reason: 'bad_tables' }
   }
   return { ok: true, snapshot: s as CanonicalSnapshot }
