@@ -38,11 +38,27 @@ const config: Config = {
           elevated: '#111111',   // input, bubble received, hover state
           border:   '#1f1f1f',   // bordi sottili
           muted:    '#2a2a2a',   // elementi disabilitati
+        },
+        obsidian: {
+          tint: '#f5f0ff',
+          line: '#e6dcf7',
+          card: '#0d0a14',
+          glow: 'rgba(124, 58, 237, 0.24)',
         }
       },
       fontFamily: {
         sans: ['Inter', 'ui-sans-serif', 'system-ui', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'sans-serif']
-      }
+      },
+      transitionTimingFunction: {
+        'out-expo': 'cubic-bezier(0.22, 1, 0.36, 1)',
+        'spring-soft': 'cubic-bezier(0.34, 1.36, 0.64, 1)',
+      },
+      boxShadow: {
+        'violet-sm': '0 6px 18px -8px rgba(107, 33, 168, 0.38)',
+        'violet-md': '0 14px 34px -14px rgba(107, 33, 168, 0.45)',
+        'modal-light': '0 24px 60px -20px rgba(46, 16, 101, 0.28), 0 4px 16px -4px rgba(0, 0, 0, 0.08)',
+        'modal-dark': '0 24px 64px -16px rgba(0, 0, 0, 0.92), 0 0 0 1px rgba(168, 85, 247, 0.14)',
+      },
     }
   },
   plugins: [

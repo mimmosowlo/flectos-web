@@ -119,6 +119,12 @@
        tastiera; data-kb="1" (impostato da main.tsx via visualViewport) azzera
        l'inset inferiore così non restano 34px vuoti sotto il composer. */
     --safe-bottom: env(safe-area-inset-bottom, 0px);
+    --dur-fast: 140ms;
+    --dur-base: 220ms;
+    --dur-slow: 320ms;
+    --ease-out-expo: cubic-bezier(0.22, 1, 0.36, 1);
+    --ease-spring: cubic-bezier(0.34, 1.36, 0.64, 1);
+    --desktop-titlebar-h: 0px;
   }
 
   html[data-kb="1"] {
@@ -218,6 +224,10 @@
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+
+  .flectos-skeleton::after {
+    display: none !important;
+  }
 }
 
 /* Focus visibile coerente da tastiera su tutta l'app (WCAG 2.4.7).
@@ -275,6 +285,163 @@ summary::-webkit-details-marker {
   transition: background-color 0.25s ease, color 0.25s ease, border-color 0.25s ease;
 }
 
+/* Flectos Motion System (GPU-composited transform & opacity only) */
+@keyframes flectosBackdropIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes flectosBackdropOut {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+.motion-backdrop-in {
+  animation: flectosBackdropIn 180ms ease-out both;
+}
+.motion-backdrop-out {
+  animation: flectosBackdropOut 150ms ease-in both;
+}
+
+@keyframes flectosSheetIn {
+  from { opacity: 0; transform: translateY(28px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes flectosSheetOut {
+  from { opacity: 1; transform: translateY(0); }
+  to { opacity: 0; transform: translateY(24px); }
+}
+@keyframes flectosModalIn {
+  from { opacity: 0; transform: translateY(8px) scale(0.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes flectosModalOut {
+  from { opacity: 1; transform: translateY(0) scale(1); }
+  to { opacity: 0; transform: translateY(6px) scale(0.97); }
+}
+.motion-modal-in {
+  animation: flectosSheetIn 240ms var(--ease-out-expo) both;
+}
+.motion-modal-out {
+  animation: flectosSheetOut 150ms ease-in both;
+}
+@media (min-width: 640px) {
+  .motion-modal-in {
+    animation: flectosModalIn 210ms var(--ease-out-expo) both;
+  }
+  .motion-modal-out {
+    animation: flectosModalOut 150ms ease-in both;
+  }
+}
+
+@keyframes flectosPopoverIn {
+  from { opacity: 0; transform: translateY(-4px) scale(0.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes flectosPopoverOut {
+  from { opacity: 1; transform: translateY(0) scale(1); }
+  to { opacity: 0; transform: translateY(-4px) scale(0.97); }
+}
+.motion-popover-in {
+  animation: flectosPopoverIn 160ms var(--ease-out-expo) both;
+}
+.motion-popover-out {
+  animation: flectosPopoverOut 120ms ease-in both;
+}
+
+@keyframes flectosToastIn {
+  from { opacity: 0; transform: translate(-50%, -12px) scale(0.97); }
+  to { opacity: 1; transform: translate(-50%, 0) scale(1); }
+}
+@keyframes flectosToastOut {
+  from { opacity: 1; transform: translate(-50%, 0) scale(1); }
+  to { opacity: 0; transform: translate(-50%, -10px) scale(0.98); }
+}
+.motion-toast-in {
+  animation: flectosToastIn 220ms var(--ease-out-expo) both;
+}
+.motion-toast-out {
+  animation: flectosToastOut 150ms ease-in both;
+}
+
+@keyframes flectosBannerIn {
+  from { opacity: 0; transform: translateY(-6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.motion-banner-in {
+  animation: flectosBannerIn 200ms var(--ease-out-expo) both;
+}
+
+@keyframes flectosBubbleIn {
+  from { opacity: 0; transform: translateY(8px) scale(0.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.motion-bubble-own {
+  transform-origin: bottom right;
+  animation: flectosBubbleIn 220ms var(--ease-out-expo) both;
+}
+.motion-bubble-other {
+  transform-origin: bottom left;
+  animation: flectosBubbleIn 220ms var(--ease-out-expo) both;
+}
+
+@keyframes flectosPopIn {
+  from { opacity: 0; transform: scale(0.76); }
+  to { opacity: 1; transform: scale(1); }
+}
+.motion-pop-in {
+  animation: flectosPopIn 220ms var(--ease-spring) both;
+}
+
+@keyframes flectosShakeX {
+  0%, 100% { transform: translateX(0); }
+  18% { transform: translateX(-6px); }
+  36% { transform: translateX(6px); }
+  54% { transform: translateX(-4px); }
+  72% { transform: translateX(4px); }
+  88% { transform: translateX(-2px); }
+}
+.motion-shake {
+  animation: flectosShakeX 340ms ease-out both;
+}
+
+@keyframes flectosCallRipple {
+  0% { transform: scale(1); opacity: 0.55; }
+  100% { transform: scale(1.68); opacity: 0; }
+}
+.motion-call-ripple {
+  animation: flectosCallRipple 1.8s var(--ease-out-expo) infinite;
+}
+
+@keyframes flectosShimmer {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(100%); }
+}
+.flectos-skeleton {
+  position: relative;
+  overflow: hidden;
+  background-color: rgba(229, 231, 235, 0.85);
+}
+.dark .flectos-skeleton {
+  background-color: #111111;
+}
+.flectos-skeleton::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.65), transparent);
+  animation: flectosShimmer 1.45s ease-in-out infinite;
+}
+.dark .flectos-skeleton::after {
+  background: linear-gradient(90deg, transparent, rgba(168, 85, 247, 0.12), transparent);
+}
+
+.press-scale {
+  transition: transform 140ms var(--ease-out-expo), filter 140ms ease, background-color 140ms ease, border-color 140ms ease;
+}
+.press-scale:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
 /* Dark mode: highlight termine di ricerca */
 .dark mark {
   background-color: #7c3aed40;
@@ -292,6 +459,22 @@ html[data-ios="1"][data-vv-pan="1"] .ios-viewport-fixed {
   height: var(--app-height, 100dvh);
 }
 
+/* Scrollbar sottile */
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(107, 33, 168, 0.16);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(107, 33, 168, 0.30);
+}
+
 /* Scrollbar sottile su AMOLED */
 .dark ::-webkit-scrollbar {
   width: 4px;
@@ -303,4 +486,7 @@ html[data-ios="1"][data-vv-pan="1"] .ios-viewport-fixed {
 .dark ::-webkit-scrollbar-thumb {
   background: #1f1f1f;
   border-radius: 2px;
+}
+.dark ::-webkit-scrollbar-thumb:hover {
+  background: #333333;
 }

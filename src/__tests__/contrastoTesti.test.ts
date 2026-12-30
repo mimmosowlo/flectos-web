@@ -22,11 +22,7 @@ const ROOT = join(__dirname, '..')
  * Eccezioni motivate: `file:riga` -> perche'. Restano poche e scritte: un
  * testo che deve sembrare spento perche' DISABILITATO o puramente decorativo.
  */
-const ECCEZIONI: Record<string, string> = {
-  // Sfondo SEMPRE scuro, in entrambi i temi: qui gray-400 e' chiaro su scuro
-  // (circa 7:1), e scurirlo a gray-500 abbasserebbe il contrasto.
-  'components/ui/UpdateBanner.tsx:26': 'banner su bg-amoled-surface fisso',
-}
+const ECCEZIONI: Record<string, string> = {}
 
 function allUses(): Uso[] {
   return tsxFiles(ROOT).flatMap((f) => findLowContrastText(readFileSync(f, 'utf8'), relative(ROOT, f)))

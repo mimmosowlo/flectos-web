@@ -48,7 +48,7 @@ export function InstallBanner() {
 
   if (showIosGuide) {
     return (
-      <div className="px-3 py-2.5 bg-purple-900/85 border-b border-purple-700/50 dark:border-purple-800/50 text-purple-100">
+      <div className="motion-banner-in px-3 py-2.5 bg-purple-900/85 border-b border-purple-700/50 dark:border-purple-800/50 text-purple-100">
         <div className="flex items-center justify-between gap-2">
           <button
             type="button"
@@ -79,7 +79,7 @@ export function InstallBanner() {
   }
 
   return (
-    <div className="flex items-center justify-between gap-2 px-3 py-2 bg-purple-900/80 border-b border-purple-700/50 dark:border-purple-800/50">
+    <div className="motion-banner-in flex items-center justify-between gap-2 px-3 py-2 bg-purple-900/80 border-b border-purple-700/50 dark:border-purple-800/50">
       <span className="text-purple-100 text-xs leading-tight">
         {t('ui.install.text')}
       </span>
@@ -87,7 +87,7 @@ export function InstallBanner() {
         {canInstall && (
           <button
             onClick={install}
-            className="px-3 py-1 touch:min-h-9 bg-purple-600 hover:bg-purple-500 active:bg-purple-700 text-white text-xs font-medium rounded-full transition-colors"
+            className="px-3 py-1 touch:min-h-9 bg-purple-600 hover:bg-purple-500 active:bg-purple-700 press-scale text-white text-xs font-medium rounded-full transition-colors"
           >
             {t('ui.install.button')}
           </button>

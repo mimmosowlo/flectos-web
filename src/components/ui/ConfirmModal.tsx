@@ -32,7 +32,7 @@ export function ConfirmModal({
             type="button"
             disabled={busy}
             onClick={onCancel}
-            className="px-4 py-2 touch:min-h-11 rounded-xl border border-gray-200 dark:border-amoled-border text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-amoled-elevated disabled:opacity-50 transition-colors"
+            className="px-4 py-2 touch:min-h-11 rounded-xl border border-gray-200 dark:border-amoled-border text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-amoled-elevated disabled:opacity-50 press-scale transition-colors"
           >
             {cancelLabel}
           </button>
@@ -42,8 +42,8 @@ export function ConfirmModal({
             onClick={onConfirm}
             className={
               danger
-                ? 'px-4 py-2 touch:min-h-11 rounded-xl bg-red-600 hover:bg-red-700 text-white text-sm font-medium disabled:opacity-50 transition-colors'
-                : 'px-4 py-2 touch:min-h-11 rounded-xl bg-gradient-to-br from-primary to-primary-light text-white dark:from-purple-500 dark:to-purple-400 dark:text-amoled-bg text-sm font-medium hover:brightness-110 disabled:opacity-50 transition'
+                ? 'px-4 py-2 touch:min-h-11 rounded-xl bg-red-600 hover:bg-red-700 text-white text-sm font-medium disabled:opacity-50 press-scale transition-colors'
+                : 'px-4 py-2 touch:min-h-11 rounded-xl bg-gradient-to-br from-primary to-primary-light text-white dark:from-purple-500 dark:to-purple-400 dark:text-amoled-bg text-sm font-medium hover:brightness-110 disabled:opacity-50 press-scale transition'
             }
           >
             {confirmLabel}

@@ -14,14 +14,14 @@ export function NotificationBanner() {
   if (permissionStatus !== 'default' || promptDismissed) return null
 
   return (
-    <div className="mx-3 my-2 p-3 rounded-lg bg-purple-50 dark:bg-purple-950/60 border border-purple-200 dark:border-purple-800/50 text-sm">
+    <div className="motion-banner-in mx-3 my-2 p-3 rounded-lg bg-purple-50 dark:bg-purple-950/60 border border-purple-200 dark:border-purple-800/50 text-sm">
       <p className="text-purple-900 dark:text-purple-200 mb-2 leading-snug flex items-start gap-1.5">
         <Icon name="bell" className="w-4 h-4 shrink-0 mt-0.5" /> {t('ui.notifications.text')}
       </p>
       <div className="flex gap-2">
         <button
           onClick={requestPermission}
-          className="flex-1 py-1.5 rounded-md bg-purple-700 hover:bg-purple-600 text-white text-xs font-medium transition-colors"
+          className="flex-1 py-1.5 rounded-md bg-purple-700 hover:bg-purple-600 press-scale text-white text-xs font-medium transition-colors"
         >
           {t('ui.notifications.enable')}
         </button>

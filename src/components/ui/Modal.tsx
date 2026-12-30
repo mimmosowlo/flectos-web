@@ -1,8 +1,9 @@
-import { useId, useRef, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Icon } from './Icon'
 import { useTranslation } from '../../i18n'
 import { useDialogFocus } from './useDialogFocus'
+import { prefersReducedMotion, resolveExitDelay } from '../../hooks/usePresence'
 
 interface ModalProps {
   onClose: () => void
@@ -47,15 +48,44 @@ export function Modal({ onClose, title, children, footer, maxWidth = 'max-w-sm',
   const { t } = useTranslation()
   const dialogRef = useRef<HTMLDivElement>(null)
   const titleId = useId()
-  useDialogFocus(dialogRef, onClose)
+  const [closing, setClosing] = useState(false)
+  const closingRef = useRef(false)
+  const closeTimerRef = useRef<number | null>(null)
+  const onCloseRef = useRef(onClose)
+  onCloseRef.current = onClose
+
+  useEffect(() => {
+    return () => {
+      if (closeTimerRef.current !== null && typeof window !== 'undefined') {
+        window.clearTimeout(closeTimerRef.current)
+      }
+    }
+  }, [])
+
+  const requestClose = useCallback(() => {
+    if (closingRef.current) return
+    const delay = resolveExitDelay(150, prefersReducedMotion())
+    if (delay === 0 || typeof window === 'undefined') {
+      closingRef.current = true
+      onCloseRef.current()
+      return
+    }
+    closingRef.current = true
+    setClosing(true)
+    closeTimerRef.current = window.setTimeout(() => onCloseRef.current(), delay)
+  }, [])
+
+  useDialogFocus(dialogRef, requestClose)
 
   // Portal su document.body: così il `fixed inset-0` è ancorato al viewport e
   // NON viene intrappolato da un ancestor con backdrop-filter/transform/filter
   // (es. l'header sticky con backdrop-blur che confinava il DonateModal). #P1
   return createPortal(
     <div
-      className="fixed inset-0 ios-viewport-fixed z-50 flex items-end sm:items-center justify-center bg-black/40 dark:bg-black/70 p-0 sm:p-4"
-      onClick={onClose}
+      className={`fixed inset-0 ios-viewport-fixed z-50 flex items-end sm:items-center justify-center bg-black/45 dark:bg-black/75 backdrop-blur-[3px] p-0 sm:p-4 ${
+        closing ? 'motion-backdrop-out pointer-events-none' : 'motion-backdrop-in'
+      }`}
+      onClick={requestClose}
     >
       <div
         ref={dialogRef}
@@ -66,19 +96,24 @@ export function Modal({ onClose, title, children, footer, maxWidth = 'max-w-sm',
         className={`
           flex flex-col focus:outline-none w-full ${maxWidth} max-h-[92%] ${minHeight}
           bg-white dark:bg-amoled-surface
-          dark:border dark:border-amoled-border
-          shadow-xl dark:shadow-none
-          rounded-t-2xl sm:rounded-2xl
+          border border-obsidian-line/70 dark:border-amoled-border
+          shadow-modal-light dark:shadow-modal-dark
+          rounded-t-[22px] sm:rounded-2xl
+          ${closing ? 'motion-modal-out' : 'motion-modal-in'}
         `}
         onClick={(e) => e.stopPropagation()}
       >
+        <div
+          className="sm:hidden mx-auto mt-2.5 mb-0.5 h-1 w-9 rounded-full bg-gray-300/90 dark:bg-white/15 shrink-0"
+          aria-hidden="true"
+        />
         {title != null && (
-          <div className="flex items-center gap-3 px-5 py-4 border-b border-gray-100 dark:border-amoled-border shrink-0">
+          <div className="flex items-center gap-3 px-5 py-4 border-b border-obsidian-line/60 dark:border-amoled-border shrink-0">
             {onBack && (
               <button
                 onClick={onBack}
                 aria-label={t('ui.modal.back')}
-                className="shrink-0 -ml-1 w-9 h-9 touch:w-11 touch:h-11 flex items-center justify-center rounded-lg text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors"
+                className="shrink-0 -ml-1 w-9 h-9 touch:w-11 touch:h-11 flex items-center justify-center rounded-lg text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-amoled-elevated active:scale-95 transition-[color,background-color,transform] duration-150"
               >
                 <Icon name="back" className="w-5 h-5" />
               </button>
@@ -88,9 +123,9 @@ export function Modal({ onClose, title, children, footer, maxWidth = 'max-w-sm',
             </h2>
             {headerExtra}
             <button
-              onClick={onClose}
+              onClick={requestClose}
               aria-label={t('ui.modal.close')}
-              className="shrink-0 -mr-1 w-9 h-9 touch:w-11 touch:h-11 flex items-center justify-center rounded-lg text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors"
+              className="shrink-0 -mr-1 w-9 h-9 touch:w-11 touch:h-11 flex items-center justify-center rounded-lg text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-amoled-elevated active:scale-95 transition-[color,background-color,transform] duration-150"
             >
               <Icon name="close" className="w-5 h-5" />
             </button>
@@ -106,7 +141,7 @@ export function Modal({ onClose, title, children, footer, maxWidth = 'max-w-sm',
 
         {footer && (
           <div
-            className="shrink-0 border-t border-gray-100 dark:border-amoled-border px-5 py-3"
+            className="shrink-0 border-t border-obsidian-line/60 dark:border-amoled-border px-5 py-3"
             style={{ paddingBottom: 'calc(0.75rem + var(--safe-bottom, env(safe-area-inset-bottom, 0px)))' }}
           >
             {footer}
