@@ -1,5 +1,9 @@
 import { MessageDateSeparator } from './MessageDateSeparator'
 import { useMessageHistory } from '../../hooks/useMessageHistory'
+import { usePresence } from '../../hooks/usePresence'
+import { useLiveMessageIds } from '../../hooks/useLiveMessageIds'
+import { MessageSkeletonList } from '../ui/Skeleton'
+import { useSettingsStore } from '../../store/settingsStore'
 import { HistoryNotice } from './HistoryNotice'
 import { scrollDecision, useUserScrollIntent } from '../../hooks/useUserScrollIntent'
 import { VirtualHistory } from './VirtualHistory'
@@ -308,6 +312,10 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
     onDropFiles: (files) => setDroppedFiles((prev) => [...prev, ...files]),
   })
   const msgs=history.page.messages
+  const chatBackgroundPattern = useSettingsStore((s) => s.chatBackgroundPattern)
+  const groupMessageIds = useMemo(() => msgs.map((m) => m.id), [msgs])
+  const liveAnimIds = useLiveMessageIds(groupId, groupMessageIds, loading)
+  const scrollBtnPresence = usePresence(!isAtBottom && !loading && msgs.length > 0, 130)
   const mentionCandidates = useMemo<MentionCandidate[]>(() => {
     if (!group) return []
     return group.members
@@ -997,8 +1005,8 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
   return (
     <div {...dropHandlers} className="relative flex-1 flex flex-col min-h-0 bg-white dark:bg-amoled-bg">
       {isDragging && (
-        <div className="absolute inset-0 z-30 flex items-center justify-center bg-primary/10 dark:bg-primary/20 backdrop-blur-[2px] border-2 border-dashed border-primary rounded-lg m-2 pointer-events-none">
-          <div className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white dark:bg-amoled-surface shadow-md text-sm font-medium text-primary dark:text-purple-300">
+        <div className="motion-backdrop-in absolute inset-0 z-30 flex items-center justify-center bg-primary/10 dark:bg-primary/20 backdrop-blur-[2px] border-2 border-dashed border-primary rounded-lg m-2 pointer-events-none">
+          <div className="motion-pop-in inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white dark:bg-amoled-surface border border-obsidian-line dark:border-purple-500/30 shadow-modal-light dark:shadow-modal-dark text-sm font-medium text-primary dark:text-purple-300">
             <Icon name="clip" className="w-5 h-5" />
             <span>{t('chat.drop.hint')}</span>
           </div>
@@ -1007,7 +1015,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
 
       {/* Header */}
       {selectionMode ? (
-        <div className="flex items-center gap-2 px-3 py-2.5 border-b border-gray-200 dark:border-amoled-border bg-primary/5 dark:bg-purple-950/30 shrink-0">
+        <div className="motion-banner-in flex items-center gap-2 px-3 py-2.5 border-b border-gray-200 dark:border-amoled-border bg-primary/5 dark:bg-purple-950/30 shrink-0">
           <button
             type="button"
             onClick={clearSelection}
@@ -1120,7 +1128,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
             <Icon name="timer" className="w-4 h-4" />
           </button>
           {showTimerMenu && (
-            <div className="absolute right-0 mt-1 z-50 bg-white dark:bg-amoled-elevated border border-gray-200 dark:border-amoled-border rounded-xl shadow-xl py-1 min-w-[160px]">
+            <div className="motion-popover-in origin-top-right absolute right-0 mt-1 z-50 bg-white/95 dark:bg-amoled-elevated/95 backdrop-blur-md border border-obsidian-line/80 dark:border-amoled-border rounded-xl shadow-modal-light dark:shadow-modal-dark py-1 min-w-[160px]">
               {GROUP_EPHEMERAL_OPTIONS.map(opt => (
                 <button
                   key={opt.seconds}
@@ -1169,14 +1177,17 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
       {/* Messaggi */}
       <div className="relative flex-1 min-h-0 flex flex-col">
       <div
-        className="flex-1 overflow-y-auto overflow-x-hidden overscroll-x-none px-4 pt-3 space-y-0.5 min-h-0"
+        className={`flex-1 overflow-y-auto overflow-x-hidden overscroll-x-none px-4 pt-3 space-y-0.5 min-h-0 bg-gray-50 dark:bg-amoled-bg ${
+          chatBackgroundPattern ? 'chat-canvas-pattern' : ''
+        }`}
         ref={scrollRef}
         style={{overflowAnchor:'none'}}
         onScroll={handleScroll}
       >
         {loading ? (
-          <div className="flex justify-center py-8">
-            <span className="w-5 h-5 border-2 border-purple-400 border-t-transparent rounded-full animate-spin" />
+          <div role="status" className="h-full">
+            <MessageSkeletonList />
+            <span className="sr-only">{t('chat.loadingMessages')}</span>
           </div>
         ) : msgs.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-full gap-3 text-gray-500 dark:text-gray-400 px-8">
@@ -1199,7 +1210,11 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
               // top squadrato + nome mostrato una sola volta per gruppo). Parità col 1:1.
               const grouped = !!prev && !showDate && prev.senderPubkey === msg.senderPubkey && (msg.createdAt - prev.createdAt) < 300
               return {key:msg.id,node:(
-                <div className={`rounded-xl -mx-1 px-1 transition-colors duration-500 ${highlightedMessageId === msg.id ? 'bg-purple-100 dark:bg-purple-900/30' : ''}`}>
+                <div className={`rounded-xl -mx-1 px-1 transition-[background-color,box-shadow] duration-500 ${
+                  highlightedMessageId === msg.id
+                    ? 'bg-purple-100/90 dark:bg-purple-500/20 ring-1 ring-primary/25 dark:ring-purple-400/30'
+                    : ''
+                }`}>
                   {showDate && <MessageDateSeparator timestamp={msg.createdAt} />}
                   {/* Nome mittente per messaggi altrui, una volta per gruppo */}
                   {senderName && !grouped && (
@@ -1220,6 +1235,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
                     <div className="flex-1 min-w-0">
                       <MessageBubble
                         grouped={grouped}
+                        animateEnter={liveAnimIds.has(msg.id)}
                         highlightQuery={showInChatSearch ? inChatSearchQuery : undefined}
                         message={msg}
                         replyToSenderLabel={citedAuthorLabel(msg)}
@@ -1249,7 +1265,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
             {/* Bolla ottimistica */}
             {optimisticText && !msgs.some(m => m.rumorId === optimisticRumorId || m.id === optimisticRumorId) && (
               <div className="flex justify-end mt-2">
-                <div className="max-w-[70%] px-4 py-2 rounded-2xl rounded-br-sm bg-purple-500 text-white text-sm leading-relaxed whitespace-pre-wrap break-words opacity-60 animate-pulse">
+                <div className="motion-bubble-own max-w-[70%] px-4 py-2 rounded-2xl rounded-br-sm bg-purple-500 text-white text-sm leading-relaxed whitespace-pre-wrap break-words opacity-60 animate-pulse">
                   {optimisticText}
                 </div>
               </div>
@@ -1258,10 +1274,12 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
           </>
         )}
       </div>
-      {!isAtBottom && !loading && msgs.length > 0 && (
+      {scrollBtnPresence.mounted && (
         <button
           onClick={() => { setIsAtBottom(true); setUnreadBelow(0); history.navigate('latest') }}
-          className="absolute bottom-4 right-4 z-10 w-9 h-9 touch:w-11 touch:h-11 rounded-full bg-white dark:bg-amoled-elevated shadow-md border border-gray-200 dark:border-amoled-border flex items-center justify-center text-gray-500 dark:text-gray-400 hover:text-purple-600 dark:hover:text-purple-400 transition-colors"
+          className={`absolute bottom-4 right-4 z-10 w-9 h-9 touch:w-11 touch:h-11 rounded-full bg-white dark:bg-amoled-elevated shadow-modal-light dark:shadow-modal-dark border border-obsidian-line/80 dark:border-amoled-border hover:border-primary/40 flex items-center justify-center text-gray-500 dark:text-gray-400 hover:text-purple-600 dark:hover:text-purple-400 press-scale transition-colors ${
+            scrollBtnPresence.state === 'closing' ? 'motion-scroll-btn-out pointer-events-none' : 'motion-scroll-btn-in'
+          }`}
           title={
             unreadBelow > 0
               ? t('chat.scroll.unread', { count: unreadBelow })

@@ -50,7 +50,7 @@ export function SettingSwitch({
           ${checked ? 'bg-gradient-to-br from-primary-light to-purple-500' : 'bg-gray-300 dark:bg-amoled-muted'}`}
       >
         <span
-          className={`block w-5 h-5 mt-[3px] rounded-full bg-white shadow transition-transform
+          className={`block w-5 h-5 mt-[3px] rounded-full bg-white shadow transition-transform duration-200 ease-spring-soft
             ${checked ? 'translate-x-[21px]' : 'translate-x-[3px]'}`}
         />
       </span>
@@ -181,7 +181,7 @@ export function SettingRow({
               {open ? t('settings.hide') : t('settings.why')}
             </button>
             {open && (
-              <span id={whyId} className="block text-xs text-gray-500 dark:text-gray-400 mt-1 leading-relaxed">
+              <span id={whyId} className="motion-banner-in block text-xs text-gray-500 dark:text-gray-400 mt-1 leading-relaxed">
                 {why}
               </span>
             )}

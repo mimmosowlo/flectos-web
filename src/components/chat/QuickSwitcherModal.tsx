@@ -246,7 +246,7 @@ export function QuickSwitcherModal({ onClose, onSelectChat, onSelectGroup }: Pro
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={handleKeyDown}
               placeholder={t('chat.quickSwitcher.placeholder')}
-              className="w-full pl-9 pr-3 py-2.5 rounded-xl text-sm bg-gray-50 dark:bg-amoled-elevated border border-gray-200 dark:border-amoled-border text-gray-900 dark:text-gray-100 placeholder:text-gray-400 dark:placeholder:text-gray-600 focus:outline-none focus:ring-2 focus:ring-primary/50"
+              className="w-full pl-9 pr-3 py-2.5 rounded-xl text-sm bg-gray-50 dark:bg-amoled-elevated border border-obsidian-line dark:border-amoled-border text-gray-900 dark:text-gray-100 placeholder:text-gray-400 dark:placeholder:text-gray-600 focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary transition-[border-color,box-shadow] duration-150"
             />
           </div>
         </div>
@@ -269,7 +269,7 @@ export function QuickSwitcherModal({ onClose, onSelectChat, onSelectGroup }: Pro
                       onClick={() => openItem(item)}
                       className={`w-full flex items-center gap-3 px-4 py-2.5 text-left transition-colors ${
                         active
-                          ? 'bg-purple-50 dark:bg-purple-950/40'
+                          ? 'bg-obsidian-tint dark:bg-purple-500/15 border-l-2 border-l-primary dark:border-l-purple-400'
                           : 'hover:bg-gray-50 dark:hover:bg-amoled-elevated'
                       }`}
                     >
@@ -296,7 +296,7 @@ export function QuickSwitcherModal({ onClose, onSelectChat, onSelectGroup }: Pro
                         )}
                       </div>
                       {item.hasUnread && (
-                        <span className="w-2.5 h-2.5 rounded-full bg-purple-600 shrink-0" aria-label={t('chat.filter.unread')} />
+                        <span className="motion-pop-in w-2.5 h-2.5 rounded-full bg-purple-600 shrink-0" aria-label={t('chat.filter.unread')} />
                       )}
                       {item.isPinned && (
                         <span className="text-primary dark:text-purple-400 shrink-0" title={t('chat.conv.pinned')}>

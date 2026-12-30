@@ -5,6 +5,7 @@ import { useSettingsStore } from '../../store/settingsStore'
 import { useRelayStatusStore } from '../../store/relayStatusStore'
 import type { RelayStatus } from '../../store/relayStatusStore'
 import { useTranslation, type TranslationKey } from '../../i18n'
+import { usePresence } from '../../hooks/usePresence'
 
 function statusDot(status: RelayStatus | undefined) {
   if (status === 'connected') return 'bg-green-500'
@@ -32,6 +33,7 @@ export function RelayStatusBar() {
   const managed = useSettingsStore((s) => s.dmRelayExtras)
   const statuses = useRelayStatusStore((s) => s.statuses)
   const [open, setOpen] = useState(false)
+  const popover = usePresence(open, 120)
   const ref = useRef<HTMLDivElement>(null)
 
   // Conteggio onesto: sia i relay generali sia quelli gestiti (inbox) usano lo
@@ -60,13 +62,15 @@ export function RelayStatusBar() {
         aria-expanded={open}
         aria-label={t('ui.relay.ariaCount', { connected, total })}
       >
-        <span className={`w-2 h-2 rounded-full shrink-0 ${color} ${allOk ? '' : 'animate-pulse'}`} />
+        <span className={`w-2 h-2 rounded-full shrink-0 ${color} ${allOk ? 'shadow-[0_0_6px_rgba(34,197,94,0.55)]' : 'animate-pulse'}`} />
         <span className="text-xs text-gray-500 dark:text-gray-400 tabular-nums">{t('ui.relay.count', { connected, total })}</span>
         <Icon name="chevronDown" className={`w-3.5 h-3.5 text-gray-400 dark:text-gray-600 transition-transform ${open ? 'rotate-180' : ''}`} />
       </button>
 
-      {open && (
-        <div className="absolute left-0 top-full mt-1 z-50 bg-white dark:bg-amoled-elevated border border-gray-200 dark:border-amoled-border rounded-xl shadow-xl py-2 min-w-[260px] max-w-[calc(100vw-1.5rem)]">
+      {popover.mounted && (
+        <div className={`absolute left-0 top-full mt-1 z-50 origin-top-left bg-white/95 dark:bg-amoled-elevated/95 backdrop-blur-md border border-obsidian-line/80 dark:border-amoled-border rounded-xl shadow-modal-light dark:shadow-modal-dark py-2 min-w-[260px] max-w-[calc(100vw-1.5rem)] ${
+          popover.state === 'closing' ? 'motion-popover-out pointer-events-none' : 'motion-popover-in'
+        }`}>
           <p className="px-3 pb-1.5 text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">
             {t('ui.relay.configured')}
           </p>
@@ -147,7 +151,7 @@ export function MobileOfflineBanner() {
     <div
       role="status"
       aria-live="polite"
-      className="flex items-center gap-2 px-3 py-1.5 bg-amber-50 dark:bg-amber-950/40 border-b border-amber-200/80 dark:border-amber-900/50 text-amber-800 dark:text-amber-300 text-xs"
+      className="motion-banner-in flex items-center gap-2 px-3 py-1.5 bg-amber-50 dark:bg-amber-950/40 border-b border-amber-200/80 dark:border-amber-900/50 text-amber-800 dark:text-amber-300 text-xs"
     >
       <span className="w-2 h-2 rounded-full bg-red-500 shrink-0 animate-pulse" aria-hidden="true" />
       <span className="truncate">{online ? t('ui.relay.allDown') : t('ui.relay.offline')}</span>

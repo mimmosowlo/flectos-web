@@ -504,7 +504,7 @@ export function MessageInput({ onSend, onSendMedia, onSendLocation, disabled, st
         <div
           role="listbox"
           aria-label={t('chat.mentions.title')}
-          className="mb-1 max-h-48 overflow-y-auto rounded-xl border border-gray-200 dark:border-amoled-border bg-white dark:bg-amoled-elevated shadow-lg py-1"
+          className="motion-popover-in origin-bottom-left mb-1 max-h-48 overflow-y-auto rounded-xl border border-obsidian-line/80 dark:border-amoled-border bg-white/95 dark:bg-amoled-elevated/95 backdrop-blur-md shadow-modal-light dark:shadow-modal-dark py-1"
         >
           {filteredMentions.map((candidate, idx) => {
             const active = idx === activeMentionIdx
@@ -532,7 +532,7 @@ export function MessageInput({ onSend, onSendMedia, onSendLocation, disabled, st
         </div>
       )}
       {replyTo && replyToSenderLabel && (
-        <div className="flex items-center gap-2 px-1 pb-1">
+        <div className="motion-banner-in flex items-center gap-2 rounded-xl bg-obsidian-tint/70 dark:bg-purple-500/[0.08] border border-obsidian-line/70 dark:border-purple-500/20 px-2.5 py-1.5 mb-1.5">
           <div className="w-0.5 h-9 bg-primary rounded-full shrink-0" />
           <div className="flex-1 min-w-0">
             <p className="text-xs font-semibold text-primary dark:text-purple-300 leading-none mb-0.5">{replyToSenderLabel}</p>
@@ -589,7 +589,7 @@ export function MessageInput({ onSend, onSendMedia, onSendLocation, disabled, st
           <button
             onClick={() => fileInputRef.current?.click()}
             disabled={disabled || uploading || !canUpload}
-            className="w-10 h-10 rounded-full bg-gray-100 dark:bg-amoled-elevated text-gray-500 dark:text-gray-400 flex items-center justify-center hover:bg-gray-200 dark:hover:bg-amoled-muted transition-colors disabled:opacity-40 shrink-0"
+            className="w-10 h-10 rounded-full bg-gray-100 dark:bg-amoled-elevated text-gray-500 dark:text-gray-400 flex items-center justify-center hover:bg-gray-200 dark:hover:bg-amoled-muted press-scale transition-colors disabled:opacity-40 shrink-0"
             aria-label={t('chat.input.attachFile')}
             title={t('chat.input.attachFile')}
           >
@@ -601,7 +601,7 @@ export function MessageInput({ onSend, onSendMedia, onSendLocation, disabled, st
           <button
             onClick={() => setShowLocation(true)}
             disabled={disabled || uploading || !canUpload}
-            className="w-10 h-10 rounded-full bg-gray-100 dark:bg-amoled-elevated text-gray-500 dark:text-gray-400 flex items-center justify-center hover:bg-gray-200 dark:hover:bg-amoled-muted transition-colors disabled:opacity-40 shrink-0"
+            className="w-10 h-10 rounded-full bg-gray-100 dark:bg-amoled-elevated text-gray-500 dark:text-gray-400 flex items-center justify-center hover:bg-gray-200 dark:hover:bg-amoled-muted press-scale transition-colors disabled:opacity-40 shrink-0"
             aria-label={t('chat.input.shareLocation')}
             title={t('chat.input.shareLocation')}
           >
@@ -628,12 +628,13 @@ export function MessageInput({ onSend, onSendMedia, onSendLocation, disabled, st
             }
             disabled={disabled || uploading}
             className="
-              flex-1 min-w-0 resize-none rounded-xl border border-gray-200 dark:border-amoled-border
+              flex-1 min-w-0 resize-none rounded-xl border border-obsidian-line/90 dark:border-amoled-border
               px-4 py-2.5 text-base
               bg-white dark:bg-amoled-elevated
               text-gray-900 dark:text-gray-100
               placeholder:text-gray-400 dark:placeholder:text-gray-600
-              focus:outline-none focus:ring-2 focus:ring-primary
+              focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary
+              transition-[border-color,box-shadow] duration-150
               disabled:bg-gray-50 dark:disabled:bg-amoled-muted disabled:text-gray-400 dark:disabled:text-gray-600
               overflow-y-auto
             "
@@ -660,7 +661,7 @@ export function MessageInput({ onSend, onSendMedia, onSendLocation, disabled, st
             // Insieme al focus() in handleSend rende l'invio multiplo fluido.
             onMouseDown={(e) => e.preventDefault()}
             disabled={disabled || uploading}
-            className="w-10 h-10 rounded-full bg-gradient-to-br from-primary to-primary-light text-white dark:from-purple-500 dark:to-purple-400 dark:text-amoled-bg flex items-center justify-center hover:brightness-110 transition disabled:opacity-40 shrink-0"
+            className="motion-pop-in press-scale shadow-violet-sm w-10 h-10 rounded-full bg-gradient-to-br from-primary to-primary-light text-white dark:from-purple-500 dark:to-purple-400 dark:text-amoled-bg flex items-center justify-center hover:brightness-110 transition disabled:opacity-40 shrink-0"
             aria-label={t('chat.input.send')}
           >
             <Icon name="send" className="w-[18px] h-[18px]" />

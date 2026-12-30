@@ -32,14 +32,14 @@ const DesktopPasskeyLogin = lazy(() =>
 
 // Pulsante primario full-width a gradiente, coerente con la landing.
 const BTN_PRIMARY =
-  'w-full inline-flex items-center justify-center gap-2 py-3 rounded-xl font-medium transition ' +
+  'w-full inline-flex items-center justify-center gap-2 py-3 rounded-xl font-medium press-scale shadow-violet-md transition ' +
   'bg-gradient-to-br from-primary to-primary-light text-white hover:brightness-110 ' +
   'dark:from-purple-500 dark:to-purple-400 dark:text-amoled-bg ' +
   'disabled:opacity-40 disabled:cursor-not-allowed'
 
 const CARD =
-  'w-full max-w-md bg-white dark:bg-amoled-surface border border-transparent dark:border-amoled-border ' +
-  'rounded-3xl shadow-[0_20px_45px_-25px_rgba(60,30,110,0.45)] dark:shadow-none p-5 sm:p-8'
+  'w-full max-w-md bg-white dark:bg-amoled-surface border border-obsidian-line/80 dark:border-amoled-border ' +
+  'rounded-3xl shadow-modal-light dark:shadow-modal-dark p-5 sm:p-8'
 
 const FIELD =
   'w-full px-4 py-3 rounded-xl text-base border border-[#e6dcf7] dark:border-amoled-border ' +
@@ -82,7 +82,7 @@ function HelpDisclosure({ summary, children }: { summary: string; children: Reac
         <span className="transition-transform group-open:rotate-90" aria-hidden="true">›</span>
         {summary}
       </summary>
-      <div className="mt-2 text-xs leading-relaxed text-gray-500 dark:text-gray-400 space-y-2">
+      <div className="motion-banner-in mt-2 text-xs leading-relaxed text-gray-500 dark:text-gray-400 space-y-2">
         {children}
       </div>
     </details>
@@ -132,7 +132,7 @@ function BackupScreen({ publicKey, privateKey, onConfirm, onBack, error, isLoadi
   }
 
   return (
-    <div className={`${CARD} space-y-5`}>
+    <div className={`motion-modal-in ${CARD} space-y-5`}>
       <div className="flex items-center gap-3">
         <button
           onClick={onBack}
@@ -469,7 +469,7 @@ export function LoginScreen() {
           isLoading={isLoading}
         />
       ) : (
-        <div className={CARD}>
+        <div className={`motion-modal-in ${CARD}`}>
           <div className="text-center mb-8">
             <img src={logoSvg} alt="" aria-hidden="true" className="w-16 h-16 mx-auto mb-3 rounded-2xl" />
             <h1 className="text-2xl font-bold tracking-wide text-gray-900 dark:text-gray-100">FLECTOS</h1>
@@ -544,6 +544,7 @@ export function LoginScreen() {
           </div>
 
           {/* Contenuto tab */}
+          <div key={tab} className="motion-tab-fade">
           {tab === 'new' && (
             <div className="space-y-4">
               <p className="text-sm text-gray-600 dark:text-gray-400">
@@ -728,6 +729,7 @@ export function LoginScreen() {
               )}
             </div>
           )}
+          </div>
 
           {/* Errore con icona e sfondo */}
           {error && (

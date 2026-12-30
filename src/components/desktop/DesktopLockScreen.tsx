@@ -12,6 +12,9 @@ export function DesktopLockScreen({ onUnlocked }: { onUnlocked: () => void }) {
   const [busy, setBusy] = useState(false)
   const [confirmReset, setConfirmReset] = useState(false)
   const [error, setError] = useMessaggio()
+  const [shaking, setShaking] = useState(false)
+  const shakeTimerRef = useRef<number | null>(null)
+  const shakeRafRef = useRef<number | null>(null)
   const dialogRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
 
@@ -19,7 +22,26 @@ export function DesktopLockScreen({ onUnlocked }: { onUnlocked: () => void }) {
 
   useEffect(() => {
     inputRef.current?.focus()
+    return () => {
+      if (shakeTimerRef.current !== null && typeof window !== 'undefined') {
+        window.clearTimeout(shakeTimerRef.current)
+      }
+      if (shakeRafRef.current !== null && typeof window !== 'undefined') {
+        window.cancelAnimationFrame(shakeRafRef.current)
+      }
+    }
   }, [])
+
+  const triggerShake = () => {
+    if (typeof window === 'undefined') return
+    if (shakeTimerRef.current !== null) window.clearTimeout(shakeTimerRef.current)
+    if (shakeRafRef.current !== null) window.cancelAnimationFrame(shakeRafRef.current)
+    setShaking(false)
+    shakeRafRef.current = window.requestAnimationFrame(() => {
+      setShaking(true)
+      shakeTimerRef.current = window.setTimeout(() => setShaking(false), 360)
+    })
+  }
 
   const handleUnlock = async () => {
     const bridge = getDesktopBridge()
@@ -33,11 +55,17 @@ export function DesktopLockScreen({ onUnlocked }: { onUnlocked: () => void }) {
         onUnlocked()
       } else if (res.retryAfterSec && res.retryAfterSec > 0) {
         setError({ chiave: 'desktop.lock.rateLimited', vars: { seconds: res.retryAfterSec } })
+        triggerShake()
+        inputRef.current?.focus()
       } else {
         setError({ chiave: 'desktop.lock.wrongPin' })
+        triggerShake()
+        inputRef.current?.focus()
       }
     } catch {
       setError({ chiave: 'desktop.lock.wrongPin' })
+      triggerShake()
+      inputRef.current?.focus()
     } finally {
       setBusy(false)
     }
@@ -59,7 +87,7 @@ export function DesktopLockScreen({ onUnlocked }: { onUnlocked: () => void }) {
   }
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 backdrop-blur-md px-4">
+    <div className="motion-backdrop-in fixed inset-0 z-[100] flex items-center justify-center bg-black/80 backdrop-blur-md px-4">
       <div
         ref={dialogRef}
         role="dialog"
@@ -67,7 +95,9 @@ export function DesktopLockScreen({ onUnlocked }: { onUnlocked: () => void }) {
         aria-labelledby="desktop-lock-title"
         aria-describedby="desktop-lock-desc"
         tabIndex={-1}
-        className="w-full max-w-sm bg-white dark:bg-amoled-surface rounded-2xl shadow-2xl p-6 space-y-5 border border-gray-200 dark:border-amoled-border focus:outline-none"
+        className={`motion-modal-in w-full max-w-sm bg-white dark:bg-amoled-surface rounded-2xl p-6 space-y-5 border border-obsidian-line/70 dark:border-amoled-border shadow-modal-light dark:shadow-modal-dark focus:outline-none ${
+          shaking ? 'motion-shake' : ''
+        }`}
       >
         <div className="flex items-start gap-3">
           <span className="w-10 h-10 rounded-xl bg-[#f3eeff] dark:bg-purple-500/15 text-primary dark:text-purple-300 flex items-center justify-center shrink-0">
@@ -111,8 +141,11 @@ export function DesktopLockScreen({ onUnlocked }: { onUnlocked: () => void }) {
           type="button"
           onClick={() => void handleUnlock()}
           disabled={!pin || busy}
-          className="w-full py-2.5 bg-gradient-to-br from-primary to-primary-light dark:from-purple-500 dark:to-purple-400 hover:brightness-110 disabled:opacity-40 disabled:cursor-not-allowed text-white dark:text-amoled-bg rounded-xl text-sm font-medium transition"
+          className="w-full inline-flex items-center justify-center gap-2 py-2.5 bg-gradient-to-br from-primary to-primary-light dark:from-purple-500 dark:to-purple-400 hover:brightness-110 disabled:opacity-40 disabled:cursor-not-allowed press-scale shadow-violet-sm text-white dark:text-amoled-bg rounded-xl text-sm font-medium transition"
         >
+          {busy && (
+            <span className="inline-block w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin" aria-hidden="true" />
+          )}
           {t('desktop.lock.unlock')}
         </button>
 

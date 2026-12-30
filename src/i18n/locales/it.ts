@@ -97,6 +97,12 @@ export const it: Record<TranslationKey, TranslationValue> = {
   'settings.nip46.note':
     'Log in tempo reale delle operazioni del signer. I più recenti in cima. Invia un messaggio, poi copia la traccia qui sotto.',
 
+  // ── Aspetto ──────────────────────────────────────────────────────────────
+  'settings.appearance.title': 'Aspetto',
+  'settings.appearance.chatPattern.title': 'Motivo sottile nello sfondo chat',
+  'settings.appearance.chatPattern.desc':
+    'Trama leggera sullo sfondo delle conversazioni (il nero AMOLED resta preservato in tema scuro).',
+
   // ── Privacy ───────────────────────────────────────────────────────────────
   'settings.privacy.whatOthersKnow.title': 'Cosa possono sapere gli altri',
   'settings.privacy.whatOthersKnow.subtitle':

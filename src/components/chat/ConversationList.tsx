@@ -655,8 +655,8 @@ function IdentityConversationList({ onSelect, onSelectGroup, nostrClient, onNewC
                   <button
                     onClick={() => onSelectGroup?.(group.groupId)}
                     onContextMenu={(e) => handleContextMenu(e, group.groupId, true)}
-                    className={`w-full flex items-center gap-3 px-4 py-3 pr-10 touch:pr-14 text-left hover:bg-gray-50 dark:hover:bg-amoled-elevated transition-colors border-b border-gray-50 dark:border-amoled-border ${
-                      isActive ? 'bg-purple-50 dark:bg-purple-950/30 border-l-2 border-l-purple-600' : ''
+                    className={`w-full flex items-center gap-3 px-4 py-3 pr-10 touch:pr-14 text-left hover:bg-obsidian-tint/50 dark:hover:bg-amoled-elevated transition-[background-color,border-color] duration-150 border-b border-gray-50 dark:border-amoled-border ${
+                      isActive ? 'bg-obsidian-tint/90 dark:bg-purple-500/[0.12] border-l-[3px] border-l-primary dark:border-l-purple-400' : ''
                     }`}
                   >
                     {/* #8: la foto remota è caricata solo col gate privacy
@@ -712,8 +712,8 @@ function IdentityConversationList({ onSelect, onSelectGroup, nostrClient, onNewC
                         {group.unreadCount > 0 ? (
                           <span className="relative shrink-0 inline-flex items-center justify-center">
                             {!isMuted && <span className="animate-ping absolute w-full h-full rounded-full bg-purple-400 opacity-40" />}
-                            <span className={`relative min-w-[18px] h-[18px] px-1 rounded-full text-xs font-bold flex items-center justify-center leading-none ${
-                              isMuted ? 'bg-gray-300 dark:bg-gray-700 text-gray-700 dark:text-gray-200' : 'bg-purple-600 text-white'
+                            <span className={`motion-pop-in relative min-w-[18px] h-[18px] px-1 rounded-full text-xs font-bold flex items-center justify-center leading-none ${
+                              isMuted ? 'bg-gray-300 dark:bg-gray-700 text-gray-700 dark:text-gray-200' : 'bg-purple-600 text-white shadow-violet-sm'
                             }`}>
                               {group.unreadCount > 99 ? '99+' : group.unreadCount}
                             </span>
@@ -805,8 +805,8 @@ function IdentityConversationList({ onSelect, onSelectGroup, nostrClient, onNewC
               <button
                 onClick={() => onSelect(conv.contactPubkey)}
                 onContextMenu={(e) => handleContextMenu(e, conv.contactPubkey)}
-                className={`w-full flex items-center gap-3 px-4 py-3 pr-10 touch:pr-14 text-left hover:bg-gray-50 dark:hover:bg-amoled-elevated transition-colors border-b border-gray-50 dark:border-amoled-border ${
-                  isActive ? 'bg-purple-50 dark:bg-purple-950/30 border-l-2 border-l-purple-600' : ''
+                className={`w-full flex items-center gap-3 px-4 py-3 pr-10 touch:pr-14 text-left hover:bg-obsidian-tint/50 dark:hover:bg-amoled-elevated transition-[background-color,border-color] duration-150 border-b border-gray-50 dark:border-amoled-border ${
+                  isActive ? 'bg-obsidian-tint/90 dark:bg-purple-500/[0.12] border-l-[3px] border-l-primary dark:border-l-purple-400' : ''
                 }`}
               >
                 {isSelf ? (
@@ -881,8 +881,8 @@ function IdentityConversationList({ onSelect, onSelectGroup, nostrClient, onNewC
                     {conv.unreadCount > 0 ? (
                       <span className="relative shrink-0 inline-flex items-center justify-center">
                         {!isMuted && <span className="animate-ping absolute w-full h-full rounded-full bg-purple-400 opacity-40" />}
-                        <span className={`relative min-w-[18px] h-[18px] px-1 rounded-full text-xs font-bold flex items-center justify-center leading-none ${
-                          isMuted ? 'bg-gray-300 dark:bg-gray-700 text-gray-700 dark:text-gray-200' : 'bg-purple-600 text-white'
+                        <span className={`motion-pop-in relative min-w-[18px] h-[18px] px-1 rounded-full text-xs font-bold flex items-center justify-center leading-none ${
+                          isMuted ? 'bg-gray-300 dark:bg-gray-700 text-gray-700 dark:text-gray-200' : 'bg-purple-600 text-white shadow-violet-sm'
                         }`}>
                           {conv.unreadCount > 99 ? '99+' : conv.unreadCount}
                         </span>
@@ -1009,7 +1009,7 @@ function IdentityConversationList({ onSelect, onSelectGroup, nostrClient, onNewC
       {ctxMenu && (
         <div
           ref={menuRef}
-          className="fixed z-50 bg-white dark:bg-amoled-elevated border border-gray-200 dark:border-amoled-border rounded-xl shadow-xl py-1 min-w-[200px]"
+          className="motion-popover-in origin-top-left fixed z-50 bg-white/95 dark:bg-amoled-elevated/95 backdrop-blur-md border border-obsidian-line/80 dark:border-amoled-border rounded-xl shadow-modal-light dark:shadow-modal-dark py-1 min-w-[200px]"
           style={{
             left: Math.max(8, Math.min(ctxMenu.x, window.innerWidth - 216)),
             top: Math.max(8, Math.min(ctxMenu.y, window.innerHeight - ((publicKey ? 4 : 0) + 1) * 46 - 16)),

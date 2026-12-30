@@ -42,6 +42,9 @@ import type { FileMeta } from '../../lib/nostr/nip17'
 import { saveMessage, deleteMessageById, deleteMessagesByConversation, getCurrentGroupKey, getMembersForGroup, getMessageById, getMessageByRumorId } from '../../lib/db/database'
 import { revokeDecryptedMediaUrlIfUnused } from '../../lib/media/revokeIfUnused'
 import { useMessageHistory } from '../../hooks/useMessageHistory'
+import { usePresence } from '../../hooks/usePresence'
+import { useLiveMessageIds } from '../../hooks/useLiveMessageIds'
+import { MessageSkeletonList } from '../ui/Skeleton'
 import { HistoryNotice } from './HistoryNotice'
 import { scrollDecision, useUserScrollIntent } from '../../hooks/useUserScrollIntent'
 import { VirtualHistory } from './VirtualHistory'
@@ -174,6 +177,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
   // da 44px accanto ad avatar e nome lasciano al nome uno spazio irrisorio.
   const callsEnabled = useSettingsStore((s) => s.callsEnabled)
   const videoCallsEnabled = useSettingsStore((s) => s.videoCallsEnabled)
+  const chatBackgroundPattern = useSettingsStore((s) => s.chatBackgroundPattern)
   const callInCorso = useCallStore((s) => s.session !== null)
   const startCall = useCallStore((s) => s.startCall)
   const callError = useCallStore((s) => s.error)
@@ -229,6 +233,8 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
   const history=useMessageHistory(contactPubkey,publicKey,initialUnreadCount,!openedConversations.has(publicKey+':'+contactPubkey),scrollToMessageId)
   const {loading}=history
   const convMessages=history.page.messages
+  const convMessageIds = useMemo(() => convMessages.map((m) => m.id), [convMessages])
+  const liveAnimIds = useLiveMessageIds(contactPubkey, convMessageIds, loading)
   useEffect(() => {
     if (loading) return
     if (convMessages.length === 0) {
@@ -1022,6 +1028,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
   // Storico chiamate della conversazione. Si ricarica quando una chiamata si
   // chiude o quando arriva una modifica da sync NIP-78 / traccia offline / restore.
   const [calls, setCalls] = useState<CallRecord[]>([])
+  const scrollBtnPresence = usePresence(!isAtBottom && !loading && (convMessages.length > 0 || calls.length > 0), 130)
   const callEndedNotice = useCallStore((s) => s.endedNotice)
   useEffect(() => {
     let annullato = false
@@ -1170,14 +1177,15 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
           if (el) messageElRefs.current.set(msg.id, el)
           else messageElRefs.current.delete(msg.id)
         }}
-        className={`rounded-xl -mx-1 px-1 transition-colors duration-500 ${grouped ? 'mt-0.5' : 'mt-2'} ${
+        className={`rounded-xl -mx-1 px-1 transition-[background-color,box-shadow] duration-500 ${grouped ? 'mt-0.5' : 'mt-2'} ${
           highlightedMessageId === msg.id
-            ? 'bg-purple-100 dark:bg-purple-900/30'
+            ? 'bg-purple-100/90 dark:bg-purple-500/20 ring-1 ring-primary/25 dark:ring-purple-400/30'
             : ''
         }`}
       >
         <MessageBubble
           grouped={grouped}
+          animateEnter={liveAnimIds.has(msg.id)}
           highlightQuery={showInChatSearch ? inChatSearchQuery : undefined}
           message={msg}
           replyToSenderLabel={
@@ -1213,8 +1221,8 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
   return (
     <div {...dropHandlers} className="relative flex flex-col flex-1 min-h-0">
       {isDragging && (
-        <div className="absolute inset-0 z-30 flex items-center justify-center bg-primary/10 dark:bg-primary/20 backdrop-blur-[2px] border-2 border-dashed border-primary rounded-lg m-2 pointer-events-none">
-          <div className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white dark:bg-amoled-surface shadow-md text-sm font-medium text-primary dark:text-purple-300">
+        <div className="motion-backdrop-in absolute inset-0 z-30 flex items-center justify-center bg-primary/10 dark:bg-primary/20 backdrop-blur-[2px] border-2 border-dashed border-primary rounded-lg m-2 pointer-events-none">
+          <div className="motion-pop-in inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white dark:bg-amoled-surface border border-obsidian-line dark:border-purple-500/30 shadow-modal-light dark:shadow-modal-dark text-sm font-medium text-primary dark:text-purple-300">
             <Icon name="clip" className="w-5 h-5" />
             <span>{t('chat.drop.hint')}</span>
           </div>
@@ -1223,7 +1231,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
 
       {/* Header */}
       {selectionMode ? (
-        <div className="px-3 py-2.5 border-b border-gray-200 dark:border-amoled-border bg-primary/5 dark:bg-purple-950/30 flex items-center gap-2 shrink-0">
+        <div className="motion-banner-in px-3 py-2.5 border-b border-gray-200 dark:border-amoled-border bg-primary/5 dark:bg-purple-950/30 flex items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={clearSelection}
@@ -1425,7 +1433,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
           {showTimerMenu && (
             <div
               role="menu"
-              className="absolute right-0 mt-1 z-50 bg-white dark:bg-amoled-elevated border border-gray-200 dark:border-amoled-border rounded-xl shadow-xl py-1 min-w-[220px]"
+              className="motion-popover-in origin-top-right absolute right-0 mt-1 z-50 bg-white/95 dark:bg-amoled-elevated/95 backdrop-blur-md border border-obsidian-line/80 dark:border-amoled-border rounded-xl shadow-modal-light dark:shadow-modal-dark py-1 min-w-[220px]"
             >
               <button
                 role="menuitem"
@@ -1564,7 +1572,9 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
         <div
           ref={scrollRef}
           onScroll={handleScroll}
-          className="absolute inset-0 overflow-y-auto overflow-x-hidden overscroll-x-none px-4 pt-4 bg-gray-50 dark:bg-amoled-bg"
+          className={`absolute inset-0 overflow-y-auto overflow-x-hidden overscroll-x-none px-4 pt-4 bg-gray-50 dark:bg-amoled-bg ${
+            chatBackgroundPattern ? 'chat-canvas-pattern' : ''
+          }`}
           // La lista è già virtualizzata da VirtualHistory (non usiamo più
           // `content-visibility: auto` sulle bolle). Evitiamo `contain: layout`
           // direttamente sullo scroll container perché su Gecko/WebKit può
@@ -1573,9 +1583,9 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
           style={{ overflowAnchor: 'none' }}
         >
           {loading ? (
-            <div className="flex flex-col items-center justify-center h-full gap-3 text-gray-500 dark:text-gray-400">
-              <div className="w-8 h-8 border-2 border-purple-300 dark:border-purple-800 border-t-purple-600 dark:border-t-purple-400 rounded-full animate-spin" />
-              <p className="text-sm">{t('chat.loadingMessages')}</p>
+            <div role="status" className="h-full">
+              <MessageSkeletonList />
+              <span className="sr-only">{t('chat.loadingMessages')}</span>
             </div>
           ) : convMessages.length === 0 && calls.length === 0 ? (
             <div className="flex flex-col items-center justify-center h-full gap-3 text-gray-500 dark:text-gray-400 px-8">
@@ -1607,7 +1617,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
             !convMessages.some(m => m.rumorId === optimisticRumorId)
           ) && (
             <div className="flex justify-end mt-2">
-              <div className="max-w-[75%] rounded-2xl rounded-br-sm px-4 py-2 bg-primary/60 text-white flex items-center gap-2 select-none">
+              <div className="motion-bubble-own max-w-[75%] rounded-2xl rounded-br-sm px-4 py-2 bg-primary/60 text-white flex items-center gap-2 select-none">
                 <span className="text-sm leading-relaxed whitespace-pre-wrap break-words">{optimisticText}</span>
                 <span className="w-3 h-3 border-2 border-white/70 border-t-transparent rounded-full animate-spin shrink-0" />
               </div>
@@ -1617,10 +1627,12 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
         </div>
 
         {/* Bottone scroll-in-fondo, assoluto sopra l'area scrollabile */}
-        {!isAtBottom && (
+        {scrollBtnPresence.mounted && (
           <button
             onClick={() => { utenteHaScorsoRef.current = true; setIsAtBottom(true); setUnreadBelow(0); history.navigate('latest') }}
-            className="absolute bottom-4 right-4 z-10 w-9 h-9 touch:w-11 touch:h-11 rounded-full bg-white dark:bg-amoled-elevated shadow-md border border-gray-200 dark:border-amoled-border flex items-center justify-center text-gray-500 dark:text-gray-400 hover:text-purple-600 dark:hover:text-purple-400 transition-colors"
+            className={`absolute bottom-4 right-4 z-10 w-9 h-9 touch:w-11 touch:h-11 rounded-full bg-white dark:bg-amoled-elevated shadow-modal-light dark:shadow-modal-dark border border-obsidian-line/80 dark:border-amoled-border hover:border-primary/40 flex items-center justify-center text-gray-500 dark:text-gray-400 hover:text-purple-600 dark:hover:text-purple-400 press-scale transition-colors ${
+              scrollBtnPresence.state === 'closing' ? 'motion-scroll-btn-out pointer-events-none' : 'motion-scroll-btn-in'
+            }`}
             title={
               unreadBelow > 0
                 ? t('chat.scroll.unread', { count: unreadBelow })

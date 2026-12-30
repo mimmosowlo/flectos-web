@@ -95,6 +95,7 @@ import { driveAvailable } from '../../lib/drive/driveService'
 import { useIncomingShareStore } from '../../store/incomingShareStore'
 import { ShareTargetModal } from './ShareTargetModal'
 import { useAutoBackup } from '../../hooks/useAutoBackup'
+import { usePresence } from '../../hooks/usePresence'
 import { useNavigate } from 'react-router'
 import { ConversationList } from './ConversationList'
 const CallsList = lazy(() => import('./CallsList').then((m) => ({ default: m.CallsList })))
@@ -423,6 +424,7 @@ export function ChatLayout() {
   const pendingShare = useIncomingShareStore((s) => s.pendingPick)
   const pendingContactShare = useIncomingShareStore((s) => s.pendingContactInput)
   const [showAccountMenu, setShowAccountMenu] = useState(false)
+  const accountMenuPresence = usePresence(showAccountMenu, 120)
   const [groupSignerErrorOwner, setGroupSignerErrorOwner] = useState<string | null>(null)
   useEffect(() => { setGroupSignerErrorOwner(null) }, [publicKey])
   const accountRef = useRef<HTMLDivElement>(null)
@@ -2362,7 +2364,7 @@ export function ChatLayout() {
 
       {needsPrivateKey && <RestoreKeyBanner />}
       {groupSignerErrorOwner && groupSignerErrorOwner === publicKey && (
-        <div role="alert" className="fixed top-4 left-1/2 -translate-x-1/2 z-50 flex items-start gap-3 w-[calc(100%-2rem)] max-w-xl rounded-xl bg-white dark:bg-amoled-elevated border border-red-400 p-4 shadow-lg text-sm text-red-600 dark:text-red-400">
+        <div role="alert" className="motion-toast-in fixed top-4 left-1/2 -translate-x-1/2 z-50 flex items-start gap-3 w-[calc(100%-2rem)] max-w-xl rounded-2xl bg-white/95 dark:bg-amoled-surface/95 backdrop-blur-md border border-red-400 p-4 shadow-modal-light dark:shadow-modal-dark text-sm text-red-600 dark:text-red-400">
           <p className="flex-1">{t('chat.group.error.signerTimestamp')}</p>
           <button onClick={() => setGroupSignerErrorOwner(null)} aria-label={t('chat.action.close')}>
             <Icon name="close" className="w-4 h-4" />
@@ -2370,7 +2372,7 @@ export function ChatLayout() {
         </div>
       )}
       {callError && !callOverlayVisible && (
-        <div role="alert" className="fixed top-4 left-1/2 -translate-x-1/2 z-50 flex items-start gap-3 w-[calc(100%-2rem)] max-w-xl rounded-xl bg-white dark:bg-amoled-elevated border border-red-400 p-4 shadow-lg text-sm text-red-600 dark:text-red-400">
+        <div role="alert" className="motion-toast-in fixed top-4 left-1/2 -translate-x-1/2 z-50 flex items-start gap-3 w-[calc(100%-2rem)] max-w-xl rounded-2xl bg-white/95 dark:bg-amoled-surface/95 backdrop-blur-md border border-red-400 p-4 shadow-modal-light dark:shadow-modal-dark text-sm text-red-600 dark:text-red-400">
           <p className="flex-1">{callError}</p>
           <button onClick={dismissCallError} aria-label={t('chat.action.close')}>
             <Icon name="close" className="w-4 h-4" />
@@ -2409,7 +2411,7 @@ export function ChatLayout() {
                 onClick={() => setShowSearch(true)}
                 title={t('chat.search.inMessages')}
                 aria-label={t('chat.search.inMessages')}
-                className="w-10 h-10 touch:w-11 touch:h-11 rounded-xl text-gray-500 dark:text-gray-400 flex items-center justify-center hover:bg-gray-100 dark:hover:bg-amoled-elevated transition-colors"
+                className="w-10 h-10 touch:w-11 touch:h-11 rounded-xl text-gray-500 dark:text-gray-400 flex items-center justify-center hover:bg-gray-100 dark:hover:bg-amoled-elevated press-scale transition-colors"
               >
                 <Icon name="search" className="w-5 h-5" />
               </button>
@@ -2417,7 +2419,7 @@ export function ChatLayout() {
                 onClick={() => setShowNewChat(true)}
                 title={t('chat.newConversation')}
                 aria-label={t('chat.newConversation.long')}
-                className="w-10 h-10 touch:w-11 touch:h-11 rounded-xl bg-gradient-to-br from-primary to-primary-light text-white dark:from-purple-500 dark:to-purple-400 dark:text-amoled-bg flex items-center justify-center hover:brightness-110 transition shadow-sm shadow-purple-600/30"
+                className="w-10 h-10 touch:w-11 touch:h-11 rounded-xl bg-gradient-to-br from-primary to-primary-light text-white dark:from-purple-500 dark:to-purple-400 dark:text-amoled-bg flex items-center justify-center hover:brightness-110 press-scale transition shadow-violet-sm"
               >
                 <Icon name="plus" className="w-5 h-5" />
               </button>
@@ -2434,16 +2436,21 @@ export function ChatLayout() {
             <div
               role="tablist"
               aria-label={t('chat.landmark.list')}
-              className="mt-2 flex gap-1 p-1 rounded-xl bg-[#f3eeff] dark:bg-amoled-elevated text-xs font-medium"
+              className="mt-2 relative flex gap-1 p-1 rounded-xl bg-obsidian-tint dark:bg-amoled-elevated text-xs font-medium"
             >
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute top-1 bottom-1 left-1 w-[calc(50%-0.375rem)] rounded-lg bg-white dark:bg-amoled-surface shadow-sm border border-obsidian-line/60 dark:border-white/5 transition-transform duration-200 ease-out-expo"
+                style={{ transform: sidebarTab === 'calls' ? 'translateX(calc(100% + 0.25rem))' : 'translateX(0)' }}
+              />
               <button
                 type="button"
                 role="tab"
                 aria-selected={sidebarTab === 'chats'}
                 onClick={() => setSidebarTab('chats')}
-                className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-lg touch:min-h-10 transition-all ${
+                className={`relative z-[1] flex-1 flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-lg touch:min-h-10 transition-colors ${
                   sidebarTab === 'chats'
-                    ? 'bg-white dark:bg-amoled-surface shadow-sm text-primary dark:text-purple-300'
+                    ? 'text-primary dark:text-purple-300 font-semibold'
                     : 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300'
                 }`}
               >
@@ -2455,16 +2462,16 @@ export function ChatLayout() {
                 role="tab"
                 aria-selected={sidebarTab === 'calls'}
                 onClick={() => setSidebarTab('calls')}
-                className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-lg touch:min-h-10 transition-all ${
+                className={`relative z-[1] flex-1 flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-lg touch:min-h-10 transition-colors ${
                   sidebarTab === 'calls'
-                    ? 'bg-white dark:bg-amoled-surface shadow-sm text-primary dark:text-purple-300'
+                    ? 'text-primary dark:text-purple-300 font-semibold'
                     : 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300'
                 }`}
               >
                 <Icon name="phone" className="w-3.5 h-3.5 shrink-0" />
                 <span>{t('chat.nav.calls')}</span>
                 {unreadCallsTabCount > 0 && (
-                  <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-white text-[10px] font-bold flex items-center justify-center leading-none tabular-nums">
+                  <span className="motion-pop-in min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-white text-[10px] font-bold flex items-center justify-center leading-none tabular-nums">
                     {unreadCallsTabCount > 99 ? '99+' : unreadCallsTabCount}
                   </span>
                 )}
@@ -2473,8 +2480,10 @@ export function ChatLayout() {
           )}
 
           {/* Menu account: raccoglie le azioni meno frequenti */}
-          {showAccountMenu && (
-            <div className="absolute left-3 top-full mt-1 z-40 w-60 bg-white dark:bg-amoled-elevated border border-gray-200 dark:border-amoled-border rounded-2xl shadow-xl py-1.5">
+          {accountMenuPresence.mounted && (
+            <div className={`absolute left-3 top-full mt-1 z-40 w-60 origin-top-left bg-white/95 dark:bg-amoled-elevated/95 backdrop-blur-md border border-obsidian-line/80 dark:border-amoled-border rounded-2xl shadow-modal-light dark:shadow-modal-dark py-1.5 ${
+              accountMenuPresence.state === 'closing' ? 'motion-popover-out pointer-events-none' : 'motion-popover-in'
+            }`}>
               <button onClick={() => { setShowAccountMenu(false); setShowIdentity(true) }} className="w-full flex items-center gap-3 px-3.5 py-2.5 touch:min-h-11 text-sm text-left text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-amoled-muted transition-colors">
                 <Icon name="id" className="w-[18px] h-[18px] text-gray-400" />{' '}
                 {t('auth.identity.title')}
@@ -2507,6 +2516,7 @@ export function ChatLayout() {
           <NotificationBanner />
           <InboxQuotaNotice />
           <AtRestQueueNotice onOpenSettings={() => setShowSettings(true)} />
+          <div key={showSearch ? 'search' : sidebarTab} className="flex-1 min-h-0 flex flex-col motion-tab-fade">
           {showSearch ? (
             <SearchPanel
               onSelectResult={handleSelectResult}
@@ -2526,6 +2536,7 @@ export function ChatLayout() {
           ) : (
             <ConversationList onSelect={handleSelectConversation} onSelectGroup={handleSelectGroup} nostrClient={clientRef.current} onNewChat={() => setShowNewChat(true)} onAcceptGroupInvite={handleAcceptGroupInvite} onDeclineGroupInvite={handleDeclineGroupInvite} />
           )}
+          </div>
         </div>
       </nav>
 
@@ -2577,7 +2588,7 @@ export function ChatLayout() {
               </p>
               <button
                 onClick={() => setShowNewChat(true)}
-                className="mt-2 inline-flex items-center gap-1.5 px-5 py-2 touch:min-h-11 bg-gradient-to-br from-primary to-primary-light text-white dark:from-purple-500 dark:to-purple-400 dark:text-amoled-bg rounded-xl text-sm hover:brightness-110 transition font-medium"
+                className="mt-2 inline-flex items-center gap-1.5 px-5 py-2 touch:min-h-11 bg-gradient-to-br from-primary to-primary-light text-white dark:from-purple-500 dark:to-purple-400 dark:text-amoled-bg rounded-xl text-sm hover:brightness-110 press-scale shadow-violet-sm transition font-medium"
               >
                 <Icon name="plus" className="w-4 h-4" />
                 {t('chat.newChat')}

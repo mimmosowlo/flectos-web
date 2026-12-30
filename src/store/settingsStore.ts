@@ -83,6 +83,7 @@ export const DEFAULT_ATTACHMENT_RETENTION_DAYS = 360
 interface SettingsState {
   showExternalAvatars: boolean
   showConversationPreview: boolean
+  chatBackgroundPattern: boolean
   /**
    * Le notifiche push arrivano per TUTTE le identità su questo dispositivo, non solo
    * per quella attiva. Default false: legare lo stesso endpoint a più pubkey dice al
@@ -177,6 +178,7 @@ interface SettingsState {
   // cifrato at-rest (F-51). Qui restano solo le impostazioni non-segrete.
   setShowExternalAvatars: (v: boolean) => void
   setShowConversationPreview: (v: boolean) => void
+  setChatBackgroundPattern: (v: boolean) => void
   setPushAllAccounts: (v: boolean) => void
   setUploadServer: (url: string) => void
   resetUploadServer: () => void
@@ -208,6 +210,7 @@ export const useSettingsStore = create<SettingsState>()(
     (set) => ({
       showExternalAvatars: false,
       showConversationPreview: true,
+      chatBackgroundPattern: true,
       pushAllAccounts: false,
       uploadServer: DEFAULT_UPLOAD_SERVER,
       blossomServer: DEFAULT_BLOSSOM_SERVER,
@@ -228,6 +231,7 @@ export const useSettingsStore = create<SettingsState>()(
       callsForceRelay: false,
       setShowExternalAvatars: (showExternalAvatars) => set({ showExternalAvatars }),
       setShowConversationPreview: (showConversationPreview) => set({ showConversationPreview }),
+      setChatBackgroundPattern: (chatBackgroundPattern) => set({ chatBackgroundPattern }),
       setPushAllAccounts: (pushAllAccounts) => set({ pushAllAccounts }),
       // Server configurabili: accetta solo lo scheme atteso (https per upload/blossom,
       // wss per l'inbox relay). Uno scheme diverso (http/javascript:/…) è no-op: il

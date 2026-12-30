@@ -57,6 +57,8 @@ interface Props {
   onStartSelect?: () => void
   /** Nomi dei membri del gruppo da evidenziare quando compaiono come `@Nome`. */
   mentionNames?: string[]
+  /** True only for newly appended live messages (plays entrance animation once). */
+  animateEnter?: boolean
 }
 
 function isInteractiveTarget(target: EventTarget | null): boolean {
@@ -223,7 +225,7 @@ function InlineImage({ src, alt, isOwn }: { src?: string; alt?: string; isOwn?: 
   )
 }
 
-export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey, onForward, onDelete, onReply, onOpenReply, onReact, isPinned, onTogglePin, onDeleteForEveryone, onRetry, grouped, highlightQuery, selectionMode, isSelected, onToggleSelect, onStartSelect, mentionNames }: Props) {
+export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey, onForward, onDelete, onReply, onOpenReply, onReact, isPinned, onTogglePin, onDeleteForEveryone, onRetry, grouped, highlightQuery, selectionMode, isSelected, onToggleSelect, onStartSelect, mentionNames, animateEnter }: Props) {
   const { t, locale } = useTranslation()
   const { content, createdAt, isOwn, mediaUrl, mediaType, id, mediaKey, mediaNonce, mediaHash, mediaMime, mediaName, mediaSize } = message
   const initialMediaType = mediaMime ? classifyMediaType(mediaMime) : mediaType
@@ -624,10 +626,12 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
 
         <div
           onDoubleClick={handleBubbleDoubleClick}
-          className={`max-w-[75%] rounded-2xl px-4 py-2 shadow-sm select-none ${
+          className={`max-w-[75%] rounded-2xl px-4 py-2 select-none ${
+            animateEnter ? (isOwn ? 'motion-bubble-own' : 'motion-bubble-other') : ''
+          } ${
             isOwn
-              ? `bg-gradient-to-br from-primary to-primary-light text-white rounded-br-sm${grouped ? ' rounded-tr-sm' : ''}`
-              : `bg-white dark:bg-amoled-elevated text-gray-900 dark:text-gray-100 rounded-bl-sm border border-gray-100 dark:border-amoled-border${grouped ? ' rounded-tl-sm' : ''}`
+              ? `bg-gradient-to-br from-primary to-primary-light text-white shadow-violet-sm rounded-br-sm${grouped ? ' rounded-tr-sm' : ''}`
+              : `bg-white dark:bg-amoled-elevated text-gray-900 dark:text-gray-100 rounded-bl-sm border border-obsidian-line/80 dark:border-amoled-border shadow-[0_2px_10px_-6px_rgba(46,16,101,0.16)] dark:shadow-none${grouped ? ' rounded-tl-sm' : ''}`
           }`}
         >
           {/* Anteprima messaggio citato */}
@@ -658,7 +662,7 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
           {/* Stato "sto decifrando": skeleton per immagini/video (tiene il layout,
               niente salto quando arriva), riga di testo per audio/file. */}
           {mediaPending && (initialMediaType === 'image' || initialMediaType === 'video') ? (
-            <div className="mb-2 w-40 h-28 max-w-full rounded-lg bg-gray-200 dark:bg-amoled-muted animate-pulse flex items-center justify-center">
+            <div className="mb-2 w-40 h-28 max-w-full rounded-lg flectos-skeleton flex items-center justify-center">
               <Icon name="lock" className="w-4 h-4 text-gray-400 dark:text-gray-500" />
             </div>
           ) : mediaPending ? (
@@ -984,7 +988,7 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
                       ? 'chat.bubble.reaction.mine'
                       : 'chat.bubble.reaction.contact',
                   )}
-                  className={`inline-flex items-center rounded-full px-1.5 py-0.5 text-xs leading-none ${
+                  className={`motion-pop-in inline-flex items-center rounded-full px-1.5 py-0.5 text-xs leading-none hover:scale-110 transition-transform duration-150 ${
                     sender === myPubkey
                       ? (isOwn ? 'bg-purple-700/50' : 'bg-purple-100 dark:bg-purple-900/40')
                       : (isOwn ? 'bg-purple-800/40' : 'bg-gray-100 dark:bg-amoled-muted')
@@ -1020,7 +1024,7 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
       {menuPos && createPortal(
         <div
           ref={menuRef}
-          className="fixed z-50 bg-white dark:bg-amoled-elevated border border-gray-200 dark:border-amoled-border rounded-xl shadow-xl py-1 min-w-[180px]"
+          className="motion-popover-in fixed z-50 bg-white/95 dark:bg-amoled-elevated/95 backdrop-blur-md border border-obsidian-line/80 dark:border-amoled-border rounded-xl shadow-modal-light dark:shadow-modal-dark py-1 min-w-[180px]"
           style={{
             left: Math.max(8, Math.min(menuPos.x, window.innerWidth - 196)),
             top: Math.max(8, Math.min(menuPos.y, window.innerHeight - menuHeight)),
@@ -1032,7 +1036,7 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
                 <button
                   key={emoji}
                   onClick={() => handleReactClick(emoji)}
-                  className="w-8 h-8 rounded-full text-lg flex items-center justify-center hover:bg-gray-100 dark:hover:bg-amoled-muted transition-colors"
+                  className="w-8 h-8 rounded-full text-lg flex items-center justify-center hover:bg-obsidian-tint dark:hover:bg-amoled-muted hover:scale-125 active:scale-95 transition-[transform,background-color] duration-150"
                   aria-label={t('chat.bubble.reactWith', { emoji })}
                 >
                   {emoji}

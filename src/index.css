@@ -442,6 +442,37 @@ summary::-webkit-details-marker {
   transform: scale(0.97);
 }
 
+@keyframes flectosTabFade {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.motion-tab-fade {
+  animation: flectosTabFade 170ms var(--ease-out-expo) both;
+}
+
+@keyframes flectosScrollBtnIn {
+  from { opacity: 0; transform: translateY(8px) scale(0.85); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes flectosScrollBtnOut {
+  from { opacity: 1; transform: translateY(0) scale(1); }
+  to { opacity: 0; transform: translateY(8px) scale(0.88); }
+}
+.motion-scroll-btn-in {
+  animation: flectosScrollBtnIn 180ms var(--ease-out-expo) both;
+}
+.motion-scroll-btn-out {
+  animation: flectosScrollBtnOut 130ms ease-in both;
+}
+
+.chat-canvas-pattern {
+  background-image: radial-gradient(rgba(107, 33, 168, 0.085) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+.dark .chat-canvas-pattern {
+  background-image: radial-gradient(rgba(168, 85, 247, 0.11) 1px, transparent 1px);
+}
+
 /* Dark mode: highlight termine di ricerca */
 .dark mark {
   background-color: #7c3aed40;

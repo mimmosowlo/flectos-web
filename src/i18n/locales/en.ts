@@ -132,6 +132,12 @@ export const en = {
   'settings.nip46.note':
     'Live log of the signer operations. Newest on top. Send a message, then copy the trace below.',
 
+  // ── Appearance ───────────────────────────────────────────────────────────
+  'settings.appearance.title': 'Appearance',
+  'settings.appearance.chatPattern.title': 'Subtle chat background pattern',
+  'settings.appearance.chatPattern.desc':
+    'Light dot texture over the conversation canvas while preserving AMOLED black in dark mode.',
+
   // ── Privacy ───────────────────────────────────────────────────────────────
   'settings.privacy.whatOthersKnow.title': 'What other people can learn',
   'settings.privacy.whatOthersKnow.subtitle':
