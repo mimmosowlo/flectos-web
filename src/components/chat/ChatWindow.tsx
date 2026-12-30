@@ -213,6 +213,8 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
   // re-anchor. Set/reset dentro `performProgrammaticScroll` su due RAF per
   // coprire sia eventi sincroni (Chrome) sia async (Safari).
   const programmaticScrollInProgressRef = useRef(false)
+  const programmaticScrollCleanupRef = useRef<(() => void) | null>(null)
+  useEffect(() => () => { programmaticScrollCleanupRef.current?.() }, [])
   // Abbiamo gia' fatto il landing iniziale di questa sessione di chat? Tenerne
   // traccia per atterrare UNA volta sola: la prima con i dati disponibili, poi
   // basta. Altrimenti, ogni nuovo messaggio che cambia la boundary farebbe
@@ -341,17 +343,72 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
   const scrollToBottom = (behavior: ScrollBehavior = 'instant') => {
     const el = scrollRef.current
     if (!el) return
+    programmaticScrollCleanupRef.current?.()
     programmaticScrollInProgressRef.current = true
-    if (behavior === 'smooth' && typeof el.scrollTo === 'function') {
+    if (
+      behavior === 'smooth' &&
+      typeof el.scrollTo === 'function' &&
+      el.scrollHeight - el.scrollTop - el.clientHeight > 1
+    ) {
+      let done = false
+      let timer: ReturnType<typeof setTimeout> | null = null
+      const finish = () => {
+        if (done) return
+        done = true
+        if (timer !== null) {
+          clearTimeout(timer)
+          timer = null
+        }
+        el.removeEventListener('scrollend', finish)
+        el.removeEventListener('wheel', finish)
+        el.removeEventListener('touchstart', finish)
+        el.removeEventListener('pointerdown', finish)
+        programmaticScrollInProgressRef.current = false
+        programmaticScrollCleanupRef.current = null
+      }
+      el.addEventListener('scrollend', finish, { once: true })
+      el.addEventListener('wheel', finish, { passive: true, once: true })
+      el.addEventListener('touchstart', finish, { passive: true, once: true })
+      el.addEventListener('pointerdown', finish, { passive: true, once: true })
+      timer = setTimeout(finish, 600)
+      programmaticScrollCleanupRef.current = finish
       el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
     } else {
       el.scrollTop = el.scrollHeight
-    }
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
+      let cancelled = false
+      let raf1 = 0
+      let raf2 = 0
+      const cleanup = () => {
+        if (cancelled) return
+        cancelled = true
+        cancelAnimationFrame(raf1)
+        cancelAnimationFrame(raf2)
         programmaticScrollInProgressRef.current = false
+        programmaticScrollCleanupRef.current = null
+      }
+      programmaticScrollCleanupRef.current = cleanup
+      raf1 = requestAnimationFrame(() => {
+        raf2 = requestAnimationFrame(() => {
+          if (!cancelled) {
+            programmaticScrollInProgressRef.current = false
+            programmaticScrollCleanupRef.current = null
+          }
+        })
       })
-    })
+    }
+  }
+
+  const scrollToLatestOnSend = () => {
+    utenteHaScorsoRef.current = true
+    landedRef.current = true
+    setIsAtBottom(true)
+    setUnreadBelow(0)
+    history.setFollowing(true)
+    if (history.page.hasNewer) {
+      history.navigate('latest')
+    } else {
+      scrollToBottom('instant')
+    }
   }
 
   // Scroll istantaneo al caricamento iniziale:
@@ -480,6 +537,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
   const handleSend = async (text: string) => {
     if ((!hasKey && !isRemoteLogin(loginMethod ?? 'generated')) || !nostrClient || !publicKey) return
     useConversationPrefsStore.getState().clearManualUnread(publicKey, contactPubkey)
+    scrollToLatestOnSend()
     setSendError(null)
     setOptimisticText(text)
     const currentReplyTo = replyTo
@@ -580,6 +638,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
     meta?: FileMeta
   ) => {
     if ((!hasKey && !isRemoteLogin(loginMethod ?? 'generated')) || !nostrClient || !publicKey) return
+    scrollToLatestOnSend()
     setSendError(null)
     const currentReplyTo = replyTo
     setReplyTo(null)
@@ -646,6 +705,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
   // ricezione avviene sul geo: URI nel content (vedi MessageBubble/LocationCard).
   const handleSendLocation = async (content: string) => {
     if ((!hasKey && !isRemoteLogin(loginMethod ?? 'generated')) || !nostrClient || !publicKey) return
+    scrollToLatestOnSend()
     setSendError(null)
     const expiration = computeExpiration()
     let wraps: Awaited<ReturnType<typeof createGiftWrapsAny>> | undefined
@@ -1505,19 +1565,12 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
           ref={scrollRef}
           onScroll={handleScroll}
           className="absolute inset-0 overflow-y-auto overflow-x-hidden overscroll-x-none px-4 pt-4 bg-gray-50 dark:bg-amoled-bg"
-          // PERF: scope del reflow. Senza `contain: layout`, l'autosize del
-          // textarea legge `scrollHeight` e forza un layout sincrono che parte
-          // dalla textarea e risale fino alla root ricalcolando anche il resto
-          // del documento (sidebar, header, modali). Su iOS, con chat lunghe,
-          // ogni keystroke = reflow O(DOM) = tastiera percepita come lenta.
-          // Con `contain: layout` sul container scrollabile, il reflow viene
-          // isolato: la textarea cambia → il flex parent ricalcola solo questo
-          // box; tutto ciò che è dentro lo scroll container rilayouta, ma le
-          // altre parti del documento NON vengono toccate. Il risparmio è
-          // marginale per il container esterno (sidebar già piccola) ma conta
-          // molto per il subtree del container stesso se combinato con
-          // `content-visibility: auto` sulle bolle (vedi MessageBubble).
-          style={{ contain: 'layout', overflowAnchor:'none' }}
+          // La lista è già virtualizzata da VirtualHistory (non usiamo più
+          // `content-visibility: auto` sulle bolle). Evitiamo `contain: layout`
+          // direttamente sullo scroll container perché su Gecko/WebKit può
+          // interferire con il calcolo dello scrollable overflow / `scrollHeight`
+          // tagliando l'ultimo messaggio sopra il composer.
+          style={{ overflowAnchor: 'none' }}
         >
           {loading ? (
             <div className="flex flex-col items-center justify-center h-full gap-3 text-gray-500 dark:text-gray-400">
@@ -1553,14 +1606,14 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
             optimisticRumorId == null ||
             !convMessages.some(m => m.rumorId === optimisticRumorId)
           ) && (
-            <div className="flex justify-end">
+            <div className="flex justify-end mt-2">
               <div className="max-w-[75%] rounded-2xl rounded-br-sm px-4 py-2 bg-primary/60 text-white flex items-center gap-2 select-none">
-                <span className="text-sm break-words">{optimisticText}</span>
+                <span className="text-sm leading-relaxed whitespace-pre-wrap break-words">{optimisticText}</span>
                 <span className="w-3 h-3 border-2 border-white/70 border-t-transparent rounded-full animate-spin shrink-0" />
               </div>
             </div>
           )}
-          <div ref={bottomRef} className="h-4 shrink-0" aria-hidden="true" />
+          <div ref={bottomRef} className="h-6 shrink-0" aria-hidden="true" />
         </div>
 
         {/* Bottone scroll-in-fondo, assoluto sopra l'area scrollabile */}

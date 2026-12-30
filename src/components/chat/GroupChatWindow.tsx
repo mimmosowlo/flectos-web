@@ -222,6 +222,8 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
   const bottomRef = useRef<HTMLDivElement>(null)
   const lastScrollClientHeightRef = useRef<number | null>(null)
   const programmaticScrollInProgressRef = useRef(false)
+  const programmaticScrollCleanupRef = useRef<(() => void) | null>(null)
+  useEffect(() => () => { programmaticScrollCleanupRef.current?.() }, [])
   const [isAtBottom, setIsAtBottom] = useState(true)
   const [unreadBelow, setUnreadBelow] = useState(0)
   const lastTrackedMsgIdRef = useRef<string | null>(null)
@@ -233,17 +235,70 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
   const scrollToBottom = (behavior: ScrollBehavior = 'auto') => {
     const el = scrollRef.current
     if (!el) return
+    programmaticScrollCleanupRef.current?.()
     programmaticScrollInProgressRef.current = true
-    if (behavior === 'smooth' && typeof el.scrollTo === 'function') {
+    if (
+      behavior === 'smooth' &&
+      typeof el.scrollTo === 'function' &&
+      el.scrollHeight - el.scrollTop - el.clientHeight > 1
+    ) {
+      let done = false
+      let timer: ReturnType<typeof setTimeout> | null = null
+      const finish = () => {
+        if (done) return
+        done = true
+        if (timer !== null) {
+          clearTimeout(timer)
+          timer = null
+        }
+        el.removeEventListener('scrollend', finish)
+        el.removeEventListener('wheel', finish)
+        el.removeEventListener('touchstart', finish)
+        el.removeEventListener('pointerdown', finish)
+        programmaticScrollInProgressRef.current = false
+        programmaticScrollCleanupRef.current = null
+      }
+      el.addEventListener('scrollend', finish, { once: true })
+      el.addEventListener('wheel', finish, { passive: true, once: true })
+      el.addEventListener('touchstart', finish, { passive: true, once: true })
+      el.addEventListener('pointerdown', finish, { passive: true, once: true })
+      timer = setTimeout(finish, 600)
+      programmaticScrollCleanupRef.current = finish
       el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
     } else {
       el.scrollTop = el.scrollHeight
-    }
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
+      let cancelled = false
+      let raf1 = 0
+      let raf2 = 0
+      const cleanup = () => {
+        if (cancelled) return
+        cancelled = true
+        cancelAnimationFrame(raf1)
+        cancelAnimationFrame(raf2)
         programmaticScrollInProgressRef.current = false
+        programmaticScrollCleanupRef.current = null
+      }
+      programmaticScrollCleanupRef.current = cleanup
+      raf1 = requestAnimationFrame(() => {
+        raf2 = requestAnimationFrame(() => {
+          if (!cancelled) {
+            programmaticScrollInProgressRef.current = false
+            programmaticScrollCleanupRef.current = null
+          }
+        })
       })
-    })
+    }
+  }
+
+  const scrollToLatestOnSend = () => {
+    setIsAtBottom(true)
+    setUnreadBelow(0)
+    history.setFollowing(true)
+    if (history.page.hasNewer) {
+      history.navigate('latest')
+    } else {
+      scrollToBottom('auto')
+    }
   }
 
   const group = groups.find(g => g.groupId === groupId)
@@ -356,8 +411,8 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
 
   // Scroll al fondo quando arrivano nuovi messaggi
   useLayoutEffect(() => {
-    if (isAtBottom && !history.page.hasNewer) scrollToBottom('auto')
-  }, [msgs[msgs.length-1]?.id, isAtBottom])
+    if (!history.page.hasNewer && (optimisticText || isAtBottom)) scrollToBottom('auto')
+  }, [msgs[msgs.length-1]?.id, optimisticText, isAtBottom, history.page.hasNewer]) // eslint-disable-line
 
   // Come ChatWindow: solo un gesto vero stacca la vista dagli ultimi messaggi,
   // e vicino ai bordi la finestra della cronologia scorre da sola.
@@ -771,6 +826,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
   }
   const handleSend = async (content: string) => {
     if (publicKey) useConversationPrefsStore.getState().clearManualUnread(publicKey, groupId)
+    scrollToLatestOnSend()
     await inviaTesto(content)
   }
 
@@ -835,7 +891,10 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
     mediaUrl: string,
     mediaType: 'image' | 'audio' | 'video' | 'file',
     meta?: FileMeta
-  ) => { await inviaMedia(mediaUrl, mediaType, meta) }
+  ) => {
+    scrollToLatestOnSend()
+    await inviaMedia(mediaUrl, mediaType, meta)
+  }
 
   // Riprova manuale. Prima si ripubblicano gli eventi già firmati e rimasti
   // indietro (nessun doppione per chi l'aveva ricevuto); se la coda non c'è
@@ -1189,13 +1248,13 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
             })} />
             {/* Bolla ottimistica */}
             {optimisticText && !msgs.some(m => m.rumorId === optimisticRumorId || m.id === optimisticRumorId) && (
-              <div className="flex justify-end">
-                <div className="max-w-[70%] px-4 py-2 rounded-2xl bg-purple-500 text-white text-sm opacity-60 animate-pulse">
+              <div className="flex justify-end mt-2">
+                <div className="max-w-[70%] px-4 py-2 rounded-2xl rounded-br-sm bg-purple-500 text-white text-sm leading-relaxed whitespace-pre-wrap break-words opacity-60 animate-pulse">
                   {optimisticText}
                 </div>
               </div>
             )}
-            <div ref={bottomRef} className="h-3 shrink-0" aria-hidden="true" />
+            <div ref={bottomRef} className="h-6 shrink-0" aria-hidden="true" />
           </>
         )}
       </div>

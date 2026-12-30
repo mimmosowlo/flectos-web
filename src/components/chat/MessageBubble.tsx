@@ -1012,12 +1012,11 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
         </div>
       </div>
 
-      {/* Context menu. Portal su document.body: il container dei messaggi ha
-          `contain: layout` (perf digitazione), che lo rende containing block per
-          i discendenti position:fixed, senza portal, menu/modali/lightbox vengono
-          posizionati rispetto al contenuto scrollato, quindi FUORI schermo (la
-          chat è sempre scrollata in fondo). Stessa ragione per DeliveryDetails e
-          lightbox qui sotto. Non rimuovere il portal. */}
+      {/* Context menu. Portal su document.body: evita clipping e stacking context
+          dei container padre (`overflow-hidden` / `overflow-y-auto`), così
+          menu/modali/lightbox restano sempre posizionati rispetto al viewport
+          anche con chat scrollata in fondo. Stessa ragione per DeliveryDetails
+          e lightbox qui sotto. Non rimuovere il portal. */}
       {menuPos && createPortal(
         <div
           ref={menuRef}

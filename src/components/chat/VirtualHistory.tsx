@@ -111,7 +111,8 @@ export function VirtualHistory({items,scrollRef,focus,followBottom,keepBottomOnR
         if(anchor<0) anchor=old.keys.length-1
         const next=keys.indexOf(old.keys[anchor])
         if(next>=0) {
-          scroll.scrollTop+=offsets[next]-old.offsets[anchor]
+          const delta=offsets[next]-old.offsets[anchor]
+          if(delta!==0) scroll.scrollTop+=delta
           const nextTop=Math.max(0,scroll.scrollTop-origin(container,scroll))
           setViewport(v=>Math.abs(v.top-nextTop)<0.5 ? v : {...v,top:nextTop})
         }
