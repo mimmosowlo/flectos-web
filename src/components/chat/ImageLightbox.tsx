@@ -129,7 +129,7 @@ export function ImageLightbox({
       aria-modal="true"
       aria-label={label}
       tabIndex={-1}
-      className={`fixed inset-0 ${zIndexClass} bg-black/90 backdrop-blur-sm flex items-center justify-center p-4 overflow-hidden focus:outline-none ${
+      className={`fixed inset-0 desktop-below-titlebar ${zIndexClass} bg-black/90 backdrop-blur-sm flex items-center justify-center p-4 overflow-hidden focus:outline-none ${
         closing ? 'motion-backdrop-out pointer-events-none' : 'motion-backdrop-in'
       }`}
     >

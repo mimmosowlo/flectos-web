@@ -143,7 +143,7 @@ export function DesktopRuntime() {
         <DesktopUpdateBanner info={updateInfo} onDismiss={() => setUpdateInfo(null)} />
       )}
       {autoUnlocking && !locked && (
-        <div role="status" className="fixed inset-0 z-[90] flex items-center justify-center bg-gray-50/90 dark:bg-amoled-bg/90 backdrop-blur-sm">
+        <div role="status" className="fixed inset-0 desktop-below-titlebar z-[90] flex items-center justify-center bg-gray-50/90 dark:bg-amoled-bg/90 backdrop-blur-sm">
           <div className="w-8 h-8 rounded-full border-2 border-purple-500 border-t-transparent animate-spin" aria-hidden="true" />
           <span className="sr-only">{t('ui.loading')}</span>
         </div>

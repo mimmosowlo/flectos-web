@@ -139,6 +139,10 @@
     padding-top: var(--desktop-titlebar-h);
   }
 
+  html[data-desktop-titlebar="1"] .desktop-below-titlebar {
+    top: var(--desktop-titlebar-h);
+  }
+
   html, body, #root {
     height: 100%;
     /* dvh: dynamic viewport height, si aggiorna quando la tastiera Android appare/sparisce */

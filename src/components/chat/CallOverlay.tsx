@@ -175,7 +175,7 @@ function CallDialogShell({ label, children }: { label: string; children: ReactNo
       aria-modal="true"
       aria-label={label}
       tabIndex={-1}
-      className="motion-backdrop-in fixed inset-0 z-[60] bg-[#07050c] dark:bg-amoled-bg bg-[radial-gradient(65%_55%_at_50%_42%,rgba(124,58,237,0.22),transparent_70%)] flex flex-col focus:outline-none"
+      className="motion-backdrop-in fixed inset-0 desktop-below-titlebar z-[60] bg-[#07050c] dark:bg-amoled-bg bg-[radial-gradient(65%_55%_at_50%_42%,rgba(124,58,237,0.22),transparent_70%)] flex flex-col focus:outline-none"
     >
       {children}
     </div>

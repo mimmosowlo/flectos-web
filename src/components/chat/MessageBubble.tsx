@@ -138,6 +138,12 @@ function VoiceAudioPlayer({ src, speedLabel, isOwn }: { src: string; speedLabel:
   const speed = AUDIO_SPEEDS[speedIdx]
   const bars = useMemo(() => buildWaveformBars(src, 24), [src])
 
+  useEffect(() => {
+    setPlaying(false)
+    setCurrentTime(0)
+    setDuration(0)
+  }, [src])
+
   const ratio = duration > 0 ? Math.min(1, Math.max(0, currentTime / duration)) : 0
 
   const togglePlay = () => {
@@ -206,7 +212,11 @@ function VoiceAudioPlayer({ src, speedLabel, isOwn }: { src: string; speedLabel:
           const d = e.currentTarget.duration
           setDuration(Number.isFinite(d) && d > 0 ? d : 0)
         }}
-        onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
+        onTimeUpdate={(e) => {
+          setCurrentTime(e.currentTarget.currentTime)
+          const d = e.currentTarget.duration
+          if (Number.isFinite(d) && d > 0 && d !== duration) setDuration(d)
+        }}
         onPlay={(e) => {
           e.currentTarget.playbackRate = speed
           setPlaying(true)

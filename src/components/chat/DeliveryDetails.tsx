@@ -40,7 +40,7 @@ export function DeliveryDetails({ messageId, isOwn, onClose }: Props) {
 
   return (
     <div
-      className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-black/50 p-4"
+      className="fixed inset-0 desktop-below-titlebar z-[60] flex items-end sm:items-center justify-center bg-black/50 p-4"
       onClick={onClose}
     >
       <div

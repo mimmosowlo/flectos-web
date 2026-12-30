@@ -82,7 +82,7 @@ export function Modal({ onClose, title, children, footer, maxWidth = 'max-w-sm',
   // (es. l'header sticky con backdrop-blur che confinava il DonateModal). #P1
   return createPortal(
     <div
-      className={`fixed inset-0 ios-viewport-fixed z-50 flex items-end sm:items-center justify-center bg-black/45 dark:bg-black/75 backdrop-blur-[3px] p-0 sm:p-4 ${
+      className={`fixed inset-0 ios-viewport-fixed desktop-below-titlebar z-50 flex items-end sm:items-center justify-center bg-black/45 dark:bg-black/75 backdrop-blur-[3px] p-0 sm:p-4 ${
         closing ? 'motion-backdrop-out pointer-events-none' : 'motion-backdrop-in'
       }`}
       onClick={requestClose}

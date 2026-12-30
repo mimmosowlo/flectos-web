@@ -72,7 +72,7 @@ export function AttachmentPreviewModal({ file, defaultCompress, queuePosition, q
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-3 sm:p-4"
+      className="fixed inset-0 desktop-below-titlebar z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-3 sm:p-4"
       onClick={onCancel}
       role="dialog"
       aria-modal="true"

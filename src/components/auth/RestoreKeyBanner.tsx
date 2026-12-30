@@ -92,7 +92,7 @@ export function RestoreKeyBanner() {
   }
 
   return (
-    <div className="fixed inset-0 ios-viewport-fixed z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm px-4">
+    <div className="fixed inset-0 ios-viewport-fixed desktop-below-titlebar z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm px-4">
       <div
         ref={dialogRef}
         role="dialog"

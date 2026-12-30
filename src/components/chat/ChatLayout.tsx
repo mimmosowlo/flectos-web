@@ -2300,7 +2300,7 @@ export function ChatLayout() {
   const [showQuickSwitcher, setShowQuickSwitcher] = useState(false)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (needsPrivateKey || !publicKey) return
+      if (needsPrivateKey || !publicKey || e.repeat) return
       if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return
       const key = e.key.toLowerCase()
       if (key === 'k') {
@@ -2454,7 +2454,11 @@ export function ChatLayout() {
 
       {needsPrivateKey && <RestoreKeyBanner />}
       {groupSignerErrorOwner && groupSignerErrorOwner === publicKey && (
-        <div role="alert" className="motion-toast-in fixed top-4 left-1/2 -translate-x-1/2 z-50 flex items-start gap-3 w-[calc(100%-2rem)] max-w-xl rounded-2xl bg-white/95 dark:bg-amoled-surface/95 backdrop-blur-md border border-red-400 p-4 shadow-modal-light dark:shadow-modal-dark text-sm text-red-600 dark:text-red-400">
+        <div
+          role="alert"
+          className="motion-toast-in fixed left-1/2 -translate-x-1/2 z-50 flex items-start gap-3 w-[calc(100%-2rem)] max-w-xl rounded-2xl bg-white/95 dark:bg-amoled-surface/95 backdrop-blur-md border border-red-400 p-4 shadow-modal-light dark:shadow-modal-dark text-sm text-red-600 dark:text-red-400"
+          style={{ top: 'calc(var(--desktop-titlebar-h, 0px) + 1rem + env(safe-area-inset-top, 0px))' }}
+        >
           <p className="flex-1">{t('chat.group.error.signerTimestamp')}</p>
           <button onClick={() => setGroupSignerErrorOwner(null)} aria-label={t('chat.action.close')}>
             <Icon name="close" className="w-4 h-4" />
@@ -2462,7 +2466,11 @@ export function ChatLayout() {
         </div>
       )}
       {callError && !callOverlayVisible && (
-        <div role="alert" className="motion-toast-in fixed top-4 left-1/2 -translate-x-1/2 z-50 flex items-start gap-3 w-[calc(100%-2rem)] max-w-xl rounded-2xl bg-white/95 dark:bg-amoled-surface/95 backdrop-blur-md border border-red-400 p-4 shadow-modal-light dark:shadow-modal-dark text-sm text-red-600 dark:text-red-400">
+        <div
+          role="alert"
+          className="motion-toast-in fixed left-1/2 -translate-x-1/2 z-50 flex items-start gap-3 w-[calc(100%-2rem)] max-w-xl rounded-2xl bg-white/95 dark:bg-amoled-surface/95 backdrop-blur-md border border-red-400 p-4 shadow-modal-light dark:shadow-modal-dark text-sm text-red-600 dark:text-red-400"
+          style={{ top: 'calc(var(--desktop-titlebar-h, 0px) + 1rem + env(safe-area-inset-top, 0px))' }}
+        >
           <p className="flex-1">{callError}</p>
           <button onClick={dismissCallError} aria-label={t('chat.action.close')}>
             <Icon name="close" className="w-4 h-4" />

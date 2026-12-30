@@ -86,7 +86,7 @@ export function DesktopLockScreen({ onUnlocked }: { onUnlocked: () => void }) {
   }
 
   return (
-    <div className="motion-backdrop-in fixed inset-0 z-[100] flex items-center justify-center bg-black/80 backdrop-blur-md px-4">
+    <div className="motion-backdrop-in fixed inset-0 desktop-below-titlebar z-[100] flex items-center justify-center bg-black/80 backdrop-blur-md px-4">
       <div
         ref={dialogRef}
         role="dialog"

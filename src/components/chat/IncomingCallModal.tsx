@@ -85,7 +85,7 @@ function IncomingCallDialog({
   useDialogFocus(dialogRef)
 
   return createPortal(
-    <div className="motion-backdrop-in fixed inset-0 z-[60] flex items-center justify-center bg-black/65 dark:bg-black/85 backdrop-blur-md p-4">
+    <div className="motion-backdrop-in fixed inset-0 desktop-below-titlebar z-[60] flex items-center justify-center bg-black/65 dark:bg-black/85 backdrop-blur-md p-4">
       <div
         ref={dialogRef}
         role="alertdialog"
