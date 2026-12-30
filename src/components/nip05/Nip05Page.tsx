@@ -71,7 +71,7 @@ function Shell({ children }: { children: React.ReactNode }) {
         <LocaleSwitcher />
       </div>
       <div className="flex justify-center">
-        <div className="bg-white dark:bg-amoled-surface rounded-2xl shadow-xl w-full max-w-md p-6 space-y-5">
+        <div className="bg-white dark:bg-amoled-surface border border-gray-200/80 dark:border-purple-400/20 rounded-2xl shadow-modal-light dark:shadow-modal-dark w-full max-w-md p-6 space-y-5 motion-modal-in">
           {children}
         </div>
       </div>
@@ -122,11 +122,12 @@ function Frame({
 function InfoTerms() {
   const { t } = useTranslation()
   return (
-    <details className="rounded-xl border border-gray-200 dark:border-amoled-muted bg-gray-50 dark:bg-amoled-elevated px-3 py-2 text-xs text-gray-500 dark:text-gray-400">
-      <summary className="cursor-pointer select-none font-medium text-gray-600 dark:text-gray-300">
-        {t('nip05.info.summary')}
+    <details className="group rounded-xl border border-gray-200 dark:border-amoled-muted bg-gray-50 dark:bg-amoled-elevated px-3 py-2 text-xs text-gray-500 dark:text-gray-400 transition-colors hover:border-primary/30 dark:hover:border-purple-400/30">
+      <summary className="flex items-center justify-between gap-2 cursor-pointer select-none list-none font-medium text-gray-600 dark:text-gray-300">
+        <span>{t('nip05.info.summary')}</span>
+        <Icon name="chevronDown" className="w-3.5 h-3.5 text-primary dark:text-purple-400 shrink-0 transition-transform duration-200 ease-out-expo group-open:rotate-180" />
       </summary>
-      <div className="mt-2 space-y-2 leading-relaxed">
+      <div className="mt-2 space-y-2 leading-relaxed motion-banner-in">
         <p>
           <span className="font-medium text-gray-700 dark:text-gray-300">{t('nip05.info.whatLead')}</span>{' '}
           <Trans k="nip05.info.what" code={Mono} />
@@ -231,7 +232,7 @@ const TONE_CLASS: Record<'good' | 'warn' | 'bad' | 'muted', string> = {
   good: 'text-green-600 dark:text-green-400',
   warn: 'text-amber-600 dark:text-amber-400',
   bad: 'text-red-600 dark:text-red-400',
-  muted: 'text-gray-400 dark:text-gray-500',
+  muted: 'text-gray-500 dark:text-gray-400',
 }
 
 type Nip05PageProps = { variant?: Nip05Variant; onClose?: () => void }
@@ -515,7 +516,7 @@ function IdentityNip05Page({ variant = 'page', onClose }: Nip05PageProps) {
     const renewed = flow.kind === 'renew'
     return (
       <Frame variant={variant} onClose={closeOrHome}>
-        <div className="w-14 h-14 rounded-full bg-green-100 dark:bg-green-900/30 flex items-center justify-center mx-auto">
+        <div className="w-14 h-14 rounded-full bg-green-100 dark:bg-green-900/30 flex items-center justify-center mx-auto motion-pop-in ring-4 ring-emerald-500/15 dark:ring-emerald-400/15">
           <span className="text-green-600 dark:text-green-400"><Icon name="check" className="w-7 h-7" /></span>
         </div>
         <div className="text-center space-y-1">
@@ -531,7 +532,7 @@ function IdentityNip05Page({ variant = 'page', onClose }: Nip05PageProps) {
         </div>
         <button
           onClick={() => (isAuthenticated ? backToManage() : navigate('/login', { replace: true }))}
-          className="w-full py-2.5 touch:min-h-11 bg-purple-600 text-white rounded-xl text-sm font-medium hover:bg-purple-700 transition-colors"
+          className="w-full py-2.5 touch:min-h-11 bg-gradient-to-br from-primary to-primary-light hover:brightness-110 text-white shadow-violet-sm dark:from-purple-500 dark:to-purple-400 dark:text-amoled-bg rounded-xl text-sm font-semibold press-scale transition-all"
         >
           {isAuthenticated ? t('nip05.done.myNames') : t('nip05.activated.signIn')}
         </button>
@@ -578,9 +579,9 @@ function IdentityNip05Page({ variant = 'page', onClose }: Nip05PageProps) {
               <a
                 href={`lightning:${bolt11}`}
                 aria-label={t('nip05.pay.qrAria')}
-                className="block w-fit mx-auto rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500"
+                className="block w-fit mx-auto rounded-xl border border-gray-200/80 dark:border-purple-400/25 shadow-md overflow-hidden motion-pop-in focus:outline-none focus:ring-2 focus:ring-purple-500"
               >
-                <img src={qr} alt={t('nip05.pay.qrAlt')} className="w-56 h-56 rounded-lg bg-white p-2" />
+                <img src={qr} alt={t('nip05.pay.qrAlt')} className="w-56 h-56 bg-white p-2" />
               </a>
             )}
             <p className="text-[11px] text-center text-gray-500 dark:text-gray-400">
@@ -598,14 +599,14 @@ function IdentityNip05Page({ variant = 'page', onClose }: Nip05PageProps) {
                 }
               }}
               aria-live="polite"
-              className={`w-full py-2 touch:min-h-11 rounded-xl text-xs font-mono break-all transition-colors ${
+              className={`w-full py-2 touch:min-h-11 rounded-xl text-xs font-mono break-all press-scale transition-colors ${
                 invoiceCopied
                   ? 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300'
                   : 'bg-gray-100 dark:bg-amoled-elevated text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-amoled-muted'
               }`}
             >
               {invoiceCopied ? (
-                <span className="not-italic font-sans font-medium inline-flex items-center gap-1.5"><Icon name="check" className="w-4 h-4" /> {t('nip05.pay.copied')}</span>
+                <span className="not-italic font-sans font-medium inline-flex items-center gap-1.5 motion-pop-in"><Icon name="check" className="w-4 h-4" /> {t('nip05.pay.copied')}</span>
               ) : (
                 <>
                   {bolt11.slice(0, 28)}… <span className="not-italic">{t('nip05.pay.copy')}</span>
@@ -657,7 +658,7 @@ function IdentityNip05Page({ variant = 'page', onClose }: Nip05PageProps) {
         </div>
         <button
           onClick={() => navigate('/login')}
-          className="w-full py-2.5 touch:min-h-11 bg-purple-600 text-white rounded-xl text-sm font-medium hover:bg-purple-700 transition-colors"
+          className="w-full py-2.5 touch:min-h-11 bg-gradient-to-br from-primary to-primary-light hover:brightness-110 text-white shadow-violet-sm dark:from-purple-500 dark:to-purple-400 dark:text-amoled-bg rounded-xl text-sm font-semibold press-scale transition-all"
         >
           {t('nip05.activated.signIn')}
         </button>
@@ -711,7 +712,7 @@ function IdentityNip05Page({ variant = 'page', onClose }: Nip05PageProps) {
             </p>
           )}
           {actionNotice && (
-            <p role="status" aria-live="polite" className="text-xs text-green-600 dark:text-green-400">
+            <p role="status" aria-live="polite" className="text-xs text-green-600 dark:text-green-400 motion-banner-in">
               {actionNotice}
             </p>
           )}
@@ -722,12 +723,12 @@ function IdentityNip05Page({ variant = 'page', onClose }: Nip05PageProps) {
               [0, 1].map((i) => (
                 <div
                   key={`sk-${i}`}
-                  className="rounded-xl border border-gray-200 dark:border-amoled-muted bg-gray-50 dark:bg-amoled-elevated p-3 space-y-2 animate-pulse"
+                  className="rounded-xl border border-gray-200 dark:border-amoled-muted bg-gray-50 dark:bg-amoled-elevated p-3 space-y-2"
                   aria-hidden="true"
                 >
-                  <div className="h-3.5 w-2/3 rounded bg-gray-200 dark:bg-amoled-muted" />
-                  <div className="h-3 w-1/3 rounded bg-gray-200 dark:bg-amoled-muted" />
-                  <div className="h-7 w-full rounded-lg bg-gray-200 dark:bg-amoled-muted" />
+                  <div className="h-3.5 w-2/3 rounded flectos-skeleton" />
+                  <div className="h-3 w-1/3 rounded flectos-skeleton" />
+                  <div className="h-7 w-full rounded-lg flectos-skeleton" />
                 </div>
               ))}
             {manageableNames.map((n) => {
@@ -765,17 +766,17 @@ function IdentityNip05Page({ variant = 'page', onClose }: Nip05PageProps) {
 
                   {/* azioni o sotto-pannelli (rinnovo / revoca / usa-come-NIP-05) */}
                   {renewFor === n.name ? (
-                    <div className="space-y-2 pt-1">
+                    <div className="space-y-2 pt-1 motion-banner-in">
                       <div className="grid grid-cols-3 gap-1.5">
                         {tiers.map((tier) => (
                           <button
                             key={tier.id}
                             type="button"
                             onClick={() => setRenewTier(tier.id)}
-                            className={`rounded-lg border px-1 py-1.5 text-center transition-colors ${
+                            className={`rounded-lg border px-1 py-1.5 text-center press-scale transition-all duration-150 ${
                               renewTier === tier.id
-                                ? 'border-purple-500 bg-purple-50 dark:bg-purple-900/20'
-                                : 'border-gray-200 dark:border-amoled-muted hover:bg-white dark:hover:bg-amoled-surface'
+                                ? 'border-primary dark:border-purple-400 bg-primary/10 dark:bg-purple-500/15 shadow-violet-sm'
+                                : 'border-gray-200 dark:border-amoled-muted hover:border-primary/40 dark:hover:border-purple-400/35 hover:bg-white dark:hover:bg-amoled-surface'
                             }`}
                           >
                             <span className="block text-xs font-medium text-gray-900 dark:text-gray-100">
@@ -791,7 +792,7 @@ function IdentityNip05Page({ variant = 'page', onClose }: Nip05PageProps) {
                         <button
                           onClick={() => handleRenew(n.name)}
                           disabled={rowBusy}
-                          className="flex-1 py-1.5 bg-purple-600 text-white rounded-lg text-xs font-medium hover:bg-purple-700 transition-colors disabled:opacity-50 flex items-center justify-center gap-1.5"
+                          className="flex-1 py-1.5 bg-purple-600 text-white rounded-lg text-xs font-medium hover:bg-purple-700 press-scale transition-all disabled:opacity-50 flex items-center justify-center gap-1.5"
                         >
                           {rowBusy && (
                             <span className="w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin" aria-hidden="true" />
@@ -808,7 +809,7 @@ function IdentityNip05Page({ variant = 'page', onClose }: Nip05PageProps) {
                       </div>
                     </div>
                   ) : revokeFor === n.name ? (
-                    <div className="space-y-2 pt-1">
+                    <div className="space-y-2 pt-1 motion-banner-in">
                       <p className="text-xs text-gray-600 dark:text-gray-400">
                         <Trans
                           k="nip05.revoke.confirm"
@@ -820,7 +821,7 @@ function IdentityNip05Page({ variant = 'page', onClose }: Nip05PageProps) {
                         <button
                           onClick={() => handleRevoke(n.name)}
                           disabled={rowBusy}
-                          className="flex-1 py-1.5 bg-red-600 text-white rounded-lg text-xs font-medium hover:bg-red-700 transition-colors disabled:opacity-50 flex items-center justify-center gap-1.5"
+                          className="flex-1 py-1.5 bg-red-600 text-white rounded-lg text-xs font-medium hover:bg-red-700 press-scale transition-all disabled:opacity-50 flex items-center justify-center gap-1.5"
                         >
                           {rowBusy && (
                             <span className="w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin" aria-hidden="true" />
@@ -837,7 +838,7 @@ function IdentityNip05Page({ variant = 'page', onClose }: Nip05PageProps) {
                       </div>
                     </div>
                   ) : nip05For === n.name ? (
-                    <div className="space-y-2 pt-1">
+                    <div className="space-y-2 pt-1 motion-banner-in">
                       <p className="text-xs text-gray-600 dark:text-gray-400">
                         <Trans
                           k="nip05.setNip05.confirm"
@@ -849,7 +850,7 @@ function IdentityNip05Page({ variant = 'page', onClose }: Nip05PageProps) {
                         <button
                           onClick={() => handleSetNip05(n.name)}
                           disabled={rowBusy}
-                          className="flex-1 py-1.5 bg-purple-600 text-white rounded-lg text-xs font-medium hover:bg-purple-700 transition-colors disabled:opacity-50 flex items-center justify-center gap-1.5"
+                          className="flex-1 py-1.5 bg-purple-600 text-white rounded-lg text-xs font-medium hover:bg-purple-700 press-scale transition-all disabled:opacity-50 flex items-center justify-center gap-1.5"
                         >
                           {rowBusy && (
                             <span className="w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin" aria-hidden="true" />
@@ -872,7 +873,7 @@ function IdentityNip05Page({ variant = 'page', onClose }: Nip05PageProps) {
                           <button
                             onClick={() => handleRestore(n.name)}
                             disabled={rowBusy}
-                            className="w-full py-1.5 bg-purple-600 text-white rounded-lg text-xs font-medium hover:bg-purple-700 transition-colors disabled:opacity-50 flex items-center justify-center gap-1.5"
+                            className="w-full py-1.5 bg-purple-600 text-white rounded-lg text-xs font-medium hover:bg-purple-700 press-scale transition-all disabled:opacity-50 flex items-center justify-center gap-1.5"
                           >
                             {rowBusy && (
                               <span className="w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin" aria-hidden="true" />
@@ -889,7 +890,7 @@ function IdentityNip05Page({ variant = 'page', onClose }: Nip05PageProps) {
                               setRevokeFor(null)
                               setNip05For(n.name)
                             }}
-                            className="w-full py-1.5 border border-purple-500 text-purple-600 dark:text-purple-400 rounded-lg text-xs font-medium hover:bg-purple-50 dark:hover:bg-purple-900/20 transition-colors"
+                            className="w-full py-1.5 border border-purple-500 text-purple-600 dark:text-purple-400 rounded-lg text-xs font-medium hover:bg-purple-50 dark:hover:bg-purple-900/20 press-scale transition-all"
                           >
                             {t('nip05.action.setNip05')}
                           </button>
@@ -906,7 +907,7 @@ function IdentityNip05Page({ variant = 'page', onClose }: Nip05PageProps) {
                                   setRenewTier((n.tier as Tier) ?? '1y')
                                   setRenewFor(n.name)
                                 }}
-                                className="flex-1 py-1.5 border border-purple-500 text-purple-600 dark:text-purple-400 rounded-lg text-xs font-medium hover:bg-purple-50 dark:hover:bg-purple-900/20 transition-colors"
+                                className="flex-1 py-1.5 border border-purple-500 text-purple-600 dark:text-purple-400 rounded-lg text-xs font-medium hover:bg-purple-50 dark:hover:bg-purple-900/20 press-scale transition-all"
                               >
                                 {t('nip05.action.renew')}
                               </button>
@@ -920,7 +921,7 @@ function IdentityNip05Page({ variant = 'page', onClose }: Nip05PageProps) {
                                   setNip05For(null)
                                   setRevokeFor(n.name)
                                 }}
-                                className="flex-1 py-1.5 border border-gray-200 dark:border-amoled-muted text-gray-500 dark:text-gray-400 rounded-lg text-xs font-medium hover:bg-white dark:hover:bg-amoled-surface transition-colors"
+                                className="flex-1 py-1.5 border border-gray-200 dark:border-amoled-muted text-gray-500 dark:text-gray-400 rounded-lg text-xs font-medium hover:bg-white dark:hover:bg-amoled-surface press-scale transition-all"
                               >
                                 {t('nip05.action.revoke')}
                               </button>
@@ -943,7 +944,7 @@ function IdentityNip05Page({ variant = 'page', onClose }: Nip05PageProps) {
         <label className="text-sm font-medium text-gray-700 dark:text-gray-300">
           {manageableNames.length > 0 ? t('nip05.anotherName.label') : t('nip05.name.label')}
         </label>
-        <div className="flex items-center rounded-xl border border-gray-200 dark:border-amoled-muted bg-gray-50 dark:bg-amoled-elevated overflow-hidden focus-within:border-purple-500">
+        <div className="flex items-center rounded-xl border border-gray-200 dark:border-amoled-muted bg-gray-50 dark:bg-amoled-elevated overflow-hidden transition-all focus-within:border-primary dark:focus-within:border-purple-400 focus-within:ring-2 focus-within:ring-primary/15 dark:focus-within:ring-purple-400/20">
           <input
             value={rawName}
             onChange={(e) => setRawName(e.target.value)}
@@ -961,15 +962,18 @@ function IdentityNip05Page({ variant = 'page', onClose }: Nip05PageProps) {
         {/* stato: errore formato / disponibilità */}
         <div className="min-h-[1.25rem] text-xs">
           {formatError ? (
-            <span className="text-red-600 dark:text-red-400">{formatError}</span>
+            <span key="err" className="block text-red-600 dark:text-red-400 motion-banner-in">{formatError}</span>
           ) : availability === 'checking' ? (
-            <span className="text-gray-500 dark:text-gray-400">{t('nip05.status.checking')}</span>
+            <span key="checking" className="block text-gray-500 dark:text-gray-400 motion-banner-in">{t('nip05.status.checking')}</span>
           ) : availability === 'reserved' ? (
-            <span className="text-red-600 dark:text-red-400">{t('nip05.status.reserved')}</span>
+            <span key="reserved" className="block text-red-600 dark:text-red-400 motion-banner-in">{t('nip05.status.reserved')}</span>
           ) : availability === 'taken' ? (
-            <span className="text-red-600 dark:text-red-400">{t('nip05.status.taken')}</span>
+            <span key="taken" className="block text-red-600 dark:text-red-400 motion-banner-in">{t('nip05.status.taken')}</span>
           ) : availability === 'free' && name ? (
-            <span className="text-green-600 dark:text-green-400">{t('nip05.status.free')}</span>
+            <span key={`free-${name}`} className="inline-flex items-center gap-1 text-green-600 dark:text-green-400 motion-banner-in">
+              <Icon name="check" className="w-3.5 h-3.5 shrink-0 motion-pop-in" />
+              {t('nip05.status.free')}
+            </span>
           ) : null}
         </div>
       </div>
@@ -988,10 +992,10 @@ function IdentityNip05Page({ variant = 'page', onClose }: Nip05PageProps) {
               key={info.id}
               type="button"
               onClick={() => setTier(info.id)}
-              className={`rounded-xl border px-2 py-2.5 text-center transition-colors ${
+              className={`rounded-xl border px-2 py-2.5 text-center press-scale transition-all duration-150 ${
                 tier === info.id
-                  ? 'border-purple-500 bg-purple-50 dark:bg-purple-900/20'
-                  : 'border-gray-200 dark:border-amoled-muted hover:bg-gray-50 dark:hover:bg-amoled-elevated'
+                  ? 'border-primary dark:border-purple-400 bg-primary/10 dark:bg-purple-500/15 shadow-violet-sm'
+                  : 'border-gray-200 dark:border-amoled-muted hover:border-primary/40 dark:hover:border-purple-400/35 hover:bg-gray-50 dark:hover:bg-amoled-elevated'
               }`}
             >
               <span className="block text-sm font-medium text-gray-900 dark:text-gray-100">{t(TIER_LABEL[info.id])}</span>
@@ -1023,10 +1027,10 @@ function IdentityNip05Page({ variant = 'page', onClose }: Nip05PageProps) {
         onClick={handleReserve}
         disabled={!canSubmit || !rinuncia}
         aria-busy={submitting}
-        className="w-full py-2.5 touch:min-h-11 bg-purple-600 text-white rounded-xl text-sm font-medium hover:bg-purple-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+        className="w-full py-2.5 touch:min-h-11 bg-gradient-to-br from-primary to-primary-light hover:brightness-110 text-white shadow-violet-sm dark:from-purple-500 dark:to-purple-400 dark:text-amoled-bg rounded-xl text-sm font-semibold press-scale transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
       >
         {submitting && (
-          <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" aria-hidden="true" />
+          <span className="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin" aria-hidden="true" />
         )}
         {submitting ? t('nip05.action.reserving') : t('nip05.action.reserve')}
       </button>

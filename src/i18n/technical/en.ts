@@ -50,6 +50,17 @@ export const technicalEn = {
     'All clients start with the same four public relays (editable in Settings). Android also queries six discovery relays disclosed in the app UI (damus.io, nos.lol, relay.nostr.band, relay.primal.net, purplepag.es, nostr.mom) when NIP-65 target discovery is enabled.',
   'tech.arch.relays.selfhost':
     'Self-hosting: flectos-web builds to a static dist/ bundle servable from any static host (Nginx, Caddy, Cloudflare Pages). Optional services under functions/ and workers/inbox/ are not needed to chat over standard Nostr relays.',
+  'tech.arch.diagram.aria':
+    'End-to-end encrypted data flow between your device, Nostr relays, Blossom storage, and the recipient device',
+  'tech.arch.diagram.senderTitle': 'Your device',
+  'tech.arch.diagram.senderSub': 'NIP-44 v2 · AES-256-GCM · EXIF strip',
+  'tech.arch.diagram.relaysTitle': 'Nostr relays (wss://)',
+  'tech.arch.diagram.relaysSub': 'NIP-17 gift wrap · opaque events',
+  'tech.arch.diagram.blossomTitle': 'Blossom storage',
+  'tech.arch.diagram.blossomSub': 'Encrypted file.bin blobs',
+  'tech.arch.diagram.recipientTitle': 'Recipient device',
+  'tech.arch.diagram.recipientSub': 'Local decrypt · SHA-256 check',
+  'tech.arch.diagram.boundary': 'Network and storage see ciphertext only',
 
   // Section 2: Protocols & Crypto
   'tech.proto.title': '2. Protocols, cryptography, and status',

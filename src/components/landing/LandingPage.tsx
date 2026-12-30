@@ -11,14 +11,14 @@ import { ProductPreview } from './ProductPreview'
 import logoSvg from '../../assets/logo.svg'
 
 const BTN_PRIMARY =
-  'inline-flex items-center justify-center gap-2 rounded-full font-semibold transition ' +
+  'inline-flex items-center justify-center gap-2 rounded-full font-semibold transition-all duration-200 ease-out-expo ' +
   'bg-gradient-to-br from-primary to-primary-light text-white ' +
-  'shadow-[0_12px_28px_-10px_rgba(107,33,168,0.58)] hover:brightness-110 hover:-translate-y-0.5 active:translate-y-0 ' +
+  'shadow-[0_12px_28px_-10px_rgba(107,33,168,0.58)] hover:brightness-110 hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.98] ' +
   'dark:from-purple-500 dark:to-purple-400 dark:text-[#07050b] dark:shadow-[0_12px_30px_-12px_rgba(168,85,247,0.55)]'
 
 const BTN_GHOST =
-  'inline-flex items-center justify-center gap-2 rounded-full font-semibold transition ' +
-  'border border-landing-outline/80 bg-landing-panel text-landing-ink hover:bg-landing-alt hover:-translate-y-0.5 active:translate-y-0 ' +
+  'inline-flex items-center justify-center gap-2 rounded-full font-semibold transition-all duration-200 ease-out-expo ' +
+  'border border-landing-outline/80 bg-landing-panel text-landing-ink hover:bg-landing-alt hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.98] ' +
   'dark:border-purple-400/35 dark:bg-[#0d0a14] dark:text-gray-100 dark:hover:bg-[#161124]'
 
 const CARD_SURFACE =
@@ -82,8 +82,8 @@ function Reveal({ id, children, className = '' }: { id?: string; children: React
     <div
       id={id}
       ref={ref}
-      className={`scroll-mt-20 transition-[opacity,transform] duration-500 ease-out ${
-        shown ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-3'
+      className={`scroll-mt-20 transition-[opacity,transform] duration-700 ease-out-expo ${
+        shown ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-4'
       } ${className}`}
     >
       {children}
@@ -99,11 +99,13 @@ function OrbitBackdrop({ className = 'opacity-[0.18] dark:opacity-40' }: { class
       preserveAspectRatio="xMidYMid slice"
       aria-hidden="true"
     >
-      <ellipse cx="445" cy="135" rx="235" ry="120" transform="rotate(26 445 135)" stroke="#A855F7" strokeWidth="1.1" fill="none" />
-      <ellipse cx="445" cy="135" rx="235" ry="120" transform="rotate(-30 445 135)" stroke="#A855F7" strokeWidth="1" fill="none" opacity="0.55" />
-      <circle cx="445" cy="135" r="3" fill="#A855F7" />
-      <circle cx="245" cy="68" r="2.5" fill="#A855F7" opacity="0.6" />
-      <circle cx="570" cy="215" r="2.5" fill="#A855F7" />
+      <g className="landing-orbit-slow" style={{ transformOrigin: '445px 135px' }}>
+        <ellipse cx="445" cy="135" rx="235" ry="120" transform="rotate(26 445 135)" stroke="#A855F7" strokeWidth="1.1" fill="none" />
+        <ellipse cx="445" cy="135" rx="235" ry="120" transform="rotate(-30 445 135)" stroke="#A855F7" strokeWidth="1" fill="none" opacity="0.55" />
+        <circle cx="445" cy="135" r="3" fill="#A855F7" />
+        <circle cx="245" cy="68" r="2.5" fill="#A855F7" opacity="0.6" />
+        <circle cx="570" cy="215" r="2.5" fill="#A855F7" />
+      </g>
     </svg>
   )
 }
@@ -288,7 +290,7 @@ export function LandingPage() {
                 {/* Subtle glass confirmation chip anchored near lower-left */}
                 <div
                   aria-hidden="true"
-                  className="absolute bottom-4 left-2 sm:left-0 rounded-2xl border border-landing-line dark:border-purple-400/25 bg-landing-panel/90 dark:bg-[#0d0a14]/90 backdrop-blur-md px-3.5 py-2.5 shadow-[0_18px_40px_-20px_rgba(46,16,101,0.3)] dark:shadow-[0_20px_44px_-18px_rgba(0,0,0,0.85)] flex items-center gap-2.5"
+                  className="absolute bottom-4 left-2 sm:left-0 rounded-2xl border border-landing-line dark:border-purple-400/25 bg-landing-panel/90 dark:bg-[#0d0a14]/90 backdrop-blur-md px-3.5 py-2.5 shadow-[0_18px_40px_-20px_rgba(46,16,101,0.3)] dark:shadow-[0_20px_44px_-18px_rgba(124,58,237,0.32)] flex items-center gap-2.5 motion-pop-in transition-transform duration-300 ease-out-expo hover:-translate-y-0.5"
                 >
                   <span className="w-8 h-8 rounded-xl bg-emerald-500/12 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300 flex items-center justify-center shrink-0">
                     <Icon name="lock" className="w-4 h-4" />
@@ -319,7 +321,7 @@ export function LandingPage() {
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               {/* Chat, groups & voice notes */}
-              <article className={`${CARD_SURFACE} bento-card p-6 sm:p-7 flex flex-col sm:flex-row items-center sm:items-start gap-5`}>
+              <article className={`${CARD_SURFACE} bento-card group p-6 sm:p-7 flex flex-col sm:flex-row items-center sm:items-start gap-5`}>
                 <img
                   src="/landing/feature-chat-3d.webp"
                   alt={t('landing.benefits.chat.alt')}
@@ -327,7 +329,7 @@ export function LandingPage() {
                   height={440}
                   loading="lazy"
                   decoding="async"
-                  className="w-28 h-28 sm:w-32 sm:h-32 object-contain shrink-0"
+                  className="w-28 h-28 sm:w-32 sm:h-32 object-contain shrink-0 transition-transform duration-300 ease-out-expo group-hover:scale-[1.05] group-hover:-translate-y-0.5"
                 />
                 <div className="space-y-2 text-center sm:text-left">
                   <h3 className="text-xl font-bold text-landing-ink dark:text-gray-50">
@@ -340,7 +342,7 @@ export function LandingPage() {
               </article>
 
               {/* Voice & video calls */}
-              <article className={`${CARD_SURFACE} bento-card p-6 sm:p-7 flex flex-col sm:flex-row items-center sm:items-start gap-5`}>
+              <article className={`${CARD_SURFACE} bento-card group p-6 sm:p-7 flex flex-col sm:flex-row items-center sm:items-start gap-5`}>
                 <img
                   src="/landing/feature-calls-3d.webp"
                   alt={t('landing.benefits.calls.alt')}
@@ -348,7 +350,7 @@ export function LandingPage() {
                   height={440}
                   loading="lazy"
                   decoding="async"
-                  className="w-28 h-28 sm:w-32 sm:h-32 object-contain shrink-0"
+                  className="w-28 h-28 sm:w-32 sm:h-32 object-contain shrink-0 transition-transform duration-300 ease-out-expo group-hover:scale-[1.05] group-hover:-translate-y-0.5"
                 />
                 <div className="space-y-2 text-center sm:text-left">
                   <h3 className="text-xl font-bold text-landing-ink dark:text-gray-50">
@@ -361,7 +363,7 @@ export function LandingPage() {
               </article>
 
               {/* Files & personal Drive */}
-              <article className={`${CARD_SURFACE} bento-card p-6 sm:p-7 flex flex-col sm:flex-row items-center sm:items-start gap-5`}>
+              <article className={`${CARD_SURFACE} bento-card group p-6 sm:p-7 flex flex-col sm:flex-row items-center sm:items-start gap-5`}>
                 <img
                   src="/landing/feature-drive-3d.webp"
                   alt={t('landing.benefits.drive.alt')}
@@ -369,7 +371,7 @@ export function LandingPage() {
                   height={440}
                   loading="lazy"
                   decoding="async"
-                  className="w-28 h-28 sm:w-32 sm:h-32 object-contain shrink-0"
+                  className="w-28 h-28 sm:w-32 sm:h-32 object-contain shrink-0 transition-transform duration-300 ease-out-expo group-hover:scale-[1.05] group-hover:-translate-y-0.5"
                 />
                 <div className="space-y-2 text-center sm:text-left">
                   <h3 className="text-xl font-bold text-landing-ink dark:text-gray-50">
@@ -382,9 +384,9 @@ export function LandingPage() {
               </article>
 
               {/* Simple access & verifiable contacts */}
-              <article className={`${CARD_SURFACE} bento-card p-6 sm:p-7 flex flex-col justify-between gap-5`}>
+              <article className={`${CARD_SURFACE} bento-card group p-6 sm:p-7 flex flex-col justify-between gap-5`}>
                 <div className="space-y-2 text-center sm:text-left">
-                  <div className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-primary/10 text-primary dark:bg-purple-500/15 dark:text-purple-300 mx-auto sm:mx-0">
+                  <div className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-primary/10 text-primary dark:bg-purple-500/15 dark:text-purple-300 mx-auto sm:mx-0 transition-transform duration-300 ease-out-expo group-hover:scale-[1.05] group-hover:-translate-y-0.5">
                     <Icon name="fingerprint" className="w-6 h-6" />
                   </div>
                   <h3 className="text-xl font-bold text-landing-ink dark:text-gray-50">
@@ -403,7 +405,7 @@ export function LandingPage() {
                   ]).map((pill) => (
                     <span
                       key={pill.label}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-landing-alt dark:bg-[#130f1e] border border-landing-line dark:border-white/10 text-landing-ink dark:text-gray-200"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-landing-alt dark:bg-[#130f1e] border border-landing-line dark:border-white/10 text-landing-ink dark:text-gray-200 transition-colors hover:border-primary/35 dark:hover:border-purple-400/35"
                     >
                       <Icon name={pill.icon} className="w-3.5 h-3.5 text-primary dark:text-purple-300" />
                       {t(pill.label)}
@@ -456,10 +458,10 @@ export function LandingPage() {
 
             <div className="grid gap-6 lg:grid-cols-3">
               {/* Card 1: Web */}
-              <article className={`${CARD_SURFACE} bento-card p-6 sm:p-7 flex flex-col justify-between gap-6`}>
+              <article className={`${CARD_SURFACE} bento-card group p-6 sm:p-7 flex flex-col justify-between gap-6`}>
                 <div className="space-y-4">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center justify-center w-11 h-11 rounded-2xl bg-primary/10 text-primary dark:bg-purple-500/15 dark:text-purple-300">
+                    <span className="inline-flex items-center justify-center w-11 h-11 rounded-2xl bg-primary/10 text-primary dark:bg-purple-500/15 dark:text-purple-300 transition-transform duration-300 ease-out-expo group-hover:scale-105">
                       <Icon name="devices" className="w-5 h-5" />
                     </span>
                     <BetaBadge />
@@ -473,12 +475,12 @@ export function LandingPage() {
                     </p>
                   </div>
 
-                  <details className="rounded-2xl border border-landing-line dark:border-white/10 bg-landing-alt/55 dark:bg-[#130f1e] px-4 py-3 text-sm">
+                  <details className="group/ios rounded-2xl border border-landing-line dark:border-white/10 bg-landing-alt/55 dark:bg-[#130f1e] px-4 py-3 text-sm transition-colors hover:border-primary/30 dark:hover:border-purple-400/30">
                     <summary className="flex items-center justify-between gap-2 cursor-pointer list-none font-semibold text-landing-ink dark:text-gray-100">
                       <span>{t('landing.platforms.web.iosSummary')}</span>
-                      <Icon name="chevronDown" className="w-4 h-4 text-primary dark:text-purple-300 shrink-0" />
+                      <Icon name="chevronDown" className="w-4 h-4 text-primary dark:text-purple-300 shrink-0 transition-transform duration-200 ease-out-expo group-open/ios:rotate-180" />
                     </summary>
-                    <div className="mt-3 space-y-2 text-xs sm:text-sm text-landing-body dark:text-gray-300 leading-relaxed">
+                    <div className="mt-3 space-y-2 text-xs sm:text-sm text-landing-body dark:text-gray-300 leading-relaxed motion-banner-in">
                       <p>{t('landing.platforms.web.iosBody')}</p>
                       <ol className="list-decimal pl-5 space-y-1">
                         <li>{t('landing.platforms.web.iosStep1')}</li>
@@ -495,10 +497,10 @@ export function LandingPage() {
               </article>
 
               {/* Card 2: Android */}
-              <article className={`${CARD_SURFACE} bento-card p-6 sm:p-7 flex flex-col justify-between gap-6`}>
+              <article className={`${CARD_SURFACE} bento-card group p-6 sm:p-7 flex flex-col justify-between gap-6`}>
                 <div className="space-y-4">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center justify-center w-11 h-11 rounded-2xl bg-emerald-500/12 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
+                    <span className="inline-flex items-center justify-center w-11 h-11 rounded-2xl bg-emerald-500/12 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300 transition-transform duration-300 ease-out-expo group-hover:scale-105">
                       <Icon name="download" className="w-5 h-5" />
                     </span>
                     <BetaBadge />
@@ -534,10 +536,10 @@ export function LandingPage() {
               </article>
 
               {/* Card 3: Desktop */}
-              <article className={`${CARD_SURFACE} bento-card p-6 sm:p-7 flex flex-col justify-between gap-6`}>
+              <article className={`${CARD_SURFACE} bento-card group p-6 sm:p-7 flex flex-col justify-between gap-6`}>
                 <div className="space-y-4">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center justify-center w-11 h-11 rounded-2xl bg-primary/10 text-primary dark:bg-purple-500/15 dark:text-purple-300">
+                    <span className="inline-flex items-center justify-center w-11 h-11 rounded-2xl bg-primary/10 text-primary dark:bg-purple-500/15 dark:text-purple-300 transition-transform duration-300 ease-out-expo group-hover:scale-105">
                       <Icon name="monitor" className="w-5 h-5" />
                     </span>
                     <BetaBadge />
@@ -598,7 +600,7 @@ export function LandingPage() {
                     height={600}
                     loading="lazy"
                     decoding="async"
-                    className="w-full h-full object-contain"
+                    className="w-full h-full object-contain landing-float drop-shadow-[0_20px_36px_rgba(107,33,168,0.14)] dark:drop-shadow-[0_24px_42px_rgba(124,58,237,0.24)]"
                   />
                 </div>
               </div>
@@ -618,7 +620,7 @@ export function LandingPage() {
 
                 <div className="grid gap-4 sm:grid-cols-3">
                   {(['p1', 'p2', 'p3'] as const).map((k, idx) => (
-                    <article key={k} className={`${CARD_SURFACE} p-5 space-y-2`}>
+                    <article key={k} className={`${CARD_SURFACE} bento-card p-5 space-y-2`}>
                       <span className="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-primary/10 text-primary dark:bg-purple-500/15 dark:text-purple-300">
                         <Icon name={idx === 0 ? 'lock' : idx === 1 ? 'eyeOff' : 'shield'} className="w-4 h-4" />
                       </span>
@@ -658,14 +660,13 @@ export function LandingPage() {
               {FAQ_ITEMS.map((item) => (
                 <details
                   key={item.q}
-                  className={`${CARD_SURFACE} group px-5 open:border-primary/40 dark:open:border-purple-400/40`}
+                  className={`${CARD_SURFACE} group px-5 transition-colors duration-200 hover:border-primary/30 dark:hover:border-purple-400/30 open:border-primary/40 dark:open:border-purple-400/40`}
                 >
                   <summary className="flex items-center gap-3 cursor-pointer list-none py-4 text-base sm:text-[17px] font-semibold text-landing-ink dark:text-gray-100">
                     <span>{t(item.q)}</span>
-                    <span className="ml-auto text-primary dark:text-purple-400 text-xl font-normal group-open:hidden shrink-0" aria-hidden="true">+</span>
-                    <span className="ml-auto hidden text-primary dark:text-purple-400 text-xl font-normal group-open:inline shrink-0" aria-hidden="true">–</span>
+                    <Icon name="chevronDown" className="ml-auto w-5 h-5 text-primary dark:text-purple-400 shrink-0 transition-transform duration-200 ease-out-expo group-open:rotate-180" />
                   </summary>
-                  <p className="pb-5 text-sm sm:text-base leading-relaxed text-landing-body dark:text-gray-300 max-w-[70ch]">
+                  <p className="pb-5 text-sm sm:text-base leading-relaxed text-landing-body dark:text-gray-300 max-w-[70ch] motion-banner-in">
                     {t(item.a)}
                   </p>
                 </details>

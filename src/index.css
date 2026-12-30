@@ -262,6 +262,10 @@ summary::-webkit-details-marker {
 }
 .bento-card:hover {
   transform: translateY(-2px);
+  box-shadow: 0 22px 48px -28px rgba(107, 33, 168, 0.28);
+}
+.dark .bento-card:hover {
+  box-shadow: 0 26px 56px -28px rgba(124, 58, 237, 0.26);
 }
 
 @keyframes landingPulse {
@@ -279,6 +283,24 @@ summary::-webkit-details-marker {
 .landing-float {
   animation: landingFloat 6s ease-in-out infinite;
   will-change: transform;
+}
+
+@keyframes landingOrbitDrift {
+  0%, 100% { transform: rotate(-4deg); }
+  50% { transform: rotate(4deg); }
+}
+.landing-orbit-slow {
+  animation: landingOrbitDrift 18s ease-in-out infinite;
+  will-change: transform;
+}
+
+@keyframes techFlowDash {
+  from { stroke-dashoffset: 24; }
+  to { stroke-dashoffset: 0; }
+}
+.tech-flow-dash {
+  stroke-dasharray: 6 6;
+  animation: techFlowDash 1.4s linear infinite;
 }
 
 .landing-theme-surface {

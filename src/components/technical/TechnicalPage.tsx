@@ -8,14 +8,14 @@ import { useTechnicalTranslation, type TechnicalKey } from '../../i18n/technical
 import logoSvg from '../../assets/logo.svg'
 
 const BTN_PRIMARY =
-  'inline-flex items-center justify-center gap-2 rounded-full font-semibold transition ' +
+  'inline-flex items-center justify-center gap-2 rounded-full font-semibold transition-all duration-200 ease-out-expo ' +
   'bg-gradient-to-br from-primary to-primary-light text-white ' +
-  'shadow-[0_10px_26px_-10px_rgba(124,58,237,0.6)] hover:brightness-110 ' +
+  'shadow-[0_10px_26px_-10px_rgba(124,58,237,0.6)] hover:brightness-110 hover:-translate-y-0.5 active:scale-[0.98] ' +
   'dark:from-purple-500 dark:to-purple-400 dark:text-[#07050b] dark:shadow-[0_10px_28px_-12px_rgba(168,85,247,0.55)]'
 
 const BTN_GHOST =
-  'inline-flex items-center justify-center gap-2 rounded-full font-semibold transition ' +
-  'border border-landing-outline/80 bg-landing-panel text-landing-ink hover:bg-landing-alt ' +
+  'inline-flex items-center justify-center gap-2 rounded-full font-semibold transition-all duration-200 ease-out-expo ' +
+  'border border-landing-outline/80 bg-landing-panel text-landing-ink hover:bg-landing-alt hover:-translate-y-0.5 active:scale-[0.98] ' +
   'dark:border-purple-400/35 dark:bg-[#0d0a14] dark:text-gray-100 dark:hover:bg-[#161124]'
 
 const CARD_SURFACE =
@@ -46,6 +46,186 @@ function StatusPill({ tone, children }: { tone: StatusTone; children: ReactNode 
     <span className={`inline-flex items-center whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${cls}`}>
       {children}
     </span>
+  )
+}
+
+function CryptoFlowDiagram() {
+  const { t } = useTechnicalTranslation()
+  return (
+    <div className={`${CARD_SURFACE} p-5 sm:p-6 overflow-x-auto`}>
+      <svg
+        viewBox="0 0 860 230"
+        role="img"
+        aria-label={t('tech.arch.diagram.aria')}
+        className="w-full min-w-[640px] h-auto select-none"
+      >
+        {/* Untrusted network & storage perimeter */}
+        <rect
+          x="265"
+          y="14"
+          width="330"
+          height="176"
+          rx="18"
+          strokeWidth="1.5"
+          strokeDasharray="5 5"
+          className="fill-primary/[0.03] dark:fill-purple-500/[0.06] stroke-primary/30 dark:stroke-purple-400/35"
+        />
+        <text
+          x="430"
+          y="212"
+          textAnchor="middle"
+          fontFamily="Inter, system-ui, sans-serif"
+          className="fill-primary dark:fill-purple-300 text-[11px] font-semibold"
+        >
+          {t('tech.arch.diagram.boundary')}
+        </text>
+
+        {/* Connector paths: base + animated dashed flow */}
+        <g aria-hidden="true">
+          <path d="M 222 86 C 254 86, 260 61, 292 61" strokeWidth="1.5" fill="none" className="stroke-primary/25 dark:stroke-purple-400/25" />
+          <path d="M 222 118 C 254 118, 260 143, 292 143" strokeWidth="1.5" fill="none" className="stroke-primary/25 dark:stroke-purple-400/25" />
+          <path d="M 568 61 C 600 61, 606 86, 638 86" strokeWidth="1.5" fill="none" className="stroke-primary/25 dark:stroke-purple-400/25" />
+          <path d="M 568 143 C 600 143, 606 118, 638 118" strokeWidth="1.5" fill="none" className="stroke-primary/25 dark:stroke-purple-400/25" />
+
+          <path d="M 222 86 C 254 86, 260 61, 292 61" strokeWidth="2" strokeLinecap="round" fill="none" className="stroke-primary dark:stroke-purple-400 tech-flow-dash" />
+          <path d="M 222 118 C 254 118, 260 143, 292 143" strokeWidth="2" strokeLinecap="round" fill="none" className="stroke-primary dark:stroke-purple-400 tech-flow-dash" />
+          <path d="M 568 61 C 600 61, 606 86, 638 86" strokeWidth="2" strokeLinecap="round" fill="none" className="stroke-primary dark:stroke-purple-400 tech-flow-dash" />
+          <path d="M 568 143 C 600 143, 606 118, 638 118" strokeWidth="2" strokeLinecap="round" fill="none" className="stroke-primary dark:stroke-purple-400 tech-flow-dash" />
+        </g>
+
+        {/* Left node: Sender device */}
+        <g>
+          <rect
+            x="16"
+            y="58"
+            width="206"
+            height="88"
+            rx="16"
+            strokeWidth="1.5"
+            className="fill-white dark:fill-[#130f1e] stroke-emerald-600/45 dark:stroke-emerald-400/45"
+          />
+          <g transform="translate(107, 69)" className="stroke-emerald-700 dark:stroke-emerald-300" fill="none" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+            <rect x="4" y="10" width="14" height="10" rx="2" />
+            <path d="M7 10V7a4 4 0 0 1 8 0v3" />
+          </g>
+          <text
+            x="119"
+            y="108"
+            textAnchor="middle"
+            fontFamily="Inter, system-ui, sans-serif"
+            className="fill-landing-ink dark:fill-gray-100 text-[13px] font-bold"
+          >
+            {t('tech.arch.diagram.senderTitle')}
+          </text>
+          <text
+            x="119"
+            y="128"
+            textAnchor="middle"
+            fontFamily="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace"
+            className="fill-landing-body dark:fill-gray-300 text-[10.5px]"
+          >
+            {t('tech.arch.diagram.senderSub')}
+          </text>
+        </g>
+
+        {/* Center top node: Nostr relays */}
+        <g>
+          <rect
+            x="292"
+            y="28"
+            width="276"
+            height="66"
+            rx="14"
+            strokeWidth="1.5"
+            className="fill-white dark:fill-[#130f1e] stroke-primary/35 dark:stroke-purple-400/35"
+          />
+          <text
+            x="430"
+            y="57"
+            textAnchor="middle"
+            fontFamily="Inter, system-ui, sans-serif"
+            className="fill-landing-ink dark:fill-gray-100 text-[13px] font-bold"
+          >
+            {t('tech.arch.diagram.relaysTitle')}
+          </text>
+          <text
+            x="430"
+            y="77"
+            textAnchor="middle"
+            fontFamily="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace"
+            className="fill-landing-body dark:fill-gray-300 text-[10.5px]"
+          >
+            {t('tech.arch.diagram.relaysSub')}
+          </text>
+        </g>
+
+        {/* Center bottom node: Blossom storage */}
+        <g>
+          <rect
+            x="292"
+            y="110"
+            width="276"
+            height="66"
+            rx="14"
+            strokeWidth="1.5"
+            className="fill-white dark:fill-[#130f1e] stroke-primary/35 dark:stroke-purple-400/35"
+          />
+          <text
+            x="430"
+            y="139"
+            textAnchor="middle"
+            fontFamily="Inter, system-ui, sans-serif"
+            className="fill-landing-ink dark:fill-gray-100 text-[13px] font-bold"
+          >
+            {t('tech.arch.diagram.blossomTitle')}
+          </text>
+          <text
+            x="430"
+            y="159"
+            textAnchor="middle"
+            fontFamily="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace"
+            className="fill-landing-body dark:fill-gray-300 text-[10.5px]"
+          >
+            {t('tech.arch.diagram.blossomSub')}
+          </text>
+        </g>
+
+        {/* Right node: Recipient device */}
+        <g>
+          <rect
+            x="638"
+            y="58"
+            width="206"
+            height="88"
+            rx="16"
+            strokeWidth="1.5"
+            className="fill-white dark:fill-[#130f1e] stroke-emerald-600/45 dark:stroke-emerald-400/45"
+          />
+          <g transform="translate(730, 69)" className="stroke-emerald-700 dark:stroke-emerald-300" fill="none" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M11 2l7 3v5c0 4.5-3 8.2-7 9.5C7 18.2 4 14.5 4 10V5l7-3z" />
+            <path d="M8.5 10.5l1.8 1.8 3.6-3.8" />
+          </g>
+          <text
+            x="741"
+            y="108"
+            textAnchor="middle"
+            fontFamily="Inter, system-ui, sans-serif"
+            className="fill-landing-ink dark:fill-gray-100 text-[13px] font-bold"
+          >
+            {t('tech.arch.diagram.recipientTitle')}
+          </text>
+          <text
+            x="741"
+            y="128"
+            textAnchor="middle"
+            fontFamily="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace"
+            className="fill-landing-body dark:fill-gray-300 text-[10.5px]"
+          >
+            {t('tech.arch.diagram.recipientSub')}
+          </text>
+        </g>
+      </svg>
+    </div>
   )
 }
 
@@ -194,7 +374,7 @@ export function TechnicalPage() {
 
       <main className="max-w-6xl mx-auto px-4 sm:px-5 py-12 sm:py-16 space-y-16">
         {/* Hero */}
-        <section className="space-y-6">
+        <section className="space-y-6 motion-tab-fade">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-mono font-semibold border border-primary/25 bg-primary/10 text-primary dark:border-purple-400/30 dark:bg-purple-500/15 dark:text-purple-300">
             <Icon name="shield" className="w-3.5 h-3.5" />
             {t('tech.hero.eyebrow')}
@@ -215,7 +395,7 @@ export function TechnicalPage() {
                 key={item.id}
                 type="button"
                 onClick={() => scrollToSection(item.id)}
-                className="px-3.5 py-2 rounded-full text-xs sm:text-sm font-medium border border-landing-line bg-landing-panel text-landing-body hover:border-primary/40 hover:text-primary dark:border-purple-400/20 dark:bg-[#0d0a14] dark:text-gray-300 dark:hover:border-purple-400/40 dark:hover:text-purple-300 transition-colors"
+                className="px-3.5 py-2 rounded-full text-xs sm:text-sm font-medium border border-landing-line bg-landing-panel text-landing-body hover:border-primary/40 hover:text-primary hover:-translate-y-0.5 dark:border-purple-400/20 dark:bg-[#0d0a14] dark:text-gray-300 dark:hover:border-purple-400/40 dark:hover:text-purple-300 press-scale transition-all duration-150"
               >
                 {t(item.label)}
               </button>
@@ -234,6 +414,8 @@ export function TechnicalPage() {
             </p>
           </div>
 
+          <CryptoFlowDiagram />
+
           <div className={`${CARD_SURFACE} overflow-x-auto`}>
             <table className="w-full min-w-[680px] text-left text-sm border-collapse">
               <thead>
@@ -245,7 +427,7 @@ export function TechnicalPage() {
               </thead>
               <tbody className="divide-y divide-landing-line dark:divide-white/10">
                 {(['client', 'relays', 'optional'] as const).map((row) => (
-                  <tr key={row} className="align-top">
+                  <tr key={row} className="align-top transition-colors hover:bg-landing-alt/45 dark:hover:bg-purple-500/[0.04]">
                     <td className="p-4 font-semibold text-landing-ink dark:text-gray-100">
                       {t(`tech.arch.row.${row}.name` as TechnicalKey)}
                     </td>
@@ -317,7 +499,7 @@ export function TechnicalPage() {
                 </thead>
                 <tbody className="divide-y divide-landing-line dark:divide-white/10">
                   {STANDARD_ROWS.map((row) => (
-                    <tr key={row.name} className="align-top">
+                    <tr key={row.name} className="align-top transition-colors hover:bg-landing-alt/45 dark:hover:bg-purple-500/[0.04]">
                       <td className="p-4 font-mono text-xs sm:text-sm font-semibold text-landing-ink dark:text-gray-100">
                         {t(row.name)}
                       </td>
@@ -345,7 +527,7 @@ export function TechnicalPage() {
             </div>
             <div className="grid gap-4 md:grid-cols-2">
               {FLECTOS_WIRE_ROWS.map((row) => (
-                <article key={row.name} className={`${CARD_SURFACE} p-5 space-y-2.5`}>
+                <article key={row.name} className={`${CARD_SURFACE} bento-card p-5 space-y-2.5`}>
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h4 className="text-sm sm:text-base font-bold text-landing-ink dark:text-gray-100">
                       {t(row.name)}
@@ -366,7 +548,7 @@ export function TechnicalPage() {
             </h3>
             <div className="grid gap-4 md:grid-cols-3">
               {DRAFT_ROWS.map((row) => (
-                <article key={row.name} className={`${CARD_SURFACE} p-5 space-y-2.5 border-amber-500/25 dark:border-amber-400/25`}>
+                <article key={row.name} className={`${CARD_SURFACE} bento-card p-5 space-y-2.5 border-amber-500/25 dark:border-amber-400/25`}>
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h4 className="text-sm sm:text-base font-bold text-landing-ink dark:text-gray-100">
                       {t(row.name)}
@@ -405,7 +587,7 @@ export function TechnicalPage() {
               </thead>
               <tbody className="divide-y divide-landing-line dark:divide-white/10">
                 {CLIENT_ROWS.map((row) => (
-                  <tr key={row.label} className="align-top">
+                  <tr key={row.label} className="align-top transition-colors hover:bg-landing-alt/45 dark:hover:bg-purple-500/[0.04]">
                     <td className="p-4 font-semibold text-landing-ink dark:text-gray-100">{t(row.label)}</td>
                     <td className="p-4 text-landing-body dark:text-gray-300 leading-relaxed">{t(row.web)}</td>
                     <td className="p-4 text-landing-body dark:text-gray-300 leading-relaxed">{t(row.desktop)}</td>
@@ -440,7 +622,7 @@ export function TechnicalPage() {
               </thead>
               <tbody className="divide-y divide-landing-line dark:divide-white/10">
                 {LIMIT_ROWS.map((row) => (
-                  <tr key={row.name} className="align-top">
+                  <tr key={row.name} className="align-top transition-colors hover:bg-landing-alt/45 dark:hover:bg-purple-500/[0.04]">
                     <td className="p-4 font-semibold text-landing-ink dark:text-gray-100">{t(row.name)}</td>
                     <td className="p-4 text-landing-body dark:text-gray-300 leading-relaxed">{t(row.web)}</td>
                     <td className="p-4 text-landing-body dark:text-gray-300 leading-relaxed">{t(row.android)}</td>
@@ -469,7 +651,7 @@ export function TechnicalPage() {
 
           <div className="grid gap-4 md:grid-cols-2">
             {THREAT_ITEMS.map((item) => (
-              <article key={item.title} className={`${CARD_SURFACE} p-5 space-y-2`}>
+              <article key={item.title} className={`${CARD_SURFACE} bento-card p-5 space-y-2`}>
                 <h3 className="flex items-center gap-2 text-base font-bold text-landing-ink dark:text-gray-100">
                   <Icon name="alert" className="w-4 h-4 text-amber-700 dark:text-amber-300 shrink-0" />
                   {t(item.title)}

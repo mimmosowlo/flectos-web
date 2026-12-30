@@ -52,6 +52,17 @@ export const technicalIt: Record<TechnicalKey, string> = {
     'Tutti i client partono dagli stessi quattro relay pubblici (modificabili in Impostazioni). Android interroga inoltre sei relay di discovery dichiarati nella UI (damus.io, nos.lol, relay.nostr.band, relay.primal.net, purplepag.es, nostr.mom) quando la ricerca target NIP-65 è attiva.',
   'tech.arch.relays.selfhost':
     'Self-hosting: flectos-web produce una cartella statica dist/ servibile da qualunque host statico (Nginx, Caddy, Cloudflare Pages). I servizi opzionali in functions/ e workers/inbox/ non sono richiesti per chattare sui normali relay Nostr.',
+  'tech.arch.diagram.aria':
+    'Flusso cifrato end-to-end tra il tuo dispositivo, i relay Nostr, lo storage Blossom e il dispositivo destinatario',
+  'tech.arch.diagram.senderTitle': 'Il tuo dispositivo',
+  'tech.arch.diagram.senderSub': 'NIP-44 v2 · AES-256-GCM · strip EXIF',
+  'tech.arch.diagram.relaysTitle': 'Relay Nostr (wss://)',
+  'tech.arch.diagram.relaysSub': 'Gift wrap NIP-17 · eventi opachi',
+  'tech.arch.diagram.blossomTitle': 'Storage Blossom',
+  'tech.arch.diagram.blossomSub': 'Blob cifrati file.bin',
+  'tech.arch.diagram.recipientTitle': 'Dispositivo destinatario',
+  'tech.arch.diagram.recipientSub': 'Decifratura locale · verifica SHA-256',
+  'tech.arch.diagram.boundary': 'Rete e storage vedono solo testo cifrato',
 
   // Sezione 2: Protocolli e crittografia
   'tech.proto.title': '2. Protocolli, crittografia e stato reale',

@@ -46,6 +46,7 @@ function FileIcon({ className = 'w-4 h-4' }: { className?: string }) {
 export function ProductPreview() {
   const { t } = useTranslation()
   const [tab, setTab] = useState<PreviewTab>('chats')
+  const tabIndex = tab === 'chats' ? 0 : tab === 'calls' ? 1 : 2
 
   return (
     <div className="space-y-5">
@@ -54,8 +55,13 @@ export function ProductPreview() {
         <div
           role="tablist"
           aria-label={t('landing.preview.tabsLabel')}
-          className="inline-flex items-center gap-1 p-1 rounded-full border border-landing-line dark:border-purple-400/20 bg-landing-panel dark:bg-[#0d0a14] shadow-sm"
+          className="relative grid grid-cols-3 p-1 rounded-full border border-landing-line dark:border-purple-400/20 bg-landing-panel dark:bg-[#0d0a14] shadow-sm"
         >
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute top-1 bottom-1 left-1 w-[calc((100%-8px)/3)] rounded-full bg-gradient-to-br from-primary to-primary-light dark:from-purple-500 dark:to-purple-400 shadow-violet-sm transition-transform duration-200 ease-out-expo"
+            style={{ transform: `translateX(${tabIndex * 100}%)` }}
+          />
           {([
             { id: 'chats' as const, icon: 'chat' as const, label: t('landing.preview.tab.chats') },
             { id: 'calls' as const, icon: 'phone' as const, label: t('landing.preview.tab.calls') },
@@ -69,10 +75,10 @@ export function ProductPreview() {
                 role="tab"
                 aria-selected={active}
                 onClick={() => setTab(item.id)}
-                className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs sm:text-sm font-semibold transition-all ${
+                className={`relative z-10 inline-flex items-center justify-center gap-1.5 px-4 sm:px-5 py-2 rounded-full text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap ${
                   active
-                    ? 'bg-gradient-to-br from-primary to-primary-light text-white dark:from-purple-500 dark:to-purple-400 dark:text-[#07050b] shadow-sm'
-                    : 'text-landing-body dark:text-gray-300 hover:bg-landing-alt dark:hover:bg-[#161124]'
+                    ? 'text-white dark:text-[#07050b]'
+                    : 'text-landing-body dark:text-gray-300 hover:text-landing-ink dark:hover:text-gray-100'
                 }`}
               >
                 <Icon name={item.icon} className="w-4 h-4 shrink-0" />
@@ -128,11 +134,15 @@ export function ProductPreview() {
                 </div>
 
                 {/* Inner segmented Chat | Calls switch identical to ChatLayout */}
-                <div className="flex gap-1 p-1 rounded-xl bg-landing-alt dark:bg-amoled-elevated text-xs font-medium" aria-hidden="true">
+                <div className="relative grid grid-cols-2 p-1 rounded-xl bg-landing-alt dark:bg-amoled-elevated text-xs font-medium" aria-hidden="true">
                   <span
-                    className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-lg ${
+                    className="pointer-events-none absolute top-1 bottom-1 left-1 w-[calc(50%-4px)] rounded-lg bg-white dark:bg-amoled-surface shadow-sm transition-transform duration-200 ease-out-expo"
+                    style={{ transform: tab === 'calls' ? 'translateX(100%)' : 'translateX(0%)' }}
+                  />
+                  <span
+                    className={`relative z-10 flex items-center justify-center gap-1.5 py-1.5 rounded-lg transition-colors ${
                       tab === 'chats'
-                        ? 'bg-white dark:bg-amoled-surface text-primary dark:text-purple-300 shadow-sm'
+                        ? 'text-primary dark:text-purple-300'
                         : 'text-gray-600 dark:text-gray-400'
                     }`}
                   >
@@ -140,9 +150,9 @@ export function ProductPreview() {
                     {t('landing.preview.tab.chats')}
                   </span>
                   <span
-                    className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-lg ${
+                    className={`relative z-10 flex items-center justify-center gap-1.5 py-1.5 rounded-lg transition-colors ${
                       tab === 'calls'
-                        ? 'bg-white dark:bg-amoled-surface text-primary dark:text-purple-300 shadow-sm'
+                        ? 'text-primary dark:text-purple-300'
                         : 'text-gray-600 dark:text-gray-400'
                     }`}
                   >
@@ -156,7 +166,7 @@ export function ProductPreview() {
               </div>
 
               {tab === 'chats' ? (
-                <div className="p-2.5 space-y-1.5 flex-1">
+                <div key="side-chats" className="p-2.5 space-y-1.5 flex-1 motion-tab-fade">
                   {/* Pinned active DM */}
                   <div className="p-2.5 rounded-xl bg-primary/10 dark:bg-purple-500/15 border border-primary/20 dark:border-purple-400/25 flex items-center gap-2.5">
                     <span className="w-9 h-9 rounded-full bg-gradient-to-br from-primary to-primary-light text-white text-xs font-bold flex items-center justify-center shrink-0">
@@ -219,7 +229,7 @@ export function ProductPreview() {
                   </div>
                 </div>
               ) : (
-                <div className="p-2.5 space-y-2 flex-1">
+                <div key="side-calls" className="p-2.5 space-y-2 flex-1 motion-tab-fade">
                   <div className="flex items-center gap-1.5 px-1 pb-1" aria-hidden="true">
                     <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-primary text-white dark:bg-purple-500 dark:text-amoled-bg">
                       {t('landing.preview.callsAll')}
@@ -309,13 +319,16 @@ export function ProductPreview() {
                   </div>
 
                   {/* Messages */}
-                  <div className="flex-1 p-4 space-y-3 flex flex-col justify-center">
-                    <div className="max-w-[82%] px-3.5 py-2.5 rounded-2xl rounded-bl-sm bg-white dark:bg-amoled-elevated border border-gray-200/70 dark:border-amoled-border text-sm text-gray-900 dark:text-gray-100 shadow-sm">
+                  <div key="preview-chat" className="flex-1 p-4 space-y-3 flex flex-col justify-center chat-canvas-pattern motion-tab-fade">
+                    <div className="max-w-[82%] px-3.5 py-2.5 rounded-2xl rounded-bl-sm bg-white dark:bg-amoled-elevated border border-gray-200/70 dark:border-amoled-border text-sm text-gray-900 dark:text-gray-100 shadow-sm motion-bubble-other">
                       {t('landing.preview.msg1')}
                     </div>
 
                     {/* Voice note bubble */}
-                    <div className="max-w-[290px] flex items-center gap-2.5 px-3 py-2.5 rounded-2xl rounded-bl-sm bg-white dark:bg-amoled-elevated border border-gray-200/70 dark:border-amoled-border shadow-sm">
+                    <div
+                      className="max-w-[290px] flex items-center gap-2.5 px-3 py-2.5 rounded-2xl rounded-bl-sm bg-white dark:bg-amoled-elevated border border-gray-200/70 dark:border-amoled-border shadow-sm motion-bubble-other"
+                      style={{ animationDelay: '50ms' }}
+                    >
                       <span className="w-7 h-7 rounded-full bg-primary dark:bg-purple-500 text-white dark:text-amoled-bg flex items-center justify-center shrink-0">
                         <Icon name="play" className="w-3.5 h-3.5 ml-0.5" />
                       </span>
@@ -323,11 +336,12 @@ export function ProductPreview() {
                         {VOICE_BARS.map((h, idx) => (
                           <span
                             key={idx}
-                            className="w-[2.5px] rounded-full"
-                            style={{
-                              height: h,
-                              background: idx < 6 ? '#7C3AED' : 'rgba(124,58,237,0.28)',
-                            }}
+                            className={`w-[2.5px] rounded-full ${
+                              idx < 6
+                                ? 'bg-primary dark:bg-purple-400'
+                                : 'bg-primary/25 dark:bg-purple-400/25'
+                            }`}
+                            style={{ height: h }}
                           />
                         ))}
                       </div>
@@ -338,11 +352,17 @@ export function ProductPreview() {
                     </div>
 
                     {/* Own message + file */}
-                    <div className="max-w-[82%] ml-auto px-3.5 py-2.5 rounded-2xl rounded-br-sm bg-gradient-to-br from-primary to-primary-light text-white text-sm shadow-sm">
+                    <div
+                      className="max-w-[82%] ml-auto px-3.5 py-2.5 rounded-2xl rounded-br-sm bg-gradient-to-br from-primary to-primary-light text-white text-sm shadow-violet-sm motion-bubble-own"
+                      style={{ animationDelay: '100ms' }}
+                    >
                       {t('landing.preview.msg2')}
                     </div>
 
-                    <div className="max-w-[82%] ml-auto px-3 py-2 rounded-xl bg-emerald-500/12 border border-emerald-500/25 text-xs text-emerald-800 dark:text-emerald-300 flex items-center gap-2">
+                    <div
+                      className="max-w-[82%] ml-auto px-3 py-2 rounded-xl bg-emerald-500/12 border border-emerald-500/25 text-xs text-emerald-800 dark:text-emerald-300 flex items-center gap-2 motion-bubble-own"
+                      style={{ animationDelay: '140ms' }}
+                    >
                       <Icon name="image" className="w-3.5 h-3.5 shrink-0" />
                       <span className="truncate font-medium">{t('landing.preview.photoClean')}</span>
                     </div>
@@ -361,9 +381,23 @@ export function ProductPreview() {
                   </div>
                 </>
               ) : (
-                <div className="flex-1 p-6 sm:p-8 flex flex-col items-center justify-center text-center gap-5">
-                  <div className="w-20 h-20 rounded-full bg-gradient-to-br from-emerald-600 to-emerald-500 text-white text-2xl font-bold flex items-center justify-center shadow-lg">
-                    M
+                <div
+                  key="preview-calls"
+                  className="flex-1 p-6 sm:p-8 flex flex-col items-center justify-center text-center gap-5 bg-[radial-gradient(ellipse_at_top,rgba(124,58,237,0.08),transparent_65%)] dark:bg-[radial-gradient(ellipse_at_top,rgba(124,58,237,0.18),transparent_65%)] motion-tab-fade"
+                >
+                  <div className="relative flex items-center justify-center">
+                    <span
+                      aria-hidden="true"
+                      className="absolute inset-0 rounded-full border border-emerald-500/45 dark:border-emerald-400/45 motion-call-ripple"
+                    />
+                    <span
+                      aria-hidden="true"
+                      className="absolute inset-0 rounded-full border border-emerald-500/45 dark:border-emerald-400/45 motion-call-ripple"
+                      style={{ animationDelay: '0.6s' }}
+                    />
+                    <div className="relative w-20 h-20 rounded-full bg-gradient-to-br from-emerald-600 to-emerald-500 text-white text-2xl font-bold flex items-center justify-center shadow-lg">
+                      M
+                    </div>
                   </div>
                   <div className="space-y-1">
                     <p className="text-lg font-bold text-gray-900 dark:text-gray-100">
@@ -382,14 +416,17 @@ export function ProductPreview() {
                       {t('landing.preview.callBadgeContacts')}
                     </span>
                   </div>
-                  <div className="flex items-center gap-3 pt-2" aria-hidden="true">
-                    <span className="w-11 h-11 rounded-full bg-gray-200 dark:bg-amoled-elevated text-gray-700 dark:text-gray-200 flex items-center justify-center">
+                  <div
+                    className="flex items-center gap-3 px-4 py-2.5 rounded-full bg-white/85 dark:bg-[#110c1a]/85 border border-gray-200/80 dark:border-purple-400/20 backdrop-blur-md shadow-sm"
+                    aria-hidden="true"
+                  >
+                    <span className="w-11 h-11 rounded-full bg-gray-100 dark:bg-amoled-elevated text-gray-700 dark:text-gray-200 flex items-center justify-center">
                       <Icon name="mic" className="w-5 h-5" />
                     </span>
-                    <span className="w-11 h-11 rounded-full bg-gray-200 dark:bg-amoled-elevated text-gray-700 dark:text-gray-200 flex items-center justify-center">
+                    <span className="w-11 h-11 rounded-full bg-gray-100 dark:bg-amoled-elevated text-gray-700 dark:text-gray-200 flex items-center justify-center">
                       <Icon name="video" className="w-5 h-5" />
                     </span>
-                    <span className="w-11 h-11 rounded-full bg-red-600 text-white flex items-center justify-center">
+                    <span className="w-11 h-11 rounded-full bg-red-600 text-white flex items-center justify-center shadow-sm">
                       <Icon name="phoneOff" className="w-5 h-5" />
                     </span>
                   </div>
@@ -399,7 +436,7 @@ export function ProductPreview() {
           </div>
         ) : (
           /* Drive view faithfully reflecting DrivePage.tsx */
-          <div className="min-h-[390px] p-4 sm:p-6 bg-gray-50 dark:bg-amoled-bg space-y-5">
+          <div key="preview-drive" className="min-h-[390px] p-4 sm:p-6 bg-gray-50 dark:bg-amoled-bg space-y-5 motion-tab-fade">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
                 <span className="w-9 h-9 rounded-xl bg-primary/10 dark:bg-purple-500/15 text-primary dark:text-purple-300 flex items-center justify-center">
@@ -428,7 +465,7 @@ export function ProductPreview() {
               ]).map((entry) => (
                 <div
                   key={entry.title}
-                  className="p-4 rounded-2xl bg-white dark:bg-amoled-surface border border-gray-200 dark:border-amoled-border flex items-center gap-3"
+                  className="p-4 rounded-2xl bg-white dark:bg-amoled-surface border border-gray-200 dark:border-amoled-border flex items-center gap-3 transition-all duration-200 ease-out-expo hover:-translate-y-0.5 hover:border-primary/35 dark:hover:border-purple-400/35 hover:shadow-md"
                 >
                   <span className="w-10 h-10 rounded-xl bg-landing-alt dark:bg-purple-500/15 text-primary dark:text-purple-300 flex items-center justify-center shrink-0">
                     {entry.icon === 'folder' ? <FolderIcon className="w-5 h-5" /> : <FileIcon className="w-5 h-5" />}
