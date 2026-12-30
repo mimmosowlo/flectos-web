@@ -441,7 +441,7 @@ export function CallOverlay() {
 
           {/* Controlli */}
           <div className="shrink-0 flex items-center justify-center py-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))]">
-            <div className="flex items-center gap-3 px-4 py-2.5 rounded-full bg-white/10 backdrop-blur-md border border-white/15 shadow-2xl">
+            <div className="flex items-center gap-2 sm:gap-3 px-3 sm:px-4 py-2 sm:py-2.5 rounded-full bg-white/10 backdrop-blur-md border border-white/15 shadow-2xl">
             <button
               onClick={toggleMic}
               title={micMuted ? t('calls.overlay.micOn') : t('calls.overlay.micOff')}

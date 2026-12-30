@@ -247,7 +247,7 @@ export function VoiceRecorder({ onRecordingComplete, onError, onRecordingChange 
           <button
             type="button"
             onClick={cancel}
-            className="w-10 h-10 rounded-full flex items-center justify-center shrink-0 text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-amoled-elevated press-scale transition-colors"
+            className="w-10 h-10 touch:w-11 touch:h-11 rounded-full flex items-center justify-center shrink-0 text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-amoled-elevated press-scale transition-colors"
             aria-label={tr('chat.voice.cancel')}
             title={tr('chat.voice.cancel')}
           >
@@ -257,7 +257,7 @@ export function VoiceRecorder({ onRecordingComplete, onError, onRecordingChange 
             <button
               type="button"
               onClick={togglePause}
-              className="w-10 h-10 rounded-full flex items-center justify-center shrink-0 text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-amoled-elevated press-scale transition-colors"
+              className="w-10 h-10 touch:w-11 touch:h-11 rounded-full flex items-center justify-center shrink-0 text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-amoled-elevated press-scale transition-colors"
               aria-label={tr(isPaused ? 'chat.voice.resume' : 'chat.voice.pause')}
               title={tr(isPaused ? 'chat.voice.resume' : 'chat.voice.pause')}
             >
@@ -266,13 +266,13 @@ export function VoiceRecorder({ onRecordingComplete, onError, onRecordingChange 
           )}
           <div
             aria-hidden="true"
-            className="hidden sm:flex items-center gap-[3px] h-7 px-2.5 self-center rounded-full bg-red-500/10 dark:bg-red-500/15 border border-red-500/20"
+            className="flex items-center gap-[2px] sm:gap-[3px] h-7 px-2 sm:px-2.5 self-center rounded-full bg-red-500/10 dark:bg-red-500/15 border border-red-500/20"
           >
             {Array.from({ length: 12 }, (_, i) => (
               <span
                 key={i}
                 ref={(el) => { barRefs.current[i] = el }}
-                className="w-[3px] h-4 rounded-full bg-red-500 dark:bg-red-400 origin-center transition-transform duration-75"
+                className={`w-[3px] h-4 rounded-full bg-red-500 dark:bg-red-400 origin-center transition-transform duration-75 ${i >= 8 ? 'hidden sm:block' : ''}`}
                 style={{ transform: 'scaleY(0.22)' }}
               />
             ))}
@@ -298,7 +298,7 @@ export function VoiceRecorder({ onRecordingComplete, onError, onRecordingChange 
         <button
           type="button"
           onClick={handleClick}
-          className={`relative w-10 h-10 rounded-full press-scale transition-colors flex items-center justify-center shrink-0 ${
+          className={`relative w-10 h-10 touch:w-11 touch:h-11 rounded-full press-scale transition-colors flex items-center justify-center shrink-0 ${
             isRecording
               ? isPaused
                 ? 'bg-red-600 text-white'

@@ -261,7 +261,7 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
               role="tab"
               aria-selected={settingsTab === tab.id}
               onClick={() => setSettingsTab(tab.id)}
-              className={`flex-1 shrink-0 whitespace-nowrap min-h-[36px] py-2 px-3 rounded-lg transition-all ${
+              className={`flex-1 shrink-0 whitespace-nowrap min-h-[36px] py-2 px-2.5 sm:px-3 rounded-lg transition-all ${
                 settingsTab === tab.id
                   ? 'bg-white dark:bg-amoled-surface shadow text-primary dark:text-purple-300'
                   : 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300'

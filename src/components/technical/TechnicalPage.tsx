@@ -331,7 +331,7 @@ export function TechnicalPage() {
   }, [t])
 
   return (
-    <div className="h-full overflow-y-auto bg-landing-bg dark:bg-[#050507] text-landing-ink dark:text-gray-100">
+    <div className="h-full overflow-y-auto overflow-x-hidden bg-landing-bg dark:bg-[#050507] text-landing-ink dark:text-gray-100">
       <header
         className="sticky top-0 z-30 backdrop-blur-md bg-landing-bg/85 dark:bg-[#050507]/80 border-b border-landing-line dark:border-white/10"
         style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}
@@ -527,7 +527,7 @@ export function TechnicalPage() {
             </div>
             <div className="grid gap-4 md:grid-cols-2">
               {FLECTOS_WIRE_ROWS.map((row) => (
-                <article key={row.name} className={`${CARD_SURFACE} bento-card p-5 space-y-2.5`}>
+                <article key={row.name} className={`${CARD_SURFACE} bento-card min-w-0 break-words p-5 space-y-2.5`}>
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h4 className="text-sm sm:text-base font-bold text-landing-ink dark:text-gray-100">
                       {t(row.name)}
@@ -548,7 +548,7 @@ export function TechnicalPage() {
             </h3>
             <div className="grid gap-4 md:grid-cols-3">
               {DRAFT_ROWS.map((row) => (
-                <article key={row.name} className={`${CARD_SURFACE} bento-card p-5 space-y-2.5 border-amber-500/25 dark:border-amber-400/25`}>
+                <article key={row.name} className={`${CARD_SURFACE} bento-card min-w-0 break-words p-5 space-y-2.5 border-amber-500/25 dark:border-amber-400/25`}>
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h4 className="text-sm sm:text-base font-bold text-landing-ink dark:text-gray-100">
                       {t(row.name)}
@@ -651,7 +651,7 @@ export function TechnicalPage() {
 
           <div className="grid gap-4 md:grid-cols-2">
             {THREAT_ITEMS.map((item) => (
-              <article key={item.title} className={`${CARD_SURFACE} bento-card p-5 space-y-2`}>
+              <article key={item.title} className={`${CARD_SURFACE} bento-card min-w-0 break-words p-5 space-y-2`}>
                 <h3 className="flex items-center gap-2 text-base font-bold text-landing-ink dark:text-gray-100">
                   <Icon name="alert" className="w-4 h-4 text-amber-700 dark:text-amber-300 shrink-0" />
                   {t(item.title)}

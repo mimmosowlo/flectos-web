@@ -194,7 +194,7 @@ function VoiceAudioPlayer({ src, speedLabel, isOwn }: { src: string; speedLabel:
 
   return (
     <div
-      className={`mb-2 flex items-center gap-2.5 px-2.5 py-2 rounded-xl w-full min-w-[220px] max-w-[300px] ${
+      className={`mb-2 flex items-center gap-2.5 px-2.5 py-2 rounded-xl w-full min-w-[200px] sm:min-w-[220px] max-w-[300px] ${
         isOwn
           ? 'bg-white/12'
           : 'bg-obsidian-tint/75 dark:bg-white/[0.06] border border-obsidian-line/60 dark:border-white/10'
@@ -231,7 +231,7 @@ function VoiceAudioPlayer({ src, speedLabel, isOwn }: { src: string; speedLabel:
         type="button"
         onClick={(e) => { e.stopPropagation(); togglePlay() }}
         aria-label={playing ? t('chat.audio.pause') : t('chat.audio.play')}
-        className={`w-9 h-9 rounded-full shrink-0 flex items-center justify-center press-scale transition-colors ${
+        className={`w-9 h-9 touch:w-11 touch:h-11 rounded-full shrink-0 flex items-center justify-center press-scale transition-colors ${
           isOwn
             ? 'bg-white/20 hover:bg-white/30 text-white'
             : 'bg-primary/15 dark:bg-purple-500/20 hover:bg-primary/25 dark:hover:bg-purple-500/30 text-primary dark:text-purple-300'

@@ -539,7 +539,7 @@ export function DrivePage() {
             <Icon name="image" className="w-4 h-4" />
           </button>
         </div>
-        <div className="relative flex-1 min-w-0 sm:flex-none order-2 sm:order-3">
+        <div className="relative flex-1 min-w-[140px] sm:min-w-0 sm:flex-none order-2 sm:order-3">
           <Icon name="search" className="w-4 h-4 absolute left-2 top-1/2 -translate-y-1/2 text-gray-400" />
           <input
             value={query}
