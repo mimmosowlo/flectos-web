@@ -649,21 +649,38 @@ export async function getMessageById(id: string): Promise<DecryptedMessage | und
   return _maybeDecrypt(row)
 }
 
-export async function getMessageByRumorId(rumorId: string): Promise<DecryptedMessage | undefined> {
-  const pending = [...overlay().messages.values()].find((m) => m.rumorId === rumorId)
+export async function getMessageByRumorId(
+  rumorId: string,
+  conversationId?: string,
+): Promise<DecryptedMessage | undefined> {
+  const pending = [...overlay().messages.values()].find(
+    (m) => m.rumorId === rumorId && (conversationId === undefined || m.conversationId === conversationId),
+  )
   if (pending) return structuredClone(pending)
-  const row = await db.messages.where('rumorId').equals(rumorId).first()
+  const query = db.messages.where('rumorId').equals(rumorId)
+  const row = conversationId === undefined
+    ? await query.first()
+    : await query.filter((m) => m.conversationId === conversationId).first()
   if (!row) return undefined
   return _maybeDecrypt(row)
 }
 
 // Trova le risposte che citano rumorId ma non hanno ancora replyToContent
 // (caso: risposta arrivata prima del messaggio originale per via dei timestamp casuali NIP-59)
-export async function getPendingRepliesForRumorId(rumorId: string): Promise<DecryptedMessage[]> {
-  const rows = await db.messages
-    .filter(msg => msg.replyToId === rumorId && msg.replyToContent == null)
-    .toArray()
-  return mergeRows(await _maybeDecryptAll(rows), new Map([...overlay().messages].filter(([, m]) => m.replyToId === rumorId && m.replyToContent == null)), (m) => m.id)
+export async function getPendingRepliesForRumorId(
+  rumorId: string,
+  conversationId?: string,
+): Promise<DecryptedMessage[]> {
+  const matches = (msg: DecryptedMessage) =>
+    msg.replyToId === rumorId &&
+    msg.replyToContent == null &&
+    (conversationId === undefined || msg.conversationId === conversationId)
+  const rows = await db.messages.filter(matches).toArray()
+  return mergeRows(
+    await _maybeDecryptAll(rows),
+    new Map([...overlay().messages].filter(([, m]) => matches(m))),
+    (m) => m.id,
+  )
 }
 
 export async function deleteMessageById(id: string): Promise<void> {

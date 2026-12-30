@@ -206,14 +206,14 @@ function assertSdp(content: string, kindName: string): string {
   // controllo di forma del trickle, non un bypass silenzioso.
   const visti = new Set<string>()
   let inBand = 0
-  for (const line of content.split(/\r?\n/)) {
+  for (const line of content.split(/\r\n|\r|\n/)) {
     if (line.startsWith('a=candidate:')) {
       if (++inBand > MAX_INBAND_CANDIDATES) {
         throw new Error(`${kindName}: troppi candidate in-band`)
       }
       // Stessa famiglia di controlli di parseCandidate: forma structurata
       // (foundation, component, protocol, priority, address, port, typ).
-      if (!/^a=candidate:\S+ \d+ (?:udp|tcp) \d+ \S+ \d+ typ [a-z]+/i.test(line)) {
+      if (!ICE_CANDIDATE_RE.test(line)) {
         throw new Error(`${kindName}: candidate in-band malformato`)
       }
       continue
@@ -230,6 +230,10 @@ function assertSdp(content: string, kindName: string): string {
   return content
 }
 
+const ICE_CANDIDATE_RE = /^(?:a=)?candidate:\S+\s+\d+\s+(?:udp|tcp)\s+\d+\s+\S+\s+\d+\s+typ\s+[a-z]+(?:\s|$)/i
+const MAX_SDP_MID_LEN = 64
+const MAX_SDP_MLINE_INDEX = 16
+
 function parseCandidate(content: string): RTCIceCandidateInit {
   if (content.length > MAX_CANDIDATE_BYTES) {
     throw new Error(`candidate: oltre ${MAX_CANDIDATE_BYTES} byte`)
@@ -243,11 +247,26 @@ function parseCandidate(content: string): RTCIceCandidateInit {
   if (typeof raw !== 'object' || raw === null) throw new Error('candidate: JSON non è un oggetto')
   const o = raw as Record<string, unknown>
   if (typeof o.candidate !== 'string') throw new Error('candidate: campo "candidate" mancante')
+  if (/[\r\n]/.test(o.candidate)) throw new Error('candidate: newlines not allowed')
+  if (o.candidate !== '' && !ICE_CANDIDATE_RE.test(o.candidate)) {
+    throw new Error('candidate: invalid ICE format')
+  }
   const sdpMid = o.sdpMid
   const sdpMLineIndex = o.sdpMLineIndex
-  if (sdpMid != null && typeof sdpMid !== 'string') throw new Error('candidate: sdpMid non valido')
-  if (sdpMLineIndex != null && typeof sdpMLineIndex !== 'number') {
-    throw new Error('candidate: sdpMLineIndex non valido')
+  if (sdpMid != null) {
+    if (typeof sdpMid !== 'string' || sdpMid.length > MAX_SDP_MID_LEN || /[\r\n]/.test(sdpMid)) {
+      throw new Error('candidate: sdpMid non valido')
+    }
+  }
+  if (sdpMLineIndex != null) {
+    if (
+      typeof sdpMLineIndex !== 'number' ||
+      !Number.isInteger(sdpMLineIndex) ||
+      sdpMLineIndex < 0 ||
+      sdpMLineIndex > MAX_SDP_MLINE_INDEX
+    ) {
+      throw new Error('candidate: sdpMLineIndex non valido')
+    }
   }
   // Un candidate vuoto ("") è legittimo: segnala la fine della raccolta ICE.
   return {

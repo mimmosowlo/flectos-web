@@ -196,6 +196,39 @@ describe('lossless EXIF/GPS metadata stripping', () => {
     expect(stripped![stripped!.length - 1]).toBe(0xd9)
   })
 
+  it('strips trailing bytes after JPEG EOI while preserving stuffed bytes, RST markers and progressive scans', () => {
+    const soi = new Uint8Array([0xff, 0xd8])
+    const app0 = jpegSegment(0xe0, concat(ascii('JFIF\0'), new Uint8Array([1, 2, 0, 0, 1, 0, 1, 0, 0])))
+    const sof2 = jpegSegment(0xc2, new Uint8Array([8, 0, 1, 0, 1, 1, 1, 0x11, 0]))
+    const sos1 = new Uint8Array([
+      0xff, 0xda, 0x00, 0x08, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00,
+      0x12, 0xff, 0x00, 0x34, 0xff, 0xd0, 0x56, // stuffed 0xFF and RST0 inside scan
+    ])
+    const midCom = jpegSegment(0xfe, ascii('MID_SCAN_SECRET_COMMENT'))
+    const sos2 = new Uint8Array([
+      0xff, 0xda, 0x00, 0x08, 0x01, 0x01, 0x00, 0x01, 0x3f, 0x00,
+      0x78, 0x9a, 0xff, 0xd9,
+    ])
+    const trailer = ascii('MOTION_PHOTO_GPS_TRAILER')
+    const raw = concat(soi, app0, sof2, sos1, midCom, sos2, trailer)
+
+    const stripped = stripJpegMetadata(raw)
+    expect(stripped).not.toBeNull()
+    expect(containsAscii(stripped!, 'MOTION_PHOTO_GPS_TRAILER')).toBe(false)
+    expect(containsAscii(stripped!, 'MID_SCAN_SECRET_COMMENT')).toBe(false)
+    expect(containsAscii(stripped!, 'JFIF')).toBe(true)
+    expect(stripped!.slice(-2)).toEqual(new Uint8Array([0xff, 0xd9]))
+    // Stuffed 0xFF 0x00 and RST0 0xFF 0xD0 remain intact
+    expect(stripped!).toEqual(concat(soi, app0, sof2, sos1, sos2))
+  })
+
+  it('returns null for a JPEG missing EOI', () => {
+    const soi = new Uint8Array([0xff, 0xd8])
+    const sof0 = jpegSegment(0xc0, new Uint8Array([8, 0, 1, 0, 1, 1, 1, 0x11, 0]))
+    const truncatedSos = new Uint8Array([0xff, 0xda, 0x00, 0x08, 0x01, 0x01, 0x00, 0x00, 0x3f, 0x00, 0x12, 0x34])
+    expect(stripJpegMetadata(concat(soi, sof0, truncatedSos))).toBeNull()
+  })
+
   it('strips PNG metadata chunks while preserving IHDR, IDAT and IEND', () => {
     const raw = buildTestPng()
     const stripped = stripPngMetadata(raw)

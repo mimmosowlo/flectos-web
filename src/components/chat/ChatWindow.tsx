@@ -1062,7 +1062,7 @@ export function ChatWindow({ contactPubkey, nostrClient, onBack, initialUnreadCo
           (m) => m.rumorId === rec.targetId || m.id === rec.targetId,
         )
         if (!found) {
-          found = (await getMessageByRumorId(rec.targetId)) ?? (await getMessageById(rec.targetId))
+          found = (await getMessageByRumorId(rec.targetId, contactPubkey)) ?? (await getMessageById(rec.targetId))
         }
         if (!found || found.conversationId !== contactPubkey) continue
         if (found.expiresAt && found.expiresAt <= nowSecNow) continue

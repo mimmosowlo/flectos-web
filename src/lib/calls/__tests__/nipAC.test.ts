@@ -273,4 +273,30 @@ describe('nipAC, parseSignal, casi da rifiutare', () => {
     const enorme = JSON.stringify({ candidate: 'a'.repeat(MAX_CANDIDATE_BYTES) })
     expectReject({ ...t, kind: KIND_CALL_CANDIDATE, content: enorme })
   })
+
+  it('SDP con CR isolato non può nascondere m-line non ammesse', () => {
+    expectReject(buildOffer({
+      callId: CALL_ID, recipientPubkey: BOB, callType: 'voice',
+      sdp: SDP + 'a=ice-options:trickle\rm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n',
+    }))
+    expectReject(buildOffer({
+      callId: CALL_ID, recipientPubkey: BOB, callType: 'voice',
+      sdp: SDP + 'a=ice-options:trickle\ra=candidate:garbage bad\r\n',
+    }))
+  })
+
+  it('candidate trickle: rifiuta forma non valida, CRLF injection, sdpMid/sdpMLineIndex fuori limiti', () => {
+    for (const bad of [
+      { candidate: 'non-un-candidato' },
+      { candidate: 'candidate:1 1 udp 1 203.0.113.1 44323 typ srflx\r\na=ext:evil' },
+      { candidate: 'candidate:1 1 udp 1 203.0.113.1 44323 typ srflx', sdpMid: '0\r\nX:1' },
+      { candidate: 'candidate:1 1 udp 1 203.0.113.1 44323 typ srflx', sdpMid: 'a'.repeat(65) },
+      { candidate: 'candidate:1 1 udp 1 203.0.113.1 44323 typ srflx', sdpMLineIndex: -1 },
+      { candidate: 'candidate:1 1 udp 1 203.0.113.1 44323 typ srflx', sdpMLineIndex: 17 },
+      { candidate: 'candidate:1 1 udp 1 203.0.113.1 44323 typ srflx', sdpMLineIndex: 1.5 },
+    ]) {
+      const t = buildHangup({ callId: CALL_ID, recipientPubkey: BOB })
+      expectReject({ ...t, kind: KIND_CALL_CANDIDATE, content: JSON.stringify(bad) })
+    }
+  })
 })

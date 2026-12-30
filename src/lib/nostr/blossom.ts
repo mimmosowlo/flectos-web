@@ -275,8 +275,12 @@ export async function deleteBlobBlossom(
   server: string,
   loginMethod: LoginMethod
 ): Promise<void> {
-  const authHeader = await buildAuthHeader('delete', sha256, loginMethod, server)
-  const endpoint = server.replace(/\/+$/, '') + '/' + sha256
+  const cleanSha = sha256.trim().toLowerCase()
+  if (!/^[0-9a-f]{64}$/.test(cleanSha)) {
+    throw new Error('Invalid Blossom SHA-256 hash')
+  }
+  const authHeader = await buildAuthHeader('delete', cleanSha, loginMethod, server)
+  const endpoint = server.replace(/\/+$/, '') + '/' + cleanSha
   const res = await fetch(endpoint, { method: 'DELETE', headers: { Authorization: authHeader } })
   if (!res.ok && res.status !== 404) {
     const body = await res.text().catch(() => '')

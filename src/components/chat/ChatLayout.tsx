@@ -5,7 +5,7 @@ import { useBlockStore } from '../../store/blockStore'
 import { useReactionStore } from '../../store/reactionStore'
 import { contestoDiReazione, contestoGruppo } from '../../lib/chat/contestoReazione'
 import { useDeletedMessagesStore } from '../../store/deletedMessagesStore'
-import { useEphemeralTimerStore } from '../../store/ephemeralTimerStore'
+import { useEphemeralTimerStore, isValidEphemeralSeconds } from '../../store/ephemeralTimerStore'
 import { pullMuteList } from '../../lib/nostr/nip51Mute'
 import { pullContactList } from '../../lib/nostr/nip51Contacts'
 import { pullNicknames } from '../../lib/nostr/nip51Nicknames'
@@ -1106,7 +1106,7 @@ export function ChatLayout() {
         // quindi getMessageById(event.id) non lo trova. Controlliamo per rumorId
         // per non riprocessare l'eco del self-wrap che arriva dal relay.
         if (rumorId) {
-          const cachedByRumor = await getMessageByRumorId(rumorId)
+          const cachedByRumor = await getMessageByRumorId(rumorId, groupId)
           if (cachedByRumor) return
         }
         const isOwn = senderPubkey === publicKey
@@ -1118,7 +1118,7 @@ export function ChatLayout() {
         if (replyToId) {
           const storeMsgs = useGroupStore.getState().groupMessages[groupId] ?? []
           const cited = storeMsgs.find(m => m.rumorId === replyToId)
-            ?? await getMessageByRumorId(replyToId)
+            ?? await getMessageByRumorId(replyToId, groupId)
           if (cited) {
             gReplyToContent = (cited.content.trim() || cited.mediaUrl || undefined)?.slice(0, 100)
             gReplyToIsOwn = cited.isOwn
@@ -1176,9 +1176,9 @@ export function ChatLayout() {
         const payload = JSON.parse(content)
         // Timer effimero (NIP-40): il peer ha impostato/cambiato la durata di scadenza
         // per la conversazione. Non è un messaggio da mostrare. Vedi docs/wire-format.md.
-        if (payload.type === 'ephemeral_timer' && typeof payload.seconds === 'number' && publicKey) {
+        if (payload.type === 'ephemeral_timer' && isValidEphemeralSeconds(payload.seconds) && publicKey) {
           const peer = senderPubkey === publicKey ? (recipientPubkey ?? senderPubkey) : senderPubkey
-          useEphemeralTimerStore.getState().setTimer(publicKey, peer, Math.max(0, Math.floor(payload.seconds)), createdAt)
+          useEphemeralTimerStore.getState().setTimer(publicKey, peer, payload.seconds, createdAt)
           return
         }
         if (
@@ -1565,7 +1565,7 @@ export function ChatLayout() {
       if (replyToId) {
         const storeMsgs = useChatStore.getState().messages[conversationId] ?? []
         const cited = storeMsgs.find(m => m.rumorId === replyToId)
-          ?? await getMessageByRumorId(replyToId)
+          ?? await getMessageByRumorId(replyToId, conversationId)
         if (cited) {
           replyToContent = (cited.content.trim() || cited.mediaUrl || undefined)?.slice(0, 100)
           replyToIsOwn = cited.isOwn
@@ -1595,7 +1595,7 @@ export function ChatLayout() {
       upsertConversation(msg)
 
       if (msg.rumorId) {
-        const pendingReplies = await getPendingRepliesForRumorId(msg.rumorId)
+        const pendingReplies = await getPendingRepliesForRumorId(msg.rumorId, conversationId)
         for (const reply of pendingReplies) {
           const updatedReply = {
             ...reply,

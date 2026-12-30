@@ -27,6 +27,18 @@ interface EphemeralTimerStore {
   clearOwner: (owner: string) => void
 }
 
+export const MAX_EPHEMERAL_SECONDS = 365 * 86_400
+
+export function isValidEphemeralSeconds(value: unknown): value is number {
+  return (
+    typeof value === 'number' &&
+    Number.isFinite(value) &&
+    Number.isInteger(value) &&
+    value >= 0 &&
+    value <= MAX_EPHEMERAL_SECONDS
+  )
+}
+
 const STORAGE_NAME = 'flectos-ephemeral-timers'
 const MAP_FIELDS = ['timers'] as const
 
@@ -37,13 +49,15 @@ export const useEphemeralTimerStore = create<EphemeralTimerStore>()(
       getTimer: (owner, peer) => get().timers[owner]?.[peer]?.seconds ?? 0,
       setTimer: (owner, peer, seconds, ts) =>
         set((state) => {
+          if (!Number.isFinite(seconds) || seconds < 0) return state
+          const clamped = Math.min(Math.floor(seconds), MAX_EPHEMERAL_SECONDS)
           const cur = state.timers[owner]?.[peer]
           if (cur && ts < cur.ts) return state // comando più vecchio: ignora
-          if (cur && cur.seconds === seconds && cur.ts === ts) return state
+          if (cur && cur.seconds === clamped && cur.ts === ts) return state
           return {
             timers: {
               ...state.timers,
-              [owner]: { ...(state.timers[owner] ?? {}), [peer]: { seconds, ts } },
+              [owner]: { ...(state.timers[owner] ?? {}), [peer]: { seconds: clamped, ts } },
             },
           }
         }),

@@ -451,3 +451,25 @@ it('drafts are cleaned up on conversation delete, group delete, clearAllDrafts, 
   state.key = null
   expect(await database.getAllDrafts()).toEqual({})
 })
+
+it('scopes getMessageByRumorId and getPendingRepliesForRumorId by conversationId (S-02)', async () => {
+  await select(A)
+  await unlock(A, 1)
+  const sharedRumor = 'r'.repeat(64)
+  await database.saveMessage({ ...message('m1', 'conv-1'), rumorId: sharedRumor, content: 'first conv' })
+  await database.saveMessage({ ...message('m2', 'conv-2'), rumorId: sharedRumor, content: 'second conv' })
+  await database.saveMessage({ ...message('r1', 'conv-1'), replyToId: sharedRumor, content: 'reply 1' })
+  await database.saveMessage({ ...message('r2', 'conv-2'), replyToId: sharedRumor, content: 'reply 2' })
+
+  const found1 = await database.getMessageByRumorId(sharedRumor, 'conv-1')
+  const found2 = await database.getMessageByRumorId(sharedRumor, 'conv-2')
+  const missing = await database.getMessageByRumorId(sharedRumor, 'conv-3')
+  expect(found1?.content).toBe('first conv')
+  expect(found2?.content).toBe('second conv')
+  expect(missing).toBeUndefined()
+
+  const pending1 = await database.getPendingRepliesForRumorId(sharedRumor, 'conv-1')
+  const pending2 = await database.getPendingRepliesForRumorId(sharedRumor, 'conv-2')
+  expect(pending1.map((m) => m.id)).toEqual(['r1'])
+  expect(pending2.map((m) => m.id)).toEqual(['r2'])
+})

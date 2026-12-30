@@ -150,13 +150,16 @@ export function readJpegExifOrientation(bytes: Uint8Array): number {
 /**
  * Strips EXIF/GPS/XMP/COM and non-essential APP segments from a JPEG while
  * preserving SOI, APP0 (JFIF), ICC_PROFILE (APP2), Adobe color transform (APP14),
- * quantization/Huffman/frame tables and scan data through EOF.
- * Returns null if the input is not a valid JPEG or appears truncated.
+ * quantization/Huffman/frame tables and scan data up through EOI (0xFFD9).
+ * Any trailing bytes after EOI (Motion Photo, UltraHDR, MPF, appended XMP) are stripped.
+ * Handles both baseline and progressive (multi-SOS) JPEGs.
+ * Returns null if the input is not a valid JPEG, is truncated, or lacks EOI.
  */
 export function stripJpegMetadata(bytes: Uint8Array): Uint8Array | null {
   if (!isJpeg(bytes)) return null
   const keep: Uint8Array[] = [bytes.subarray(0, 2)]
   let pos = 2
+  let sawEoi = false
   while (pos < bytes.length) {
     const markerStart = pos
     if (bytes[pos] !== 0xff) return null
@@ -166,14 +169,49 @@ export function stripJpegMetadata(bytes: Uint8Array): Uint8Array | null {
     if (marker === 0x00) return null
 
     if (marker === 0xda) {
-      // SOS: copy entropy-coded scan data through EOF verbatim.
-      keep.push(bytes.subarray(markerStart))
-      return concatSlices(keep)
+      // SOS: parse header then walk entropy-coded scan until the next real marker.
+      if (pos + 2 > bytes.length) return null
+      const segLen = readU16BE(bytes, pos)
+      if (segLen < 2 || pos + segLen > bytes.length) return null
+      let scanPos = pos + segLen
+      let hitNextMarker = false
+      while (scanPos < bytes.length) {
+        if (bytes[scanPos] !== 0xff) {
+          scanPos++
+          continue
+        }
+        const ffStart = scanPos
+        let next = scanPos
+        while (next < bytes.length && bytes[next] === 0xff) next++
+        if (next >= bytes.length) return null
+        const nextMarker = bytes[next]
+        if (nextMarker === 0x00 || (nextMarker >= 0xd0 && nextMarker <= 0xd7)) {
+          // Byte-stuffed 0xFF or RST0..RST7 restart marker: stays inside scan data.
+          scanPos = next + 1
+          continue
+        }
+        keep.push(bytes.subarray(markerStart, ffStart))
+        if (nextMarker === 0xd9) {
+          // EOI: write marker and discard any trailing payload after it.
+          keep.push(new Uint8Array([0xff, 0xd9]))
+          sawEoi = true
+          hitNextMarker = true
+          break
+        }
+        // Progressive JPEG: intermediate DHT/DQT/DRI/SOS/COM/APPn before next scan.
+        pos = next - 1
+        hitNextMarker = true
+        break
+      }
+      if (!hitNextMarker) return null
+      if (sawEoi) break
+      continue
     }
     if (marker === 0xd9) {
       // EOI
-      keep.push(bytes.subarray(markerStart, pos))
-      return concatSlices(keep)
+      keep.push(new Uint8Array([0xff, 0xd9]))
+      sawEoi = true
+      break
     }
     if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) {
       keep.push(bytes.subarray(markerStart, pos))
@@ -204,7 +242,7 @@ export function stripJpegMetadata(bytes: Uint8Array): Uint8Array | null {
     }
     pos = segEnd
   }
-  return null
+  return sawEoi ? concatSlices(keep) : null
 }
 
 /**

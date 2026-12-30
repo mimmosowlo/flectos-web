@@ -494,7 +494,7 @@ export function GroupChatWindow({ groupId, nostrClient, onBack, loginMethod, scr
       for (const rec of activePinRecords) {
         let found = msgs.find((m) => m.rumorId === rec.targetId || m.id === rec.targetId)
         if (!found) {
-          found = (await getMessageByRumorId(rec.targetId)) ?? (await getMessageById(rec.targetId))
+          found = (await getMessageByRumorId(rec.targetId, groupId)) ?? (await getMessageById(rec.targetId))
         }
         if (!found || found.conversationId !== groupId) continue
         if (found.expiresAt && found.expiresAt <= nowSecNow) continue

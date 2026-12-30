@@ -224,6 +224,24 @@ const CONCLUSE_TTL_MS = 90_000
 const CONCLUSE_MAX = 32
 const chiamateConcluse = new Map<string, number>()
 
+const SEEN_INNER_TTL_MS = 90_000
+const SEEN_INNER_MAX = 256
+const seenInnerIds = new Map<string, number>()
+
+function giaVistoInner(id: string, now = Date.now()): boolean {
+  for (const [k, exp] of seenInnerIds) {
+    if (exp <= now) seenInnerIds.delete(k)
+  }
+  const existing = seenInnerIds.get(id)
+  if (existing !== undefined && existing > now) return true
+  if (seenInnerIds.size >= SEEN_INNER_MAX) {
+    const oldest = seenInnerIds.keys().next().value
+    if (oldest !== undefined) seenInnerIds.delete(oldest)
+  }
+  seenInnerIds.set(id, now + SEEN_INNER_TTL_MS)
+  return false
+}
+
 function segnaConclusa(callId: string, now = Date.now()): void {
   // Potatura prima dell'inserimento: la mappa non deve crescere con le
   // chiamate, e a questi numeri lo scorrimento non costa nulla.
@@ -631,13 +649,19 @@ export const useCallStore = create<CallStore>((set, get) => {
       }
 
       let signal: CallSignal
+      let innerId = ''
       try {
         const inner = await unwrapEphemeral(wrap, config.loginMethod)
+        innerId = inner.id
         signal = parseSignal(inner, config.selfPubkey)
       } catch (e) {
         // Wrap non nostro, malformato, scaduto o firmato male: chiunque può
         // spedircene, quindi è normale amministrazione e non un errore da mostrare.
         traccia('scartato in apertura o validazione:', e)
+        return
+      }
+      if (innerId && giaVistoInner(innerId)) {
+        traccia('scartato: evento interno duplicato')
         return
       }
       traccia(
@@ -754,6 +778,7 @@ export const useCallStore = create<CallStore>((set, get) => {
       endedNoticeTimer = null
       announcedByUs = null
       chiamateConcluse.clear()
+      seenInnerIds.clear()
       config = null
       set({ ...IDLE, error: null, endedNotice: null })
     },

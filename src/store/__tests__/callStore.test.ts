@@ -986,5 +986,26 @@ describe('chiusura improvvisa (F-46)', () => {
   })
 })
 
+describe('deduplica inner.id (S-16)', () => {
+  it('scarta lo stesso inner event ripubblicato dentro un nuovo wrap', async () => {
+    configure(SELF_BASSA)
+    const first = offerFrom(SELF_BASSA)
+    const replayed = { ...first, id: 'wrap-diverso-2' }
+
+    await useCallStore.getState().handleWrap(first as unknown as Event)
+    expect(useCallStore.getState().session?.callId).toBe(CALL_ID)
+
+    // Rifiuta/chiude la prima chiamata; anche senza attendere la TTL di
+    // chiamateConcluse, il replay dello stesso inner.id va ignorato.
+    await useCallStore.getState().reject()
+    expect(useCallStore.getState().session).toBeNull()
+    suoneria.start.mockClear()
+
+    await useCallStore.getState().handleWrap(replayed as unknown as Event)
+    expect(useCallStore.getState().session).toBeNull()
+    expect(suoneria.start).not.toHaveBeenCalled()
+  })
+})
+
 // Error-message assertions below intentionally exercise the Italian catalogue.
 beforeEach(() => useLocaleStore.setState({ locale: 'it' }))

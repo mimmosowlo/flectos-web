@@ -85,4 +85,13 @@ describe('binding del token Blossom al server (BUD-11)', () => {
     const server = tagDelToken(authHeaderInviato()).filter((t) => t[0] === 'server')
     expect(server).toEqual([['server', 'blossom.example']])
   })
+
+  it('delete: rifiuta sha256 non hex64 prima di chiamare fetch', async () => {
+    const fetchSpy = vi.fn(async () => new Response('', { status: 200 }))
+    vi.stubGlobal('fetch', fetchSpy)
+    for (const bad of ['../admin', 'abcd', 'g'.repeat(64), 'a'.repeat(64) + '?x=1', '']) {
+      await expect(deleteBlobBlossom(bad, 'https://blossom.example', LOGIN)).rejects.toThrow(/SHA-256/i)
+    }
+    expect(fetchSpy).not.toHaveBeenCalled()
+  })
 })
