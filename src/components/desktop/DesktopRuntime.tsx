@@ -5,8 +5,10 @@ import { useChatStore } from '../../store/chatStore'
 import { useDesktopLockStore } from '../../store/desktopLockStore'
 import { useGroupStore } from '../../store/groupStore'
 import { useLocaleStore } from '../../store/localeStore'
+import { useThemeStore } from '../../store/themeStore'
 import { useTranslation } from '../../i18n'
 import { DesktopLockScreen } from './DesktopLockScreen'
+import { DesktopTitlebar } from './DesktopTitlebar'
 import { DesktopUpdateBanner, type DesktopUpdateInfo } from './DesktopUpdateBanner'
 
 export function DesktopRuntime() {
@@ -18,6 +20,10 @@ export function DesktopRuntime() {
   const conversations = useChatStore((s) => s.conversations)
   const groups = useGroupStore((s) => s.groups)
   const locale = useLocaleStore((s) => s.locale)
+  const theme = useThemeStore((s) => s.theme)
+  const isManualTheme = useThemeStore((s) => s.isManual)
+  const bridge = getDesktopBridge()
+  const hasCustomTitlebar = Boolean(bridge?.hasCustomTitlebar)
 
   const phase = useDesktopLockStore((s) => s.phase)
   const setPhase = useDesktopLockStore((s) => s.setPhase)
@@ -97,10 +103,26 @@ export function DesktopRuntime() {
 
   // Keep OS tray menu language synchronized with the app locale.
   useEffect(() => {
-    const bridge = getDesktopBridge()
-    if (!bridge) return
-    void bridge.setLocale(locale).catch(() => {})
+    const b = getDesktopBridge()
+    if (!b) return
+    void b.setLocale(locale).catch(() => {})
   }, [locale])
+
+  // Keep native Electron window background / titlebar overlay synchronized with app theme.
+  useEffect(() => {
+    const b = getDesktopBridge()
+    if (!b?.setTheme) return
+    void b.setTheme(isManualTheme ? theme : 'system').catch(() => {})
+  }, [theme, isManualTheme])
+
+  // Expose custom titlebar inset to #root and fixed banners on macOS/Windows.
+  useEffect(() => {
+    if (!hasCustomTitlebar || typeof document === 'undefined') return
+    document.documentElement.dataset.desktopTitlebar = '1'
+    return () => {
+      delete document.documentElement.dataset.desktopTitlebar
+    }
+  }, [hasCustomTitlebar])
 
   // Keep OS badge synchronized with unread chats + groups (hidden when locked or logged out).
   useEffect(() => {
@@ -116,6 +138,7 @@ export function DesktopRuntime() {
 
   return (
     <>
+      {hasCustomTitlebar && bridge && <DesktopTitlebar platform={bridge.platform} />}
       {updateInfo && !locked && (
         <DesktopUpdateBanner info={updateInfo} onDismiss={() => setUpdateInfo(null)} />
       )}

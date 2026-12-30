@@ -1859,6 +1859,7 @@ export const en = {
   'chat.landmark.title': 'Flectos chats',
   'chat.landmark.list': 'Conversations',
   'chat.landmark.chat': 'Open conversation',
+  'chat.sidebar.resize': 'Resize sidebar',
   'chat.backToList': 'Back to the list',
   'chat.moreActions': 'More actions',
   'chat.nip05.verifiedShort': 'verified',

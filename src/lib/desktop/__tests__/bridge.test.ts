@@ -7,6 +7,7 @@ function makeMockBridge(overrides?: Partial<FlectosDesktopBridge>): FlectosDeskt
     platform: 'linux',
     version: '0.1.0',
     backendOrigin: 'https://flectos.com',
+    hasCustomTitlebar: false,
     backendFetch: vi.fn().mockResolvedValue({
       status: 200,
       statusText: 'OK',
@@ -35,6 +36,7 @@ function makeMockBridge(overrides?: Partial<FlectosDesktopBridge>): FlectosDeskt
     },
     setBadgeCount: vi.fn(),
     setLocale: vi.fn(),
+    setTheme: vi.fn(),
     settings: {
       get: vi.fn(),
       setAutoLaunch: vi.fn(),

@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, lazy, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
 import { useAuthStore } from '../../store/authStore'
 import { useLeftGroupsStore } from '../../store/leftGroupsStore'
 import { useBlockStore } from '../../store/blockStore'
@@ -97,6 +97,7 @@ import { ShareTargetModal } from './ShareTargetModal'
 import { useAutoBackup } from '../../hooks/useAutoBackup'
 import { usePresence } from '../../hooks/usePresence'
 import { useNavigate } from 'react-router'
+import { getDesktopBridge } from '../../lib/desktop/bridge'
 import { ConversationList } from './ConversationList'
 const CallsList = lazy(() => import('./CallsList').then((m) => ({ default: m.CallsList })))
 const NewCallModal = lazy(() => import('./NewCallModal').then((m) => ({ default: m.NewCallModal })))
@@ -128,6 +129,27 @@ import { useThemeStore } from '../../store/themeStore'
 import { classifyMediaType } from '../../lib/media/mediaCrypto'
 import type { Event } from 'nostr-tools'
 import type { DecryptedMessage, GroupMember, GroupRole, GroupKey, PendingGroupInvite } from '../../types/nostr'
+
+const SIDEBAR_WIDTH_KEY = 'flectos:sidebar-width'
+const SIDEBAR_MIN = 260
+const SIDEBAR_MAX = 420
+const SIDEBAR_DEFAULT = 320
+
+function clampSidebarWidth(value: number): number {
+  return Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, Math.round(value)))
+}
+
+function readSavedSidebarWidth(): number {
+  try {
+    const raw = localStorage.getItem(SIDEBAR_WIDTH_KEY)
+    if (!raw) return SIDEBAR_DEFAULT
+    const parsed = Number.parseInt(raw, 10)
+    if (!Number.isFinite(parsed)) return SIDEBAR_DEFAULT
+    return clampSidebarWidth(parsed)
+  } catch {
+    return SIDEBAR_DEFAULT
+  }
+}
 
 export function ChatLayout() {
   const { t } = useTranslation()
@@ -486,6 +508,12 @@ export function ChatLayout() {
   const [showContacts, setShowContacts] = useState(false)
   const [showSettings, setShowSettings] = useState(false)
   const [showSidebar, setShowSidebar] = useState(true)
+  const [sidebarWidth, setSidebarWidth] = useState<number>(readSavedSidebarWidth)
+  const [isResizingSidebar, setIsResizingSidebar] = useState(false)
+  const sidebarWidthRef = useRef(sidebarWidth)
+  sidebarWidthRef.current = sidebarWidth
+  const sidebarDragCleanupRef = useRef<(() => void) | null>(null)
+  useEffect(() => () => { sidebarDragCleanupRef.current?.() }, [])
   const [showSearch, setShowSearch] = useState(false)
   const [sidebarTab, setSidebarTab] = useState<'chats' | 'calls'>('chats')
   const [showNewCall, setShowNewCall] = useState(false)
@@ -2273,14 +2301,76 @@ export function ChatLayout() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (needsPrivateKey || !publicKey) return
-      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k') {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return
+      const key = e.key.toLowerCase()
+      if (key === 'k') {
         e.preventDefault()
         setShowQuickSwitcher((v) => !v)
+      } else if (e.key === ',') {
+        e.preventDefault()
+        setShowAccountMenu(false)
+        setShowQuickSwitcher(false)
+        setShowSettings((v) => !v)
+      } else if (key === 'l') {
+        const bridge = getDesktopBridge()
+        if (!bridge) return
+        e.preventDefault()
+        void bridge.keychain
+          .getStatus()
+          .then((s) => {
+            if (s.pinEnabled && !s.locked) void bridge.keychain.lockNow()
+          })
+          .catch(() => {})
       }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [needsPrivateKey, publicKey])
+
+  const persistSidebarWidth = (width: number) => {
+    try {
+      localStorage.setItem(SIDEBAR_WIDTH_KEY, String(width))
+    } catch {
+      // Storage unavailable
+    }
+  }
+
+  const resetSidebarWidth = () => {
+    setSidebarWidth(SIDEBAR_DEFAULT)
+    persistSidebarWidth(SIDEBAR_DEFAULT)
+  }
+
+  const handleSidebarResizeStart = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return
+    e.preventDefault()
+    sidebarDragCleanupRef.current?.()
+    const startX = e.clientX
+    const startW = sidebarWidthRef.current
+    const prevUserSelect = document.body.style.userSelect
+    document.body.style.userSelect = 'none'
+    setIsResizingSidebar(true)
+
+    const onMove = (ev: PointerEvent) => {
+      setSidebarWidth(clampSidebarWidth(startW + (ev.clientX - startX)))
+    }
+    const finish = () => {
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', finish)
+      window.removeEventListener('pointercancel', finish)
+      document.body.style.userSelect = prevUserSelect
+      setIsResizingSidebar(false)
+      persistSidebarWidth(sidebarWidthRef.current)
+      sidebarDragCleanupRef.current = null
+    }
+    sidebarDragCleanupRef.current = finish
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', finish)
+    window.addEventListener('pointercancel', finish)
+  }
+
+  const isMac =
+    getDesktopBridge()?.platform === 'darwin' ||
+    (typeof navigator !== 'undefined' && /Mac|iPhone|iPad/i.test(navigator.platform || ''))
 
   const handleStartChat = (pubkey: string) => {
     if (publicKey) {
@@ -2385,11 +2475,12 @@ export function ChatLayout() {
       <h1 className="sr-only">{t('chat.landmark.title')}</h1>
       <nav
         aria-label={t('chat.landmark.list')}
+        style={{ '--sidebar-w': `${sidebarWidth}px` } as CSSProperties}
         className={`
-          flex flex-col
+          relative flex flex-col
           bg-white dark:bg-amoled-surface
           border-r border-gray-200 dark:border-amoled-border
-          w-full md:w-80 shrink-0
+          w-full md:w-[var(--sidebar-w)] shrink-0
           ${showSidebar ? 'flex' : 'hidden md:flex'}
         `}
       >
@@ -2497,8 +2588,11 @@ export function ChatLayout() {
                 {t('chat.menu.contacts')}
               </button>
               <button onClick={() => { setShowAccountMenu(false); setShowSettings(true) }} className="w-full flex items-center gap-3 px-3.5 py-2.5 touch:min-h-11 text-sm text-left text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-amoled-muted transition-colors">
-                <Icon name="gear" className="w-[18px] h-[18px] text-gray-400" />{' '}
-                {t('settings.title')}
+                <Icon name="gear" className="w-[18px] h-[18px] text-gray-400 shrink-0" />
+                <span>{t('settings.title')}</span>
+                <kbd className="hidden md:inline ml-auto text-[11px] font-mono text-gray-500 dark:text-gray-400 px-1.5 py-0.5 rounded-md border border-gray-200 dark:border-amoled-border bg-gray-50 dark:bg-amoled-surface">
+                  {isMac ? '⌘,' : 'Ctrl+,'}
+                </kbd>
               </button>
               <div className="h-px bg-gray-100 dark:bg-amoled-border mx-2 my-1" />
               <button onClick={() => toggleTheme()} className="w-full flex items-center gap-3 px-3.5 py-2.5 touch:min-h-11 text-sm text-left text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-amoled-muted transition-colors">
@@ -2537,6 +2631,43 @@ export function ChatLayout() {
             <ConversationList onSelect={handleSelectConversation} onSelectGroup={handleSelectGroup} nostrClient={clientRef.current} onNewChat={() => setShowNewChat(true)} onAcceptGroupInvite={handleAcceptGroupInvite} onDeclineGroupInvite={handleDeclineGroupInvite} />
           )}
           </div>
+        </div>
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label={t('chat.sidebar.resize')}
+          aria-valuemin={SIDEBAR_MIN}
+          aria-valuemax={SIDEBAR_MAX}
+          aria-valuenow={sidebarWidth}
+          tabIndex={0}
+          onPointerDown={handleSidebarResizeStart}
+          onDoubleClick={resetSidebarWidth}
+          onKeyDown={(e) => {
+            if (e.key === 'ArrowLeft') {
+              e.preventDefault()
+              const next = clampSidebarWidth(sidebarWidth - 16)
+              setSidebarWidth(next)
+              persistSidebarWidth(next)
+            } else if (e.key === 'ArrowRight') {
+              e.preventDefault()
+              const next = clampSidebarWidth(sidebarWidth + 16)
+              setSidebarWidth(next)
+              persistSidebarWidth(next)
+            } else if (e.key === 'Home') {
+              e.preventDefault()
+              resetSidebarWidth()
+            }
+          }}
+          className="hidden md:block absolute top-0 right-0 bottom-0 w-1.5 cursor-col-resize z-20 group/resize focus:outline-none"
+        >
+          <span
+            aria-hidden="true"
+            className={`block w-[2px] ml-auto h-full transition-colors duration-150 ${
+              isResizingSidebar
+                ? 'bg-primary dark:bg-purple-400'
+                : 'bg-transparent group-hover/resize:bg-primary/45 dark:group-hover/resize:bg-purple-400/50 group-focus-visible/resize:bg-primary dark:group-focus-visible/resize:bg-purple-400'
+            }`}
+          />
         </div>
       </nav>
 

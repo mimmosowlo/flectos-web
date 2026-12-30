@@ -2,6 +2,7 @@
 // Zero React/store imports: safe to load eagerly without inflating the landing bundle.
 
 export type DesktopPlatform = 'linux' | 'win32' | 'darwin'
+export type DesktopThemeMode = 'light' | 'dark' | 'system'
 
 export interface DesktopKeychainStatus {
   available: boolean
@@ -32,6 +33,7 @@ export interface FlectosDesktopBridge {
   platform: DesktopPlatform
   version: string
   backendOrigin: string
+  hasCustomTitlebar?: boolean
   backendFetch(req: {
     path: string
     method?: string
@@ -73,6 +75,7 @@ export interface FlectosDesktopBridge {
   }
   setBadgeCount(count: number): Promise<void>
   setLocale(locale: 'en' | 'it'): Promise<void>
+  setTheme?(theme: DesktopThemeMode): Promise<void>
   settings: {
     get(): Promise<DesktopSettings>
     setAutoLaunch(enabled: boolean): Promise<{ ok: boolean; enabled: boolean }>

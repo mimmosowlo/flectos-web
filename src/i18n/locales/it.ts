@@ -1726,6 +1726,7 @@ export const it: Record<TranslationKey, TranslationValue> = {
   'chat.landmark.title': 'Chat di Flectos',
   'chat.landmark.list': 'Conversazioni',
   'chat.landmark.chat': 'Conversazione aperta',
+  'chat.sidebar.resize': 'Ridimensiona barra laterale',
   'chat.backToList': 'Torna alla lista',
   'chat.moreActions': 'Altre azioni',
   'chat.nip05.verifiedShort': 'verificato',

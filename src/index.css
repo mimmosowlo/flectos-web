@@ -131,6 +131,14 @@
     --safe-bottom: 0px;
   }
 
+  html[data-desktop-titlebar="1"] {
+    --desktop-titlebar-h: 36px;
+  }
+
+  html[data-desktop-titlebar="1"] #root {
+    padding-top: var(--desktop-titlebar-h);
+  }
+
   html, body, #root {
     height: 100%;
     /* dvh: dynamic viewport height, si aggiorna quando la tastiera Android appare/sparisce */
@@ -470,6 +478,14 @@ summary::-webkit-details-marker {
 }
 .press-scale:active:not(:disabled) {
   transform: scale(0.97);
+}
+
+.desktop-drag {
+  -webkit-app-region: drag;
+  user-select: none;
+}
+.desktop-no-drag {
+  -webkit-app-region: no-drag;
 }
 
 @keyframes flectosTabFade {
