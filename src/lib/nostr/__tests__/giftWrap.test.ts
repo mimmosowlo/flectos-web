@@ -12,10 +12,13 @@
 // `verifySealSchnorr`, lo stesso wrap): si testa quella, con un signer finto
 // che e' semplicemente nostr-tools.
 
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { finalizeEvent, generateSecretKey, getPublicKey, getEventHash } from 'nostr-tools'
 import type { Event, EventTemplate } from 'nostr-tools'
 import { encrypt, decrypt, getConversationKey } from 'nostr-tools/nip44'
+import { sha256 } from '@noble/hashes/sha2.js'
+import { schnorr } from '@noble/curves/secp256k1.js'
+import { bytesToHex, hexToBytes } from '@noble/hashes/utils.js'
 import { createGiftWrapsNip07, unwrapGiftWrapNip07 } from '../nip17'
 import type { NostrSigner } from '../remoteSigner'
 
@@ -211,23 +214,79 @@ describe('FL-17: id non ricalcolato, e l\'AEAD che regge al posto suo', () => {
     await expect(unwrapGiftWrapNip07(incarta(seal, pkB), B)).rejects.toThrow()
   })
 
-  it('e il rumor NON si può leggere: nessun contenuto iniettato al posto di quello vero', async () => {
-    // Lo stesso attacco, ma verificato dal lato che conta: ciò che il client
-    // riceve è un errore, non un messaggio. Se un giorno il transport smettesse
-    // di autenticare, questo test diventerebbe rosso — ed è il suo scopo.
+  it('con il content del seal sostituito (anche cifrato da A verso B), l\'hash non combacia e viene RIFIUTATO', async () => {
     const wrap = sigillaEIncarta(rumorDi(pkA, { content: 'originale' }), skA, pkB)
     const ok = await unwrapGiftWrapNip07(wrap, B)
     expect(ok.content).toBe('originale')
 
     const seal = JSON.parse(decrypt(wrap.content, getConversationKey(skB, wrap.pubkey))) as Event
-    // Sostituto cifrato da A verso B: decifrabile, quindi il messaggio ARRIVA —
-    // ma è A a poterlo produrre. È il controllo positivo del test precedente:
-    // la differenza fra "un terzo sostituisce i byte" (fallisce) e "il mittente
-    // cambia il proprio messaggio" (passa, ed è il mittente a risponderne).
     seal.content = encrypt(JSON.stringify(rumorDi(pkA, { content: 'iniettato' })), getConversationKey(skA, pkB))
-    const riaperto = await unwrapGiftWrapNip07(incarta(seal, pkB), B)
-    expect(riaperto.senderPubkey).toBe(pkA)
-    expect(riaperto.content).toBe('iniettato')
+    await expect(unwrapGiftWrapNip07(incarta(seal, pkB), B)).rejects.toThrow('Firma Seal non valida')
+  })
+
+  it('SEC-02: rifiuta il trapianto (id, sig) da un kind:0 pubblico dentro un kind:13 alterato', async () => {
+    const kind0 = finalizeEvent({
+      kind: 0,
+      created_at: Math.floor(Date.now() / 1000),
+      tags: [],
+      content: JSON.stringify({ name: 'Alice' }),
+    }, skA)
+    const forgedSeal: Event = {
+      id: kind0.id,
+      sig: kind0.sig,
+      pubkey: pkA,
+      kind: 13,
+      created_at: kind0.created_at,
+      tags: [],
+      content: encrypt(JSON.stringify(rumorDi(pkA, { content: 'forged' })), getConversationKey(skA, pkB)),
+    }
+    const decryptSpy = vi.fn(async (pubkey: string, ciphertext: string) =>
+      decrypt(ciphertext, getConversationKey(skB, pubkey)),
+    )
+    const spySigner: NostrSigner = {
+      ...B,
+      nip44: { ...B.nip44, decrypt: decryptSpy },
+    }
+
+    await expect(unwrapGiftWrapNip07(incarta(forgedSeal, pkB), spySigner)).rejects.toThrow('Firma Seal non valida')
+    // Solo la decifratura esterna del wrap 1059: il seal non viene mai decifrato.
+    expect(decryptSpy).toHaveBeenCalledTimes(1)
+  })
+
+  it('SEC-02: accetta fallback stretto legacy Android Gson (escape \\u003d su "=" nel base64)', async () => {
+    // Trova un ciphertext NIP-44 che termini con '=' in base64 (bucket > 32B: 67 + 64 = 131 mod 3 == 2).
+    let contentWithEq = ''
+    for (let len = 40; len <= 120; len += 10) {
+      const candidate = encrypt(JSON.stringify(rumorDi(pkA, { content: `legacy-${'x'.repeat(len)}` })), getConversationKey(skA, pkB))
+      if (candidate.includes('=')) {
+        contentWithEq = candidate
+        break
+      }
+    }
+    expect(contentWithEq).toContain('=')
+    const created_at = Math.floor(Date.now() / 1000)
+    const serialGson = JSON.stringify([0, pkA, created_at, 13, [], contentWithEq]).replace(/=/g, '\\u003d')
+    const id = bytesToHex(sha256(new TextEncoder().encode(serialGson)))
+    const sig = bytesToHex(schnorr.sign(hexToBytes(id), skA))
+    const legacySeal: Event = { id, pubkey: pkA, created_at, kind: 13, tags: [], content: contentWithEq, sig }
+
+    const unwrapped = await unwrapGiftWrapNip07(incarta(legacySeal, pkB), B)
+    expect(unwrapped.senderPubkey).toBe(pkA)
+    expect(unwrapped.content).toMatch(/^legacy-x+$/)
+  })
+
+  it('SEC-01: rifiuta un wrap esterno kind:1059 con firma manomessa prima di qualsiasi decrypt', async () => {
+    const wrap = sigillaEIncarta(rumorDi(pkA, { content: 'ciao' }), skA, pkB)
+    const tampered = { ...wrap, sig: '0'.repeat(128) }
+    const decryptSpy = vi.fn(async (pubkey: string, ciphertext: string) =>
+      decrypt(ciphertext, getConversationKey(skB, pubkey)),
+    )
+    const spySigner: NostrSigner = {
+      ...B,
+      nip44: { ...B.nip44, decrypt: decryptSpy },
+    }
+    await expect(unwrapGiftWrapNip07(tampered, spySigner)).rejects.toThrow('Invalid gift wrap signature')
+    expect(decryptSpy).not.toHaveBeenCalled()
   })
 
   it('Messaggi salvati (self-DM): produce un solo wrap e una sola firma', async () => {

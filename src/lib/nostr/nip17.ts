@@ -1,27 +1,41 @@
-import { finalizeEvent, generateSecretKey, getEventHash } from 'nostr-tools'
+import { finalizeEvent, generateSecretKey, getEventHash, verifyEvent } from 'nostr-tools'
 import type { Event } from 'nostr-tools'
 import { getConversationKey, encrypt } from 'nostr-tools/nip44'
-import { hexToBytes } from '@noble/hashes/utils.js'
+import { sha256 } from '@noble/hashes/sha2.js'
+import { bytesToHex, hexToBytes } from '@noble/hashes/utils.js'
 import { schnorr } from '@noble/curves/secp256k1.js'
 import { getCryptoWorker } from '../crypto/workerClient'
 import { getSigner, isRemoteLogin, getFreshNip46Signer, type NostrSigner } from './remoteSigner'
 import { normalizeAttachmentMime, sanitizeAttachmentName } from '../media/mediaCrypto'
 import type { LoginMethod } from '../../store/authStore'
 
-// Fix SEC-1 (compat): verifica solo la firma Schnorr BIP340 sul seal.id dichiarato,
-// senza ricalcolare l'id localmente. verifyEvent() di nostr-tools ricalcola
-// getEventHash(seal) e fallisce se il mittente usava serializzazione diversa
-// (es. Gson con HTML-escaping del '=' base64 → id divergente). La firma Schnorr
-// su seal.id è prova crittograficamente sufficiente di autenticità.
+const HEX64 = /^[0-9a-f]{64}$/
+const HEX128 = /^[0-9a-f]{128}$/
+
+// TODO: rimuovere dopo migrazione tester (compatibilità stretta per vecchi seal
+// Android serializzati con Gson HTML-escaping su '=' nel ciphertext base64 NIP-44).
+function getLegacyGsonEqEventHash(seal: Pick<Event, 'pubkey' | 'created_at' | 'kind' | 'tags' | 'content'>): string {
+  const serial = JSON.stringify([0, seal.pubkey, seal.created_at, seal.kind, seal.tags, seal.content])
+    .replace(/=/g, '\\u003d')
+  return bytesToHex(sha256(new TextEncoder().encode(serial)))
+}
+
+// SEC-02: verifica struttura, binding dell'id canonico NIP-01 (più il solo fallback
+// stretto per '=' -> '\u003d' di vecchi seal Android Gson) e firma Schnorr BIP340.
 function verifySealSchnorr(seal: Event): boolean {
-  // `kind === 13` non è un dettaglio formale: tutto l'argomento per cui NON
-  // ricalcoliamo l'id (vedi sopra) vale perché il contenuto di un seal è
-  // ciphertext AEAD che solo la chiave del firmatario può produrre. Su un
-  // evento in CHIARO lo stesso argomento crolla, id e firma si possono
-  // riusare cambiando content e tag. Accettando qui un kind qualsiasi si
-  // aprirebbe quella porta. Android questo controllo ce l'ha già.
+  if (!seal || typeof seal !== 'object') return false
   if (seal.kind !== 13) return false
-  if (seal.id.length !== 64 || seal.sig.length !== 128 || seal.pubkey.length !== 64) return false
+  if (typeof seal.content !== 'string') return false
+  if (!Number.isSafeInteger(seal.created_at) || seal.created_at < 0) return false
+  if (!Array.isArray(seal.tags) || !seal.tags.every((t) => Array.isArray(t) && t.every((v) => typeof v === 'string'))) {
+    return false
+  }
+  if (!HEX64.test(seal.id ?? '') || !HEX64.test(seal.pubkey ?? '') || !HEX128.test(seal.sig ?? '')) return false
+  const canonicalId = getEventHash(seal)
+  const hashMatches =
+    seal.id === canonicalId ||
+    (seal.tags.length === 0 && seal.content.includes('=') && seal.id === getLegacyGsonEqEventHash(seal))
+  if (!hashMatches) return false
   try {
     return schnorr.verify(hexToBytes(seal.sig), hexToBytes(seal.id), hexToBytes(seal.pubkey))
   } catch {
@@ -275,8 +289,23 @@ function parseRumor(seal: Event, rumorJson: string): UnwrappedMessage {
   }
 }
 
+function verifyFreshEvent(ev: Event): boolean {
+  return verifyEvent({
+    id: ev.id,
+    pubkey: ev.pubkey,
+    created_at: ev.created_at,
+    kind: ev.kind,
+    tags: ev.tags,
+    content: ev.content,
+    sig: ev.sig,
+  })
+}
+
 // Unwrap con Worker (loginMethod: "generated" | "nsec")
 export async function unwrapGiftWrap(event: Event): Promise<UnwrappedMessage> {
+  if (event.kind !== 1059 || !verifyFreshEvent(event)) {
+    throw new Error('Invalid gift wrap signature')
+  }
   // Outer layer: cifrato con chiave effimera → event.pubkey è la pubkey effimera
   const sealJson = await getCryptoWorker().nip44Decrypt(event.content, event.pubkey)
   const seal: Event = JSON.parse(sealJson)
@@ -295,6 +324,9 @@ export async function unwrapGiftWrapNip07(
   event: Event,
   signer: NostrSigner
 ): Promise<UnwrappedMessage> {
+  if (event.kind !== 1059 || !verifyFreshEvent(event)) {
+    throw new Error('Invalid gift wrap signature')
+  }
   // Step 1: decifra il Gift Wrap (kind:1059), chiave effimera come pubkey mittente
   const sealJson = await signer.nip44.decrypt(event.pubkey, event.content)
   const seal: Event = JSON.parse(sealJson)

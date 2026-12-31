@@ -328,13 +328,16 @@ export const useCallStore = create<CallStore>((set, get) => {
   let avviando = false
 
   /**
-   * Con "Sempre relay" acceso, la configurazione ICE da controllare E da usare
-   * per la chiamata; undefined se non c'è niente da controllare. Solo la scelta
-   * ESPLICITA dell'utente blocca: "relay verso sconosciuti" resta una protezione
-   * best-effort e non ferma la chiamata (decisione D1).
+   * Con "Sempre relay" o "Relay verso sconosciuti" (verso un peer non in rubrica),
+   * ritorna la configurazione ICE da verificare E da usare per la chiamata;
+   * undefined se il relay non è richiesto o l'utente ha confermato allowDirect (SEC-03).
    */
-  async function iceDaVerificare(allowDirect?: boolean) {
-    if (allowDirect || !config || !useSettingsStore.getState().callsForceRelay) return undefined
+  async function iceDaVerificare(peerPubkey: string, allowDirect?: boolean) {
+    if (allowDirect || !config) return undefined
+    const s = useSettingsStore.getState()
+    const isStranger = !peerPubkey || !inRubrica(config.selfPubkey, peerPubkey)
+    const needsRelay = s.callsForceRelay || (s.callsRelayStrangers && isStranger)
+    if (!needsRelay) return undefined
     // Se in cache c'e' solo un vecchio stun-only (es. rete appena tornata o piano
     // appena attivato), forza un nuovo controllo prima di bloccare la chiamata.
     return resolveIceServers(config.loginMethod, { retryIfNoRelay: true })
@@ -494,7 +497,7 @@ export const useCallStore = create<CallStore>((set, get) => {
         const callType: CallType =
           requestedType === 'video' && useSettingsStore.getState().videoCallsEnabled ? 'video' : 'voice'
         const identita = config.selfPubkey
-        const ice = await iceDaVerificare(opts?.allowDirect)
+        const ice = await iceDaVerificare(peerPubkey, opts?.allowDirect)
         // Durante l'attesa può essere arrivata una chiamata, o l'utente può essere
         // uscito: si riparte solo se lo stato è ancora quello di prima. PRIMA del
         // dialogo sul relay, che altrimenti coprirebbe la chiamata in arrivo.
@@ -503,7 +506,7 @@ export const useCallStore = create<CallStore>((set, get) => {
           return
         }
         if (ice && !ice.hasRelay) {
-          traccia('startCall: sempre relay acceso e relay assente, chiamata fermata')
+          traccia('startCall: policy relay attiva (sempre/sconosciuti) e relay assente, chiamata fermata')
           set({ relayBlocked: { direction: 'out', peerPubkey, callType } })
           return
         }
@@ -548,10 +551,10 @@ export const useCallStore = create<CallStore>((set, get) => {
       // Prima di qualunque segnale: rispondere apre la connessione e da lì il
       // nostro indirizzo arriva a chi chiama. Lo squillo continua sotto il
       // dialogo, e Annulla ci riporta lì.
-      const ice = await iceDaVerificare(opts?.allowDirect)
+      const ice = await iceDaVerificare(get().peerPubkey ?? '', opts?.allowDirect)
       if (get().session !== s) return
       if (ice && !ice.hasRelay) {
-        traccia('accept: sempre relay acceso e relay assente, risposta fermata')
+        traccia('accept: policy relay attiva (sempre/sconosciuti) e relay assente, risposta fermata')
         set({ relayBlocked: { direction: 'in' } })
         return
       }

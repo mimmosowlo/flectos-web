@@ -2,13 +2,16 @@
 // possa scriverci. Tipi sbagliati vanno rifiutati all'ingresso, non scoperti
 // da chi li usa come testo.
 import { describe, expect, it } from 'vitest'
-import { finalizeEvent, generateSecretKey, getPublicKey, type Event } from 'nostr-tools'
+import { finalizeEvent, generateSecretKey, getPublicKey } from 'nostr-tools'
 import { unwrapGiftWrapNip07 } from '../nip17'
 
 const sk = generateSecretKey()
 const pk = getPublicKey(sk)
 const seal = finalizeEvent({ kind: 13, created_at: 1_700_000_000, tags: [], content: 'cifrato' }, sk)
-const wrap = { kind: 1059, pubkey: 'e'.repeat(64), content: 'x', tags: [], id: '', sig: '', created_at: 0 } as Event
+const wrap = finalizeEvent(
+  { kind: 1059, content: 'x', tags: [['p', pk]], created_at: 1_700_000_000 },
+  generateSecretKey(),
+)
 
 function signerCon(rumor: unknown) {
   const risposte = [JSON.stringify(seal), JSON.stringify(rumor)]

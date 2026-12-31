@@ -1,27 +1,7 @@
-// FL-15 (audit 2026-09-21): «il path raw-WS dell'inbox consegna i gift wrap
-// senza verificarli». **La premessa non regge**, e questo file la fissa.
-//
-// Cosa diceva: `subscribeInbox` (`src/lib/nostr/inbox.ts`) chiama `onEvent(msg[2])`
-// senza verificare niente, mentre gli altri percorsi verificano. È vero, ed è
-// corretto: quella è una callback di TRASPORTO, e il suo mestiere è consegnare
-// l'evento alla stessa pipeline di ogni altro relay. La verifica sta un livello
-// sotto, nel consumatore, e c'è in entrambi i rami:
-//
-//  - DM e messaggi di gruppo (`ChatLayout.onEvent` → `unwrapGiftWrapAny`) →
-//    `verifySealSchnorr` sul seal PRIMA di decifrarne il contenuto, e
-//    `parseRumor` che pretende `rumor.pubkey === seal.pubkey`;
-//  - signaling delle chiamate (`callStore.handleWrap` → `unwrapEphemeral`) →
-//    `verifyEvent`, cioè id ricalcolato + firma, con un commento che spiega
-//    perché lì la sola firma sull'id dichiarato non basta.
-//
-// Perché un guardiano, se non c'è niente da correggere: perché la verifica è UN
-// LIVELLO SOTTO il punto in cui il finding la cercava, e "un livello sotto" è
-// esattamente il posto in cui una verifica sparisce senza che nessuno se ne
-// accorga. Le asserzioni qui sotto sono di ORDINE (si verifica prima di usare) e
-// di PERCORSO (chi consuma l'inbox è uno solo, e verifica).
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
+import { finalizeEvent, generateSecretKey, getPublicKey, type Event } from 'nostr-tools'
 
 const leggi = (p: string) => readFileSync(p, 'utf8')
 
@@ -36,32 +16,25 @@ function tsFiles(dir: string, acc: string[] = []): string[] {
   return acc
 }
 
-describe('la verifica dei wrap dell\'inbox sta nel consumatore, e c\'è (FL-15)', () => {
+describe('la verifica dei wrap dell\'inbox sta nel consumatore, e c\'è (FL-15 / SEC-01)', () => {
   it('il seal si verifica PRIMA di decifrarne il contenuto', () => {
-    // Proprietà di ordine: verificare dopo aver usato il dato non è verificare.
-    // Vale per entrambi i percorsi, worker e NIP-07.
     const src = leggi('src/lib/nostr/nip17.ts')
     const verifiche = [...src.matchAll(/verifySealSchnorr\(seal\)/g)].map((m) => m.index ?? -1)
-    // Due forme, una per percorso: il worker (`nip44Decrypt(seal.content`) e il
-    // signer remoto/NIP-07 (`nip44.decrypt(seal.pubkey, seal.content`).
     const decifrature = [
       ...src.matchAll(/nip44Decrypt\(seal\.content|nip44\.decrypt\(seal\.pubkey, seal\.content/g),
     ].map((m) => m.index ?? -1)
-    expect(verifiche).toHaveLength(2) // unwrapGiftWrap + unwrapGiftWrapAny (NIP-07)
+    expect(verifiche).toHaveLength(2) // unwrapGiftWrap + unwrapGiftWrapNip07
     expect(decifrature).toHaveLength(2)
     for (const d of decifrature) {
-      // Il confronto è DENTRO la stessa funzione: la verifica dell'altro percorso
-      // sta prima nel file ma non vale per questa decifratura. Si prende il corpo
-      // dal bordo della funzione fino alla decifratura.
       const inizio = src.lastIndexOf('async function', d)
       const corpo = src.slice(inizio, d)
       expect(corpo).toMatch(/verifySealSchnorr\(seal\)/)
     }
+    expect(src).toContain('event.kind !== 1059 || !verifyFreshEvent(event)')
   })
 
   it('il rumor è legato al seal: mittente e hash', () => {
     const src = leggi('src/lib/nostr/nip17.ts')
-    // Senza questo, un seal valido di Alice potrebbe portare un rumor di Bob.
     expect(src).toContain('rumor.pubkey !== seal.pubkey')
     expect(src).toContain('rumor.id !== getEventHash(rumor)')
   })
@@ -69,16 +42,13 @@ describe('la verifica dei wrap dell\'inbox sta nel consumatore, e c\'è (FL-15)'
   it('il signaling delle chiamate usa `verifyEvent`, non la sola firma sull\'id dichiarato', () => {
     const src = leggi('src/lib/calls/ephemeralWrap.ts')
     expect(src).toContain('verifyEvent(inner)')
-    // La freschezza è parte della difesa: un evento vecchio non è una chiamata.
     expect(src).toMatch(/SIGNAL_MAX_AGE_SEC/)
   })
 
-  it('l\'inbox ha UN consumatore, e passa dai due percorsi verificati', () => {
-    // Se domani nascesse un secondo consumatore di `subscribeInbox`, la sua
-    // verifica andrebbe guardata: meglio un test rosso che un percorso senza
-    // controlli. `ChatLayout` instrada i DM su `unwrapGiftWrapAny` e il signaling
-    // su `handleWrap` (che passa da `unwrapEphemeral`).
-    // Si esclude il file che la DEFINISCE: cerchiamo i chiamanti.
+  it('l\'inbox e ChatLayout verificano gli eventi in ingresso con allowlist esplicita (SEC-01)', () => {
+    const inboxSrc = leggi('src/lib/nostr/inbox.ts')
+    expect(inboxSrc).toContain('isValidInboxEvent(')
+    expect(inboxSrc).toContain('return verifyEvent({')
     const chiamanti = tsFiles('src')
       .filter((f) => f !== 'src/lib/nostr/inbox.ts')
       .filter((f) => /subscribeInbox\(/.test(leggi(f)))
@@ -86,5 +56,122 @@ describe('la verifica dei wrap dell\'inbox sta nel consumatore, e c\'è (FL-15)'
     const layout = leggi('src/components/chat/ChatLayout.tsx')
     expect(layout).toContain('unwrapGiftWrapAny(')
     expect(layout).toContain('handleWrap(')
+    expect(layout).toContain('if (!verifyEvent(event))')
+  })
+})
+
+describe('SEC-01: validazione runtime su subscribeInbox (inclusi gruppi Tipo B)', () => {
+  const ownerSk = generateSecretKey()
+  const ownerPk = getPublicKey(ownerSk)
+  const otherSk = generateSecretKey()
+  const otherPk = getPublicKey(otherSk)
+  const now = Math.floor(Date.now() / 1000)
+
+  let lastWs: FakeWS | null = null
+  class FakeWS {
+    static OPEN = 1
+    readyState = 1
+    onopen: (() => void) | null = null
+    onmessage: ((e: { data: string }) => void) | null = null
+    onclose: (() => void) | null = null
+    onerror: (() => void) | null = null
+    inviati: string[] = []
+    constructor(public url: string) { lastWs = this }
+    send(d: string) { this.inviati.push(d) }
+    close() { this.readyState = 3; this.onclose?.() }
+  }
+
+  beforeEach(async () => {
+    lastWs = null
+    vi.stubGlobal('WebSocket', FakeWS as unknown as typeof WebSocket)
+    const { useSettingsStore } = await import('../store/settingsStore')
+    useSettingsStore.setState({ inboxHost: 'wss://inbox.flectos.com' })
+  })
+
+  const makeValidEvents = () => ({
+    dm1059: finalizeEvent({ kind: 1059, created_at: now, tags: [['p', ownerPk]], content: 'enc-dm' }, otherSk),
+    grp1060: finalizeEvent({ kind: 1060, created_at: now, tags: [['g', 'grp-1']], content: 'enc-grp' }, otherSk),
+    grp39100: finalizeEvent({ kind: 39100, created_at: now, tags: [['d', 'grp-1'], ['g', 'grp-1']], content: 'enc-meta' }, otherSk),
+    grp39101: finalizeEvent({ kind: 39101, created_at: now, tags: [['d', 'grp-1'], ['g', 'grp-1']], content: 'enc-members' }, otherSk),
+    call21059: finalizeEvent({ kind: 21059, created_at: now, tags: [['p', ownerPk]], content: 'enc-call' }, otherSk),
+    hist30078: finalizeEvent({ kind: 30078, created_at: now, tags: [['d', 'flectos/calls']], content: 'enc-hist' }, ownerSk),
+  })
+
+  it('accetta 1059, 1060, 39100, 39101 su SUB, 21059 su SUB_CALLS e 30078 su SUB_CALL_HISTORY', async () => {
+    const { subscribeInbox } = await import('../lib/nostr/inbox')
+    const receivedEvents: Event[] = []
+    const receivedCalls: Event[] = []
+    const receivedHist: Event[] = []
+    const stop = subscribeInbox(
+      ownerPk,
+      'nsec',
+      (e) => receivedEvents.push(e),
+      (e) => receivedCalls.push(e),
+      (e) => receivedHist.push(e),
+    )
+
+    const ev = makeValidEvents()
+    lastWs!.onmessage!({ data: JSON.stringify(['EVENT', 'inbox', ev.dm1059]) })
+    lastWs!.onmessage!({ data: JSON.stringify(['EVENT', 'inbox', ev.grp1060]) })
+    lastWs!.onmessage!({ data: JSON.stringify(['EVENT', 'inbox', ev.grp39100]) })
+    lastWs!.onmessage!({ data: JSON.stringify(['EVENT', 'inbox', ev.grp39101]) })
+    lastWs!.onmessage!({ data: JSON.stringify(['EVENT', 'inbox-calls', ev.call21059]) })
+    lastWs!.onmessage!({ data: JSON.stringify(['EVENT', 'inbox-call-history', ev.hist30078]) })
+
+    expect(receivedEvents.map((e) => e.id)).toEqual([
+      ev.dm1059.id,
+      ev.grp1060.id,
+      ev.grp39100.id,
+      ev.grp39101.id,
+    ])
+    expect(receivedCalls.map((e) => e.id)).toEqual([ev.call21059.id])
+    expect(receivedHist.map((e) => e.id)).toEqual([ev.hist30078.id])
+    stop()
+  })
+
+  it('rifiuta firma invalida, id/content manomesso e pubkey spoofata per 1059, 1060, 39100, 39101 e kind non ammessi', async () => {
+    const { subscribeInbox } = await import('../lib/nostr/inbox')
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const receivedEvents: Event[] = []
+    const receivedCalls: Event[] = []
+    const receivedHist: Event[] = []
+    const stop = subscribeInbox(
+      ownerPk,
+      'nsec',
+      (e) => receivedEvents.push(e),
+      (e) => receivedCalls.push(e),
+      (e) => receivedHist.push(e),
+    )
+
+    const ev = makeValidEvents()
+    const validList = [ev.dm1059, ev.grp1060, ev.grp39100, ev.grp39101]
+    for (const item of validList) {
+      lastWs!.onmessage!({ data: JSON.stringify(['EVENT', 'inbox', { ...item, sig: '0'.repeat(128) }]) })
+      lastWs!.onmessage!({ data: JSON.stringify(['EVENT', 'inbox', { ...item, content: `${item.content}-tampered` }]) })
+      lastWs!.onmessage!({ data: JSON.stringify(['EVENT', 'inbox', { ...item, pubkey: ownerPk }]) })
+    }
+
+    // 1059 con tag #p diverso
+    const wrongP = finalizeEvent({ kind: 1059, created_at: now, tags: [['p', otherPk]], content: 'x' }, otherSk)
+    // Kind non ammessi su SUB
+    const kind1 = finalizeEvent({ kind: 1, created_at: now, tags: [], content: 'note' }, otherSk)
+    const kind0 = finalizeEvent({ kind: 0, created_at: now, tags: [], content: '{}' }, otherSk)
+    // 30078 firmato da autore diverso o d-tag sbagliato
+    const badHistAuthor = finalizeEvent({ kind: 30078, created_at: now, tags: [['d', 'flectos/calls']], content: 'x' }, otherSk)
+    const badHistD = finalizeEvent({ kind: 30078, created_at: now, tags: [['d', 'other']], content: 'x' }, ownerSk)
+
+    lastWs!.onmessage!({ data: JSON.stringify(['EVENT', 'inbox', wrongP]) })
+    lastWs!.onmessage!({ data: JSON.stringify(['EVENT', 'inbox', kind1]) })
+    lastWs!.onmessage!({ data: JSON.stringify(['EVENT', 'inbox', kind0]) })
+    lastWs!.onmessage!({ data: JSON.stringify(['EVENT', 'inbox', ev.call21059]) })
+    lastWs!.onmessage!({ data: JSON.stringify(['EVENT', 'inbox-calls', { ...ev.call21059, sig: 'f'.repeat(128) }]) })
+    lastWs!.onmessage!({ data: JSON.stringify(['EVENT', 'inbox-call-history', badHistAuthor]) })
+    lastWs!.onmessage!({ data: JSON.stringify(['EVENT', 'inbox-call-history', badHistD]) })
+
+    expect(receivedEvents).toHaveLength(0)
+    expect(receivedCalls).toHaveLength(0)
+    expect(receivedHist).toHaveLength(0)
+    stop()
+    warnSpy.mockRestore()
   })
 })

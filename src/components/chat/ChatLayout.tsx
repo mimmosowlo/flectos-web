@@ -1,4 +1,5 @@
 import { Suspense, lazy, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
+import { verifyEvent } from 'nostr-tools'
 import { useAuthStore } from '../../store/authStore'
 import { useLeftGroupsStore } from '../../store/leftGroupsStore'
 import { useBlockStore } from '../../store/blockStore'
@@ -695,6 +696,10 @@ export function ChatLayout() {
     try {
       // --- kind:1060 (messaggio gruppo Tipo B) ---
       if (event.kind === 1060) {
+        if (!verifyEvent(event)) {
+          console.warn('[onEvent] evento non verificato, scartato:', event.kind)
+          return
+        }
         const groupId = event.tags.find(t => t[0] === 'g')?.[1]
         if (!groupId) return
         const knownGroup = await getGroupById(groupId)
@@ -851,6 +856,10 @@ export function ChatLayout() {
       // Evento addressable cifrato con la group key. Il membro che entra via
       // group_key ha inizialmente solo [admin, sé]: questa lista lo completa.
       if (event.kind === 39101) {
+        if (!verifyEvent(event)) {
+          console.warn('[onEvent] evento non verificato, scartato:', event.kind)
+          return
+        }
         const groupId = event.tags.find(t => t[0] === 'g')?.[1] ?? event.tags.find(t => t[0] === 'd')?.[1]
         if (!groupId) return
         await withGroupMutation(groupId, async () => {
@@ -875,7 +884,7 @@ export function ChatLayout() {
             // Applica la lista SOLO se il publisher è admin del gruppo (anti-spoofing:
             // un membro qualsiasi non può riscrivere la membership).
             const currentMembers = await getMembersForGroup(groupId)
-            const isFromAdmin = currentMembers.some(m => m.pubkey === event.pubkey && m.role === 'admin')
+            const isFromAdmin = currentMembers.some(m => m.pubkey.toLowerCase() === event.pubkey.toLowerCase() && m.role === 'admin')
             if (!isFromAdmin) return
             // Anti-rollback (fix F4): il 39101 è addressable/replaceable, un relay
             // può ri-servire una VECCHIA versione firmata (es. pre-rimozione) e il
@@ -915,6 +924,10 @@ export function ChatLayout() {
       // del gruppo lato membro (il group_key porta solo il nome iniziale, e un
       // rename dell'admin non si vedrebbe altrimenti).
       if (event.kind === 39100) {
+        if (!verifyEvent(event)) {
+          console.warn('[onEvent] evento non verificato, scartato:', event.kind)
+          return
+        }
         const groupId = event.tags.find(t => t[0] === 'g')?.[1] ?? event.tags.find(t => t[0] === 'd')?.[1]
         if (!groupId) return
         await withGroupMutation(groupId, async () => {
@@ -935,7 +948,7 @@ export function ChatLayout() {
             const parsed = JSON.parse(json)
             // Applica SOLO se il publisher è admin del gruppo (anti-spoofing).
             const currentMembers = await getMembersForGroup(groupId)
-            const isFromAdmin = currentMembers.some(m => m.pubkey === event.pubkey && m.role === 'admin')
+            const isFromAdmin = currentMembers.some(m => m.pubkey.toLowerCase() === event.pubkey.toLowerCase() && m.role === 'admin')
             if (!isFromAdmin) return
             // Anti-rollback (fix F4): come il 39101, si adotta solo la versione
             // strettamente più nuova per questa coppia gruppo+kind, un relay può
