@@ -4,7 +4,7 @@ import { LocaleSwitcher } from '../ui/LocaleSwitcher'
 import { useTranslation } from '../../i18n'
 import { Trans } from '../../i18n/Trans'
 import { REVISIONATE_DA_LEGALE } from '../../lib/legal/titolare'
-import logoSvg from '../../assets/logo.svg'
+import brandIcon from '../../assets/brand-icon.webp'
 
 // Guscio comune alle pagine legali (/privacy, /terms, /security): header con
 // ritorno alla home, skip-link e tipografia leggibile per testo lungo. Pagine
@@ -43,7 +43,7 @@ export function LegalLayout({ title, lastUpdated, children }: {
       >
         <nav className="max-w-3xl mx-auto px-5 h-16 flex items-center justify-between" aria-label={t('legal.nav.main')}>
           <Link to="/" className="flex items-center gap-2 touch:min-h-11 font-semibold text-lg">
-            <img src={logoSvg} alt="" aria-hidden="true" className="w-8 h-8 rounded-lg" />
+            <img src={brandIcon} alt="" aria-hidden="true" className="w-8 h-8 rounded-lg ring-1 ring-purple-500/25" />
             FLECTOS
           </Link>
           {/* Il selettore sta QUI e non solo nella landing: chi arriva su

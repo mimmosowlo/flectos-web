@@ -5,7 +5,7 @@ import { LocaleSwitcher } from '../ui/LocaleSwitcher'
 import { Icon } from '../ui/Icon'
 import { DEFAULT_RELAYS } from '../../store/relayStore'
 import { useTechnicalTranslation, type TechnicalKey } from '../../i18n/technical'
-import logoSvg from '../../assets/logo.svg'
+import brandIcon from '../../assets/brand-icon.webp'
 
 const BTN_PRIMARY =
   'inline-flex items-center justify-center gap-2 rounded-full font-semibold transition-all duration-200 ease-out-expo ' +
@@ -346,7 +346,7 @@ export function TechnicalPage() {
               className="flex items-center gap-2 h-11 font-bold text-base sm:text-lg tracking-wide shrink-0"
               aria-label="Flectos"
             >
-              <img src={logoSvg} alt="" aria-hidden="true" className="w-8 h-8 rounded-lg" />
+              <img src={brandIcon} alt="" aria-hidden="true" className="w-8 h-8 rounded-lg ring-1 ring-purple-500/25" />
               <span className="hidden min-[380px]:inline">FLECTOS</span>
             </Link>
             <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold border border-primary/25 bg-primary/10 text-primary dark:border-purple-400/30 dark:bg-purple-500/15 dark:text-purple-300">
@@ -724,7 +724,7 @@ export function TechnicalPage() {
       <footer className="border-t border-landing-line dark:border-white/10 mt-8">
         <div className="max-w-6xl mx-auto px-4 sm:px-5 py-8 flex flex-col sm:flex-row gap-4 sm:items-center sm:justify-between text-sm text-landing-body dark:text-gray-400">
           <div className="flex items-center gap-2.5">
-            <img src={logoSvg} alt="" aria-hidden="true" className="w-6 h-6 rounded" />
+            <img src={brandIcon} alt="" aria-hidden="true" className="w-6 h-6 rounded" />
             <span>{t('tech.footer.tagline')}</span>
           </div>
           <Link to="/" className="inline-flex items-center gap-1.5 font-medium text-primary dark:text-purple-400 hover:underline">

@@ -18,7 +18,7 @@ import { useTranslation } from '../../i18n'
 import { useMessaggio, daErrore } from '../../i18n/messaggio'
 import { Trans } from '../../i18n/Trans'
 import { isDesktop } from '../../lib/desktop/bridge'
-import logoSvg from '../../assets/logo.svg'
+import brandIcon from '../../assets/brand-icon.webp'
 import type { ReactNode } from 'react'
 
 const DesktopPasskeyLogin = lazy(() =>
@@ -436,7 +436,7 @@ export function LoginScreen() {
           value-prop al momento dell'accesso. Su mobile resta solo la card. */}
       <aside className="hidden md:flex flex-col gap-7 w-72 shrink-0">
         <div className="flex items-center gap-2.5">
-          <img src={logoSvg} alt="" aria-hidden="true" className="w-9 h-9 rounded-xl" />
+          <img src={brandIcon} alt="" aria-hidden="true" className="w-9 h-9 rounded-xl ring-1 ring-purple-500/25" />
           <span className="font-bold tracking-wide text-gray-900 dark:text-gray-100">FLECTOS</span>
         </div>
         <h2 className="text-3xl font-bold leading-tight text-gray-900 dark:text-gray-100">
@@ -471,7 +471,7 @@ export function LoginScreen() {
       ) : (
         <div className={`motion-modal-in ${CARD}`}>
           <div className="text-center mb-8">
-            <img src={logoSvg} alt="" aria-hidden="true" className="w-16 h-16 mx-auto mb-3 rounded-2xl" />
+            <img src={brandIcon} alt="" aria-hidden="true" className="w-16 h-16 mx-auto mb-3 rounded-2xl ring-1 ring-purple-500/25" />
             <h1 className="text-2xl font-bold tracking-wide text-gray-900 dark:text-gray-100">FLECTOS</h1>
             <p className="text-gray-500 dark:text-gray-400 text-sm mt-1">{t('auth.subtitle')}</p>
           </div>

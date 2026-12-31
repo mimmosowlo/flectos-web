@@ -6,7 +6,7 @@ import { useRelayStore } from '../../store/relayStore'
 import { NostrClient } from '../../lib/nostr/client'
 import { createGiftWrapsAny } from '../../lib/nostr/nip17'
 import { getSigner, isRemoteLogin } from '../../lib/nostr/remoteSigner'
-import logoSvg from '../../assets/logo.svg'
+import brandIcon from '../../assets/brand-icon.webp'
 import { Icon } from '../ui/Icon'
 import { LocaleSwitcher } from '../ui/LocaleSwitcher'
 import { RestoreKeyBanner } from '../auth/RestoreKeyBanner'
@@ -156,7 +156,7 @@ export function GroupJoinPage() {
   if (!isValidGroupId || phase === 'error') {
     return (
       <Shell>
-        <img src={logoSvg} alt="Flectos" className="w-10 h-10 mx-auto" />
+        <img src={brandIcon} alt="Flectos" className="w-10 h-10 mx-auto rounded-xl ring-1 ring-purple-500/25" />
         <p className="text-sm text-red-600 dark:text-red-400">
           {messaggio || t('groupJoin.error.invalidLinkShort')}
         </p>

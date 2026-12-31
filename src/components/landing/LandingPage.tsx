@@ -8,7 +8,7 @@ import { useThemeStore } from '../../store/themeStore'
 import { LocaleSwitcher } from '../ui/LocaleSwitcher'
 import { LocaleSuggestion } from '../ui/LocaleSuggestion'
 import { ProductPreview } from './ProductPreview'
-import logoSvg from '../../assets/logo.svg'
+import brandIcon from '../../assets/brand-icon.webp'
 
 const BTN_PRIMARY =
   'inline-flex items-center justify-center gap-2 rounded-full font-semibold transition-all duration-200 ease-out-expo ' +
@@ -178,7 +178,7 @@ export function LandingPage() {
               aria-label="Flectos"
               className="flex items-center gap-2.5 h-11 touch:min-w-11 font-bold text-lg tracking-wide shrink-0"
             >
-              <img src={logoSvg} alt="" aria-hidden="true" className="w-8 h-8 rounded-lg" />
+              <img src={brandIcon} alt="" aria-hidden="true" className="w-8 h-8 rounded-lg ring-1 ring-purple-500/25 shadow-sm" />
               <span className="hidden min-[380px]:inline">FLECTOS</span>
             </Link>
             <BetaBadge className="hidden min-[360px]:inline-flex" />
@@ -704,7 +704,7 @@ export function LandingPage() {
         <div className="max-w-6xl mx-auto px-4 sm:px-5 py-12 grid gap-8 md:grid-cols-12 text-sm text-landing-body dark:text-gray-400">
           <div className="md:col-span-5 space-y-3">
             <div className="flex items-center gap-2.5">
-              <img src={logoSvg} alt="" aria-hidden="true" className="w-7 h-7 rounded-lg" />
+              <img src={brandIcon} alt="" aria-hidden="true" className="w-7 h-7 rounded-lg ring-1 ring-purple-500/25" />
               <span className="font-bold text-base tracking-wide text-landing-ink dark:text-gray-100">FLECTOS</span>
               <BetaBadge />
             </div>

@@ -6,7 +6,7 @@ import { ThemeToggle } from '../ui/ThemeToggle'
 import { LocaleSwitcher } from '../ui/LocaleSwitcher'
 import { Icon } from '../ui/Icon'
 import { useTranslation } from '../../i18n'
-import logoSvg from '../../assets/logo.svg'
+import brandIcon from '../../assets/brand-icon.webp'
 
 export function InvitePage() {
   const { npub } = useParams<{ npub: string }>()
@@ -63,7 +63,7 @@ export function InvitePage() {
       >
         <nav className="max-w-2xl mx-auto px-5 h-16 flex items-center justify-between" aria-label={t('legal.nav.main')}>
           <Link to="/" className="flex items-center gap-2 font-semibold text-lg">
-            <img src={logoSvg} alt="" aria-hidden="true" className="w-8 h-8 rounded-lg" />
+            <img src={brandIcon} alt="" aria-hidden="true" className="w-8 h-8 rounded-lg ring-1 ring-purple-500/25" />
             FLECTOS
           </Link>
           <div className="flex items-center gap-2">

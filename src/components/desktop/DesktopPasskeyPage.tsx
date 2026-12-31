@@ -8,7 +8,7 @@ import { ThemeToggle } from '../ui/ThemeToggle'
 import { LocaleSwitcher } from '../ui/LocaleSwitcher'
 import { useTranslation } from '../../i18n'
 import { useMessaggio, daErrore } from '../../i18n/messaggio'
-import logoSvg from '../../assets/logo.svg'
+import brandIcon from '../../assets/brand-icon.webp'
 
 export function DesktopPasskeyPage() {
   const { t } = useTranslation()
@@ -72,7 +72,7 @@ export function DesktopPasskeyPage() {
 
       <div className="w-full max-w-md bg-white dark:bg-amoled-surface border border-gray-200 dark:border-amoled-border rounded-3xl shadow-xl dark:shadow-none p-6 sm:p-8 space-y-5">
         <div className="text-center space-y-2">
-          <img src={logoSvg} alt="" aria-hidden="true" className="w-14 h-14 mx-auto rounded-2xl" />
+          <img src={brandIcon} alt="" aria-hidden="true" className="w-14 h-14 mx-auto rounded-2xl ring-1 ring-purple-500/25" />
           <h1 className="text-xl font-bold text-gray-900 dark:text-gray-100">
             {t('desktop.passkey.pageTitle')}
           </h1>

@@ -22,7 +22,7 @@ import {
   type PendingReminder,
   type ReminderStats,
 } from '../../lib/nostr/nip05Register'
-import logoSvg from '../../assets/logo.svg'
+import brandIcon from '../../assets/brand-icon.webp'
 import { Icon } from '../ui/Icon'
 import { LocaleSwitcher } from '../ui/LocaleSwitcher'
 import { translate, useTranslation, type Locale } from '../../i18n'
@@ -256,7 +256,7 @@ export function AdminRemindersPage() {
   if (!isAuthenticated) {
     return (
       <Shell>
-        <img src={logoSvg} alt="Flectos" className="w-10 h-10 mx-auto" />
+        <img src={brandIcon} alt="Flectos" className="w-10 h-10 mx-auto rounded-xl ring-1 ring-purple-500/25" />
         <div className="text-center space-y-1">
           <h1 className="text-lg font-semibold text-gray-900 dark:text-gray-100">{t('admin.title')}</h1>
           <p className="text-sm text-gray-500 dark:text-gray-400">
@@ -276,7 +276,7 @@ export function AdminRemindersPage() {
   return (
     <Shell>
       <div className="flex items-center gap-3">
-        <img src={logoSvg} alt="Flectos" className="w-8 h-8" />
+        <img src={brandIcon} alt="Flectos" className="w-8 h-8 rounded-lg ring-1 ring-purple-500/25" />
         <div className="min-w-0 flex-1">
           <h1 className="text-lg font-semibold text-gray-900 dark:text-gray-100">{t('admin.title')}</h1>
           <p className="text-xs text-gray-500 dark:text-gray-400">

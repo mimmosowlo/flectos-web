@@ -1,5 +1,5 @@
 import type { DesktopPlatform } from '../../lib/desktop/bridge'
-import logoSvg from '../../assets/logo.svg'
+import brandIcon from '../../assets/brand-icon.webp'
 
 export function DesktopTitlebar({ platform }: { platform: DesktopPlatform }) {
   return (
@@ -10,7 +10,7 @@ export function DesktopTitlebar({ platform }: { platform: DesktopPlatform }) {
       aria-hidden="true"
     >
       <div className="flex items-center gap-2 pointer-events-none">
-        <img src={logoSvg} alt="" className="w-4 h-4 rounded" />
+        <img src={brandIcon} alt="" className="w-4 h-4 rounded" />
         <span className="text-[11px] font-semibold tracking-[0.14em] text-gray-500 dark:text-gray-400">
           FLECTOS
         </span>

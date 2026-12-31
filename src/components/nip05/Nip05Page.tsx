@@ -30,7 +30,7 @@ import { LocaleSwitcher } from '../ui/LocaleSwitcher'
 import { useTranslation, type TranslationKey } from '../../i18n'
 import { useMessaggio, daErrore } from '../../i18n/messaggio'
 import { Trans } from '../../i18n/Trans'
-import logoSvg from '../../assets/logo.svg'
+import brandIcon from '../../assets/brand-icon.webp'
 
 const DOMAIN = 'flectos.com'
 const INVOICE_TTL_SEC = 15 * 60
@@ -647,7 +647,7 @@ function IdentityNip05Page({ variant = 'page', onClose }: Nip05PageProps) {
   if (!isAuthenticated) {
     return (
       <Frame variant={variant} onClose={closeOrHome}>
-        <img src={logoSvg} alt="Flectos" className="w-10 h-10 mx-auto" />
+        <img src={brandIcon} alt="Flectos" className="w-10 h-10 mx-auto rounded-xl ring-1 ring-purple-500/25" />
         <div className="text-center space-y-1">
           <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-100">
             {t('nip05.title')}
@@ -674,7 +674,7 @@ function IdentityNip05Page({ variant = 'page', onClose }: Nip05PageProps) {
   return (
     <Frame variant={variant} onClose={closeOrHome}>
       <div className="text-center space-y-1">
-        <img src={logoSvg} alt="Flectos" className="w-10 h-10 mx-auto" />
+        <img src={brandIcon} alt="Flectos" className="w-10 h-10 mx-auto rounded-xl ring-1 ring-purple-500/25" />
         <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-100">
           {t('nip05.title')}
         </h2>
