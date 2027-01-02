@@ -33,12 +33,14 @@ export interface FlectosDesktopBridge {
   platform: DesktopPlatform
   version: string
   backendOrigin: string
+  getBackendOrigin?(): Promise<string>
   hasCustomTitlebar?: boolean
   backendFetch(req: {
     path: string
     method?: string
     headers?: Record<string, string>
     body?: string
+    expectedOrigin?: string
   }): Promise<{
     status: number
     statusText: string
@@ -125,6 +127,15 @@ export function getBackendOrigin(): string {
   return typeof window !== 'undefined' ? window.location.origin : 'https://flectos.com'
 }
 
+export async function getCurrentBackendOrigin(): Promise<string> {
+  const b = getDesktopBridge()
+  if (b?.getBackendOrigin) {
+    const origin = await b.getBackendOrigin()
+    if (origin) return origin
+  }
+  return getBackendOrigin()
+}
+
 const PROXY_HEADERS = ['accept', 'content-type', 'authorization'] as const
 
 function pickHeaders(raw?: HeadersInit): Record<string, string> {
@@ -142,7 +153,7 @@ export async function backendFetch(input: string, init?: RequestInit): Promise<R
   const bridge = getDesktopBridge()
   if (!bridge) return fetch(input, init)
 
-  const origin = getBackendOrigin().replace(/\/+$/, '')
+  const origin = (await getCurrentBackendOrigin()).replace(/\/+$/, '')
   let parsed: URL
   try {
     parsed = new URL(input)
@@ -164,6 +175,7 @@ export async function backendFetch(input: string, init?: RequestInit): Promise<R
     path: parsed.pathname + parsed.search,
     method: init?.method ?? 'GET',
     headers: pickHeaders(init?.headers),
+    expectedOrigin: origin,
     ...(body !== undefined ? { body } : {}),
   })
 

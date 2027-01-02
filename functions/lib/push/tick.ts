@@ -123,7 +123,7 @@ export async function pushToDevices(
   let pruned = 0
   let failed = 0
   await forEachBounded(devices, DEVICE_CONCURRENCY, async dev => {
-    if ((opts.canSend && !opts.canSend()) || (opts.deadlineMs!==undefined && Date.now()>=opts.deadlineMs)) {
+    if (opts.deadlineMs !== undefined && Date.now() >= opts.deadlineMs) {
       opts.onDeferred?.()
       failed++
       return
