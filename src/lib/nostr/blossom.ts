@@ -58,8 +58,10 @@ async function buildAuthHeader(verb: 'upload' | 'delete' | 'list', xHash: string
   if (xHash) tags.push(['x', xHash]) // `list` non è legato a un blob specifico
   const host = hostDelServer(server)
   if (host) tags.push(['server', host])
-  tags.push(['expiration', String(Math.floor(Date.now() / 1000) + 3600)])
-  const template = { kind: 24242, content, created_at: Math.floor(Date.now() / 1000), tags }
+  const now = Math.floor(Date.now() / 1000)
+  const ttlSec = verb === 'delete' ? 300 : 900
+  tags.push(['expiration', String(now + ttlSec)])
+  const template = { kind: 24242, content, created_at: now, tags }
   const event = isRemoteLogin(loginMethod)
     ? await getSigner(loginMethod).signEvent(template)
     : await getCryptoWorker().signEvent(template)

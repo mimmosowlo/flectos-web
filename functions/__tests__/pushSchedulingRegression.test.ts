@@ -42,9 +42,9 @@ describe('bounded fair push polling', () => {
     const h = setup()
     try {
       for (let i = 1; i <= 450; i++) h.add(i)
-      await runPushTick(h.db, env, NOW)
-      await runPushTick(h.db, env, NOW + 60)
-      await runPushTick(h.db, env, NOW + 120)
+      await runPushTick(h.db, env, NOW, { maxSubrequests: 1000 })
+      await runPushTick(h.db, env, NOW + 60, { maxSubrequests: 1000 })
+      await runPushTick(h.db, env, NOW + 120, { maxSubrequests: 1000 })
       expect(new Set(mocks.scan.mock.calls.map(c => c[1])).size).toBe(450)
       expect(mocks.send).toHaveBeenCalledTimes(450)
     } finally { h.sqlite.close() }
@@ -53,10 +53,10 @@ describe('bounded fair push polling', () => {
     const h = setup()
     try {
       h.add(1, 205)
-      await runPushTick(h.db, env, NOW)
+      await runPushTick(h.db, env, NOW, { maxSubrequests: 1000 })
       expect(mocks.scan).toHaveBeenCalledTimes(1)
       expect(mocks.send).toHaveBeenCalledTimes(200)
-      await runPushTick(h.db, env, NOW + 60)
+      await runPushTick(h.db, env, NOW + 60, { maxSubrequests: 1000 })
       expect(mocks.send).toHaveBeenCalledTimes(205)
     } finally { h.sqlite.close() }
   })

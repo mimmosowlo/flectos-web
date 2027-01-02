@@ -6,6 +6,9 @@
 
 import { checkRelayUrlSsrf } from '../blossom/ssrf'
 import { suffissoCasuale } from '../casuale'
+import { MAX_PUSH_RELAYS } from './relays'
+
+const HEX64 = /^[0-9a-f]{64}$/i
 
 async function fetchIdsFromRelay(url: string, pubkey: string, timeoutMs: number, limit: number): Promise<string[]> {
   if (!checkRelayUrlSsrf(url).ok) return []
@@ -60,6 +63,9 @@ export async function fetchRecentGiftWrapIds(
   timeoutMs = 4000,
   limit = 40,
 ): Promise<string[]> {
-  const per = await Promise.all(relays.map((u) => fetchIdsFromRelay(u, pubkey, timeoutMs, limit).catch(() => [])))
+  if (!HEX64.test(pubkey)) return []
+  const safeLimit = Number.isFinite(limit) ? Math.max(1, Math.min(100, Math.floor(limit))) : 40
+  const boundedRelays = relays.slice(0, MAX_PUSH_RELAYS)
+  const per = await Promise.all(boundedRelays.map((u) => fetchIdsFromRelay(u, pubkey, timeoutMs, safeLimit).catch(() => [])))
   return [...new Set(per.flat())]
 }

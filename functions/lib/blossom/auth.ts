@@ -14,8 +14,9 @@ const BLOSSOM_AUTH_KIND = 24242
 export type BlossomVerb = 'get' | 'upload' | 'list' | 'delete'
 
 // Finestra massima di validità di un token (tag `expiration`) rispetto ad "ora".
-// Il client Flectos usa 1h; 2h coprono la tolleranza di clock. Oltre → rifiuto,
-// così un token catturato non resta replayabile a lungo.
+// Rimane a 2h per retrocompatibilità con i client Android/Desktop v0.1.6.h che
+// firmano token da 1h; l'anti-replay su `delete` e `mirror` è garantito da
+// `consumeAuthEvent()`. Stringere a 900s/300s dopo il rollout dei client aggiornati.
 const MAX_EXPIRATION_WINDOW_SEC = 2 * 60 * 60
 
 /**

@@ -71,7 +71,7 @@ function isPrivateIpv6(host: string): boolean {
 }
 
 /** True se l'URL è sicuro da fetchare (nessun target interno). PURA. */
-export function checkUrlSsrf(raw: string): SsrfResult {
+export function checkUrlSsrf(raw: string, opts: { blockSelfDomain?: boolean } = {}): SsrfResult {
   let u: URL
   try {
     u = new URL(raw)
@@ -90,6 +90,9 @@ export function checkUrlSsrf(raw: string): SsrfResult {
   if (!host) return { ok: false, reason: 'empty_host' }
   if (host === 'localhost' || host.endsWith('.localhost')) return { ok: false, reason: 'localhost' }
   if (host.endsWith('.local') || host.endsWith('.internal')) return { ok: false, reason: 'internal_tld' }
+  if (opts.blockSelfDomain && (host === 'flectos.com' || host.endsWith('.flectos.com'))) {
+    return { ok: false, reason: 'self_domain' }
+  }
 
   const v4 = parseIpv4(host)
   if (v4) return isPrivateIpv4(v4) ? { ok: false, reason: 'private_ipv4' } : { ok: true }

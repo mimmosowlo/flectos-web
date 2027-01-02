@@ -13,6 +13,7 @@ import { mescola } from '../casuale'
 
 const SEEN_CAP = 50
 const MAX_DEVICES_PER_TICK = 200
+const MAX_SUBREQUESTS_PER_TICK = 36
 const TICK_BUDGET_MS = 45_000
 const USER_CONCURRENCY = 4
 const DEVICE_CONCURRENCY = 4
@@ -67,6 +68,7 @@ interface SubRow {
   pubkey_hex: string
   endpoint: string
   seen_ids: string | null
+  prev_last_polled_at?: number
 }
 
 export interface PushTickSummary {
@@ -189,14 +191,20 @@ async function loadDeclaredRelays(db: D1Database, pubkey: string): Promise<strin
   return row?.relays_json ?? null
 }
 
-export async function runPushTick(db: D1Database, env: Env, now: number): Promise<PushTickSummary> {
+export async function runPushTick(
+  db: D1Database,
+  env: Env,
+  now: number,
+  opts: { maxSubrequests?: number } = {},
+): Promise<PushTickSummary> {
   const vapid = getVapidConfig(env)
   if (!vapid) return { push_pubkeys: 0, push_sent: 0, push_pruned: 0, push_deferred: 0 }
   const deadline = Date.now() + TICK_BUDGET_MS
   const fcm = getFcmConfig(env)
+  let subrequestsLeft = opts.maxSubrequests ?? MAX_SUBREQUESTS_PER_TICK
 
   const res = await db
-    .prepare('SELECT s.pubkey_hex, s.endpoint, d.seen_ids FROM push_poll_schedule s JOIN push_subs d ON d.pubkey_hex=s.pubkey_hex AND d.endpoint=s.endpoint ' +
+    .prepare('SELECT s.pubkey_hex, s.endpoint, d.seen_ids, s.last_polled_at AS prev_last_polled_at FROM push_poll_schedule s JOIN push_subs d ON d.pubkey_hex=s.pubkey_hex AND d.endpoint=s.endpoint ' +
       'WHERE s.lease_until <= ? AND s.last_polled_at < ? ORDER BY s.last_polled_at, s.pubkey_hex, s.endpoint LIMIT ?')
     .bind(now, now, MAX_DEVICES_PER_TICK)
     .all<SubRow>()
@@ -241,8 +249,9 @@ export async function runPushTick(db: D1Database, env: Env, now: number): Promis
   let deferred = 0
   await forEachBounded(pubkeys, USER_CONCURRENCY, async pubkey => {
     const claimed = byPubkey.get(pubkey)!
+    let deferredPrePoll = false
     try {
-    if (Date.now() >= deadline) { deferred += claimed.length; return }
+    if (Date.now() >= deadline) { deferredPrePoll = true; deferred += claimed.length; return }
       const deliverable=claimed.filter(c=>snapshotTokens.has(c.token))
       if(!deliverable.length)return
       // Ibrido (#22): chi ha l'inbox attivo riceve il push per via event-driven
@@ -255,6 +264,8 @@ export async function runPushTick(db: D1Database, env: Env, now: number): Promis
       const dichiarati = await loadDeclaredRelays(db, pubkey).catch(() => null)
       const relays = relaysForUser(dichiarati, now)
       if (relays.length === 0) return
+      if (subrequestsLeft < relays.length) { deferredPrePoll = true; deferred += claimed.length; return }
+      subrequestsLeft -= relays.length
       polled++
       const ids = await fetchRecentGiftWrapIds(relays, pubkey).catch(() => [])
       if (ids.length === 0) return
@@ -263,16 +274,27 @@ export async function runPushTick(db: D1Database, env: Env, now: number): Promis
         deadlineMs: deadline,
         fcm,
         canSend: () => {
-          if (Date.now() < deadline) return true
+          if (Date.now() < deadline && subrequestsLeft > 0) {
+            subrequestsLeft--
+            return true
+          }
           deferred++; return false
         },
       })
       sent += r.sent
       pruned += r.pruned
     } finally {
-      for (const { device, token } of claimed) await db.prepare(
-        'UPDATE push_poll_schedule SET lease_until=0, lease_token=NULL WHERE pubkey_hex=? AND endpoint=? AND lease_token=?',
-      ).bind(pubkey, device.endpoint, token).run()
+      for (const { device, token } of claimed) {
+        if (deferredPrePoll && device.prev_last_polled_at !== undefined) {
+          await db.prepare(
+            'UPDATE push_poll_schedule SET last_polled_at=?, lease_until=0, lease_token=NULL WHERE pubkey_hex=? AND endpoint=? AND lease_token=?',
+          ).bind(device.prev_last_polled_at, pubkey, device.endpoint, token).run()
+        } else {
+          await db.prepare(
+            'UPDATE push_poll_schedule SET lease_until=0, lease_token=NULL WHERE pubkey_hex=? AND endpoint=? AND lease_token=?',
+          ).bind(pubkey, device.endpoint, token).run()
+        }
+      }
     }
   })
 

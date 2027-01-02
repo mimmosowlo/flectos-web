@@ -121,6 +121,8 @@ export default function App() {
       <Route path="/how-it-works" element={<Suspense fallback={RouteSpinner}><TechnicalPage /></Suspense>} />
       {/* Download diretto beta Android (non indicizzato): directPlay / directFoss */}
       <Route path="/beta" element={<Suspense fallback={RouteSpinner}><BetaPage /></Suspense>} />
+      <Route path="/repo" element={<Navigate to="/beta" replace />} />
+      <Route path="/repo/*" element={<Navigate to="/beta" replace />} />
       {/* Link personale di invito chat (non indicizzato): apre chat o onboarding */}
       <Route path="/c/:npub" element={<Suspense fallback={RouteSpinner}><InvitePage /></Suspense>} />
       <Route

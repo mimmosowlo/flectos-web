@@ -4,8 +4,7 @@
 > (NIP-17/NIP-44), no account, no tracking. The private key stays under the
 > user's control and the operator cannot read messages.
 
-Flectos is a PWA (installable web app), released under the MIT licence. The
-source is not published yet: the repository is private.
+Flectos is a PWA (installable web app), released under the MIT licence.
 Messages are encrypted on the device and distributed over independent Nostr
 relays. Sign-in works with a Nostr key, a browser extension (NIP-07), a remote
 signer (NIP-46) or biometrics (passkey).

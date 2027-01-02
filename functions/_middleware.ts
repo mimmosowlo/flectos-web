@@ -77,6 +77,16 @@ async function rispondi(context: Contesto): Promise<Response> {
   // `/privacy` sarà una rotta sua, un 308 cablato nei browser la combatterebbe.
   if (
     (context.request.method === 'GET' || context.request.method === 'HEAD') &&
+    (url.pathname === '/repo' || url.pathname === '/repo/')
+  ) {
+    const res = Response.redirect(`${url.origin}/#/beta${url.search}`, 302)
+    const headers = new Headers(res.headers)
+    headers.set('X-Robots-Tag', 'noindex, nofollow')
+    return new Response(null, { status: 302, headers })
+  }
+
+  if (
+    (context.request.method === 'GET' || context.request.method === 'HEAD') &&
     combacia(url.pathname)
   ) {
     const res = Response.redirect(`${url.origin}/#${url.pathname}${url.search}`, 302)
