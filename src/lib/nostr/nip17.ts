@@ -27,7 +27,7 @@ function verifySealSchnorr(seal: Event): boolean {
   if (seal.kind !== 13) return false
   if (typeof seal.content !== 'string') return false
   if (!Number.isSafeInteger(seal.created_at) || seal.created_at < 0) return false
-  if (!Array.isArray(seal.tags) || !seal.tags.every((t) => Array.isArray(t) && t.every((v) => typeof v === 'string'))) {
+  if (!Array.isArray(seal.tags) || seal.tags.length !== 0) {
     return false
   }
   if (!HEX64.test(seal.id ?? '') || !HEX64.test(seal.pubkey ?? '') || !HEX128.test(seal.sig ?? '')) return false

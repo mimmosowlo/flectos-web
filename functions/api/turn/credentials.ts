@@ -138,6 +138,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({ ttl: ttlSec }),
+        signal: AbortSignal.timeout(8_000),
       },
     )
   } catch {

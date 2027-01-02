@@ -104,7 +104,7 @@ export async function loadDevicesForPubkey(db: D1Database, pubkey: string, pendi
  */
 export async function pushToDevices(
   db: D1Database,
-  vapid: VapidConfig,
+  vapid: VapidConfig | null,
   devices: SubRow[],
   ids: string[],
   now: number,
@@ -149,10 +149,10 @@ export async function pushToDevices(
     const plan=planPush(ids,parseSeen(current.seen_ids))
     if(!plan.shouldPush)return
     const fcm = isFcmEndpoint(dev.endpoint)
-    // FCM non configurato: il dispositivo resta registrato e si salta, senza
-    // contarlo come fallito (l'inbox riproverebbe all'infinito un invio che non
-    // puo' partire) e senza marcare gli id come visti.
+    // FCM o VAPID non configurato per questo endpoint: salta senza contare come
+    // fallito e senza marcare gli id come visti.
     if (fcm && !opts.fcm) return
+    if (!fcm && !vapid) return
     if (opts.deadlineMs !== undefined && Date.now() >= opts.deadlineMs) {
       opts.onDeferred?.()
       failed++
@@ -170,7 +170,7 @@ export async function pushToDevices(
       const timeoutMs = opts.deadlineMs === undefined ? 10_000 : Math.min(10_000, Math.max(1, opts.deadlineMs - Date.now()))
       result = fcm
         ? await sendFcmWake(dev.endpoint, opts.fcm!, now, opts.ttlSec, opts.topic, timeoutMs)
-        : await sendEmptyWebPush(dev.endpoint, vapid, now, opts.ttlSec, opts.topic, timeoutMs)
+        : await sendEmptyWebPush(dev.endpoint, vapid!, now, opts.ttlSec, opts.topic, timeoutMs)
     } catch {
       failed++
       return // endpoint transitorio: si riprova al giro dopo
@@ -222,9 +222,9 @@ export async function runPushTick(
   opts: { maxSubrequests?: number } = {},
 ): Promise<PushTickSummary> {
   const vapid = getVapidConfig(env)
-  if (!vapid) return { push_pubkeys: 0, push_sent: 0, push_pruned: 0, push_deferred: 0 }
-  const deadline = Date.now() + TICK_BUDGET_MS
   const fcm = getFcmConfig(env)
+  if (!vapid && !fcm) return { push_pubkeys: 0, push_sent: 0, push_pruned: 0, push_deferred: 0 }
+  const deadline = Date.now() + TICK_BUDGET_MS
   let subrequestsLeft = opts.maxSubrequests ?? MAX_SUBREQUESTS_PER_TICK
 
   const res = await db

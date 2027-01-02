@@ -92,6 +92,9 @@ export interface FlectosDesktopBridge {
       cb: (info: { currentVersion: string; latestVersion: string; releaseUrl: string }) => void,
     ): () => void
   }
+  clipboard?: {
+    copySecret(text: string, ttlMs?: number): Promise<boolean>
+  }
   passkey: {
     start(): Promise<{ sessionId: string; sasCode: string; url: string; expiresAt: number }>
     complete(token: string): Promise<{

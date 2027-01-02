@@ -1,5 +1,5 @@
 import { useRef, useState, lazy, Suspense } from 'react'
-import { copyText } from '../../lib/clipboard'
+import { copySecretText } from '../../lib/clipboard'
 import { qrDataUrl } from '../../lib/qr'
 import { useAuthStore } from '../../store/authStore'
 import {
@@ -126,7 +126,7 @@ function BackupScreen({ publicKey, privateKey, onConfirm, onBack, error, isLoadi
   }
 
   const handleCopy = async () => {
-    if (!(await copyText(nsec))) return
+    if (!(await copySecretText(nsec))) return
     setCopied(true)
     setTimeout(() => setCopied(false), 2000)
   }
@@ -364,7 +364,7 @@ export function LoginScreen() {
   // Copia robusta (clipboard API con fallback execCommand) via helper condiviso.
   const copyNip46Uri = async () => {
     if (!nip46Uri) return
-    if (!(await copyText(nip46Uri))) return
+    if (!(await copySecretText(nip46Uri))) return
     setCopiedUri(true)
     setTimeout(() => setCopiedUri(false), 2000)
   }

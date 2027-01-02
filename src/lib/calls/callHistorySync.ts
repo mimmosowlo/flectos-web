@@ -10,6 +10,7 @@ import { useRelayStore, DEFAULT_RELAYS } from '../../store/relayStore'
 import type { LoginMethod } from '../../store/authStore'
 import { inboxRelayUrl, hasActiveInbox, publishEventToInbox } from '../nostr/inbox'
 import { signEventAny, encryptSelf, decryptSelf } from '../nostr/nip51Mute'
+import { getDbKey } from '../crypto/keys'
 import { getAllCalls, mergeCallRecords, deleteCallsOlderThan } from '../db/database'
 import {
   CALL_HISTORY_KIND,
@@ -24,6 +25,33 @@ const PUSH_DEBOUNCE_MS = 1_500
 const REPUSH_DEBOUNCE_MS = 2_500
 const MAX_FUTURE_DRIFT_SEC = 300
 const HEX64 = /^[0-9a-f]{64}$/i
+const ENC_PREFIX = 'enc:'
+
+const clearedCache = new Map<string, Record<string, number>>()
+
+function u8ToB64(buf: Uint8Array): string {
+  let s = ''
+  for (let i = 0; i < buf.length; i++) s += String.fromCharCode(buf[i])
+  return btoa(s)
+}
+
+function b64ToU8(b64: string): Uint8Array {
+  const s = atob(b64)
+  const out = new Uint8Array(s.length)
+  for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i)
+  return out
+}
+
+function sanitizeClearedObject(parsed: unknown): Record<string, number> {
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
+  const out: Record<string, number> = {}
+  for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+    if (HEX64.test(k) && typeof v === 'number' && Number.isFinite(v) && v > 0) {
+      out[k.toLowerCase()] = Math.floor(v)
+    }
+  }
+  return out
+}
 
 interface SyncConfig {
   selfPubkey: string
@@ -42,30 +70,79 @@ function clearedStorageKey(pubkey: string): string {
 }
 
 function readClearedMap(pubkey: string): Record<string, number> {
+  const cached = clearedCache.get(pubkey.toLowerCase())
+  if (cached) return { ...cached }
   try {
     if (typeof localStorage === 'undefined') return {}
     const raw = localStorage.getItem(clearedStorageKey(pubkey))
-    if (!raw) return {}
-    const parsed = JSON.parse(raw) as unknown
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
-    const out: Record<string, number> = {}
-    for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
-      if (HEX64.test(k) && typeof v === 'number' && Number.isFinite(v) && v > 0) {
-        out[k.toLowerCase()] = Math.floor(v)
-      }
-    }
-    return out
+    if (!raw || raw.startsWith(ENC_PREFIX)) return {}
+    const parsed = sanitizeClearedObject(JSON.parse(raw) as unknown)
+    clearedCache.set(pubkey.toLowerCase(), parsed)
+    return { ...parsed }
   } catch {
     return {}
   }
 }
 
-function writeClearedMap(pubkey: string, map: Record<string, number>): void {
+async function readClearedMapAsync(pubkey: string): Promise<Record<string, number>> {
+  const norm = pubkey.toLowerCase()
+  try {
+    if (typeof localStorage === 'undefined') return { ...(clearedCache.get(norm) ?? {}) }
+    const raw = localStorage.getItem(clearedStorageKey(pubkey))
+    if (!raw) return { ...(clearedCache.get(norm) ?? {}) }
+    if (raw.startsWith(ENC_PREFIX)) {
+      const key = getDbKey()
+      if (!key) return { ...(clearedCache.get(norm) ?? {}) }
+      const packed = b64ToU8(raw.slice(ENC_PREFIX.length))
+      const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: packed.slice(0, 12) }, key, packed.slice(12))
+      const map = sanitizeClearedObject(JSON.parse(new TextDecoder().decode(pt)) as unknown)
+      clearedCache.set(norm, map)
+      return { ...map }
+    }
+    const legacy = sanitizeClearedObject(JSON.parse(raw) as unknown)
+    clearedCache.set(norm, legacy)
+    // Read-once migration from plaintext to AES-GCM encrypted storage when DB key is ready.
+    await writeClearedMapAsync(pubkey, legacy)
+    return { ...legacy }
+  } catch {
+    return { ...(clearedCache.get(norm) ?? {}) }
+  }
+}
+
+async function writeClearedMapAsync(pubkey: string, map: Record<string, number>): Promise<void> {
+  const norm = pubkey.toLowerCase()
+  clearedCache.set(norm, { ...map })
   try {
     if (typeof localStorage === 'undefined') return
-    if (Object.keys(map).length === 0) localStorage.removeItem(clearedStorageKey(pubkey))
-    else localStorage.setItem(clearedStorageKey(pubkey), JSON.stringify(map))
+    const keyName = clearedStorageKey(pubkey)
+    if (Object.keys(map).length === 0) {
+      localStorage.removeItem(keyName)
+      return
+    }
+    const dbKey = getDbKey()
+    if (!dbKey) {
+      // Never overwrite an already-encrypted blob with plaintext before DB key unlocks.
+      const existing = localStorage.getItem(keyName)
+      if (existing?.startsWith(ENC_PREFIX)) return
+      localStorage.setItem(keyName, JSON.stringify(map))
+      return
+    }
+    const iv = crypto.getRandomValues(new Uint8Array(12))
+    const ct = await crypto.subtle.encrypt(
+      { name: 'AES-GCM', iv },
+      dbKey,
+      new TextEncoder().encode(JSON.stringify(map)),
+    )
+    const packed = new Uint8Array(12 + ct.byteLength)
+    packed.set(iv, 0)
+    packed.set(new Uint8Array(ct), 12)
+    localStorage.setItem(keyName, ENC_PREFIX + u8ToB64(packed))
   } catch { /* ignore quota/privacy errors */ }
+}
+
+function writeClearedMap(pubkey: string, map: Record<string, number>): void {
+  clearedCache.set(pubkey.toLowerCase(), { ...map })
+  void writeClearedMapAsync(pubkey, map)
 }
 
 function getCallHistoryRelays(pubkey: string): string[] {
@@ -113,6 +190,7 @@ export function clearCallHistorySyncState(pubkey?: string): void {
   lastPublishedDigest = null
   pushQueued = false
   if (target) {
+    clearedCache.delete(target.toLowerCase())
     try {
       if (typeof localStorage !== 'undefined') localStorage.removeItem(clearedStorageKey(target))
     } catch { /* ignore */ }
@@ -161,7 +239,7 @@ async function flushPushCallHistory(): Promise<void> {
     if (publicRelays.length === 0 && !inboxActive) return
 
     const calls = await getAllCalls()
-    const cleared = readClearedMap(cfg.selfPubkey)
+    const cleared = await readClearedMapAsync(cfg.selfPubkey)
     // Mai sovrascrivere lo storico remoto con uno snapshot completamente vuoto.
     if (calls.length === 0 && Object.keys(cleared).length === 0) return
 
@@ -246,7 +324,7 @@ export async function handleRemoteCallHistoryEvent(event: Event): Promise<void> 
     }
 
     // Merge monotonico dei tombstone `cleared`.
-    const localCleared = readClearedMap(cfg.selfPubkey)
+    const localCleared = await readClearedMapAsync(cfg.selfPubkey)
     const mergedCleared: Record<string, number> = { ...localCleared }
     let clearedChanged = false
     for (const [peer, ts] of Object.entries(parsed.cleared)) {
@@ -255,7 +333,7 @@ export async function handleRemoteCallHistoryEvent(event: Event): Promise<void> 
         clearedChanged = true
       }
     }
-    if (clearedChanged) writeClearedMap(cfg.selfPubkey, mergedCleared)
+    if (clearedChanged) await writeClearedMapAsync(cfg.selfPubkey, mergedCleared)
 
     for (const [peer, ts] of Object.entries(mergedCleared)) {
       await deleteCallsOlderThan(peer, ts)

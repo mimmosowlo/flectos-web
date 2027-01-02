@@ -84,12 +84,22 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   const svc = parseServiceKey(env.FLECTOS_SERVICE_NSEC)
   if (!svc) return json({ ok: true, result: 'no_service_key' }, 200)
 
+  // Atomic claim (0 -> 2) prevents duplicate kind:9735 receipts under concurrent webhooks.
+  const claim = await env.DB.prepare(
+    'UPDATE zap_pending SET receipt_sent = 2 WHERE payment_hash = ? AND receipt_sent = 0',
+  )
+    .bind(paymentHash)
+    .run()
+  if ((claim.meta?.changes ?? 0) === 0) return json({ ok: true, result: 'ignored' }, 200)
+
   let zapEvent: Event
   try {
     zapEvent = JSON.parse(row.zap_request) as Event
   } catch {
     // zap request corrotto: marca come gestito così non riprova all'infinito.
-    await env.DB.prepare('UPDATE zap_pending SET receipt_sent = 1 WHERE payment_hash = ?').bind(paymentHash).run()
+    await env.DB.prepare('UPDATE zap_pending SET receipt_sent = 1 WHERE payment_hash = ? AND receipt_sent = 2')
+      .bind(paymentHash)
+      .run()
     return json({ ok: true, result: 'bad_zap' }, 200)
   }
 
@@ -105,12 +115,25 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
 
   // Pubblica sui relay del zap request + i default Flectos (unione, dedup).
   const relays = [...new Set([...requestedRelays(zapEvent), ...DEFAULT_FLECTOS_RELAYS])]
-  const pub = await publishToRelays(relays, receipt)
+  let pub: { ok: number; tried: number }
+  try {
+    pub = await publishToRelays(relays, receipt)
+  } catch {
+    await env.DB.prepare('UPDATE zap_pending SET receipt_sent = 0 WHERE payment_hash = ? AND receipt_sent = 2')
+      .bind(paymentHash)
+      .run()
+    return json({ ok: true, result: 'publish_failed' }, 200)
+  }
 
-  // Marca inviata solo se almeno un relay ha accettato: altrimenti si potrà
-  // riprovare (webhook ripetuto o riconciliazione manuale).
+  // Marca inviata solo se almeno un relay ha accettato: altrimenti rilascia il claim.
   if (pub.ok > 0) {
-    await env.DB.prepare('UPDATE zap_pending SET receipt_sent = 1 WHERE payment_hash = ?').bind(paymentHash).run()
+    await env.DB.prepare('UPDATE zap_pending SET receipt_sent = 1 WHERE payment_hash = ? AND receipt_sent = 2')
+      .bind(paymentHash)
+      .run()
+  } else {
+    await env.DB.prepare('UPDATE zap_pending SET receipt_sent = 0 WHERE payment_hash = ? AND receipt_sent = 2')
+      .bind(paymentHash)
+      .run()
   }
 
   return json({ ok: true, result: 'receipt', relays_ok: pub.ok, relays_tried: pub.tried }, 200)

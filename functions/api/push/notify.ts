@@ -28,7 +28,8 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   if (!timingSafeEqual(token, secret)) return json({ error: 'unauthorized' }, 401)
 
   const vapid = getVapidConfig(env)
-  if (!vapid) return json({ error: 'push_not_configured' }, 503)
+  const fcm = getFcmConfig(env)
+  if (!vapid && !fcm) return json({ error: 'push_not_configured' }, 503)
 
   let body: { pubkey?: unknown; ids?: unknown; call?: unknown }
   try {
@@ -59,7 +60,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
     devices.slice(0,200),
     ids,
     nowSec(),
-    { deadlineMs, fcm: getFcmConfig(env), ...(isCall ? { ttlSec: 45, topic: 'flectos-call' } : {}) },
+    { deadlineMs, fcm, ...(isCall ? { ttlSec: 45, topic: 'flectos-call' } : {}) },
   )
   // §5, metrica 4: il momento in cui il push parte davvero, che è l'unico istante
   // che il server conosce di questa catena (quello di ricezione sul device non
