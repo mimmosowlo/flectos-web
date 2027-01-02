@@ -108,13 +108,26 @@ export async function pushToDevices(
   devices: SubRow[],
   ids: string[],
   now: number,
-  opts: { ttlSec?: number; topic?: string; canSend?: () => boolean; deadlineMs?: number; claims?: ReadonlyMap<string,string>; fcm?: FcmConfig | null } = {},
+  opts: {
+    ttlSec?: number
+    topic?: string
+    canSend?: () => boolean
+    consumeSend?: () => boolean
+    onDeferred?: () => void
+    deadlineMs?: number
+    claims?: ReadonlyMap<string, string>
+    fcm?: FcmConfig | null
+  } = {},
 ): Promise<{ sent: number; pruned: number; failed: number }> {
   let sent = 0
   let pruned = 0
   let failed = 0
   await forEachBounded(devices, DEVICE_CONCURRENCY, async dev => {
-    if ((opts.canSend && !opts.canSend()) || (opts.deadlineMs!==undefined && Date.now()>=opts.deadlineMs)) { failed++; return }
+    if ((opts.canSend && !opts.canSend()) || (opts.deadlineMs!==undefined && Date.now()>=opts.deadlineMs)) {
+      opts.onDeferred?.()
+      failed++
+      return
+    }
     // Cron and event-driven notify share the same per-subscription lease. The
     // seen set is reread under that lease; a caller's old snapshot cannot erase
     // IDs delivered by another request. Conditional finalization fences expiry.
@@ -135,12 +148,23 @@ export async function pushToDevices(
     if(!current){failed++;return}
     const plan=planPush(ids,parseSeen(current.seen_ids))
     if(!plan.shouldPush)return
-    if ((opts.canSend && !opts.canSend()) || (opts.deadlineMs!==undefined && Date.now()>=opts.deadlineMs)) { failed++; return }
     const fcm = isFcmEndpoint(dev.endpoint)
     // FCM non configurato: il dispositivo resta registrato e si salta, senza
     // contarlo come fallito (l'inbox riproverebbe all'infinito un invio che non
     // puo' partire) e senza marcare gli id come visti.
     if (fcm && !opts.fcm) return
+    if (opts.deadlineMs !== undefined && Date.now() >= opts.deadlineMs) {
+      opts.onDeferred?.()
+      failed++
+      return
+    }
+    if (opts.consumeSend) {
+      if (!opts.consumeSend()) { failed++; return }
+    } else if (opts.canSend && !opts.canSend()) {
+      opts.onDeferred?.()
+      failed++
+      return
+    }
     let result: WebPushResult
     try {
       const timeoutMs = opts.deadlineMs === undefined ? 10_000 : Math.min(10_000, Math.max(1, opts.deadlineMs - Date.now()))
@@ -273,13 +297,16 @@ export async function runPushTick(
         claims: new Map(claimed.map(c=>[c.device.endpoint,c.token])),
         deadlineMs: deadline,
         fcm,
-        canSend: () => {
+        canSend: () => Date.now() < deadline && subrequestsLeft > 0,
+        consumeSend: () => {
           if (Date.now() < deadline && subrequestsLeft > 0) {
             subrequestsLeft--
             return true
           }
-          deferred++; return false
+          deferred++
+          return false
         },
+        onDeferred: () => { deferred++ },
       })
       sent += r.sent
       pruned += r.pruned

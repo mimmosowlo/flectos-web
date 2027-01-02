@@ -300,6 +300,79 @@ describe('Wave 1A hardening (CF-03, CF-05, DIST-03)', () => {
     }
   })
 
+  it('fetchRecentGiftWrapIds ignores non-hex event ids and stops at limit', async () => {
+    const fetchMock = vi.fn().mockImplementation(async () => {
+      const listeners = new Map<string, ((ev: { data?: string }) => void)[]>()
+      const ws = {
+        accept: () => {},
+        close: () => {},
+        addEventListener: (type: string, cb: (ev: { data?: string }) => void) => {
+          listeners.set(type, [...(listeners.get(type) ?? []), cb])
+        },
+        send: (raw: string) => {
+          const [, subId] = JSON.parse(raw) as [string, string]
+          for (const cb of listeners.get('message') ?? []) {
+            cb({ data: JSON.stringify(['EVENT', subId, { kind: 1059, id: 'bad-id' }]) })
+            cb({ data: JSON.stringify(['EVENT', subId, { kind: 1059, id: '1'.repeat(64) }]) })
+            cb({ data: JSON.stringify(['EVENT', subId, { kind: 1059, id: '2'.repeat(64) }]) })
+            cb({ data: JSON.stringify(['EVENT', subId, { kind: 1059, id: '3'.repeat(64) }]) })
+          }
+        },
+      }
+      return { webSocket: ws }
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const ids = await fetchRecentGiftWrapIds(['wss://relay.example.com'], 'a'.repeat(64), 500, 2)
+    expect(ids).toEqual(['1'.repeat(64), '2'.repeat(64)])
+  })
+
+  it('runPushTick consumes subrequest budget at most once per actual send and 0 for already-seen ids', async () => {
+    const h = makeDb()
+    try {
+      const eventId = 'e'.repeat(64)
+      for (let i = 1; i <= 4; i++) {
+        const pk = i.toString(16).padStart(64, '0')
+        h.sqlite
+          .prepare(`INSERT INTO push_relay_snapshots(pubkey_hex,relays_json,updated_at) VALUES(?,'["wss://chosen.example"]',?)`)
+          .run(pk, NOW)
+        // First 2 users already saw the eventId → 0 send subrequests consumed.
+        const seen = i <= 2 ? JSON.stringify([eventId]) : null
+        h.sqlite
+          .prepare(`INSERT INTO push_subs(pubkey_hex,endpoint,p256dh,auth,seen_ids,created_at) VALUES(?,?,'key','auth',?,?)`)
+          .run(pk, `https://push.example/${i}`, seen, NOW)
+      }
+
+      const fetchMock = vi.fn().mockImplementation(async (url: string) => {
+        if (url.startsWith('https://push.example/')) return new Response(null, { status: 201 })
+        const listeners = new Map<string, ((ev: { data?: string }) => void)[]>()
+        const ws = {
+          accept: () => {},
+          close: () => {},
+          addEventListener: (type: string, cb: (ev: { data?: string }) => void) => {
+            listeners.set(type, [...(listeners.get(type) ?? []), cb])
+          },
+          send: (raw: string) => {
+            const [, subId] = JSON.parse(raw) as [string, string]
+            for (const cb of listeners.get('message') ?? []) {
+              cb({ data: JSON.stringify(['EVENT', subId, { kind: 1059, id: eventId }]) })
+              cb({ data: JSON.stringify(['EOSE', subId]) })
+            }
+          },
+        }
+        return { webSocket: ws }
+      })
+      vi.stubGlobal('fetch', fetchMock)
+
+      // 4 relay scans (1 each) + at most 2 sends = 6 total subrequests.
+      const res = await runPushTick(h.db, { VAPID_PUBLIC: 'pub', VAPID_PRIVATE: 'priv' } as never, NOW, { maxSubrequests: 6 })
+      expect(res.push_pubkeys).toBe(4)
+      expect(res.push_deferred).toBe(0)
+    } finally {
+      h.sqlite.close()
+    }
+  })
+
   it('middleware redirects /repo and /repo/ to /#/beta with X-Robots-Tag noindex, nofollow', async () => {
     for (const path of ['/repo', '/repo/']) {
       const res = await middlewareHandler({

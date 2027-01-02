@@ -42,7 +42,10 @@ async function fetchIdsFromRelay(url: string, pubkey: string, timeoutMs: number,
         if (!Array.isArray(data)) return
         if (data[0] === 'EVENT' && data[1] === subId) {
           const e = data[2] as { kind?: number; id?: string }
-          if (e && e.kind === 1059 && typeof e.id === 'string') ids.add(e.id)
+          if (e && e.kind === 1059 && typeof e.id === 'string' && HEX64.test(e.id)) {
+            ids.add(e.id)
+            if (ids.size >= limit) finish()
+          }
         } else if (data[0] === 'EOSE' && data[1] === subId) {
           finish()
         }

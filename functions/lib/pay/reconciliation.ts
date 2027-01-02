@@ -9,8 +9,8 @@ export interface ReconciliationSummary { checked: number; credited: number; paid
  * Only paid outcomes are terminal. Missing/unpaid/provider-error outcomes remain
  * retryable even after maintenance frees the associated reservation.
  */
-const UNPAID_ARCHIVE_AGE_SEC = 48 * 3600
-const UNPAID_ARCHIVE_MIN_ATTEMPTS = 10
+const UNPAID_ARCHIVE_AGE_SEC = 7 * 24 * 3600
+const UNPAID_ARCHIVE_MIN_ATTEMPTS = 24
 
 export async function reconcilePayments(db: D1Database, provider: LightningProvider, now: number, options: { budgetMs?: number; lookupTimeoutMs?: number; clock?: () => number } = {}): Promise<ReconciliationSummary> {
   const clock = options.clock ?? (() => performance.now())

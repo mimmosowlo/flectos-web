@@ -138,7 +138,7 @@ async function putUpload(request: Request, env: Env): Promise<Response> {
           url: `${origin}/blossom/${xHash}`,
           sha256: xHash,
           size: existingMeta.size,
-          type: existingMeta.httpMetadata?.contentType ?? contentType,
+          type: safeBlobMime(existingMeta.httpMetadata?.contentType ?? contentType),
           uploaded: now,
         },
         201,
