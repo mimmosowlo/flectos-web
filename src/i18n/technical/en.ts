@@ -99,7 +99,7 @@ export const technicalEn = {
   'tech.proto.blossom': 'Blossom (BUD-01/02/11) & NIP-96/98',
   'tech.proto.blossom.desc': 'Content-addressed encrypted blob uploads (kind:24242 auth with BUD-11 server binding; NIP-98 kind:27235 single-use nonce for API endpoints; NIP-96 used for public avatars/group photos).',
   'tech.proto.mediaCrypto': 'AES-256-GCM + SHA-256 + Metadata strip',
-  'tech.proto.mediaCrypto.desc': 'Every chat attachment and Drive chunk is encrypted client-side with a fresh random key and 12-byte nonce, uploaded as neutral file.bin (application/octet-stream), integrity-verified by SHA-256 on download, with lossless EXIF/GPS/XMP stripping on JPEG, PNG, and WebP photos by default.',
+  'tech.proto.mediaCrypto.desc': 'Every chat attachment and Drive chunk is encrypted client-side with a fresh random key and 12-byte nonce, uploaded as neutral file.bin (application/octet-stream), and integrity-verified by SHA-256 on download. EXIF/GPS/XMP metadata is stripped automatically (fail-closed) on JPEG, PNG, and WebP photos in chat and Drive (unless original metadata is opted in); video, audio, PDF, and HEIC metadata stripping is not yet implemented.',
   'tech.proto.passkey': 'WebAuthn PRF + HKDF-SHA-256',
   'tech.proto.passkey.desc': 'Passkey blob format v2 stores a per-blob random 32-byte HKDF salt alongside AES-256-GCM ciphertext in kind:30078 (interoperable Web <-> Android; legacy v1 auto-migrates on unlock). Desktop uses an ephemeral ECDH P-256 browser handoff with a 6-digit SAS code.',
   'tech.proto.safety': 'Safety Number & Identity alerts',

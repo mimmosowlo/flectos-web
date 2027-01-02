@@ -143,10 +143,11 @@ describe('gift wrap, validazione del rumor', () => {
     await expect(unwrapGiftWrapNip07(wrap, B)).rejects.toThrow('Rumor hash non valido')
   })
 
-  it('accetta un id assente (rumor non firmato)', async () => {
-    const wrap = sigillaEIncarta(rumorDi(pkA), skA, pkB)
+  it('accetta un id assente e lo calcola (rumor non firmato)', async () => {
+    const r = rumorDi(pkA)
+    const wrap = sigillaEIncarta(r, skA, pkB)
     const m = await unwrapGiftWrapNip07(wrap, B)
-    expect(m.rumorId).toBe('')
+    expect(m.rumorId).toBe(getEventHash(r as never))
   })
 
   it('accetta un id corretto', async () => {

@@ -256,6 +256,10 @@ function parseRumor(seal: Event, rumorJson: string): UnwrappedMessage {
     throw new Error(`Rumor kind non valido: ${rumor.kind} (atteso 14, 15, 7, 5 o 25056)`)
   }
   if (rumor.pubkey !== seal.pubkey) throw new Error('Rumor pubkey ≠ Seal pubkey')
+  // NIP-59 plausible deniability: rumors MUST remain unsigned.
+  if (typeof rumor.sig === 'string' && rumor.sig.length > 0) {
+    throw new Error('Rumor must not be signed')
+  }
   // Tipi (audit 2026-12-05, W-SEC-10): il rumor arriva da chiunque possa
   // scriverci. Un content non stringa o tag non fatti di stringhe arrivavano
   // tali e quali a chi li usa come testo (render, ricerca, anteprime).
@@ -267,8 +271,20 @@ function parseRumor(seal: Event, rumorJson: string): UnwrappedMessage {
   if (rumor.id && rumor.id !== getEventHash(rumor)) throw new Error('Rumor hash non valido')
 
   const tags = rumor.tags as string[][] | undefined
-  // NIP-17: estrae il tag ["e", id, relay, "reply"] se presente
-  const replyToId = tags?.find(t => t[0] === 'e')?.[1]
+  const computedRumorId =
+    typeof rumor.id === 'string' && rumor.id.length > 0
+      ? rumor.id
+      : getEventHash({
+          kind: rumor.kind,
+          pubkey: rumor.pubkey,
+          created_at: rumor.created_at,
+          tags: tags ?? [],
+          content: rumor.content,
+        })
+  // NIP-17: prefer explicit "reply" marker, falling back to first "e" tag.
+  const replyToId =
+    tags?.find(t => t[0] === 'e' && t[3] === 'reply')?.[1] ??
+    tags?.find(t => t[0] === 'e')?.[1]
   const groupId = tags?.find(t => t[0] === 'g')?.[1]
   // Destinatario reale = primo tag "p" del rumor (presente da sempre nei rumor
   // Flectos, quindi funziona anche sugli eventi storici senza tag "intended").
@@ -280,7 +296,7 @@ function parseRumor(seal: Event, rumorJson: string): UnwrappedMessage {
     content: rumor.content,
     senderPubkey: seal.pubkey,
     createdAt: clampRumorCreatedAt(rumor.created_at),
-    rumorId: rumor.id ?? '',
+    rumorId: computedRumorId,
     replyToId,
     groupId,
     tags: tags ?? [],

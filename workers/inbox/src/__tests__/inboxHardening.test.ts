@@ -89,10 +89,11 @@ function createMockSql() {
         writeLog.push(params[0] as number)
         return wrap([])
       }
-      if (q.startsWith('INSERT OR REPLACE INTO events')) {
+      if (q.startsWith('INSERT OR REPLACE INTO events') || q.startsWith('INSERT OR IGNORE INTO events')) {
         const [id, pubkey, kind, created_at, content, tags, raw, d_tag, expires_at] = params as [
           string, string, number, number, string, string, string, string, number | null,
         ]
+        if (q.startsWith('INSERT OR IGNORE') && events.has(id)) return wrap([])
         events.set(id, { id, pubkey, kind, created_at, content, tags, raw, d_tag, expires_at })
         return wrap([])
       }
@@ -100,6 +101,17 @@ function createMockSql() {
         const id = params[0] as string
         const r = events.get(id)
         return wrap([{ n: r && r.kind === 1059 ? 1 : 0 }])
+      }
+      if (q.startsWith('SELECT COUNT(*) AS n FROM events WHERE id = ?')) {
+        const id = params[0] as string
+        return wrap([{ n: events.has(id) ? 1 : 0 }])
+      }
+      if (q === 'DELETE FROM events') {
+        events.clear()
+        return wrap([])
+      }
+      if (q === 'DELETE FROM pending_message_push') {
+        return wrap([])
       }
       if (q.startsWith('DELETE FROM events WHERE id = ? AND kind = 1059')) {
         const id = params[0] as string
@@ -116,7 +128,7 @@ function createMockSql() {
   return { sql, calls, events, writeLog }
 }
 
-function createHarness(opts?: { entitlementActive?: boolean }) {
+function createHarness(opts?: { entitlementActive?: boolean; omitDb?: boolean }) {
   const kv = new Map<string, unknown>()
   const putCalls: unknown[] = []
   const sockets: FakeWebSocket[] = []
@@ -134,10 +146,12 @@ function createHarness(opts?: { entitlementActive?: boolean }) {
     }),
     getAlarm: vi.fn(async () => alarm),
     setAlarm: vi.fn(async (t: number) => { alarm = t }),
+    deleteAll: vi.fn(async () => { kv.clear(); alarm = null }),
   }
 
   const state = {
     storage,
+    waitUntil: vi.fn((p: Promise<unknown>) => { void p }),
     blockConcurrencyWhile: (fn: () => Promise<unknown>) => { void fn() },
     acceptWebSocket: (ws: FakeWebSocket) => { sockets.push(ws) },
     getWebSockets: () => sockets,
@@ -155,7 +169,7 @@ function createHarness(opts?: { entitlementActive?: boolean }) {
 
   const env = {
     INBOX: {} as DurableObjectNamespace,
-    DB: db as unknown as D1Database,
+    ...(opts?.omitDb ? {} : { DB: db as unknown as D1Database }),
   } as Env
 
   const inbox = new Inbox(state as unknown as DurableObjectState, env)
@@ -398,5 +412,64 @@ describe('CF-02 — Durable Object Inbox hardening', () => {
     await h.inbox.webSocketMessage(ws as unknown as WebSocket, JSON.stringify(['PURGE', [wrap.id]]))
     expect(h.mockSql.events.has(wrap.id)).toBe(false)
     expect(h.mockSql.calls.some((c) => /DELETE\s+FROM\s+write_log(?!\s+WHERE)/i.test(c.sql))).toBe(false)
+  })
+
+  it('CF-04b: dedup SQLite evita refresh expires_at e push duplicato dopo svuotamento seenIds', async () => {
+    const h = createHarness({ entitlementActive: true })
+    const ws = await openSocket(h.inbox)
+    const wrap = finalizeEvent({ kind: 1059, created_at: now(), tags: [['p', ownerPk]], content: 'once' }, senderSk)
+    await h.inbox.webSocketMessage(ws as unknown as WebSocket, JSON.stringify(['EVENT', wrap]))
+    const firstRow = h.mockSql.events.get(wrap.id)
+    expect(firstRow).toBeDefined()
+    const firstExpires = firstRow!.expires_at
+    ;(h.inbox as unknown as { seenIds: Set<string> }).seenIds.clear()
+    ws.clearSent()
+    await h.inbox.webSocketMessage(ws as unknown as WebSocket, JSON.stringify(['EVENT', wrap]))
+    const dup = ws.messages().find((m) => m[0] === 'OK' && m[1] === wrap.id)
+    expect(dup?.[2]).toBe(true)
+    expect(String(dup?.[3])).toContain('duplicate:')
+    expect(h.mockSql.events.get(wrap.id)?.expires_at).toBe(firstExpires)
+  })
+
+  it('CF-04b: fail-closed quando env.DB è assente', async () => {
+    const h = createHarness({ omitDb: true })
+    const ws = await openSocket(h.inbox)
+    const wrap = finalizeEvent({ kind: 1059, created_at: now(), tags: [['p', ownerPk]], content: 'nope' }, senderSk)
+    await h.inbox.webSocketMessage(ws as unknown as WebSocket, JSON.stringify(['EVENT', wrap]))
+    const resp = ws.messages().find((m) => m[0] === 'OK' && m[1] === wrap.id)
+    expect(resp?.[2]).toBe(false)
+    expect(String(resp?.[3])).toContain('restricted:')
+  })
+
+  it('CF-04b: wipe GDPR autenticato azzera events e storage e rifiuta token invalido', async () => {
+    const h = createHarness({ entitlementActive: true })
+    const stubFetch = vi.fn((r: Request) => h.inbox.fetch(r))
+    const env = {
+      INBOX: { idFromName: (k: string) => k, get: () => ({ fetch: stubFetch }) },
+      PUSH_NOTIFY_SECRET: 'wipe-secret',
+    } as unknown as Env
+
+    const unauth = await worker.fetch(
+      new Request(`https://inbox.flectos.com/internal/wipe/${ownerPk}`, { method: 'POST' }),
+      env,
+    )
+    expect(unauth.status).toBe(401)
+    expect(stubFetch).not.toHaveBeenCalled()
+
+    const ws = await openSocket(h.inbox)
+    const wrap = finalizeEvent({ kind: 1059, created_at: now(), tags: [['p', ownerPk]], content: 'secret' }, senderSk)
+    await h.inbox.webSocketMessage(ws as unknown as WebSocket, JSON.stringify(['EVENT', wrap]))
+    expect(h.mockSql.events.size).toBe(1)
+
+    const okRes = await worker.fetch(
+      new Request(`https://inbox.flectos.com/internal/wipe/${ownerPk}`, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer wipe-secret' },
+      }),
+      env,
+    )
+    expect(okRes.status).toBe(200)
+    expect(h.mockSql.events.size).toBe(0)
+    expect(ws.closed.length).toBeGreaterThan(0)
   })
 })

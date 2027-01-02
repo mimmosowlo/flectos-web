@@ -7,6 +7,17 @@ import { Inbox, type Env } from './inbox'
 export { Inbox }
 
 const PATH_HEX64 = /^\/([0-9a-fA-F]{64})$/
+const PATH_INTERNAL_WIPE = /^\/internal\/wipe\/([0-9a-fA-F]{64})$/
+const TEXT_ENCODER = new TextEncoder()
+
+function timingSafeEqualStr(a: string, b: string): boolean {
+  const ab = TEXT_ENCODER.encode(a)
+  const bb = TEXT_ENCODER.encode(b)
+  if (ab.byteLength !== bb.byteLength) return false
+  let diff = 0
+  for (let i = 0; i < ab.byteLength; i++) diff |= ab[i] ^ bb[i]
+  return diff === 0
+}
 const NO_INDEX_HEADERS = {
   'X-Robots-Tag': 'noindex, nofollow',
   'Cache-Control': 'no-store',
@@ -58,6 +69,21 @@ export function resetIpUpgradeLimiterForTests(): void {
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url)
+    const wipeMatch = PATH_INTERNAL_WIPE.exec(url.pathname)
+    if (wipeMatch && request.method === 'POST') {
+      if (!env.PUSH_NOTIFY_SECRET) {
+        return new Response('not configured', { status: 503, headers: NO_INDEX_HEADERS })
+      }
+      const auth = request.headers.get('Authorization') ?? ''
+      const m = /^Bearer\s+(.+)$/i.exec(auth)
+      if (!m || !timingSafeEqualStr(m[1].trim(), env.PUSH_NOTIFY_SECRET)) {
+        return new Response('unauthorized', { status: 401, headers: NO_INDEX_HEADERS })
+      }
+      const targetPubkey = wipeMatch[1].toLowerCase()
+      const stub = env.INBOX.get(env.INBOX.idFromName(targetPubkey))
+      return stub.fetch(new Request(`${url.origin}/internal/wipe`, { method: 'POST' }))
+    }
+
     const match = PATH_HEX64.exec(url.pathname)
     if (!match) {
       return new Response('Flectos inbox: path non valido (atteso /<pubkey-64-hex>).', {

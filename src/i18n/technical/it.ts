@@ -101,7 +101,7 @@ export const technicalIt: Record<TechnicalKey, string> = {
   'tech.proto.blossom': 'Blossom (BUD-01/02/11) e NIP-96/98',
   'tech.proto.blossom.desc': 'Upload blob cifrati indirizzati per contenuto (auth kind:24242 con tag server BUD-11; NIP-98 kind:27235 con nonce monouso per API; NIP-96 usato per avatar e foto gruppo pubbliche).',
   'tech.proto.mediaCrypto': 'AES-256-GCM + SHA-256 + rimozione metadati',
-  'tech.proto.mediaCrypto.desc': 'Ogni allegato chat e chunk Drive viene cifrato lato client con chiave casuale e nonce di 12 byte, caricato come file.bin neutro (application/octet-stream), verificato con SHA-256 al download e ripulito senza perdita di EXIF/GPS/XMP su foto JPEG, PNG e WebP.',
+  'tech.proto.mediaCrypto.desc': 'Ogni allegato chat e chunk Drive viene cifrato lato client con chiave casuale e nonce di 12 byte, caricato come file.bin neutro (application/octet-stream) e verificato con SHA-256 al download. I metadati EXIF/GPS/XMP vengono rimossi automaticamente (fail-closed) dalle foto JPEG, PNG e WebP in chat e Drive (salvo consenso esplicito a mantenere gli originali); la rimozione su video, audio, PDF e HEIC non è ancora implementata.',
   'tech.proto.passkey': 'WebAuthn PRF + HKDF-SHA-256',
   'tech.proto.passkey.desc': 'Il blob Passkey v2 salva un salt HKDF casuale da 32 byte per blob accanto al ciphertext AES-256-GCM in kind:30078 (interoperabile Web <-> Android; il formato v1 migra automaticamente allo sblocco). Desktop usa un handoff effimero ECDH P-256 dal browser con codice SAS a 6 cifre.',
   'tech.proto.safety': 'Safety Number e avvisi identità',

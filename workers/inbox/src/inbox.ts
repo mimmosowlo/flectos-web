@@ -167,6 +167,14 @@ export class Inbox {
   private quotaRejected = false
   private schemaReady = false
   private persistedIdentity = false
+  private incrementalVacuumReady = false
+
+  private background(promise: Promise<unknown>): void {
+    const safe = promise.catch(() => undefined)
+    if (this.state && typeof this.state.waitUntil === 'function') {
+      this.state.waitUntil(safe)
+    }
+  }
 
   constructor(state: DurableObjectState, env: Env) {
     this.env = env
@@ -184,6 +192,7 @@ export class Inbox {
       this.lastMessagePushAt = (await this.storage.get<number>('lastMessagePushAt')) ?? 0
       this.nextSweepAt = (await this.storage.get<number>('nextSweepAt')) ?? 0
       this.quotaRejected = (await this.storage.get<boolean>('quotaRejected')) ?? false
+      this.incrementalVacuumReady = (await this.storage.get<boolean>('incrementalVacuumReady')) ?? false
       // Persistito: in memoria si azzerava a ogni risveglio del Durable Object,
       // e con l'hibernation il risveglio è la norma (W-SEC-1).
       this.lastCallPushAt = (await this.storage.get<number>('lastCallPushAt')) ?? 0
@@ -192,6 +201,21 @@ export class Inbox {
 
   private ensureSchema(): void {
     if (this.schemaReady) return
+    if (!this.incrementalVacuumReady) {
+      try {
+        const modeRow = this.sql.exec<{ auto_vacuum?: number }>('PRAGMA auto_vacuum').toArray()[0]
+        this.sql.exec('PRAGMA auto_vacuum = INCREMENTAL')
+        if (modeRow?.auto_vacuum === 0) {
+          this.sql.exec('VACUUM')
+        }
+      } catch {
+        /* ambiente di test o SQLite limitato */
+      }
+      this.incrementalVacuumReady = true
+      if (this.storage && typeof this.storage.put === 'function') {
+        this.background(this.storage.put('incrementalVacuumReady', true))
+      }
+    }
     this.sql.exec(
       `CREATE TABLE IF NOT EXISTS events (
         id TEXT PRIMARY KEY, pubkey TEXT NOT NULL, kind INTEGER NOT NULL,
@@ -223,8 +247,11 @@ export class Inbox {
   }
 
   async fetch(request: Request): Promise<Response> {
-    // Il titolare del DO = il pubkey nel path (nessun segmento extra ammesso).
     const reqUrl = new URL(request.url)
+    if (request.method === 'POST' && reqUrl.pathname === '/internal/wipe') {
+      return await this.wipeAllData()
+    }
+    // Il titolare del DO = il pubkey nel path (nessun segmento extra ammesso).
     const match = PATH_HEX64.exec(reqUrl.pathname)
     if (match) this.owner = match[1].toLowerCase()
     if (!this.owner) return new Response('inbox: owner non risolto', { status: 400 })
@@ -290,7 +317,7 @@ export class Inbox {
     let c = conn
     const evictedIds: string[] = []
     if (allowEvictSubs) {
-      while (JSON.stringify(c).length > MAX_ATTACHMENT_BYTES && c.subs.length > 0) {
+      while (TEXT_ENCODER.encode(JSON.stringify(c)).byteLength > MAX_ATTACHMENT_BYTES && c.subs.length > 0) {
         const nonPriorityIdx = c.subs.findIndex(([, filters]) => !this.isPrioritySub(filters))
         const dropIdx = nonPriorityIdx >= 0 ? nonPriorityIdx : 0
         const [droppedId] = c.subs[dropIdx]
@@ -298,7 +325,7 @@ export class Inbox {
         c = { ...c, subs: [...c.subs.slice(0, dropIdx), ...c.subs.slice(dropIdx + 1)] }
       }
     }
-    if (JSON.stringify(c).length > MAX_ATTACHMENT_BYTES) return false
+    if (TEXT_ENCODER.encode(JSON.stringify(c)).byteLength > MAX_ATTACHMENT_BYTES) return false
     try {
       ws.serializeAttachment(c)
     } catch {
@@ -434,9 +461,9 @@ export class Inbox {
     if (eliminati > 0) {
       this.quotaRejected = false
       this.lastFullNoticeAt = 0
-      void this.storage.put('quotaRejected', false).catch(() => {})
+      this.background(this.storage.put('quotaRejected', false))
       this.notifyOwner('inbox-space-available: selected messages removed')
-      try { this.sql.exec('VACUUM') } catch { /* storage riutilizza le pagine */ }
+      try { this.sql.exec('PRAGMA incremental_vacuum(200)') } catch { /* storage riutilizza le pagine */ }
     }
     this.send(ws, ['OK', 'purge', true, `purged: ${eliminati}`])
   }
@@ -571,7 +598,7 @@ export class Inbox {
       if (exceedsGiftWrapBudget || this.sql.databaseSize + rawBytes > INBOX_QUOTA_BYTES) {
         if (event.kind === 1059) {
           this.quotaRejected = true
-          void this.storage.put('quotaRejected', true).catch(() => {})
+          this.background(this.storage.put('quotaRejected', true))
         }
         this.send(ws, ['OK', event.id, false, 'full: inbox full; owner must selectively clear messages'])
         if (now - this.lastFullNoticeAt >= 60) {
@@ -613,7 +640,7 @@ export class Inbox {
     }
     if (event.kind === 1059 && this.quotaRejected) {
       this.quotaRejected = false
-      void this.storage.put('quotaRejected', false).catch(() => {})
+      this.background(this.storage.put('quotaRejected', false))
     }
     const esito = this.store(event, isCall ? CALL_SIGNAL_RETENTION_SEC : ent.retentionSec, now)
     if (esito === 'superato') {
@@ -624,15 +651,14 @@ export class Inbox {
       this.send(ws, ['OK', event.id, true, 'duplicate: già presente o superato da una versione più recente'])
       return
     }
-    if (esito != null) void this.ensureAlarm()
+    if (esito != null) this.background(this.ensureAlarm())
     this.rememberId(event.id)
     this.send(ws, ['OK', event.id, true, ''])
     this.broadcast(event)
     // Push event-driven (#22): un gift wrap NUOVO per il titolare → avvisa il
-    // gateway push. La dedup a inizio onEvent (seenIds) garantisce che ci si
-    // arrivi solo per eventi non già visti. FL-49: triggerPush e' strozzato, e
-    // il freno non dipende da questa dedup (che in memoria si azzera al risveglio).
-    if (event.kind === 1059) void this.triggerPush(event.id, now)
+    // gateway push. La dedup SQLite in store() garantisce che un replay dopo
+    // hibernation non ri-invii push né rinnovi expires_at.
+    if (event.kind === 1059) this.background(this.triggerPush(event.id, now))
     else if (isCall) this.triggerCallPush(event.id, now)
   }
 
@@ -705,13 +731,13 @@ export class Inbox {
     if (!url || !secret) return
     if (now - this.lastCallPushAt < CALL_PUSH_THROTTLE_SEC) return
     this.lastCallPushAt = now
-    void this.storage.put('lastCallPushAt', now).catch(() => {})
-    void fetch(url, {
+    this.background(this.storage.put('lastCallPushAt', now))
+    this.background(fetch(url, {
       method: 'POST',
       signal: AbortSignal.timeout(PUSH_FETCH_TIMEOUT_MS),
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${secret}` },
       body: JSON.stringify({ pubkey: this.owner, ids: [eventId], call: true }),
-    }).catch(() => { /* best-effort */ })
+    }))
   }
 
   // Registra un id accettato nel dedup, con eviction bounded (ordine d'inserimento
@@ -759,10 +785,18 @@ export class Inbox {
         `DELETE FROM events WHERE pubkey = ? AND kind = ? AND (? = 0 OR d_tag = ?) AND created_at <= ?`,
         e.pubkey, e.kind, indirizzato, dTag, e.created_at,
       )
+    } else {
+      // CF-04b: dedup persistente su SQLite per eventi regolari/1059 anche dopo
+      // hibernation (quando `seenIds` in RAM viene svuotato).
+      const alreadyStored = this.sql.exec<{ n: number }>(
+        'SELECT COUNT(*) AS n FROM events WHERE id = ?',
+        e.id,
+      ).one().n
+      if (alreadyStored > 0) return 'superato'
     }
     const expires = persistent ? null : now + retentionSec
     this.sql.exec(
-      `INSERT OR REPLACE INTO events (id, pubkey, kind, created_at, content, tags, raw, d_tag, expires_at)
+      `INSERT OR IGNORE INTO events (id, pubkey, kind, created_at, content, tags, raw, d_tag, expires_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       e.id, e.pubkey, e.kind, e.created_at, e.content, JSON.stringify(e.tags), JSON.stringify(e), dTag, expires,
     )
@@ -823,7 +857,7 @@ export class Inbox {
     if (this.entitlementCache && now < this.entitlementCache.until) {
       return { active: this.entitlementCache.active, retentionSec: this.entitlementCache.retentionSec }
     }
-    let active = true
+    let active = false
     let retentionSec = 90 * DAY
     if (this.env.DB) {
       try {
@@ -863,7 +897,7 @@ export class Inbox {
     await this.flushMessagePush(now)
     if (Date.now() >= this.nextSweepAt) {
       this.sql.exec('DELETE FROM events WHERE expires_at IS NOT NULL AND expires_at < ?', now)
-      try { this.sql.exec('VACUUM') } catch { /* pagine riutilizzate ai prossimi invii */ }
+      try { this.sql.exec('PRAGMA incremental_vacuum(200)') } catch { /* pagine riutilizzate ai prossimi invii */ }
       const remaining = this.sql.exec<{ n: number }>(
         'SELECT COUNT(*) AS n FROM events WHERE expires_at IS NOT NULL',
       ).one().n
@@ -871,6 +905,35 @@ export class Inbox {
       await this.storage.put('nextSweepAt', this.nextSweepAt)
     }
     if (this.nextSweepAt) await this.scheduleAlarmAt(this.nextSweepAt)
+  }
+
+  private async wipeAllData(): Promise<Response> {
+    this.ensureSchema()
+    for (const ws of this.state.getWebSockets()) {
+      try { ws.close(1000, 'inbox wiped') } catch { /* già chiusa */ }
+    }
+    this.sql.exec('DELETE FROM events')
+    this.sql.exec('DELETE FROM write_log')
+    this.sql.exec('DELETE FROM pending_message_push')
+    this.seenIds.clear()
+    this.owner = ''
+    this.selfUrl = ''
+    this.persistedIdentity = false
+    this.entitlementCache = undefined
+    this.lastCallPushAt = 0
+    this.lastMessagePushAt = 0
+    this.nextSweepAt = 0
+    this.quotaRejected = false
+    this.lastFullNoticeAt = 0
+    this.evictedThirdParty = 0
+    this.incrementalVacuumReady = false
+    if (typeof this.storage.deleteAll === 'function') {
+      await this.storage.deleteAll()
+    }
+    return new Response(JSON.stringify({ ok: true, wiped: true }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+    })
   }
 
   private send(ws: WebSocket, msg: unknown) {
