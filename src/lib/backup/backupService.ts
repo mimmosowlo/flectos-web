@@ -13,7 +13,6 @@
 // riconosce anche il v1 legacy del web (stessa piattaforma) e RIFIUTA in modo
 // pulito il v1 dell'altra piattaforma, mai un errore criptico, mai un wipe.
 
-import { sha256 } from '@noble/hashes/sha2.js'
 import { bytesToHex } from '@noble/hashes/utils.js'
 import {
   CANONICAL_FORMAT_VERSION,
@@ -26,7 +25,15 @@ import {
 } from './canonical'
 import { validateSnapshot } from './snapshot'
 import { publishBackupPointer, fetchBackupPointer, type BackupPointer } from './pointer'
-import { restoreTables, dumpCanonicalTables, restoreCanonicalTables, DB_SCHEMA_VERSION } from '../db/database'
+import { restoreTables, dumpCanonicalTables, restoreCanonicalTables, getAllReactions, DB_SCHEMA_VERSION } from '../db/database'
+import { useReactionStore } from '../../store/reactionStore'
+
+async function sha256HexAsync(bytes: Uint8Array): Promise<string> {
+  const copy = new Uint8Array(bytes.byteLength)
+  copy.set(bytes)
+  const digest = await crypto.subtle.digest('SHA-256', copy.buffer)
+  return bytesToHex(new Uint8Array(digest))
+}
 import { dumpCanonicalStores, mergeCanonicalStores } from './storesBackup'
 import { uploadBlobBlossom, deleteBlobBlossom } from '../nostr/blossom'
 import { getDbKey } from '../crypto/keys'
@@ -93,14 +100,14 @@ export async function doBackup(server: string = defaultBackupServer()): Promise<
     tables: { ...dbTables, ...storeTables },
   })
   const bytes = await encryptCanonicalJson(snapshot, key)
-  const hash = bytesToHex(sha256(bytes))
+  const hash = await sha256HexAsync(bytes)
   const size = bytes.length
 
   // Puntatore precedente (per il cleanup) PRIMA di sovrascriverlo.
   const old = await fetchBackupPointer(publicKey, loginMethod)
 
   const file = new File([bytes as BlobPart], 'flectos-backup', { type: BACKUP_BLOB_TYPE })
-  await uploadBlobBlossom(file, server, loginMethod)
+  await uploadBlobBlossom(file, server, loginMethod, undefined, { precomputedSha256: hash })
 
   await publishBackupPointer(
     publicKey,
@@ -139,11 +146,11 @@ async function rekeyCanonical(
   const { publicKey } = useAuthStore.getState()
   if (!publicKey) return
   const bytes = await encryptCanonicalJson(snapshot, canonicalKey)
-  const hash = bytesToHex(sha256(bytes))
+  const hash = await sha256HexAsync(bytes)
   if (hash.toLowerCase() === oldPointer.sha256.toLowerCase()) return
   const server = oldPointer.server
   const file = new File([bytes as BlobPart], 'flectos-backup', { type: BACKUP_BLOB_TYPE })
-  await uploadBlobBlossom(file, server, loginMethod)
+  await uploadBlobBlossom(file, server, loginMethod, undefined, { precomputedSha256: hash })
   await publishBackupPointer(
     publicKey,
     { sha256: hash, server, size: bytes.length, createdAt: snapshot.createdAt, dbVersion: snapshot.dbVersion, formatVersion: CANONICAL_FORMAT_VERSION },
@@ -183,7 +190,7 @@ export async function doRestore(): Promise<RestoreResult> {
   const bytes = new Uint8Array(await res.arrayBuffer())
 
   // Integrità: l'hash deve combaciare col puntatore (il server lo garantisce già).
-  if (bytesToHex(sha256(bytes)) !== pointer.sha256) return { restored: false, reason: 'hash_mismatch' }
+  if (await sha256HexAsync(bytes) !== pointer.sha256) return { restored: false, reason: 'hash_mismatch' }
 
   // Candidate key: PRIMA la canonica (Drive, escrow-first, quella dei backup
   // interop), POI la chiave di sessione (backup v1/pre-convergenza). Ordine e
@@ -215,8 +222,13 @@ export async function doRestore(): Promise<RestoreResult> {
         group_members: snap.tables.group_members,
         group_keys: snap.tables.group_keys,
         calls: snap.tables.calls,
+        reactions: snap.tables.reactions,
       })
       mergeCanonicalStores(publicKey, snap.tables)
+      const hydratedReactions = await getAllReactions().catch(() => [])
+      if (hydratedReactions.length > 0 && useAuthStore.getState().publicKey === publicKey) {
+        useReactionStore.getState().hydrate(hydratedReactions)
+      }
       markBackupPromptHandled(publicKey, pointer.sha256)
       if (!c.canonical && canonicalKey) {
         await rekeyCanonical(snap, canonicalKey, pointer, loginMethod).catch(() => { /* best-effort */ })
@@ -226,7 +238,7 @@ export async function doRestore(): Promise<RestoreResult> {
         (snap.tables.blocked_users?.length ?? 0) + (snap.tables.deleted_messages?.length ?? 0) +
         (snap.tables.ephemeral_timers?.length ?? 0) + (snap.tables.saved_contacts?.length ?? 0) +
         (snap.tables.hidden_messages?.length ?? 0) + (snap.tables.calls?.length ?? 0) +
-        (snap.tables.pinned_messages?.length ?? 0)
+        (snap.tables.pinned_messages?.length ?? 0) + (snap.tables.reactions?.length ?? 0)
       return {
         restored: true,
         counts: {

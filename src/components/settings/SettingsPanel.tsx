@@ -19,6 +19,9 @@ import { LanguageSection } from './LanguageSection'
 import { PushToggle } from './PushToggle'
 import { useNotificationStore } from '../../store/notificationStore'
 import { useSettingsStore, DEFAULT_UPLOAD_SERVER, DEFAULT_BLOSSOM_SERVER } from '../../store/settingsStore'
+import { useRelayStore } from '../../store/relayStore'
+import { NostrClient } from '../../lib/nostr/client'
+import { isSafePublicHttpsUrl } from '../../lib/nostr/blossomList'
 import { useNotifications } from '../../hooks/useNotifications'
 import { useAuthStore } from '../../store/authStore'
 import { useBlockStore } from '../../store/blockStore'
@@ -228,10 +231,33 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
   const [accountEsito, setAccountEsito] = useMessaggio()
   const { enabled, setEnabled, showPreview, setShowPreview } = useNotificationStore()
   const { permissionStatus, requestPermission, canNotify } = useNotifications()
-  const { showExternalAvatars, setShowExternalAvatars, showConversationPreview, setShowConversationPreview, chatBackgroundPattern, setChatBackgroundPattern, uploadServer, setUploadServer, resetUploadServer, blossomServer, setBlossomServer, resetBlossomServer, syncBlocks, setSyncBlocks, syncContacts, setSyncContacts, syncNicknames, setSyncNicknames, encryptAtRestRemote, setEncryptAtRestRemote, relayDiscovery, setRelayDiscovery, attachmentRetentionDays, setAttachmentRetentionDays, compressPhotos, setCompressPhotos } = useSettingsStore()
+  const { showExternalAvatars, setShowExternalAvatars, showConversationPreview, setShowConversationPreview, chatBackgroundPattern, setChatBackgroundPattern, uploadServer, setUploadServer, resetUploadServer, blossomServer, setBlossomServer, resetBlossomServer, blossomFallbackServers, addBlossomFallbackServer, removeBlossomFallbackServer, blossomAutoMirror, setBlossomAutoMirror, syncBlocks, setSyncBlocks, syncContacts, setSyncContacts, syncNicknames, setSyncNicknames, encryptAtRestRemote, setEncryptAtRestRemote, relayDiscovery, setRelayDiscovery, attachmentRetentionDays, setAttachmentRetentionDays, compressPhotos, setCompressPhotos } = useSettingsStore()
   const { loginMethod, publicKey } = useAuthStore()
   const [uploadServerInput, setUploadServerInput] = useState(uploadServer)
   const [blossomServerInput, setBlossomServerInput] = useState(blossomServer)
+  const [blossomFallbackInput, setBlossomFallbackInput] = useState('')
+  const [blossomListMsg, setBlossomListMsg] = useMessaggio()
+  const [blossomListBusy, setBlossomListBusy] = useState(false)
+
+  const publishBlossomList = async (servers: string[]) => {
+    if (!publicKey || blossomListBusy) return
+    setBlossomListBusy(true)
+    setBlossomListMsg(null)
+    const client = new NostrClient(useRelayStore.getState().relays)
+    try {
+      const count = await client.publishBlossomServerList(servers, loginMethod)
+      setBlossomListMsg(
+        count > 0
+          ? { chiave: 'settings.media.blossom.published', vars: { count } }
+          : { chiave: 'settings.media.blossom.publishFailed' },
+      )
+    } catch {
+      setBlossomListMsg({ chiave: 'settings.media.blossom.publishFailed' })
+    } finally {
+      client.close()
+      setBlossomListBusy(false)
+    }
+  }
   // Retention allegati chat: input come stringa per gestire 0 ("Mai") e il campo vuoto.
   const [retentionInput, setRetentionInput] = useState(String(attachmentRetentionDays))
 
@@ -843,6 +869,82 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
                 >
                   {t('settings.reset')}
                 </button>
+              </div>
+
+              <div className="pt-3 space-y-2">
+                <label className="text-sm text-gray-700 dark:text-gray-300 block">
+                  {t('settings.media.blossom.fallbackLabel')}
+                </label>
+                <p className="text-xs text-gray-500 dark:text-gray-400 -mt-1">
+                  {t('settings.media.blossom.fallbackNote')}
+                </p>
+                {blossomFallbackServers.length > 0 && (
+                  <div className="space-y-1.5">
+                    {blossomFallbackServers.map((srv) => (
+                      <div key={srv} className="flex items-center justify-between gap-2 rounded-lg border border-gray-200 dark:border-amoled-border px-2.5 py-1.5 text-xs">
+                        <span className="truncate text-gray-700 dark:text-gray-200 font-mono">{srv}</span>
+                        <button
+                          type="button"
+                          onClick={() => removeBlossomFallbackServer(srv)}
+                          className="text-red-500 hover:text-red-600 shrink-0"
+                        >
+                          {t('settings.media.blossom.fallbackRemove')}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <div className="flex gap-2">
+                  <input
+                    type="url"
+                    value={blossomFallbackInput}
+                    onChange={(e) => { setBlossomFallbackInput(e.target.value); setBlossomListMsg(null) }}
+                    placeholder={t('settings.media.blossom.fallbackPlaceholder')}
+                    className="
+                      flex-1 rounded-xl border border-gray-200 dark:border-amoled-border
+                      px-3 py-1.5 text-sm
+                      bg-white dark:bg-amoled-elevated
+                      text-gray-900 dark:text-gray-100
+                      placeholder:text-gray-400 dark:placeholder:text-gray-600
+                      focus:outline-none focus:ring-2 focus:ring-primary
+                    "
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const trimmed = blossomFallbackInput.trim().replace(/\/+$/, '')
+                      if (!isSafePublicHttpsUrl(trimmed)) {
+                        setBlossomListMsg({ chiave: 'settings.media.blossom.fallbackInvalid' })
+                        return
+                      }
+                      addBlossomFallbackServer(trimmed)
+                      setBlossomFallbackInput('')
+                      setBlossomListMsg(null)
+                    }}
+                    className="px-3 py-1.5 rounded-xl border border-gray-200 dark:border-amoled-border text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-amoled-elevated transition-colors"
+                  >
+                    {t('settings.media.blossom.fallbackAdd')}
+                  </button>
+                </div>
+                <label className="flex items-center justify-between gap-3 pt-1 text-xs text-gray-700 dark:text-gray-300">
+                  <span>{t('settings.media.blossom.autoMirror')}</span>
+                  <SettingSwitch
+                    checked={blossomAutoMirror}
+                    onChange={setBlossomAutoMirror}
+                    label={t('settings.media.blossom.autoMirror')}
+                  />
+                </label>
+                <button
+                  type="button"
+                  disabled={blossomListBusy}
+                  onClick={() => void publishBlossomList([blossomServer, ...blossomFallbackServers])}
+                  className="w-full py-1.5 rounded-xl border border-gray-200 dark:border-amoled-border text-xs font-medium text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-amoled-elevated disabled:opacity-50 transition-colors"
+                >
+                  {t('settings.media.blossom.publishList')}
+                </button>
+                {blossomListMsg && (
+                  <p className="text-xs text-gray-500 dark:text-gray-400">{blossomListMsg}</p>
+                )}
               </div>
 
               {/* Retention allegati chat: cartella /allegati del Drive */}

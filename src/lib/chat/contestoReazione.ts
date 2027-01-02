@@ -31,7 +31,7 @@ export function contestoGruppo(groupId: string): ContestoReazione {
 
 /** Contesto di un DM con [peerPubkey]. */
 export function contestoDm(peerPubkey: string): ContestoReazione {
-  return `dm:${peerPubkey}`
+  return `dm:${peerPubkey.toLowerCase()}`
 }
 
 /**

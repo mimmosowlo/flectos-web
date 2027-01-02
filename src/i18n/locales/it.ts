@@ -226,6 +226,17 @@ export const it: Record<TranslationKey, TranslationValue> = {
   'settings.media.blossom.label': 'Server Blossom',
   'settings.media.blossom.note':
     'Media CIFRATI end-to-end delle chat (il server vede solo ciphertext).',
+  'settings.media.blossom.fallbackLabel': 'Server Blossom di riserva (BUD-03)',
+  'settings.media.blossom.fallbackNote':
+    'Usati come fallback in download quando il server primario non risponde, con verifica SHA-256. Pubblicati come kind:10063.',
+  'settings.media.blossom.fallbackPlaceholder': 'https://blossom.example',
+  'settings.media.blossom.fallbackAdd': 'Aggiungi',
+  'settings.media.blossom.fallbackRemove': 'Rimuovi',
+  'settings.media.blossom.fallbackInvalid': 'Inserisci un URL https:// pubblico valido.',
+  'settings.media.blossom.autoMirror': 'Replica automatica degli upload sui server di riserva (BUD-04)',
+  'settings.media.blossom.publishList': 'Pubblica lista server (kind:10063)',
+  'settings.media.blossom.published': 'Lista server pubblicata ({count} relay).',
+  'settings.media.blossom.publishFailed': 'Impossibile pubblicare la lista server.',
   'settings.media.retention.label': 'Conserva gli allegati delle chat per',
   'settings.media.retention.note':
     'Trascorso il periodo, gli allegati (inviati e ricevuti) vengono eliminati dalla cartella [[allegati]] del Drive e da Blossom. Il conteggio parte dalla data del messaggio.',

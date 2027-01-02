@@ -5,7 +5,7 @@
 // un guasto di rete sì, un 402 no. Se l'unica traccia fosse la frase da mostrare
 // all'utente, quella decisione finirebbe in una `includes('402')`.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { uploadBlobBlossom, BlossomUploadError, retryAfterSecondi } from '../blossom'
+import { uploadBlobBlossom, uploadBlobBlossomWithRetry, BlossomUploadError, retryAfterSecondi } from '../blossom'
 import type { LoginMethod } from '../../../store/authStore'
 
 // La firma dell'evento di autorizzazione passa da un Web Worker, che in Node non
@@ -92,5 +92,70 @@ describe('uploadBlobBlossom: la causa dell\'errore', () => {
     // JSON grezzo. Che sia tradotta o meno dipende dalla lingua attiva.
     expect(e.message).not.toContain('{"error"')
     expect(e.message.length).toBeGreaterThan(0)
+  })
+
+  it('precomputedSha256 skips file.arrayBuffer()', async () => {
+    const file = fileDiProva()
+    const spy = vi.spyOn(file, 'arrayBuffer')
+    vi.stubGlobal('fetch', vi.fn(async () => risposta(200, {}, JSON.stringify({ url: `https://blossom.example/${'d'.repeat(64)}` }))))
+    const url = await uploadBlobBlossom(file, SERVER, LOGIN, undefined, { precomputedSha256: 'd'.repeat(64) })
+    expect(url).toBe(`https://blossom.example/${'d'.repeat(64)}`)
+    expect(spy).not.toHaveBeenCalled()
+  })
+})
+
+describe('uploadBlobBlossomWithRetry', () => {
+  beforeEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('retries 429 respecting Retry-After and succeeds', async () => {
+    const delays: number[] = []
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(risposta(429, { 'Retry-After': '3' }, '{"error":"BLOSSOM_UPLOAD_RATE_LIMITED"}'))
+      .mockResolvedValueOnce(risposta(200, {}, JSON.stringify({ url: `https://blossom.example/${'e'.repeat(64)}` })))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const url = await uploadBlobBlossomWithRetry(fileDiProva(), SERVER, LOGIN, {
+      precomputedSha256: 'e'.repeat(64),
+      sleep: async (ms) => { delays.push(ms) },
+    })
+    expect(url).toBe(`https://blossom.example/${'e'.repeat(64)}`)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(delays).toEqual([3000])
+  })
+
+  it('retries 503 with exponential backoff and stops after maxAttempts', async () => {
+    const delays: number[] = []
+    const fetchMock = vi.fn().mockResolvedValue(risposta(503, {}, 'storage_unavailable'))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(
+      uploadBlobBlossomWithRetry(fileDiProva(), SERVER, LOGIN, {
+        precomputedSha256: 'f'.repeat(64),
+        maxAttempts: 3,
+        sleep: async (ms) => { delays.push(ms) },
+      }),
+    ).rejects.toMatchObject({ status: 503 })
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+    expect(delays).toEqual([1500, 3000])
+  })
+
+  it('does not retry permanent 402 or 413 errors', async () => {
+    const sleep = vi.fn(async () => {})
+    const fetchMock = vi.fn().mockResolvedValue(risposta(402, {}, '{"error":"quota_exceeded"}'))
+    vi.stubGlobal('fetch', fetchMock)
+    await expect(
+      uploadBlobBlossomWithRetry(fileDiProva(), SERVER, LOGIN, { precomputedSha256: 'a'.repeat(64), sleep }),
+    ).rejects.toMatchObject({ status: 402 })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(sleep).not.toHaveBeenCalled()
+
+    fetchMock.mockReset()
+    fetchMock.mockResolvedValue(risposta(413, {}, 'too_large'))
+    await expect(
+      uploadBlobBlossomWithRetry(fileDiProva(), SERVER, LOGIN, { precomputedSha256: 'a'.repeat(64), sleep }),
+    ).rejects.toMatchObject({ status: 413 })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 })

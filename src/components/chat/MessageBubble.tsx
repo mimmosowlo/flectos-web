@@ -25,6 +25,7 @@ import { DeliveryDetails } from './DeliveryDetails'
 import { useTranslation } from '../../i18n'
 import { useMessaggio, daErrore } from '../../i18n/messaggio'
 import { buildWaveformBars, formatAudioTime } from '../../lib/media/voiceWaveform'
+import { resolveFallbackMediaUrls } from '../../lib/nostr/blossomFallback'
 
 const MarkdownMessage = lazy(() => import('./MarkdownMessage'))
 
@@ -577,7 +578,14 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
   useEffect(() => {
     if (!isEncryptedMedia || !mediaConsented || decryptedMedia) return
     let cancelled = false
-    decryptMediaForDisplay(remoteMediaUrl!, mediaKey!, mediaNonce!, mediaHash ?? '', mediaMime ?? '')
+    decryptMediaForDisplay(
+      remoteMediaUrl!,
+      mediaKey!,
+      mediaNonce!,
+      mediaHash ?? '',
+      mediaMime ?? '',
+      mediaHash ? () => resolveFallbackMediaUrls(remoteMediaUrl!, mediaHash, message.senderPubkey) : undefined,
+    )
       .then(entry => {
         if (cancelled) return
         setDecryptedMedia(entry)
@@ -602,7 +610,7 @@ export function MessageBubble({ message, replyToSenderLabel, reactions, myPubkey
         )
       })
     return () => { cancelled = true }
-  }, [isEncryptedMedia, mediaConsented, decryptedMedia, remoteMediaUrl, mediaKey, mediaNonce, mediaHash, mediaMime, mediaName, setMediaError])
+  }, [isEncryptedMedia, mediaConsented, decryptedMedia, remoteMediaUrl, mediaKey, mediaNonce, mediaHash, mediaMime, mediaName, message.senderPubkey, setMediaError])
 
   // URL effettivo per il rendering: blob decifrato per i media E2EE (null finché
   // il decrypt non è pronto → resta visibile il bottone/spinner), URL remoto per

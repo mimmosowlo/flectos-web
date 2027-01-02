@@ -261,14 +261,17 @@ export async function encryptFileForUpload(file: File): Promise<EncryptedUpload>
   const keyBytes = crypto.getRandomValues(new Uint8Array(32))
   const nonce = crypto.getRandomValues(new Uint8Array(12))
   const key = await crypto.subtle.importKey('raw', keyBytes, 'AES-GCM', false, ['encrypt'])
-  const plain = await file.arrayBuffer()
+  let plain: ArrayBuffer | null = await file.arrayBuffer()
   const ciphertext = await crypto.subtle.encrypt({ name: 'AES-GCM', iv: nonce }, key, plain)
+  plain = null
   // F-67 (gemello web): l'hex per il meta si estrae PRIMA di azzerare, e si
   // azzera DOPO l'encrypt, perché l'implementazione di WebCrypto non garantisce
   // che importKey copi l'array subito (su Node lo tiene vivo fino all'uso).
   const keyHex = bytesToHex(keyBytes)
   keyBytes.fill(0)
 
+  const hash = await sha256Hex(ciphertext)
+  const dim = await imageDim(file, fileType)
   // Nome/tipo neutri: il nome file originale è un metadato che non deve
   // raggiungere il server di upload.
   const encryptedFile = new File([ciphertext], 'file.bin', { type: OCTET })
@@ -281,9 +284,9 @@ export async function encryptFileForUpload(file: File): Promise<EncryptedUpload>
       encryptionAlgorithm: 'aes-gcm',
       decryptionKey: keyHex,
       decryptionNonce: bytesToHex(nonce),
-      hash: await sha256Hex(ciphertext),
+      hash,
       size: file.size >= 0 ? file.size : undefined,
-      dim: await imageDim(file, fileType),
+      dim,
     },
   }
 }
@@ -490,12 +493,21 @@ async function readResponseBounded(res: Response, maxBytes: number): Promise<Arr
       }
       chunks.push(value)
     }
+    if (chunks.length === 1) {
+      const only = chunks[0]
+      chunks.length = 0
+      if (only.byteOffset === 0 && only.byteLength === only.buffer.byteLength) {
+        return only.buffer as ArrayBuffer
+      }
+      return only.slice().buffer as ArrayBuffer
+    }
     const merged = new Uint8Array(total)
     let offset = 0
     for (const chunk of chunks) {
       merged.set(chunk, offset)
       offset += chunk.byteLength
     }
+    chunks.length = 0
     return merged.buffer
   }
   const buf = await res.arrayBuffer()
@@ -505,28 +517,77 @@ async function readResponseBounded(res: Response, maxBytes: number): Promise<Arr
   return buf
 }
 
+export type FallbackUrlsInput = string[] | (() => Promise<string[]>)
+
+const HEX64_HASH_RE = /^[0-9a-f]{64}$/i
+
+async function fetchCiphertextWithFallback(
+  primaryUrl: string,
+  expectedHash: string,
+  fallbackUrls?: FallbackUrlsInput,
+): Promise<ArrayBuffer> {
+  const tryFetch = async (target: string): Promise<ArrayBuffer> => {
+    let parsed: URL
+    try {
+      parsed = new URL(target)
+    } catch {
+      throw new Error(t('media.error.downloadFailed', { status: 0 }))
+    }
+    if (parsed.protocol !== 'https:') {
+      throw new Error(t('media.error.downloadFailed', { status: 0 }))
+    }
+    const res = await fetch(target, { referrerPolicy: 'no-referrer' })
+    if (!res.ok) throw new MediaDownloadError(res.status, t('media.error.downloadFailed', { status: res.status }))
+    return readResponseBounded(res, MAX_MEDIA_BYTES)
+  }
+
+  let primaryErr: unknown
+  try {
+    return await tryFetch(primaryUrl)
+  } catch (err) {
+    primaryErr = err
+  }
+
+  const cleanHash = expectedHash.trim().toLowerCase()
+  if (!fallbackUrls || !HEX64_HASH_RE.test(cleanHash)) throw primaryErr
+
+  const candidates = typeof fallbackUrls === 'function'
+    ? await fallbackUrls().catch(() => [])
+    : fallbackUrls
+
+  const seen = new Set<string>([primaryUrl.trim()])
+  for (const candidate of candidates) {
+    const trimmed = candidate.trim()
+    if (!trimmed || seen.has(trimmed)) continue
+    seen.add(trimmed)
+    try {
+      const buf = await tryFetch(trimmed)
+      const actual = await sha256Hex(buf)
+      if (actual === cleanHash) return buf
+    } catch {
+      // Try next mirror candidate.
+    }
+  }
+  throw primaryErr
+}
+
 export async function decryptMediaToBlob(
   url: string,
   keyHex: string,
   nonceHex: string,
   expectedHash: string,
-  mimeType: string
+  mimeType: string,
+  fallbackUrls?: FallbackUrlsInput,
 ): Promise<Blob> {
   if (!KEY_HEX_RE.test(keyHex) || !NONCE_HEX_RE.test(nonceHex)) {
     throw new Error(t('media.error.invalidKey'))
   }
-  try {
-    if (new URL(url).protocol !== 'https:') throw new Error(t('media.error.downloadFailed', { status: 0 }))
-  } catch {
-    throw new Error(t('media.error.downloadFailed', { status: 0 }))
-  }
-  const res = await fetch(url, { referrerPolicy: 'no-referrer' })
-  if (!res.ok) throw new MediaDownloadError(res.status, t('media.error.downloadFailed', { status: res.status }))
-  const ciphertext = await readResponseBounded(res, MAX_MEDIA_BYTES)
+  let ciphertext: ArrayBuffer | null = await fetchCiphertextWithFallback(url, expectedHash, fallbackUrls)
 
   if (expectedHash) {
     const actual = await sha256Hex(ciphertext)
     if (actual !== expectedHash.toLowerCase()) {
+      ciphertext = null
       throw new Error(t('media.error.integrityFailed'))
     }
   }
@@ -538,6 +599,7 @@ export async function decryptMediaToBlob(
     key,
     ciphertext
   )
+  ciphertext = null
   // F-67 (gemello web): dopo il decrypt, per lo stesso motivo dell'encrypt.
   keyBytes.fill(0)
   let safeType = safeBlobMime(mimeType)
@@ -554,13 +616,14 @@ export async function decryptMediaForDisplay(
   keyHex: string,
   nonceHex: string,
   expectedHash: string,
-  mimeType: string
+  mimeType: string,
+  fallbackUrls?: FallbackUrlsInput,
 ): Promise<DecryptedMediaEntry> {
   const cacheKey = _cacheKey(url, keyHex, nonceHex, expectedHash, mimeType)
   const cached = _decryptedUrlCache.get(cacheKey)
   if (cached) return cached
 
-  const blob = await decryptMediaToBlob(url, keyHex, nonceHex, expectedHash, mimeType)
+  const blob = await decryptMediaToBlob(url, keyHex, nonceHex, expectedHash, mimeType, fallbackUrls)
   const entry: DecryptedMediaEntry = {
     url: URL.createObjectURL(blob),
     safeMime: blob.type || OCTET,
@@ -579,7 +642,8 @@ export async function decryptMediaToObjectUrl(
   keyHex: string,
   nonceHex: string,
   expectedHash: string,
-  mimeType: string
+  mimeType: string,
+  fallbackUrls?: FallbackUrlsInput,
 ): Promise<string> {
-  return (await decryptMediaForDisplay(url, keyHex, nonceHex, expectedHash, mimeType)).url
+  return (await decryptMediaForDisplay(url, keyHex, nonceHex, expectedHash, mimeType, fallbackUrls)).url
 }

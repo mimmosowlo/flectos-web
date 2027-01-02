@@ -92,6 +92,8 @@ interface SettingsState {
   pushAllAccounts: boolean
   uploadServer: string
   blossomServer: string
+  blossomFallbackServers: string[]
+  blossomAutoMirror: boolean
   inboxHost: string
   // Relay extra da includere SEMPRE nel proprio kind:10050 (DM relay list), oltre
   // ai relay principali. Ci mettiamo l'inbox relay quando è attivo, così i publish
@@ -184,6 +186,9 @@ interface SettingsState {
   resetUploadServer: () => void
   setBlossomServer: (url: string) => void
   resetBlossomServer: () => void
+  addBlossomFallbackServer: (url: string) => void
+  removeBlossomFallbackServer: (url: string) => void
+  setBlossomAutoMirror: (v: boolean) => void
   setInboxHost: (url: string) => void
   addDmRelayExtra: (url: string) => void
   removeDmRelayExtra: (url: string) => void
@@ -214,6 +219,8 @@ export const useSettingsStore = create<SettingsState>()(
       pushAllAccounts: false,
       uploadServer: DEFAULT_UPLOAD_SERVER,
       blossomServer: DEFAULT_BLOSSOM_SERVER,
+      blossomFallbackServers: [],
+      blossomAutoMirror: false,
       inboxHost: DEFAULT_INBOX_HOST,
       dmRelayExtras: [],
       inboxOptOut: {},
@@ -240,6 +247,15 @@ export const useSettingsStore = create<SettingsState>()(
       resetUploadServer: () => set({ uploadServer: DEFAULT_UPLOAD_SERVER }),
       setBlossomServer: (blossomServer) => set(/^https:\/\//i.test(blossomServer) ? { blossomServer } : {}),
       resetBlossomServer: () => set({ blossomServer: DEFAULT_BLOSSOM_SERVER }),
+      addBlossomFallbackServer: (url) => set((s) => {
+        const clean = url.trim().replace(/\/+$/, '')
+        if (!/^https:\/\//i.test(clean)) return s
+        return { blossomFallbackServers: [...new Set([...s.blossomFallbackServers, clean])].slice(0, 6) }
+      }),
+      removeBlossomFallbackServer: (url) => set((s) => ({
+        blossomFallbackServers: s.blossomFallbackServers.filter((u) => u !== url),
+      })),
+      setBlossomAutoMirror: (blossomAutoMirror) => set({ blossomAutoMirror }),
       setInboxHost: (inboxHost) => set(inboxHostAmmesso(inboxHost, IS_STAGING_BUILD) ? { inboxHost } : {}),
       addDmRelayExtra: (url) => set((s) => ({ dmRelayExtras: [...new Set([...s.dmRelayExtras, url])] })),
       removeDmRelayExtra: (url) => set((s) => ({ dmRelayExtras: s.dmRelayExtras.filter((u) => u !== url) })),

@@ -5,7 +5,7 @@ import { getDbKey } from '../crypto/keys'
 import { registerRehydrate } from '../crypto/dbKeyEvents'
 import { deriveConversation, indexMessages, refreshConversation, readHistoryPage, type HistoryQuery, type HistoryPage, type MessageMeta, type ConversationMeta, type HistoryState } from './messageHistory'
 import { planMemberListReplace } from '../nostr/groupMembershipTrust'
-import type { CanonicalMessage, CanonicalGroup, CanonicalGroupMember, CanonicalGroupKey, CanonicalCallRecord } from '../backup/canonical'
+import type { CanonicalMessage, CanonicalGroup, CanonicalGroupMember, CanonicalGroupKey, CanonicalCallRecord, CanonicalReaction } from '../backup/canonical'
 import { mergeCallRecord, callRecordsEqual, sanitizeCallRecord, type CallRecord } from '../calls/callHistory'
 // FL-06 (audit 2026-09-21): senza chiave at-rest e senza consenso esplicito al
 // chiaro, le scritture si RINVIANO invece di finire in IndexedDB in chiaro.
@@ -34,6 +34,14 @@ export interface DraftRecord {
   updatedAt: number
 }
 
+export interface ReactionRecord {
+  rumorId: string
+  context: string
+  senderPubkey: string
+  emoji: string
+  ts: number
+}
+
 export class NostrDB extends Dexie {
   messages!: Table<DecryptedMessage, string>
   groups!: Table<GroupRecord, string>
@@ -45,6 +53,7 @@ export class NostrDB extends Dexie {
   conversationMeta!: Table<ConversationMeta, string>
   historyState!: Table<HistoryState, string>
   drafts!: Table<DraftRecord, string>
+  reactions!: Table<ReactionRecord, [string, string, string]>
 
   constructor(name: string) {
     super(name)
@@ -85,6 +94,11 @@ export class NostrDB extends Dexie {
     // v7: bozze locali cifrate at-rest (tabella locale esclusa dal backup canonico).
     this.version(7).stores({
       drafts: 'key',
+    })
+    // v8: reazioni NIP-25 contestualizzate (FL-23), emoji cifrato at-rest e
+    // incluso come tabella opzionale nel backup canonico v2.
+    this.version(8).stores({
+      reactions: '[rumorId+context+senderPubkey], context, rumorId',
     })
   }
 }
@@ -810,7 +824,7 @@ registerRehydrate(() => {
 // `drafts` (bozze cifrate at-rest), tutti esclusi dal backup. Innocuo: il restore
 // discrimina su formatVersion (2), non su dbVersion, e la tabella `calls` resta
 // fuori dal dump canonico.
-export const DB_SCHEMA_VERSION = 7
+export const DB_SCHEMA_VERSION = 8
 
 export interface DbTablesDump {
   messages: unknown[]
@@ -861,6 +875,7 @@ export interface CanonicalDbDump {
   group_members: CanonicalGroupMember[]
   group_keys: CanonicalGroupKey[]
   calls?: CanonicalCallRecord[]
+  reactions?: CanonicalReaction[]
 }
 
 function _msgToCanonical(m: DecryptedMessage): CanonicalMessage {
@@ -958,6 +973,7 @@ export async function dumpCanonicalTables(): Promise<CanonicalDbDump> {
       relayUsed: c.relayUsed,
       ...(typeof c.addressExposed === 'boolean' ? { addressExposed: c.addressExposed } : {}),
     })),
+    reactions: await getAllReactions(),
   }
 }
 
@@ -1020,7 +1036,7 @@ async function restoreCanonicalTablesNow(t: CanonicalDbDump, isCurrent: () => bo
     if (!isCurrent() || db !== target || getDbKey() !== key) throw new Error('AT_REST_IDENTITY_CHANGED')
   }
   let callsChanged = false
-  await trackAtRestWrite(ownerOf(target.name), () => target.transaction('rw', [target.messages, target.messageMeta, target.conversationMeta, target.groups, target.groupMembers, target.groupKeys, target.calls], async () => {
+  await trackAtRestWrite(ownerOf(target.name), () => target.transaction('rw', [target.messages, target.messageMeta, target.conversationMeta, target.groups, target.groupMembers, target.groupKeys, target.calls, target.reactions], async () => {
     assertCurrent()
     const msgs = t.messages.filter(_validCanonicalMessage)
     if (msgs.length) {
@@ -1098,6 +1114,27 @@ async function restoreCanonicalTablesNow(t: CanonicalDbDump, isCurrent: () => bo
         }
       }
     }
+
+    if (t.reactions?.length) {
+      assertCurrent()
+      for (const row of t.reactions) {
+        if (!_validCanonicalReaction(row)) continue
+        const sender = row.senderPubkey.toLowerCase()
+        const rumorId = row.rumorId.trim()
+        const context = row.context.trim()
+        const existing = await target.reactions.get([rumorId, context, sender])
+        if (existing && row.ts < existing.ts) continue
+        const encEmoji = key ? await _encryptField(row.emoji, key) : row.emoji
+        assertCurrent()
+        await target.reactions.put({
+          rumorId,
+          context,
+          senderPubkey: sender,
+          emoji: encEmoji,
+          ts: row.ts,
+        })
+      }
+    }
   }))
   notifyHistoryChanged()
   if (callsChanged) notifyCallsChanged()
@@ -1115,7 +1152,7 @@ export async function deleteAllData(): Promise<void> {
   dropDeferredWrites(ownerOf())
   overlays.delete(db.name)
   invalidateAllDrafts()
-  await db.transaction('rw', [db.messages, db.messageMeta, db.conversationMeta, db.groups, db.groupMembers, db.groupKeys, db.pendingGroupInvites, db.calls, db.drafts], async () => {
+  await db.transaction('rw', [db.messages, db.messageMeta, db.conversationMeta, db.groups, db.groupMembers, db.groupKeys, db.pendingGroupInvites, db.calls, db.drafts, db.reactions], async () => {
     await db.messages.clear()
     await db.messageMeta.clear(); await db.conversationMeta.clear()
     await db.groups.clear()
@@ -1124,6 +1161,7 @@ export async function deleteAllData(): Promise<void> {
     await db.pendingGroupInvites.clear()
     await db.calls.clear()
     await db.drafts.clear()
+    await db.reactions.clear()
   })
   notifyHistoryChanged()
   notifyCallsChanged()
@@ -1331,13 +1369,14 @@ export async function deleteGroup(groupId: string): Promise<void> {
   for (const [id, key] of overlay().groupKeys) if (key.groupId === groupId) overlay().groupKeys.delete(id)
   for (const [id, msg] of overlay().messages) if (msg.groupId === groupId) overlay().messages.delete(id)
   for (const [id, invite] of overlay().pendingGroupInvites) if (invite.groupId === groupId) overlay().pendingGroupInvites.delete(id)
-  await db.transaction('rw', [db.groups, db.groupMembers, db.groupKeys, db.messages, db.messageMeta, db.conversationMeta, db.drafts], async () => {
+  await db.transaction('rw', [db.groups, db.groupMembers, db.groupKeys, db.messages, db.messageMeta, db.conversationMeta, db.drafts, db.reactions], async () => {
     await db.groups.delete(groupId)
     await db.groupMembers.where('groupId').equals(groupId).delete()
     await db.groupKeys.where('groupId').equals(groupId).delete()
     await db.messages.where('groupId').equals(groupId).delete()
     await db.messageMeta.where('groupId').equals(groupId).delete()
     await db.drafts.delete('group:' + groupId)
+    await db.reactions.where('context').equals('g:' + groupId).delete()
     await refreshConversation(db,groupId)
   })
   notifyHistoryChanged()
@@ -1687,5 +1726,115 @@ export async function getAllDrafts(): Promise<Record<string, string>> {
     }
   }
   if (target !== db || getDbKey() !== dbKey) return {}
+  return out
+}
+
+const REACTION_HEX64_RE = /^[0-9a-f]{64}$/i
+const MAX_REACTION_EMOJI_LEN = 32
+
+function _validCanonicalReaction(r: unknown): r is CanonicalReaction {
+  if (!r || typeof r !== 'object') return false
+  const row = r as CanonicalReaction
+  return (
+    typeof row.rumorId === 'string' && row.rumorId.trim().length > 0 &&
+    typeof row.context === 'string' && row.context.trim().length > 0 &&
+    typeof row.senderPubkey === 'string' && REACTION_HEX64_RE.test(row.senderPubkey.trim()) &&
+    typeof row.emoji === 'string' && row.emoji.length > 0 && row.emoji.length <= MAX_REACTION_EMOJI_LEN &&
+    typeof row.ts === 'number' && Number.isFinite(row.ts) && row.ts > 0
+  )
+}
+
+/** Persists a NIP-25 reaction with LWW ordering and at-rest encryption when unlocked. */
+export async function saveReaction(row: CanonicalReaction): Promise<void> {
+  if (!_validCanonicalReaction(row)) return
+  const target = db
+  if (!target.name.startsWith(DB_PREFIX)) return
+  const cleanRow: CanonicalReaction = {
+    rumorId: row.rumorId.trim(),
+    context: row.context.trim(),
+    senderPubkey: row.senderPubkey.trim().toLowerCase(),
+    emoji: row.emoji,
+    ts: row.ts,
+  }
+  const run = async (isCurrent: () => boolean): Promise<void> => {
+    if (!isCurrent() || db !== target) return
+    const dbKey = getDbKey()
+    if (!dbKey && _atRestDefer()) {
+      deferWrite(run, { owner: ownerOf(target.name), tags: ['reactions'] })
+      return
+    }
+    const existing = await target.reactions.get([cleanRow.rumorId, cleanRow.context, cleanRow.senderPubkey])
+    if (existing && cleanRow.ts < existing.ts) return
+    const storedEmoji = dbKey ? await _encryptField(cleanRow.emoji, dbKey) : cleanRow.emoji
+    if (!isCurrent() || db !== target || getDbKey() !== dbKey) return
+    await trackAtRestWrite(ownerOf(target.name), () =>
+      target.reactions.put({
+        rumorId: cleanRow.rumorId,
+        context: cleanRow.context,
+        senderPubkey: cleanRow.senderPubkey,
+        emoji: storedEmoji,
+        ts: cleanRow.ts,
+      }),
+    )
+  }
+  if (_atRestDefer()) {
+    deferWrite(run, { owner: ownerOf(target.name), tags: ['reactions'] })
+    return
+  }
+  await run(() => db === target)
+}
+
+/** Removes all persisted reactions by `senderPubkey` on `rumorId`. */
+export async function deleteReaction(rumorId: string, senderPubkey: string): Promise<void> {
+  if (!rumorId || !senderPubkey) return
+  const target = db
+  if (!target.name.startsWith(DB_PREFIX)) return
+  const sender = senderPubkey.trim().toLowerCase()
+  const rows = await target.reactions.where('rumorId').equals(rumorId).toArray()
+  const keysToDelete = rows
+    .filter((r) => r.senderPubkey === sender)
+    .map((r): [string, string, string] => [r.rumorId, r.context, r.senderPubkey])
+  if (keysToDelete.length > 0) {
+    await target.reactions.bulkDelete(keysToDelete)
+  }
+}
+
+/** Removes all persisted reactions belonging to a conversation context (`dm:<peer>` or `g:<groupId>`). */
+export async function deleteReactionsForContext(context: string): Promise<void> {
+  if (!context) return
+  const target = db
+  if (!target.name.startsWith(DB_PREFIX)) return
+  await target.reactions.where('context').equals(context).delete()
+}
+
+/** Reads and decrypts all persisted NIP-25 reactions for the active identity. */
+export async function getAllReactions(): Promise<CanonicalReaction[]> {
+  const target = db
+  if (!target.name.startsWith(DB_PREFIX)) return []
+  const dbKey = getDbKey()
+  const rows = await target.reactions.toArray()
+  if (target !== db || getDbKey() !== dbKey) return []
+  const out: CanonicalReaction[] = []
+  for (const row of rows) {
+    if (!row || typeof row.emoji !== 'string') continue
+    let emoji = row.emoji
+    if (emoji.startsWith(ENC_PREFIX)) {
+      if (!dbKey) continue
+      try {
+        emoji = await _decryptField(emoji, dbKey)
+      } catch {
+        continue
+      }
+    }
+    const candidate: CanonicalReaction = {
+      rumorId: row.rumorId,
+      context: row.context,
+      senderPubkey: row.senderPubkey,
+      emoji,
+      ts: row.ts,
+    }
+    if (_validCanonicalReaction(candidate)) out.push(candidate)
+  }
+  if (target !== db || getDbKey() !== dbKey) return []
   return out
 }

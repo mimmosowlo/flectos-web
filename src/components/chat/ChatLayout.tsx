@@ -19,6 +19,7 @@ import { useRelayStatusStore } from '../../store/relayStatusStore'
 import { revokeDecryptedMediaUrlIfUnused } from '../../lib/media/revokeIfUnused'
 import { useNotificationStore } from '../../store/notificationStore'
 import { NostrClient } from '../../lib/nostr/client'
+import { registerBlossomServerFetcher } from '../../lib/nostr/blossomFallback'
 import { unwrapGiftWrapAny, createGiftWrapsAny, createRecipientOnlyGiftWrapAny } from '../../lib/nostr/nip17'
 import { useCallStore } from '../../store/callStore'
 import {
@@ -87,7 +88,7 @@ import {
   removeGroupMember, getFailedMessagePage,
   getPendingGroupInvites, upsertPendingGroupInvite, deletePendingGroupInvite,
   deletePendingGroupInvitesForGroup, upsertMergedCallRecord,
-  getAllCalls, getLastOwnMessageTimestamps, subscribeCallsChanged,
+  getAllCalls, getLastOwnMessageTimestamps, subscribeCallsChanged, getAllReactions,
   type ConversationSummary
 } from '../../lib/db/database'
 import { showMessageNotification, showMissedCallNotification, shortPubkey } from '../../lib/notifications/notificationManager'
@@ -547,6 +548,13 @@ export function ChatLayout() {
           if (!cancelled && useAuthStore.getState().publicKey === publicKey) {
             allCallsRef.current = rows
             setAllCalls(rows)
+          }
+        })
+        .catch(() => {})
+      void getAllReactions()
+        .then((rows) => {
+          if (!cancelled && useAuthStore.getState().publicKey === publicKey) {
+            useReactionStore.getState().hydrate(rows)
           }
         })
         .catch(() => {})
@@ -1691,6 +1699,7 @@ export function ChatLayout() {
 
     const client = new NostrClient(relays)
     clientRef.current = client
+    registerBlossomServerFetcher((pk) => client.fetchBlossomServers(pk))
 
     if (hasKey) {
       client.setWorkerAuth()
@@ -1943,6 +1952,7 @@ export function ChatLayout() {
       callSubRef.current?.close()
       callHistorySubRef.current?.close()
       configureCallHistorySync(null)
+      registerBlossomServerFetcher(null)
       window.removeEventListener('pointerdown', sbloccaAudio)
       window.removeEventListener('keydown', sbloccaAudio)
       window.removeEventListener('pagehide', salutaEChiudi)

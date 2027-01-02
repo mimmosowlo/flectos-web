@@ -266,6 +266,17 @@ export const en = {
   'settings.media.blossom.label': 'Blossom server',
   'settings.media.blossom.note':
     'End-to-end ENCRYPTED chat media (the server sees only ciphertext).',
+  'settings.media.blossom.fallbackLabel': 'Fallback Blossom servers (BUD-03)',
+  'settings.media.blossom.fallbackNote':
+    'Used as download fallback when the primary server is unreachable, with SHA-256 verification. Published as kind:10063.',
+  'settings.media.blossom.fallbackPlaceholder': 'https://blossom.example',
+  'settings.media.blossom.fallbackAdd': 'Add',
+  'settings.media.blossom.fallbackRemove': 'Remove',
+  'settings.media.blossom.fallbackInvalid': 'Enter a valid public https:// server URL.',
+  'settings.media.blossom.autoMirror': 'Auto-mirror uploads to fallback servers (BUD-04)',
+  'settings.media.blossom.publishList': 'Publish server list (kind:10063)',
+  'settings.media.blossom.published': 'Server list published ({count} relays).',
+  'settings.media.blossom.publishFailed': 'Could not publish server list.',
   'settings.media.retention.label': 'Keep chat attachments for',
   'settings.media.retention.note':
     'After that period, attachments (sent and received) are deleted from the [[attachments]] folder of the Drive and from Blossom. The count starts from the message date.',

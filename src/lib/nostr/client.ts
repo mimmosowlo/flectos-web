@@ -1,4 +1,4 @@
-import { SimplePool } from 'nostr-tools'
+import { SimplePool, verifyEvent } from 'nostr-tools'
 import type { Event, Filter, EventTemplate, VerifiedEvent } from 'nostr-tools'
 import type { AbstractRelay } from 'nostr-tools/abstract-relay'
 import { useSettingsStore } from '../../store/settingsStore'
@@ -10,6 +10,9 @@ import { EPHEMERAL_WRAP_KIND, WRAP_BACKDATE_TOLERANCE_SEC } from '../calls/ephem
 import { CALL_HISTORY_KIND, CALL_HISTORY_D } from '../calls/callHistory'
 import { t } from '../../i18n'
 import { registraLatenzaConsegna } from '../metriche/raccolta'
+import { buildBlossomServerListTemplate, parseBlossomServerListEvent } from './blossomList'
+import type { LoginMethod } from '../../store/authStore'
+import { getSigner, isRemoteLogin } from './remoteSigner'
 
 // Sessione 19: set fisso di "big relay" della rete Nostr.
 // Usato SIA per pubblicare kind:10050 SIA per sottoscrivere kind:1059,
@@ -472,6 +475,7 @@ export class NostrClient {
   // corto significa perdere l'inbox del destinatario, cioè le sue notifiche.
   private static readonly DM_DISCOVERY_MS = 6_000
   private readonly nip65Cache = new Map<string, { relays: string[], fetchedAt: number }>()
+  private readonly blossomListCache = new Map<string, { servers: string[], fetchedAt: number }>()
 
   // Set di relay aperti dal profilePool, serve per chiuderli tutti in close()
   // (PROFILE_RELAYS fissi + NIP-65 dinamici).
@@ -662,6 +666,52 @@ export class NostrClient {
     // sua inbox. Senza questo alias il pannello mostrerebbe i relay della copia per
     // sé, cioè proprio l'informazione che non serve.
     useDeliveryTraceStore.getState().alias({ displayed: toSelf.id, published: toRecipient.id })
+  }
+
+  /**
+   * Fetches a user's BUD-03 (`kind:10063`) Blossom server list with signature verification.
+   * Cached with `NIP65_TTL_MS` (or short `NIP65_EMPTY_TTL_MS` when empty/unavailable).
+   */
+  async fetchBlossomServers(pubkey: string): Promise<string[]> {
+    const cleanPk = pubkey.trim().toLowerCase()
+    if (!/^[0-9a-f]{64}$/.test(cleanPk)) return []
+    const cached = this.blossomListCache.get(cleanPk)
+    if (cached) {
+      const ttl = cached.servers.length ? NostrClient.NIP65_TTL_MS : NostrClient.NIP65_EMPTY_TTL_MS
+      if (Date.now() - cached.fetchedAt < ttl) return cached.servers
+    }
+    const filter = { kinds: [10063], authors: [cleanPk] }
+    const firstValid = async (p: Promise<Event | null>): Promise<Event> => {
+      const e = await p
+      if (!e || e.kind !== 10063 || !verifyEvent(e)) {
+        throw new Error('no valid kind:10063')
+      }
+      return e
+    }
+    const event = await Promise.race([
+      Promise.any([
+        firstValid(this.pool.get(this.relays, filter)),
+        firstValid(this.profilePool.get(NostrClient.PROFILE_RELAYS, filter)),
+      ]).catch(() => null),
+      new Promise<null>(resolve => setTimeout(() => resolve(null), 2_000)),
+    ])
+    const servers = event ? parseBlossomServerListEvent(event) : []
+    this.blossomListCache.set(cleanPk, { servers, fetchedAt: Date.now() })
+    return servers
+  }
+
+  /**
+   * Signs and publishes the user's BUD-03 (`kind:10063`) Blossom server list
+   * to both user relays and discovery relays (public metadata).
+   */
+  async publishBlossomServerList(servers: string[], loginMethod: LoginMethod): Promise<number> {
+    const template = buildBlossomServerListTemplate(servers)
+    const event = isRemoteLogin(loginMethod)
+      ? await getSigner(loginMethod).signEvent(template)
+      : await getCryptoWorker().signEvent(template)
+    const targets = [...new Set([...this._allRelays(), ...DISCOVERY_RELAYS])]
+    const outcomes = await Promise.allSettled(this.pool.publish(targets, event))
+    return outcomes.filter(o => o.status === 'fulfilled').length
   }
 
   async publishDmRelayList(retries = 3): Promise<void> {
