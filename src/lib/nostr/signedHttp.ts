@@ -5,7 +5,7 @@ import { createNip98AuthEvent, createNip98AuthEventNip07 } from './nip96'
 import { getSigner, getFreshNip46Signer } from './remoteSigner'
 import type { LoginMethod } from '../../store/authStore'
 import { erroreHttpApi } from '../api/errori'
-import { backendFetch, getBackendOrigin } from '../desktop/bridge'
+import { backendFetch, getCurrentBackendOrigin } from '../desktop/bridge'
 
 // Instrada la firma NIP-98 per metodo di login (come nip05Register).
 export async function buildAuthEvent(url: string, method: string, payloadHash: string, loginMethod: LoginMethod): Promise<object> {
@@ -21,7 +21,8 @@ export async function buildAuthEvent(url: string, method: string, payloadHash: s
  */
 export async function signedPost<T>(path: string, bodyObj: unknown, loginMethod: LoginMethod, signal?: AbortSignal): Promise<T> {
   if (signal?.aborted) throw new DOMException('Aborted', 'AbortError')
-  const url = `${getBackendOrigin()}${path}`
+  const origin = (await getCurrentBackendOrigin()).replace(/\/+$/, '')
+  const url = `${origin}${path}`
   // Il body firmato DEVE essere identico a quello inviato: serializza una volta.
   const body = JSON.stringify(bodyObj)
   const payloadHash = bytesToHex(sha256(new TextEncoder().encode(body)))

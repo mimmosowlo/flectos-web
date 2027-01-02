@@ -5,7 +5,7 @@
 // I segmenti statici (/upload, /mirror, /list) hanno precedenza: qui arrivano
 // solo gli SHA-256. Spec: design interno Fase 1 (Blossom server) §4.
 
-import { nowSec, type Env } from '../lib/db'
+import { consumeAuthEvent, nowSec, type Env } from '../lib/db'
 import { HEX64, corsResponse, preflight, parseRange, serverHostOf } from '../lib/blossom/http'
 import { verifyBlossomAuth } from '../lib/blossom/auth'
 import { deleteBlobOwnership } from '../lib/blossom/blobs'
@@ -110,6 +110,9 @@ async function handleDelete(hash: string, request: Request, env: Env): Promise<R
   const now = nowSec()
   const auth = verifyBlossomAuth(request.headers.get('Authorization'), { verb: 'delete', now, serverHost: serverHostOf(request), blobHash: hash })
   if (!auth.ok) return json(corpoErrore(auth.code, auth.dettaglio), 401)
+  if (!(await consumeAuthEvent(env.DB, auth.event.id, now))) {
+    return json({ error: 'auth_replay' }, 401)
+  }
 
   const objectKey = await blobObjectKey(env.DB, hash)
   const existed = await deleteBlobOwnership(env.DB, hash, auth.pubkey)

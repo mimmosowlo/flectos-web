@@ -7,7 +7,14 @@ import { sqliteD1 } from '../lib/__tests__/sqliteDb'
 import { onRequest } from '../blossom/mirror'
 
 vi.mock('../lib/blossom/auth', () => ({
-  verifyBlossomAuth: () => ({ ok: true, pubkey: 'a'.repeat(64), event: { tags: [['x', crypto.randomUUID().replace(/-/g, '').padEnd(64, '0')]] } }),
+  verifyBlossomAuth: () => ({
+    ok: true,
+    pubkey: 'a'.repeat(64),
+    event: {
+      id: crypto.randomUUID().replace(/-/g, '').padEnd(64, '0'),
+      tags: [['x', crypto.randomUUID().replace(/-/g, '').padEnd(64, '0')]],
+    },
+  }),
 }))
 afterEach(() => vi.unstubAllGlobals())
 

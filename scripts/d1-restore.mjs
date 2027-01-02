@@ -132,6 +132,9 @@ if (manifest) {
   console.log('\n  controprova (righe nel database contro il manifest)')
   let disallineate = 0
   for (const [tabella, attese] of Object.entries(manifest.righe)) {
+    if (!/^[a-z_][a-z0-9_]*$/i.test(tabella)) {
+      errore(`nome tabella non valido nel manifest: ${JSON.stringify(tabella)}`)
+    }
     let trovate = null
     try {
       const out = execFileSync('npx', [

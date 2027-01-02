@@ -33,6 +33,12 @@ function json(body: unknown, status: number): Response {
 // Confronto a tempo costante per il segreto (evita timing oracle sul Bearer).
 
 export async function handleCron(request: Request, env: Env): Promise<Response> {
+  if (request.method !== 'POST') {
+    return new Response(JSON.stringify({ error: 'method_not_allowed' }), {
+      status: 405,
+      headers: { 'Content-Type': 'application/json', Allow: 'POST' },
+    })
+  }
   // Se il segreto non è configurato, l'endpoint resta CHIUSO (mai aperto a caso).
   if (!env.CRON_SECRET) {
     return json({ error: 'not_configured', message: 'CRON_SECRET non impostato.' }, 503)
@@ -105,6 +111,16 @@ export async function handleCron(request: Request, env: Env): Promise<Response> 
     /* si riprova al giro dopo */
   }
 
+  let blossomRatePruned = 0
+  try {
+    const res = await env.DB.prepare('DELETE FROM blossom_upload_log WHERE ts < ?')
+      .bind(now - RATE_LIMIT_MAX_WINDOW_SEC)
+      .run()
+    blossomRatePruned = res.meta?.changes ?? 0
+  } catch {
+    /* si riprova al giro dopo */
+  }
+
   // Reminder di scadenza (NIP-17). In try/catch: un problema di invio (relay,
   // chiave) non deve far fallire la manutenzione, che è il compito critico.
   let reminders: ReminderSummary = { reminders_checked: 0, reminders_sent: 0 }
@@ -119,10 +135,10 @@ export async function handleCron(request: Request, env: Env): Promise<Response> 
     // saperlo per capire che qualcosa è fallito: basta il codice.
     console.error('[cron] invio dei solleciti fallito:', e)
     return json(
-      { ok: true, now, reconciled, reconciliation, names, entitlements, blob_retention: blobRetention, blob_gc, push, reminders, entitlement_reminders: entitlementReminders, zap_pruned: zapPruned, rate_limit_pruned: rateLimitPruned, reminders_error: 'reminders-failed' },
+      { ok: true, now, reconciled, reconciliation, names, entitlements, blob_retention: blobRetention, blob_gc, push, reminders, entitlement_reminders: entitlementReminders, zap_pruned: zapPruned, rate_limit_pruned: rateLimitPruned, blossom_rate_pruned: blossomRatePruned, reminders_error: 'reminders-failed' },
       200,
     )
   }
 
-  return json({ ok: true, now, reconciled, reconciliation, names, entitlements, blob_retention: blobRetention, blob_gc, push, reminders, entitlement_reminders: entitlementReminders, zap_pruned: zapPruned, rate_limit_pruned: rateLimitPruned }, 200)
+  return json({ ok: true, now, reconciled, reconciliation, names, entitlements, blob_retention: blobRetention, blob_gc, push, reminders, entitlement_reminders: entitlementReminders, zap_pruned: zapPruned, rate_limit_pruned: rateLimitPruned, blossom_rate_pruned: blossomRatePruned }, 200)
 }

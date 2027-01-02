@@ -9,10 +9,18 @@ export interface ReconciliationSummary { checked: number; credited: number; paid
  * Only paid outcomes are terminal. Missing/unpaid/provider-error outcomes remain
  * retryable even after maintenance frees the associated reservation.
  */
+const UNPAID_ARCHIVE_AGE_SEC = 7 * 24 * 3600
+const UNPAID_ARCHIVE_MIN_ATTEMPTS = 24
+
 export async function reconcilePayments(db: D1Database, provider: LightningProvider, now: number, options: { budgetMs?: number; lookupTimeoutMs?: number; clock?: () => number } = {}): Promise<ReconciliationSummary> {
   const clock = options.clock ?? (() => performance.now())
   const deadline = clock() + (options.budgetMs ?? 15_000)
   const summary = { checked: 0, credited: 0, paid: 0, failed: 0 }
+  // Archivia invoice scadute/non pagate molto vecchie con abbastanza tentativi falliti.
+  await db.prepare(
+    'UPDATE payment_reconciliation SET resolved_at = ? ' +
+    'WHERE resolved_at IS NULL AND created_at < ? AND attempts >= ? AND lease_until <= ?',
+  ).bind(now, now - UNPAID_ARCHIVE_AGE_SEC, UNPAID_ARCHIVE_MIN_ATTEMPTS, now).run()
   const rows = await db.prepare(
     `WITH fresh AS (
        SELECT payment_hash,service,attempts FROM payment_reconciliation

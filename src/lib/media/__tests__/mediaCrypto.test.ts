@@ -52,6 +52,35 @@ describe('media E2EE (NIP-17 kind:15)', () => {
       decryptMediaToObjectUrl('https://example.com/tampered.bin', meta.decryptionKey, meta.decryptionNonce, meta.hash, meta.fileType)
     ).rejects.toThrow(/Integrità/)
   })
+
+  it('uses BUD-03 fallback mirror when primary fails and rejects tampered mirrors', async () => {
+    const original = new Uint8Array([10, 20, 30, 40, 50])
+    const file = new File([original], 'mirror.png', { type: 'image/png' })
+    const { encryptedFile, meta } = await encryptFileForUpload(file)
+    const ct = new Uint8Array(await encryptedFile.arrayBuffer())
+
+    const fetchMock = vi.fn(async (target: string | URL | Request) => {
+      const u = String(target)
+      if (u.startsWith('https://primary.example/')) return new Response('missing', { status: 404 })
+      if (u.startsWith('https://tampered.example/')) return new Response(new Uint8Array([0, 1, 2]).buffer, { status: 200 })
+      if (u.startsWith('https://good-mirror.example/')) return new Response(ct.slice().buffer, { status: 200 })
+      return new Response('nope', { status: 500 })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const blobUrl = await decryptMediaToObjectUrl(
+      `https://primary.example/${meta.hash}`,
+      meta.decryptionKey,
+      meta.decryptionNonce,
+      meta.hash,
+      meta.fileType,
+      [`https://tampered.example/${meta.hash}`, `https://good-mirror.example/${meta.hash}`],
+    )
+    expect(blobUrl).toMatch(/^blob:/)
+    const decrypted = new Uint8Array(await objectUrls[objectUrls.length - 1].arrayBuffer())
+    expect([...decrypted]).toEqual([...original])
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+  })
 })
 
 // FL-21 (audit 2026-09-21): la cache degli object URL era chiavata sul SOLO url,

@@ -15,9 +15,10 @@ import { verifyBlossomAuth } from '../lib/blossom/auth'
 import { resolveBlossomQuota, getBlobUsage, ownsBlob } from '../lib/blossom/blobs'
 import { globalFreeCapBytes } from '../lib/blossom/limits'
 import { blobUploadAllowance, blobUploadRate, blobFreePoolFull } from '../lib/blossom/uploadPolicy'
-import { beginBlobUpload, abandonBlobUpload, publishStoredBlobUpload } from '../lib/blossom/objects'
+import { beginBlobUpload, abandonBlobUpload, publishStoredBlobUpload, blobObjectKey } from '../lib/blossom/objects'
 import { safeBlobMime } from '../lib/blossom/mime'
 import { fixedLengthBody, isOverLength } from '../lib/blossom/stream'
+import { checkAndRecordRate, clientIp } from '../lib/ratelimit'
 import { CODICI } from '../lib/codici'
 import { corpoErrore } from '../lib/errore'
 
@@ -45,6 +46,14 @@ async function preflightUpload(request: Request, env: Env): Promise<Response> {
     return json({ error: 'bad_sha256' }, 400, 'missing_x_sha_256')
   }
   const now = nowSec()
+  const headAllowed = await checkAndRecordRate(env.DB, {
+    bucket: 'blossom_head_ip',
+    subject: clientIp(request),
+    max: 120,
+    windowSec: 60,
+  }, now)
+  if (!headAllowed) return json({ error: 'rate_limited' }, 429, 'rate_limited', 60)
+
   const auth = verifyBlossomAuth(request.headers.get('Authorization'), { verb: 'upload', now, serverHost: serverHostOf(request), blobHash: xHash })
   if (!auth.ok) return json(corpoErrore(auth.code, auth.dettaglio), 401, 'auth')
 
@@ -68,7 +77,7 @@ async function preflightUpload(request: Request, env: Env): Promise<Response> {
     return json({ ok: true, owned: true }, 200)
   }
 
-  const { quotaBytes } = await resolveBlossomQuota(env.DB, auth.pubkey, now)
+  const { quotaBytes } = await resolveBlossomQuota(env.DB, auth.pubkey, now, { readOnly: true })
   const usage = await getBlobUsage(env.DB, auth.pubkey)
   if (usage + size > quotaBytes) {
     return json({ error: 'quota_exceeded', quota: quotaBytes, used: usage }, 402, 'quota_exceeded')
@@ -111,7 +120,31 @@ async function putUpload(request: Request, env: Env): Promise<Response> {
 
   // Pre-check quota + freni anti-abuso (#21), solo per un blob NUOVO per l'owner.
   const { alreadyOwns, isFree, quotaBytes, usage, cap, exhausted } = await blobUploadAllowance(env.DB, xHash, pubkey, now)
-  if (!alreadyOwns) {
+  if (alreadyOwns) {
+    const reuploadAllowed = await checkAndRecordRate(env.DB, {
+      bucket: 'blossom_reupload',
+      subject: pubkey,
+      max: 60,
+      windowSec: 3600,
+    }, now)
+    if (!reuploadAllowed) return json(corpoErrore(CODICI.BLOSSOM_UPLOAD_RATE_LIMITED), 429, 'rate_limited', 60)
+    const existingKey = await blobObjectKey(env.DB, xHash)
+    const existingMeta = existingKey ? await bucket.head(existingKey) : null
+    if (existingMeta) {
+      await request.body?.cancel().catch(() => {})
+      const origin = new URL(request.url).origin
+      return json(
+        {
+          url: `${origin}/blossom/${xHash}`,
+          sha256: xHash,
+          size: existingMeta.size,
+          type: safeBlobMime(existingMeta.httpMetadata?.contentType ?? contentType),
+          uploaded: now,
+        },
+        201,
+      )
+    }
+  } else {
     if (exhausted) return json({ error: 'quota_exceeded', quota: quotaBytes, used: usage }, 402, 'quota_exceeded')
     // Direct uploads reject declared over-quota bytes before consuming rate budget.
     if (hasDeclaredLen && declaredLen > cap) {

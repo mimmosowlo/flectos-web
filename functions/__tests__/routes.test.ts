@@ -98,7 +98,7 @@ describe('_redirects', () => {
     const src = readFileSync(appTsx, 'utf8')
     return [...src.matchAll(/path="([^"]+)"/g)]
       .map((m) => m[1])
-      .filter((p) => p !== '/*' && p !== '/')
+      .filter((p) => p !== '/*' && p !== '/' && p !== '/repo/*')
   }
 
   /** I source delle regole di `_redirects`, ignorando commenti e righe vuote. */

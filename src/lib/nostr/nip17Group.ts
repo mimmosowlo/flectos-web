@@ -4,7 +4,7 @@ import { encrypt, decrypt } from 'nostr-tools/nip44'
 import { createSingleGiftWrapWorker, createSingleGiftWrapNip07, fileMetaToTags } from './nip17'
 import type { FileMeta } from './nip17'
 import { getCryptoWorker } from '../crypto/workerClient'
-import { getSigner, isRemoteLogin } from './remoteSigner'
+import { getSigner, getFreshNip46Signer, isRemoteLogin } from './remoteSigner'
 import { requireGroupSignerTimestamp } from './groupSigning'
 import { normalizeAttachmentMime, sanitizeAttachmentName } from '../media/mediaCrypto'
 
@@ -48,11 +48,18 @@ export async function createGroupGiftWraps(
   const rumorJson = JSON.stringify(rumor)
 
   const wrapTags: string[][] = expiration && expiration > 0 ? [['expiration', String(Math.floor(expiration))]] : []
-  const createWrap = isRemoteLogin(loginMethod)
-    ? (rj: string, pk: string) => createSingleGiftWrapNip07(rj, pk, getSigner(loginMethod), wrapTags)
-    : (rj: string, pk: string) => createSingleGiftWrapWorker(rj, pk, wrapTags)
-
-  const wraps = await Promise.all(memberPubkeys.map(pk => createWrap(rumorJson, pk)))
+  let wraps: Event[]
+  if (loginMethod === 'nip46') {
+    wraps = []
+    for (const pk of memberPubkeys) {
+      wraps.push(await createSingleGiftWrapNip07(rumorJson, pk, await getFreshNip46Signer(), wrapTags))
+    }
+  } else {
+    const createWrap = isRemoteLogin(loginMethod)
+      ? (rj: string, pk: string) => createSingleGiftWrapNip07(rj, pk, getSigner(loginMethod), wrapTags)
+      : (rj: string, pk: string) => createSingleGiftWrapWorker(rj, pk, wrapTags)
+    wraps = await Promise.all(memberPubkeys.map(pk => createWrap(rumorJson, pk)))
+  }
 
   return { wraps, rumorId: rumor.id }
 }
@@ -82,11 +89,18 @@ export async function createGroupControlGiftWraps(
   const rumor = { ...rumorBase, id: getEventHash(rumorBase) }
   const rumorJson = JSON.stringify(rumor)
 
-  const createWrap = isRemoteLogin(loginMethod)
-    ? (rj: string, pk: string) => createSingleGiftWrapNip07(rj, pk, getSigner(loginMethod))
-    : createSingleGiftWrapWorker
-
-  const wraps = await Promise.all(memberPubkeys.map(pk => createWrap(rumorJson, pk)))
+  let wraps: Event[]
+  if (loginMethod === 'nip46') {
+    wraps = []
+    for (const pk of memberPubkeys) {
+      wraps.push(await createSingleGiftWrapNip07(rumorJson, pk, await getFreshNip46Signer()))
+    }
+  } else {
+    const createWrap = isRemoteLogin(loginMethod)
+      ? (rj: string, pk: string) => createSingleGiftWrapNip07(rj, pk, getSigner(loginMethod))
+      : createSingleGiftWrapWorker
+    wraps = await Promise.all(memberPubkeys.map(pk => createWrap(rumorJson, pk)))
+  }
   return { wraps, rumorId: rumor.id }
 }
 

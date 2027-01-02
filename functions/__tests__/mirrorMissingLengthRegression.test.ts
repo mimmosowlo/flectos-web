@@ -2,7 +2,7 @@ import {afterEach,expect,it,vi} from 'vitest'
 import {readdirSync,readFileSync} from 'node:fs'
 import {sqliteD1} from '../lib/__tests__/sqliteDb'
 import {onRequest} from '../blossom/mirror'
-vi.mock('../lib/blossom/auth',()=>({verifyBlossomAuth:()=>({ok:true,pubkey:'a'.repeat(64),event:{tags:[['x','c'.repeat(64)]]}})}))
+vi.mock('../lib/blossom/auth',()=>({verifyBlossomAuth:()=>({ok:true,pubkey:'a'.repeat(64),event:{id:'e'.repeat(64),tags:[['x','c'.repeat(64)]]}})}))
 vi.mock('../lib/blossom/stream',()=>({fixedLengthBody:(stream:ReadableStream)=>({readable:stream,drained:Promise.resolve()}),isOverLength:()=>false}))
 afterEach(()=>vi.unstubAllGlobals())
 it('rejects a missing upstream length without storing an empty generation',async()=>{

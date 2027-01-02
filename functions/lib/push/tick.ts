@@ -13,6 +13,7 @@ import { mescola } from '../casuale'
 
 const SEEN_CAP = 50
 const MAX_DEVICES_PER_TICK = 200
+const MAX_SUBREQUESTS_PER_TICK = 36
 const TICK_BUDGET_MS = 45_000
 const USER_CONCURRENCY = 4
 const DEVICE_CONCURRENCY = 4
@@ -67,6 +68,7 @@ interface SubRow {
   pubkey_hex: string
   endpoint: string
   seen_ids: string | null
+  prev_last_polled_at?: number
 }
 
 export interface PushTickSummary {
@@ -102,17 +104,30 @@ export async function loadDevicesForPubkey(db: D1Database, pubkey: string, pendi
  */
 export async function pushToDevices(
   db: D1Database,
-  vapid: VapidConfig,
+  vapid: VapidConfig | null,
   devices: SubRow[],
   ids: string[],
   now: number,
-  opts: { ttlSec?: number; topic?: string; canSend?: () => boolean; deadlineMs?: number; claims?: ReadonlyMap<string,string>; fcm?: FcmConfig | null } = {},
+  opts: {
+    ttlSec?: number
+    topic?: string
+    canSend?: () => boolean
+    consumeSend?: () => boolean
+    onDeferred?: () => void
+    deadlineMs?: number
+    claims?: ReadonlyMap<string, string>
+    fcm?: FcmConfig | null
+  } = {},
 ): Promise<{ sent: number; pruned: number; failed: number }> {
   let sent = 0
   let pruned = 0
   let failed = 0
   await forEachBounded(devices, DEVICE_CONCURRENCY, async dev => {
-    if ((opts.canSend && !opts.canSend()) || (opts.deadlineMs!==undefined && Date.now()>=opts.deadlineMs)) { failed++; return }
+    if (opts.deadlineMs !== undefined && Date.now() >= opts.deadlineMs) {
+      opts.onDeferred?.()
+      failed++
+      return
+    }
     // Cron and event-driven notify share the same per-subscription lease. The
     // seen set is reread under that lease; a caller's old snapshot cannot erase
     // IDs delivered by another request. Conditional finalization fences expiry.
@@ -133,18 +148,29 @@ export async function pushToDevices(
     if(!current){failed++;return}
     const plan=planPush(ids,parseSeen(current.seen_ids))
     if(!plan.shouldPush)return
-    if ((opts.canSend && !opts.canSend()) || (opts.deadlineMs!==undefined && Date.now()>=opts.deadlineMs)) { failed++; return }
     const fcm = isFcmEndpoint(dev.endpoint)
-    // FCM non configurato: il dispositivo resta registrato e si salta, senza
-    // contarlo come fallito (l'inbox riproverebbe all'infinito un invio che non
-    // puo' partire) e senza marcare gli id come visti.
+    // FCM o VAPID non configurato per questo endpoint: salta senza contare come
+    // fallito e senza marcare gli id come visti.
     if (fcm && !opts.fcm) return
+    if (!fcm && !vapid) return
+    if (opts.deadlineMs !== undefined && Date.now() >= opts.deadlineMs) {
+      opts.onDeferred?.()
+      failed++
+      return
+    }
+    if (opts.consumeSend) {
+      if (!opts.consumeSend()) { failed++; return }
+    } else if (opts.canSend && !opts.canSend()) {
+      opts.onDeferred?.()
+      failed++
+      return
+    }
     let result: WebPushResult
     try {
       const timeoutMs = opts.deadlineMs === undefined ? 10_000 : Math.min(10_000, Math.max(1, opts.deadlineMs - Date.now()))
       result = fcm
         ? await sendFcmWake(dev.endpoint, opts.fcm!, now, opts.ttlSec, opts.topic, timeoutMs)
-        : await sendEmptyWebPush(dev.endpoint, vapid, now, opts.ttlSec, opts.topic, timeoutMs)
+        : await sendEmptyWebPush(dev.endpoint, vapid!, now, opts.ttlSec, opts.topic, timeoutMs)
     } catch {
       failed++
       return // endpoint transitorio: si riprova al giro dopo
@@ -189,14 +215,20 @@ async function loadDeclaredRelays(db: D1Database, pubkey: string): Promise<strin
   return row?.relays_json ?? null
 }
 
-export async function runPushTick(db: D1Database, env: Env, now: number): Promise<PushTickSummary> {
+export async function runPushTick(
+  db: D1Database,
+  env: Env,
+  now: number,
+  opts: { maxSubrequests?: number } = {},
+): Promise<PushTickSummary> {
   const vapid = getVapidConfig(env)
-  if (!vapid) return { push_pubkeys: 0, push_sent: 0, push_pruned: 0, push_deferred: 0 }
-  const deadline = Date.now() + TICK_BUDGET_MS
   const fcm = getFcmConfig(env)
+  if (!vapid && !fcm) return { push_pubkeys: 0, push_sent: 0, push_pruned: 0, push_deferred: 0 }
+  const deadline = Date.now() + TICK_BUDGET_MS
+  let subrequestsLeft = opts.maxSubrequests ?? MAX_SUBREQUESTS_PER_TICK
 
   const res = await db
-    .prepare('SELECT s.pubkey_hex, s.endpoint, d.seen_ids FROM push_poll_schedule s JOIN push_subs d ON d.pubkey_hex=s.pubkey_hex AND d.endpoint=s.endpoint ' +
+    .prepare('SELECT s.pubkey_hex, s.endpoint, d.seen_ids, s.last_polled_at AS prev_last_polled_at FROM push_poll_schedule s JOIN push_subs d ON d.pubkey_hex=s.pubkey_hex AND d.endpoint=s.endpoint ' +
       'WHERE s.lease_until <= ? AND s.last_polled_at < ? ORDER BY s.last_polled_at, s.pubkey_hex, s.endpoint LIMIT ?')
     .bind(now, now, MAX_DEVICES_PER_TICK)
     .all<SubRow>()
@@ -241,8 +273,9 @@ export async function runPushTick(db: D1Database, env: Env, now: number): Promis
   let deferred = 0
   await forEachBounded(pubkeys, USER_CONCURRENCY, async pubkey => {
     const claimed = byPubkey.get(pubkey)!
+    let deferredPrePoll = false
     try {
-    if (Date.now() >= deadline) { deferred += claimed.length; return }
+    if (Date.now() >= deadline) { deferredPrePoll = true; deferred += claimed.length; return }
       const deliverable=claimed.filter(c=>snapshotTokens.has(c.token))
       if(!deliverable.length)return
       // Ibrido (#22): chi ha l'inbox attivo riceve il push per via event-driven
@@ -255,6 +288,8 @@ export async function runPushTick(db: D1Database, env: Env, now: number): Promis
       const dichiarati = await loadDeclaredRelays(db, pubkey).catch(() => null)
       const relays = relaysForUser(dichiarati, now)
       if (relays.length === 0) return
+      if (subrequestsLeft < relays.length) { deferredPrePoll = true; deferred += claimed.length; return }
+      subrequestsLeft -= relays.length
       polled++
       const ids = await fetchRecentGiftWrapIds(relays, pubkey).catch(() => [])
       if (ids.length === 0) return
@@ -262,17 +297,31 @@ export async function runPushTick(db: D1Database, env: Env, now: number): Promis
         claims: new Map(claimed.map(c=>[c.device.endpoint,c.token])),
         deadlineMs: deadline,
         fcm,
-        canSend: () => {
-          if (Date.now() < deadline) return true
-          deferred++; return false
+        canSend: () => Date.now() < deadline && subrequestsLeft > 0,
+        consumeSend: () => {
+          if (Date.now() < deadline && subrequestsLeft > 0) {
+            subrequestsLeft--
+            return true
+          }
+          deferred++
+          return false
         },
+        onDeferred: () => { deferred++ },
       })
       sent += r.sent
       pruned += r.pruned
     } finally {
-      for (const { device, token } of claimed) await db.prepare(
-        'UPDATE push_poll_schedule SET lease_until=0, lease_token=NULL WHERE pubkey_hex=? AND endpoint=? AND lease_token=?',
-      ).bind(pubkey, device.endpoint, token).run()
+      for (const { device, token } of claimed) {
+        if (deferredPrePoll && device.prev_last_polled_at !== undefined) {
+          await db.prepare(
+            'UPDATE push_poll_schedule SET last_polled_at=?, lease_until=0, lease_token=NULL WHERE pubkey_hex=? AND endpoint=? AND lease_token=?',
+          ).bind(device.prev_last_polled_at, pubkey, device.endpoint, token).run()
+        } else {
+          await db.prepare(
+            'UPDATE push_poll_schedule SET lease_until=0, lease_token=NULL WHERE pubkey_hex=? AND endpoint=? AND lease_token=?',
+          ).bind(pubkey, device.endpoint, token).run()
+        }
+      }
     }
   })
 

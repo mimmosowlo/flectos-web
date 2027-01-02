@@ -25,6 +25,7 @@
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
+import { bindingInProduzione, controllaIsolamentoPreview } from './lib/verifica-bindings-core.mjs'
 
 const qui = dirname(fileURLToPath(import.meta.url))
 const elenco = JSON.parse(readFileSync(join(qui, '..', 'bindings-produzione.json'), 'utf8'))
@@ -43,31 +44,6 @@ if (!token || !account) {
       'Senza, questo controllo non verifica niente — e un controllo che non verifica non deve passare in silenzio.',
   )
   process.exit(ESITO_NON_ESEGUITO)
-}
-
-/**
- * I binding presenti in produzione, letti dalla risposta dell'API.
- *
- * Fail-closed sulla FORMA: se la risposta non ha `deployment_configs.production`
- * lo script si ferma con esito 2 e stampa le chiavi che ha visto, invece di
- * concludere «tutto a posto» da una risposta che non ha capito. Una verifica che
- * non riconosce il proprio input non e' una verifica.
- */
-function bindingInProduzione(risposta) {
-  const produzione = risposta?.deployment_configs?.production
-  if (!produzione || typeof produzione !== 'object') return null
-  const presenti = new Set()
-  // Variabili e segreti: un oggetto nome -> { type, value|null }.
-  for (const nome of Object.keys(produzione.env_vars ?? {})) presenti.add(nome)
-  // Binding veri: mappe di nome -> config, con forme diverse per tipo.
-  for (const chiave of ['d1_databases', 'r2_buckets', 'kv_namespaces', 'analytics_engine_datasets', 'services', 'ai']) {
-    for (const nome of Object.keys(produzione[chiave] ?? {})) presenti.add(nome)
-  }
-  // I Durable Object sono una lista di { name, class_name }.
-  for (const b of produzione.durable_objects?.bindings ?? []) {
-    if (b?.name) presenti.add(b.name)
-  }
-  return presenti
 }
 
 const url = `https://api.cloudflare.com/client/v4/accounts/${account}/pages/projects/${encodeURIComponent(progetto)}`
@@ -140,5 +116,16 @@ if (mancantiRichiesti.length) {
   process.exit(ESITO_DIVERGENZA)
 }
 
-console.log('OK: tutti i binding richiesti sono presenti in produzione')
+const isolamento = controllaIsolamentoPreview(risposta, elenco, {
+  allowPreviewSecrets: process.env.CF_ALLOW_PREVIEW_SECRETS === '1',
+})
+if (isolamento.violazioni.length > 0) {
+  console.error(`DIVERGENZA: isolamento Preview/Production violato (${isolamento.violazioni.length}):`)
+  for (const v of isolamento.violazioni) {
+    console.error(`  - ${v}`)
+  }
+  process.exit(ESITO_DIVERGENZA)
+}
+
+console.log('OK: tutti i binding richiesti sono presenti in produzione e Preview e\' isolato')
 process.exit(ESITO_OK)

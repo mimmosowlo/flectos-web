@@ -26,6 +26,42 @@ import { unwrapGiftWrapAny } from './nip17'
 // sopravvive sempre al taglio. Allineato a MAX_PUBLISHED_DM_RELAYS dell'app Android.
 const MAX_PUBLISHED_DM_RELAYS = 8
 
+// Allowlist esplicite dei kind accettati sui flussi dell'inbox (SEC-01).
+export const INBOX_EVENT_KINDS = new Set<number>([1059, 1060, 39100, 39101])
+export const INBOX_CALL_SIGNAL_KINDS = new Set<number>([21059])
+export const INBOX_CALL_HISTORY_KINDS = new Set<number>([30078])
+
+/** Verifica forma, kind ammesso, tag attesi e firma Schnorr BIP340 (SEC-01). */
+export function isValidInboxEvent(
+  ev: unknown,
+  allowedKinds: ReadonlySet<number>,
+  opts?: { recipientPubkey?: string; authorPubkey?: string; dTag?: string },
+): ev is Event {
+  if (!ev || typeof ev !== 'object') return false
+  const candidate = ev as Event
+  if (typeof candidate.kind !== 'number' || !allowedKinds.has(candidate.kind)) return false
+  if (opts?.recipientPubkey && (candidate.kind === 1059 || candidate.kind === 21059)) {
+    if (!Array.isArray(candidate.tags) || !candidate.tags.some((t) => Array.isArray(t) && t[0] === 'p' && t[1] === opts.recipientPubkey)) {
+      return false
+    }
+  }
+  if (opts?.authorPubkey && candidate.pubkey !== opts.authorPubkey) return false
+  if (opts?.dTag) {
+    if (!Array.isArray(candidate.tags) || !candidate.tags.some((t) => Array.isArray(t) && t[0] === 'd' && t[1] === opts.dTag)) {
+      return false
+    }
+  }
+  return verifyEvent({
+    id: candidate.id,
+    pubkey: candidate.pubkey,
+    created_at: candidate.created_at,
+    kind: candidate.kind,
+    tags: candidate.tags,
+    content: candidate.content,
+    sig: candidate.sig,
+  })
+}
+
 /** URL del relay inbox per una pubkey: <host>/<pubkey>. Vuoto se host non impostato. */
 export function inboxRelayUrl(pubkey: string, host?: string): string {
   const h = (host ?? useSettingsStore.getState().inboxHost).replace(/\/+$/, '')
@@ -604,12 +640,24 @@ export function subscribeInbox(
         if (onCallSignal) socket.send(JSON.stringify(['REQ', SUB_CALLS, { kinds: [21059], '#p': [pubkey] }]))
         if (onCallHistory) socket.send(JSON.stringify(['REQ', SUB_CALL_HISTORY, { kinds: [30078], authors: [pubkey], '#d': ['flectos/calls'], limit: 1 }]))
       } else if (msg[0] === 'EVENT' && msg[1] === SUB && msg[2]) {
-        console.debug('[inbox] EVENT ricevuto', (msg[2] as Event).id?.slice(0, 8))
-        onEvent(msg[2] as Event)
+        if (!isValidInboxEvent(msg[2], INBOX_EVENT_KINDS, { recipientPubkey: pubkey })) {
+          console.warn('[inbox] EVENT su SUB rifiutato (kind/tag/firma non validi)')
+          return
+        }
+        console.debug('[inbox] EVENT ricevuto', msg[2].id?.slice(0, 8))
+        onEvent(msg[2])
       } else if (msg[0] === 'EVENT' && msg[1] === SUB_CALLS && msg[2]) {
-        onCallSignal?.(msg[2] as Event)
+        if (!isValidInboxEvent(msg[2], INBOX_CALL_SIGNAL_KINDS, { recipientPubkey: pubkey })) {
+          console.warn('[inbox] EVENT su SUB_CALLS rifiutato (kind/tag/firma non validi)')
+          return
+        }
+        onCallSignal?.(msg[2])
       } else if (msg[0] === 'EVENT' && msg[1] === SUB_CALL_HISTORY && msg[2]) {
-        onCallHistory?.(msg[2] as Event)
+        if (!isValidInboxEvent(msg[2], INBOX_CALL_HISTORY_KINDS, { authorPubkey: pubkey, dTag: 'flectos/calls' })) {
+          console.warn('[inbox] EVENT su SUB_CALL_HISTORY rifiutato (kind/tag/autore/firma non validi)')
+          return
+        }
+        onCallHistory?.(msg[2])
       } else if (msg[0] === 'CLOSED') {
         console.warn('[inbox] CLOSED', msg[2])
       }

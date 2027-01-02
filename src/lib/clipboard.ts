@@ -11,6 +11,89 @@
 // Ritorna true SOLO se la copia è andata a buon fine → il chiamante mostra il
 // feedback "copiato" solo quando è vero.
 
+import { getDesktopBridge } from './desktop/bridge'
+
+let secretClearTimer: ReturnType<typeof setTimeout> | null = null
+let pendingSecretToClear: string | null = null
+let focusFallbackAttached = false
+
+async function clearBrowserClipboardIfMatches(secret: string): Promise<boolean> {
+  if (typeof navigator === 'undefined' || !navigator.clipboard?.writeText) return false
+  if (typeof document !== 'undefined' && typeof document.hasFocus === 'function' && !document.hasFocus()) {
+    return false
+  }
+  try {
+    if (navigator.clipboard.readText) {
+      const current = await navigator.clipboard.readText()
+      if (current !== secret) return true // user copied something else: do not wipe
+    }
+    await navigator.clipboard.writeText('')
+    return true
+  } catch {
+    return false
+  }
+}
+
+function detachFocusFallback(): void {
+  if (!focusFallbackAttached || typeof window === 'undefined' || typeof document === 'undefined') return
+  window.removeEventListener('focus', onReturnToClear)
+  document.removeEventListener('visibilitychange', onReturnToClear)
+  focusFallbackAttached = false
+}
+
+function onReturnToClear(): void {
+  const secret = pendingSecretToClear
+  if (!secret) {
+    detachFocusFallback()
+    return
+  }
+  void clearBrowserClipboardIfMatches(secret).then((done) => {
+    if (done && pendingSecretToClear === secret) {
+      pendingSecretToClear = null
+      detachFocusFallback()
+    }
+  })
+}
+
+/**
+ * Copies sensitive text (e.g. `nsec`) and schedules automatic clearing after
+ * `ttlMs` (default 30s). On Electron delegates to the main process so clearing
+ * works even while the window is blurred or minimized. On Web browsers falls
+ * back to clearing on focus/visibilitychange if the tab is unfocused at tick.
+ */
+export async function copySecretText(text: string, ttlMs = 30_000): Promise<boolean> {
+  const bridge = getDesktopBridge()
+  if (bridge?.clipboard?.copySecret) {
+    return bridge.clipboard.copySecret(text, ttlMs)
+  }
+  const ok = await copyText(text)
+  if (!ok) return false
+  if (secretClearTimer) {
+    clearTimeout(secretClearTimer)
+    secretClearTimer = null
+  }
+  detachFocusFallback()
+  pendingSecretToClear = text
+  secretClearTimer = setTimeout(() => {
+    secretClearTimer = null
+    const secret = pendingSecretToClear
+    if (!secret) return
+    void clearBrowserClipboardIfMatches(secret).then((done) => {
+      if (done && pendingSecretToClear === secret) {
+        pendingSecretToClear = null
+        detachFocusFallback()
+        return
+      }
+      if (!focusFallbackAttached && typeof window !== 'undefined' && typeof document !== 'undefined') {
+        focusFallbackAttached = true
+        window.addEventListener('focus', onReturnToClear)
+        document.addEventListener('visibilitychange', onReturnToClear)
+      }
+    })
+  }, ttlMs)
+  return true
+}
+
 export async function copyText(text: string): Promise<boolean> {
   // 1) Clipboard API (preferita). Serve secure context; può comunque rifiutare
   //    (permesso/focus) → in caso si passa al fallback.

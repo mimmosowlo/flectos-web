@@ -37,6 +37,6 @@ export async function runBlobRetention(
       blobsDeleted += removed.meta.changes ?? 0
     }
   }
-  const gc: BlobGcSummary = await runBlobGc(db, bucket, now, { budget, limit: 25, scanKeys: 25, stagingLimit: 25 })
+  const gc: BlobGcSummary = await runBlobGc(db, bucket, now, { budget, limit: 50, scanKeys: 50, stagingLimit: 50 })
   return { blobs_deleted: blobsDeleted, ...gc, d1_reserved: budget.d1Reserved, r2_reserved: budget.r2Reserved }
 }

@@ -84,6 +84,7 @@ const KIND_FIRMATI: ReadonlyArray<readonly [number, string]> = [
   [1060, 'messaggio di gruppo Tipo B'],
   [10000, 'mute list NIP-51, sincronizzazione dei blocchi'],
   [10050, 'relay list per i DM NIP-17'],
+  [10063, 'lista server Blossom BUD-03'],
   [22242, 'AUTH relay NIP-42'],
   [24242, 'auth upload Blossom, media E2EE, Drive, backup'],
   [25050, 'chiamata: offer'],

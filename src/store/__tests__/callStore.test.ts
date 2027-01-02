@@ -353,19 +353,33 @@ describe('relay automatico verso chi non è in rubrica', () => {
     expect(useCallStore.getState().relayActive).toBe(false)
   })
 
-  it('SENZA relay disponibile la chiamata a uno sconosciuto parte lo stesso, in diretta', async () => {
-    // Il caso di chi non ha il piano TURN: l'opzione "nascondi il mio indirizzo"
-    // non deve mai poter IMPEDIRE una chiamata, solo instradarla meglio quando
-    // può. Qui il mock di resolveIceServers non ha relay.
+  it('SEC-03: SENZA relay disponibile la chiamata a uno sconosciuto si ferma prima della PeerConnection', async () => {
     configure(SELF_BASSA)
     useSettingsStore.setState({ callsRelayStrangers: true, callsForceRelay: false })
     await useCallStore.getState().startCall(PEER, 'voice')
 
-    expect(useCallStore.getState().session).not.toBeNull()
+    const s = useCallStore.getState()
+    expect(s.session).toBeNull()
+    expect(pcs).toHaveLength(0)
+    expect(published).toHaveLength(0)
+    expect(s.relayBlocked).toEqual({ direction: 'out', peerPubkey: PEER, callType: 'voice' })
+
+    // Conferma esplicita dell'utente: procede in diretta senza promettere relay.
+    await useCallStore.getState().proceedWithoutRelay()
+    expect(useCallStore.getState().relayBlocked).toBeNull()
     expect(useCallStore.getState().status).toBe('offering')
     expect(kindsPublished()).toContain(KIND_CALL_OFFER)
-    // E soprattutto NON dichiara una protezione che non c'è.
     expect(useCallStore.getState().relayActive).toBe(false)
+  })
+
+  it('SEC-03: verso un contatto salvato, callsRelayStrangers senza relay non blocca', async () => {
+    configure(SELF_BASSA)
+    useSettingsStore.setState({ callsRelayStrangers: true, callsForceRelay: false })
+    useContactsStore.setState({ contacts: { [SELF_BASSA]: [PEER] } })
+    await useCallStore.getState().startCall(PEER, 'voice')
+
+    expect(useCallStore.getState().relayBlocked).toBeNull()
+    expect(useCallStore.getState().status).toBe('offering')
   })
 
 })
@@ -421,13 +435,44 @@ describe('"sempre relay" senza relay disponibile: si ferma e chiede', () => {
     expect(useCallStore.getState().relayActive).toBe(true)
   })
 
-  it('"relay verso sconosciuti" resta best-effort: non ferma la chiamata', async () => {
+  it('SEC-03: in uscita verso sconosciuto con "relay verso sconosciuti" si ferma (fail-closed)', async () => {
     configure(SELF_BASSA)
     useSettingsStore.setState({ callsRelayStrangers: true, callsForceRelay: false })
     await useCallStore.getState().startCall(PEER, 'voice')
 
+    expect(useCallStore.getState().relayBlocked).toEqual({ direction: 'out', peerPubkey: PEER, callType: 'voice' })
+    expect(useCallStore.getState().session).toBeNull()
+    expect(pcs).toHaveLength(0)
+    expect(published).toHaveLength(0)
+  })
+
+  it('SEC-03: in entrata da sconosciuto con "relay verso sconosciuti" si ferma prima della PeerConnection', async () => {
+    configure(SELF_BASSA)
+    useSettingsStore.setState({ callsRelayStrangers: true, callsForceRelay: false })
+    await useCallStore.getState().handleWrap(offerFrom(SELF_BASSA) as unknown as Event)
+    await useCallStore.getState().accept()
+
+    expect(useCallStore.getState().relayBlocked).toEqual({ direction: 'in' })
+    expect(useCallStore.getState().status).toBe('incoming')
+    expect(pcs).toHaveLength(0)
+    expect(published).toHaveLength(0)
+
+    await useCallStore.getState().proceedWithoutRelay()
     expect(useCallStore.getState().relayBlocked).toBeNull()
-    expect(useCallStore.getState().status).toBe('offering')
+    expect(useCallStore.getState().status).toBe('connecting')
+    expect(pcs).toHaveLength(1)
+  })
+
+  it('SEC-03: in entrata da contatto salvato con "relay verso sconosciuti" non blocca', async () => {
+    configure(SELF_BASSA)
+    useSettingsStore.setState({ callsRelayStrangers: true, callsForceRelay: false })
+    useContactsStore.setState({ contacts: { [SELF_BASSA]: [PEER] } })
+    await useCallStore.getState().handleWrap(offerFrom(SELF_BASSA) as unknown as Event)
+    await useCallStore.getState().accept()
+
+    expect(useCallStore.getState().relayBlocked).toBeNull()
+    expect(useCallStore.getState().status).toBe('connecting')
+    expect(pcs).toHaveLength(1)
   })
 
   it('in entrata: "Rispondi" non apre niente e la chiamata continua a squillare', async () => {

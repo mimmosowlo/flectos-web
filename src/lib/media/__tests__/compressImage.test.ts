@@ -288,4 +288,21 @@ describe('lossless EXIF/GPS metadata stripping', () => {
     expect(intactBytes).toEqual(rawJpeg)
     expect(containsAscii(intactBytes, 'GPS_SECRET_COORD')).toBe(true)
   })
+
+  it('fails closed in prepareImageForUpload when metadata cannot be stripped (corrupt JPEG or SVG)', async () => {
+    const corruptJpeg = new File([new Uint8Array([0xde, 0xad, 0xbe, 0xef])], 'bad.jpg', { type: 'image/jpeg' })
+    await expect(prepareImageForUpload(corruptJpeg, { compress: false, stripMetadata: true })).rejects.toThrow()
+    await expect(prepareImageForUpload(corruptJpeg, { compress: true, stripMetadata: true })).rejects.toThrow()
+
+    // Explicit opt-in fallback returns original file untouched
+    const allowed = await prepareImageForUpload(corruptJpeg, {
+      compress: false,
+      stripMetadata: true,
+      allowUnstrippedFallback: true,
+    })
+    expect(allowed).toBe(corruptJpeg)
+
+    const svg = new File(['<svg xmlns="http://www.w3.org/2000/svg"></svg>'], 'icon.svg', { type: 'image/svg+xml' })
+    await expect(prepareImageForUpload(svg, { compress: false, stripMetadata: true })).rejects.toThrow()
+  })
 })

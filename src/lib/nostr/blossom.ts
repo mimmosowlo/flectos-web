@@ -1,7 +1,7 @@
 import { bytesToHex } from '@noble/hashes/utils.js'
-import { sha256 } from '@noble/hashes/sha2.js'
 import { getCryptoWorker } from '../crypto/workerClient'
 import { getSigner, isRemoteLogin } from './remoteSigner'
+import { normalizeBlossomServerUrl } from './blossomList'
 import type { LoginMethod } from '../../store/authStore'
 import { t, type TranslationKey } from '../../i18n'
 import { codiceNotoDaCorpo, traduciCodice } from '../api/errori'
@@ -12,9 +12,13 @@ import { codiceNotoDaCorpo, traduciCodice } from '../api/errori'
 // qualunque byte. È quindi la destinazione corretta per i media E2EE, che sono
 // ciphertext application/octet-stream. Autenticazione: evento kind:24242.
 
+const HEX64_RE = /^[0-9a-f]{64}$/i
+
 async function sha256Hex(file: File): Promise<string> {
-  const buf = await file.arrayBuffer()
-  return bytesToHex(sha256(new Uint8Array(buf)))
+  let buf: ArrayBuffer | null = await file.arrayBuffer()
+  const digest = await crypto.subtle.digest('SHA-256', buf)
+  buf = null
+  return bytesToHex(new Uint8Array(digest))
 }
 
 // btoa su JSON ASCII (l'evento ha solo hex/numeri/ASCII): nessun problema di charset.
@@ -58,8 +62,10 @@ async function buildAuthHeader(verb: 'upload' | 'delete' | 'list', xHash: string
   if (xHash) tags.push(['x', xHash]) // `list` non è legato a un blob specifico
   const host = hostDelServer(server)
   if (host) tags.push(['server', host])
-  tags.push(['expiration', String(Math.floor(Date.now() / 1000) + 3600)])
-  const template = { kind: 24242, content, created_at: Math.floor(Date.now() / 1000), tags }
+  const now = Math.floor(Date.now() / 1000)
+  const ttlSec = verb === 'delete' ? 300 : 900
+  tags.push(['expiration', String(now + ttlSec)])
+  const template = { kind: 24242, content, created_at: now, tags }
   const event = isRemoteLogin(loginMethod)
     ? await getSigner(loginMethod).signEvent(template)
     : await getCryptoWorker().signEvent(template)
@@ -195,13 +201,26 @@ function putBlobWithProgress(
   })
 }
 
+export interface BlossomUploadOptions {
+  precomputedSha256?: string
+}
+
+export interface BlossomRetryOptions extends BlossomUploadOptions {
+  onProgress?: (percent: number) => void
+  maxAttempts?: number
+  maxRetryAfterSec?: number
+  sleep?: (ms: number) => Promise<void>
+}
+
 export async function uploadBlobBlossom(
   file: File,
   server: string,
   loginMethod: LoginMethod,
   onProgress?: (percent: number) => void,
+  options?: BlossomUploadOptions,
 ): Promise<string> {
-  const xHash = await sha256Hex(file)
+  const precomputed = options?.precomputedSha256?.trim().toLowerCase()
+  const xHash = precomputed && HEX64_RE.test(precomputed) ? precomputed : await sha256Hex(file)
   const authHeader = await buildAuthHeader('upload', xHash, loginMethod, server)
   const endpoint = server.replace(/\/+$/, '') + '/upload'
 
@@ -263,6 +282,89 @@ export async function uploadBlobBlossom(
     throw new Error(t('blossom.error.noValidUrl', { body: JSON.stringify(data).slice(0, 200) }))
   }
   return data.url
+}
+
+const DEFAULT_MAX_UPLOAD_ATTEMPTS = 3
+const DEFAULT_MAX_RETRY_AFTER_SEC = 60
+const RETRY_BACKOFF_BASE_MS = 1_500
+const RETRY_BACKOFF_MAX_MS = 15_000
+
+function retryDelayMs(err: unknown, attempt: number, maxAttempts: number, maxRetryAfterSec: number): number | null {
+  if (!(err instanceof BlossomUploadError)) return null
+  if (attempt >= maxAttempts) return null
+  if (err.status === 429) {
+    const sec = err.retryAfterSec ?? 60
+    return sec <= maxRetryAfterSec ? Math.max(1, sec) * 1_000 : null
+  }
+  if (err.status === null || err.status >= 500) {
+    return Math.min(RETRY_BACKOFF_BASE_MS * 2 ** (attempt - 1), RETRY_BACKOFF_MAX_MS)
+  }
+  return null
+}
+
+/**
+ * Uploads a blob to Blossom with bounded retry on transient failures
+ * (`status === null`, `5xx`, and `429` respecting `Retry-After` up to `maxRetryAfterSec`).
+ * Permanent errors (`400/401/402/403/413`) fail immediately without retrying.
+ */
+export async function uploadBlobBlossomWithRetry(
+  file: File,
+  server: string,
+  loginMethod: LoginMethod,
+  options?: BlossomRetryOptions,
+): Promise<string> {
+  const maxAttempts = Math.max(1, options?.maxAttempts ?? DEFAULT_MAX_UPLOAD_ATTEMPTS)
+  const maxRetryAfterSec = Math.max(1, options?.maxRetryAfterSec ?? DEFAULT_MAX_RETRY_AFTER_SEC)
+  const sleep = options?.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)))
+
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await uploadBlobBlossom(
+        file,
+        server,
+        loginMethod,
+        options?.onProgress,
+        options?.precomputedSha256 ? { precomputedSha256: options.precomputedSha256 } : undefined,
+      )
+    } catch (e) {
+      const delay = retryDelayMs(e, attempt, maxAttempts, maxRetryAfterSec)
+      if (delay === null) throw e
+      await sleep(delay)
+    }
+  }
+}
+
+/**
+ * Best-effort BUD-04 mirror (`PUT <targetServer>/mirror`).
+ * Rejects non-HTTPS or private target URLs and returns the mirrored blob URL or null.
+ */
+export async function mirrorBlobBlossom(
+  sourceUrl: string,
+  sha256HexStr: string,
+  targetServer: string,
+  loginMethod: LoginMethod,
+): Promise<string | null> {
+  const cleanHash = sha256HexStr.trim().toLowerCase()
+  if (!HEX64_RE.test(cleanHash)) return null
+  if (!isHttpsUrl(sourceUrl)) return null
+  const normalizedTarget = normalizeBlossomServerUrl(targetServer, { allowPrivate: false })
+  if (!normalizedTarget) return null
+  try {
+    const authHeader = await buildAuthHeader('upload', cleanHash, loginMethod, normalizedTarget)
+    const res = await fetch(`${normalizedTarget}/mirror`, {
+      method: 'PUT',
+      headers: {
+        Authorization: authHeader,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ url: sourceUrl }),
+    })
+    if (!res.ok) return null
+    const data = (await res.json().catch(() => null)) as { url?: unknown } | null
+    return isHttpsUrl(data?.url) ? data.url : `${normalizedTarget}/${cleanHash}`
+  } catch {
+    return null
+  }
 }
 
 /**

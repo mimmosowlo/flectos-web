@@ -4,7 +4,20 @@
 // (owner-authored / kind:1059 #p==owner) e gating sull'entitlement `inbox` (D1).
 // Retention e sostituzione sono persistenti; le query applicano i filtri in SQL.
 
-import { verifyEvent, matchFilters, authedPubkey, isAcceptable, requiresOwnerAuth, isReplaceable, isAddressable, CALL_SIGNAL_KIND, type NostrEvent, type Filter } from './nostr'
+import {
+  verifyEvent,
+  hasValidEventShape,
+  isValidCreatedAt,
+  matchFilters,
+  authedPubkey,
+  isAcceptable,
+  requiresOwnerAuth,
+  isReplaceable,
+  isAddressable,
+  CALL_SIGNAL_KIND,
+  type NostrEvent,
+  type Filter,
+} from './nostr'
 // Fonte di verità della retention: il registry dei tier (services.ts). Evita il
 // drift di valori cablati, la retention dichiarata dal tier è quella applicata.
 import { getTierDef } from '../../../functions/lib/pay/services'
@@ -26,6 +39,9 @@ export interface Env {
 
 const ENTITLEMENT_TTL = 60 // cache del gating, secondi
 const HEX64 = /^[0-9a-f]{64}$/
+const PATH_HEX64 = /^\/([0-9a-fA-F]{64})$/
+const TEXT_ENCODER = new TextEncoder()
+const TEXT_DECODER = new TextDecoder()
 const DAY = 86400
 const SWEEP_MS = 6 * 3600 * 1000 // sweep retention ogni 6h
 // Anti-abuso (policy "bilanciata"): cap dimensione evento, rate-limit per
@@ -34,6 +50,8 @@ const SWEEP_MS = 6 * 3600 * 1000 // sweep retention ogni 6h
 const MAX_EVENT_BYTES = 128 * 1024
 const RATE_WINDOW_SEC = 10
 const RATE_MAX = 20
+const AUTH_RATE_WINDOW_SEC = 60
+const AUTH_RATE_MAX = 5
 const INBOX_QUOTA_BYTES = 200 * 1024 * 1024
 // Budget dei gift wrap: il relay non vede mittente reale né rubrica. A spazio
 // esaurito rifiuta nuovi wrap, senza cancellare automaticamente lo storico.
@@ -117,6 +135,9 @@ interface Conn {
   authed: boolean
   evTimes: number[] // timestamp (s) degli ultimi EVENT, per il rate-limit
   callTimes: number[] // idem per il signaling chiamate: finestra separata e piu' larga
+  authTimes?: number[] // timestamp (s) degli ultimi AUTH, per il rate-limit
+  owner?: string // tenuto nell'attachment finché l'identità non è persistita
+  selfUrl?: string
 }
 
 /** Tetto dell'attachment di una WebSocket (limite di piattaforma: 2 KB). */
@@ -144,6 +165,16 @@ export class Inbox {
   private nextSweepAt = 0
   private lastFullNoticeAt = 0
   private quotaRejected = false
+  private schemaReady = false
+  private persistedIdentity = false
+  private incrementalVacuumReady = false
+
+  private background(promise: Promise<unknown>): void {
+    const safe = promise.catch(() => undefined)
+    if (this.state && typeof this.state.waitUntil === 'function') {
+      this.state.waitUntil(safe)
+    }
+  }
 
   constructor(state: DurableObjectState, env: Env) {
     this.env = env
@@ -151,24 +182,40 @@ export class Inbox {
     this.storage = state.storage
     this.sql = state.storage.sql
 
-    // `owner` e `selfUrl` sono nati in fetch(), ma dopo una sospensione fetch()
-    // non viene piu' chiamato: i messaggi arrivano dritti a webSocketMessage su
-    // un'istanza nuova. Senza questo ripristino l'owner sarebbe vuoto e la
-    // verifica NIP-42 fallirebbe per tutti, in silenzio.
-    //
-    // blockConcurrencyWhile: nessun messaggio viene servito prima che la lettura
-    // sia finita.
+    // `owner` e `selfUrl` sono persistiti solo dopo AUTH riuscita o consegna
+    // valida (CF-02), per evitare stato DO permanente su random /<64-hex>.
     state.blockConcurrencyWhile(async () => {
       this.owner = (await this.storage.get<string>('owner')) ?? ''
       this.selfUrl = (await this.storage.get<string>('selfUrl')) ?? ''
+      this.persistedIdentity = this.owner.length > 0
       this.evictedThirdParty = (await this.storage.get<number>('evictedThirdParty')) ?? 0
       this.lastMessagePushAt = (await this.storage.get<number>('lastMessagePushAt')) ?? 0
       this.nextSweepAt = (await this.storage.get<number>('nextSweepAt')) ?? 0
       this.quotaRejected = (await this.storage.get<boolean>('quotaRejected')) ?? false
+      this.incrementalVacuumReady = (await this.storage.get<boolean>('incrementalVacuumReady')) ?? false
       // Persistito: in memoria si azzerava a ogni risveglio del Durable Object,
       // e con l'hibernation il risveglio è la norma (W-SEC-1).
       this.lastCallPushAt = (await this.storage.get<number>('lastCallPushAt')) ?? 0
     })
+  }
+
+  private ensureSchema(): void {
+    if (this.schemaReady) return
+    if (!this.incrementalVacuumReady) {
+      try {
+        const modeRow = this.sql.exec<{ auto_vacuum?: number }>('PRAGMA auto_vacuum').toArray()[0]
+        this.sql.exec('PRAGMA auto_vacuum = INCREMENTAL')
+        if (modeRow?.auto_vacuum === 0) {
+          this.sql.exec('VACUUM')
+        }
+      } catch {
+        /* ambiente di test o SQLite limitato */
+      }
+      this.incrementalVacuumReady = true
+      if (this.storage && typeof this.storage.put === 'function') {
+        this.background(this.storage.put('incrementalVacuumReady', true))
+      }
+    }
     this.sql.exec(
       `CREATE TABLE IF NOT EXISTS events (
         id TEXT PRIMARY KEY, pubkey TEXT NOT NULL, kind INTEGER NOT NULL,
@@ -179,30 +226,38 @@ export class Inbox {
     this.sql.exec(`CREATE INDEX IF NOT EXISTS idx_events_created ON events(created_at)`)
     this.sql.exec(`CREATE INDEX IF NOT EXISTS idx_events_kind ON events(pubkey, kind, d_tag)`)
     this.sql.exec(`CREATE INDEX IF NOT EXISTS idx_events_expires ON events(expires_at)`)
-    // Finestra scorrevole delle scritture di TERZI, per il tetto per-inbox.
-    // In SQLite del DO e non in memoria: con l'hibernation l'istanza sparisce
-    // fra un messaggio e l'altro, e un contatore che si azzera non e' un tetto.
     this.sql.exec(`CREATE TABLE IF NOT EXISTS write_log (ts INTEGER NOT NULL)`)
     this.sql.exec(`CREATE INDEX IF NOT EXISTS idx_write_log_ts ON write_log(ts)`)
     this.sql.exec(`CREATE TABLE IF NOT EXISTS pending_message_push (
       singleton INTEGER PRIMARY KEY CHECK(singleton=1), event_id TEXT NOT NULL,
       due_sec INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0
     )`)
+    this.schemaReady = true
+  }
 
+  private async persistIdentityIfNeeded(): Promise<void> {
+    if (this.persistedIdentity || !this.owner || !this.selfUrl) return
+    await this.storage.put({ owner: this.owner, selfUrl: this.selfUrl })
+    this.persistedIdentity = true
+  }
+
+  private hydrateFromConn(conn: Conn): void {
+    if (!this.owner && conn.owner && HEX64.test(conn.owner)) this.owner = conn.owner
+    if (!this.selfUrl && conn.selfUrl) this.selfUrl = conn.selfUrl
   }
 
   async fetch(request: Request): Promise<Response> {
-    // Il titolare del DO = il pubkey nel path (il Worker garantisce il routing).
     const reqUrl = new URL(request.url)
-    const pk = reqUrl.pathname.replace(/^\/+/, '').split('/')[0].toLowerCase()
-    if (HEX64.test(pk)) this.owner = pk
+    if (request.method === 'POST' && reqUrl.pathname === '/internal/wipe') {
+      return await this.wipeAllData()
+    }
+    // Il titolare del DO = il pubkey nel path (nessun segmento extra ammesso).
+    const match = PATH_HEX64.exec(reqUrl.pathname)
+    if (match) this.owner = match[1].toLowerCase()
     if (!this.owner) return new Response('inbox: owner non risolto', { status: 400 })
     // URL pubblico di questo relay (schema/host reali della richiesta) + path
     // per-pubkey: è quello che il client mette nel tag `relay` dell'AUTH NIP-42.
     this.selfUrl = `${reqUrl.origin}/${this.owner}`
-    // Persistiti: dopo una sospensione il costruttore li rilegge da qui, perche'
-    // fetch() non viene piu' chiamato per i messaggi successivi.
-    await this.storage.put({ owner: this.owner, selfUrl: this.selfUrl })
 
     if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') {
       return new Response('expected websocket', { status: 426 })
@@ -211,20 +266,17 @@ export class Inbox {
     const client = pair[0]
     const server = pair[1]
 
-    // Hibernation invece di `server.accept()`.
-    //
-    // Con `accept()` il Durable Object resta in memoria per TUTTA la durata
-    // della connessione, e la durata viene conteggiata anche mentre non
-    // succede niente. Un'inbox e' fatta per stare aperta e silenziosa per ore:
-    // con qualche utente collegato il budget del piano gratuito finisce, e da
-    // quel momento OGNI connessione fallisce con "Exceeded allowed duration in
-    // Durable Objects free tier" finche' il contatore non si azzera.
-    //
-    // Con acceptWebSocket la socket resta aperta mentre il DO viene sgomberato,
-    // e si paga solo quando arriva davvero un messaggio. In cambio niente piu'
-    // stato in memoria: vedi Conn e l'attachment.
     this.state.acceptWebSocket(server)
-    const conn: Conn = { subs: [], challenge: crypto.randomUUID(), authed: false, evTimes: [], callTimes: [] }
+    const conn: Conn = {
+      subs: [],
+      challenge: crypto.randomUUID(),
+      authed: false,
+      evTimes: [],
+      callTimes: [],
+      authTimes: [],
+      owner: this.owner,
+      selfUrl: this.selfUrl,
+    }
     if (!this.saveConn(server, conn)) {
       // FL-59 (audit 2026-09-21): senza attachment la connessione non può
       // autenticarsi (la sfida vive lì) né essere limitata per-connessione. Prima
@@ -265,7 +317,7 @@ export class Inbox {
     let c = conn
     const evictedIds: string[] = []
     if (allowEvictSubs) {
-      while (JSON.stringify(c).length > MAX_ATTACHMENT_BYTES && c.subs.length > 0) {
+      while (TEXT_ENCODER.encode(JSON.stringify(c)).byteLength > MAX_ATTACHMENT_BYTES && c.subs.length > 0) {
         const nonPriorityIdx = c.subs.findIndex(([, filters]) => !this.isPrioritySub(filters))
         const dropIdx = nonPriorityIdx >= 0 ? nonPriorityIdx : 0
         const [droppedId] = c.subs[dropIdx]
@@ -273,7 +325,7 @@ export class Inbox {
         c = { ...c, subs: [...c.subs.slice(0, dropIdx), ...c.subs.slice(dropIdx + 1)] }
       }
     }
-    if (JSON.stringify(c).length > MAX_ATTACHMENT_BYTES) return false
+    if (TEXT_ENCODER.encode(JSON.stringify(c)).byteLength > MAX_ATTACHMENT_BYTES) return false
     try {
       ws.serializeAttachment(c)
     } catch {
@@ -306,14 +358,13 @@ export class Inbox {
   }
 
   private async onMessage(ws: WebSocket, data: string | ArrayBuffer) {
-    // Un messaggio più grande di qualunque evento ammesso non va nemmeno
-    // decodificato: prima si pagavano JSON.parse e la verifica della firma, e
-    // solo dopo si scopriva che era troppo grande (W-SEC-1).
-    const byteLen = typeof data === 'string' ? data.length : data.byteLength
+    // Misura in byte UTF-8 reali PRIMA di JSON.parse (CF-02): caratteri multibyte
+    // avevano `.length` inferiore al peso effettivo sul wire/in storage.
+    const byteLen = typeof data === 'string' ? TEXT_ENCODER.encode(data).byteLength : data.byteLength
     if (byteLen > MAX_EVENT_BYTES + 4096) return
     let msg: unknown
     try {
-      msg = JSON.parse(typeof data === 'string' ? data : new TextDecoder().decode(data))
+      msg = JSON.parse(typeof data === 'string' ? data : TEXT_DECODER.decode(data))
     } catch {
       return
     }
@@ -334,7 +385,7 @@ export class Inbox {
         break
       }
       case 'AUTH':
-        this.onAuth(ws, msg[1])
+        await this.onAuth(ws, msg[1])
         break
       // Il titolare cancella una selezione esplicita di ID.
       case 'PURGE':
@@ -396,6 +447,7 @@ export class Inbox {
       this.send(ws, ['OK', 'purge', false, 'invalid: explicit event ids required'])
       return
     }
+    this.ensureSchema()
     let eliminati = 0
     for (const id of new Set(ids as string[])) {
       const row = this.sql.exec<{ n: number }>(
@@ -409,10 +461,9 @@ export class Inbox {
     if (eliminati > 0) {
       this.quotaRejected = false
       this.lastFullNoticeAt = 0
-      void this.storage.put('quotaRejected', false).catch(() => {})
+      this.background(this.storage.put('quotaRejected', false))
       this.notifyOwner('inbox-space-available: selected messages removed')
-      this.sql.exec('DELETE FROM write_log')
-      try { this.sql.exec('VACUUM') } catch { /* storage riutilizza le pagine */ }
+      try { this.sql.exec('PRAGMA incremental_vacuum(200)') } catch { /* storage riutilizza le pagine */ }
     }
     this.send(ws, ['OK', 'purge', true, `purged: ${eliminati}`])
   }
@@ -427,6 +478,7 @@ export class Inbox {
       this.send(ws, ['CLOSED', 'cleanup', 'invalid: bad cursor'])
       return
     }
+    this.ensureSchema()
     const rows = this.sql.exec<{ cursor: string; raw: string }>(
       'SELECT id AS cursor, raw FROM events WHERE kind = 1059 AND id > ? ORDER BY id LIMIT ?',
       cursor as string, CLEANUP_PAGE_SIZE,
@@ -444,39 +496,53 @@ export class Inbox {
       this.send(ws, ['CLOSED', 'budget', 'auth-required: authenticate as inbox owner'])
       return
     }
+    this.ensureSchema()
     this.send(ws, ['BUDGET', {
       used: this.giftWrapBytes(), budget: GIFT_WRAP_BUDGET_BYTES,
       evicted: this.evictedThirdParty, full: this.quotaRejected,
     }])
   }
 
-  private onAuth(ws: WebSocket, event: unknown) {
+  private async onAuth(ws: WebSocket, event: unknown) {
     const conn = this.connOf(ws)
     if (!conn) return
-    const pk = authedPubkey(event, conn.challenge, Math.floor(Date.now() / 1000), this.selfUrl)
+    this.hydrateFromConn(conn)
+    const now = Math.floor(Date.now() / 1000)
+    const authTimes = (conn.authTimes ?? []).filter((t) => now - t < AUTH_RATE_WINDOW_SEC)
+    if (authTimes.length >= AUTH_RATE_MAX) {
+      this.saveConn(ws, { ...conn, authTimes }, true)
+      this.send(ws, ['OK', (event as NostrEvent)?.id ?? '', false, 'rate-limited: troppi tentativi AUTH, riprova fra poco'])
+      return
+    }
+    authTimes.push(now)
+    const pk = authedPubkey(event, conn.challenge, now, this.selfUrl)
     const ok = pk === this.owner
-    this.saveConn(ws, { ...conn, authed: ok })
+    this.saveConn(ws, { ...conn, authed: ok, authTimes }, true)
+    if (ok) await this.persistIdentityIfNeeded()
     this.send(ws, ['OK', (event as NostrEvent)?.id ?? '', ok, ok ? '' : 'auth-failed: challenge/pubkey non validi'])
   }
 
   private async onEvent(ws: WebSocket, event: unknown) {
-    // Dedup #12: un id già accettato salta la verifica Schnorr e il re-store.
-    // `claimedId` non è ancora fidato, ma una collisione con un id reale porta
-    // solo a "già ricevuto" (idempotente): nessun rischio, solo CPU risparmiata.
-    const claimedId = (event as NostrEvent)?.id
-    if (typeof claimedId === 'string' && this.seenIds.has(claimedId)) {
-      this.send(ws, ['OK', claimedId, true, 'duplicate: già ricevuto'])
-      return
-    }
-    // Il tetto di dimensione PRIMA della firma: verificare costa, e un evento
-    // che verrebbe rifiutato comunque non deve farla pagare (W-SEC-1).
+    // 1. Tetto dimensione in byte UTF-8 reali prima di qualsiasi altro costo.
     let raw: string
     try { raw = JSON.stringify(event) } catch { return }
-    if (typeof raw !== 'string' || raw.length > MAX_EVENT_BYTES) {
+    if (typeof raw !== 'string') return
+    const rawBytes = TEXT_ENCODER.encode(raw).byteLength
+    if (rawBytes > MAX_EVENT_BYTES) {
       this.send(ws, ['OK', (event as NostrEvent)?.id ?? '', false, `too-large: evento oltre ${MAX_EVENT_BYTES} byte`])
       return
     }
-    if (!verifyEvent(event)) {
+    // 2. Stato connessione (fail-closed) + idratazione owner/selfUrl.
+    const conn = this.connOf(ws)
+    if (!conn) {
+      this.send(ws, ['OK', (event as NostrEvent)?.id ?? '', false, 'error: stato della connessione illeggibile, riconnetti'])
+      try { ws.close(1011, 'attachment illeggibile') } catch { /* già chiusa */ }
+      return
+    }
+    this.hydrateFromConn(conn)
+    // 3. Forma economica + policy di accettazione + finestra created_at + rate-limit
+    //    PRIMA di Schnorr (CF-02): evita DoS CPU e che firme invalide sfuggano al budget.
+    if (!hasValidEventShape(event)) {
       this.send(ws, ['OK', (event as NostrEvent)?.id ?? '', false, 'invalid: firma o struttura'])
       return
     }
@@ -485,28 +551,16 @@ export class Inbox {
       return
     }
     const now = Math.floor(Date.now() / 1000)
-    const isCall = event.kind === CALL_SIGNAL_KIND
-    // Anti-abuso: rate-limit per connessione, con finestra separata per il
-    // signaling chiamate (vedi CALL_RATE_MAX: una raffica di candidate ICE
-    // supererebbe il limite dei messaggi a meta' handshake).
-    const conn = this.connOf(ws)
-    if (!conn) {
-      // FL-59 (audit 2026-09-21): con l'attachment illeggibile il limite
-      // per-connessione veniva SALTATO e l'evento proseguiva (restavano il tetto
-      // per-inbox e la quota). Uno stato che non sappiamo leggere non è un motivo
-      // per applicare MENO controlli: si rifiuta e si chiude, il client riconnette
-      // e riparte con uno stato sano.
-      this.send(ws, ['OK', event.id, false, 'error: stato della connessione illeggibile, riconnetti'])
-      try { ws.close(1011, 'attachment illeggibile') } catch { /* già chiusa */ }
+    if (!isValidCreatedAt(event, now)) {
+      this.send(ws, ['OK', event.id, false, 'invalid: timestamp fuori finestra'])
       return
     }
+    const isCall = event.kind === CALL_SIGNAL_KIND
     {
       const window = isCall ? CALL_RATE_WINDOW_SEC : RATE_WINDOW_SEC
       const max = isCall ? CALL_RATE_MAX : RATE_MAX
       const times = (isCall ? conn.callTimes : conn.evTimes).filter((t) => now - t < window)
       if (times.length >= max) {
-        // Si riscrive comunque la finestra potata: e' cio' che fa scadere il
-        // blocco. Senza, un client a raffica resterebbe limitato per sempre.
         this.saveConn(ws, isCall ? { ...conn, callTimes: times } : { ...conn, evTimes: times }, true)
         this.send(ws, ['OK', event.id, false, 'rate-limited: troppi eventi, rallenta'])
         return
@@ -514,29 +568,37 @@ export class Inbox {
       times.push(now)
       this.saveConn(ws, isCall ? { ...conn, callTimes: times } : { ...conn, evTimes: times }, true)
     }
-    // Reject unauthenticated writes claiming event.pubkey === owner so third parties
-    // cannot replay public owner history into the inbox [SEC-21].
+    // 4. Verifica crittografica completa (id canonico + Schnorr BIP340).
+    const eventId = event.id
+    if (!verifyEvent(event)) {
+      this.send(ws, ['OK', eventId, false, 'invalid: firma o struttura'])
+      return
+    }
+    // 5. AUTH richiesta per eventi firmati dal titolare [SEC-21].
     if (requiresOwnerAuth(event, this.owner, conn.authed)) {
       this.send(ws, ['OK', event.id, false, 'auth-required: autenticazione NIP-42 richiesta per eventi del titolare'])
       return
     }
+    // 6. Verifica entitlement prima di seenIds e prima di creare stato persistente DO.
     const ent = await this.ownerInbox(now)
     if (!ent.active) {
       this.send(ws, ['OK', event.id, false, 'restricted: inbox non attivo per questo utente'])
       return
     }
-    // Preservazione dello storico: il relay non può identificare gli
-    // sconosciuti dal ciphertext. Rifiuto esplicito, mai eviction indiscriminata.
-    // La quota totale si applica a tutti gli eventi salvati (non solo kind:1059)
-    // per impedire saturazione dello storage con eventi del titolare rigiocati.
+    // 7. Dedup seenIds DOPO tutti i check di autenticazione/policy/entitlement (CF-02).
+    if (this.seenIds.has(event.id)) {
+      this.send(ws, ['OK', event.id, true, 'duplicate: già ricevuto'])
+      return
+    }
+    await this.persistIdentityIfNeeded()
+    this.ensureSchema()
     if (!isCall) {
-      const bytes = new TextEncoder().encode(raw).byteLength
       const exceedsGiftWrapBudget =
-        event.kind === 1059 && this.giftWrapBytes() + bytes > GIFT_WRAP_BUDGET_BYTES
-      if (exceedsGiftWrapBudget || this.sql.databaseSize + bytes > INBOX_QUOTA_BYTES) {
+        event.kind === 1059 && this.giftWrapBytes() + rawBytes > GIFT_WRAP_BUDGET_BYTES
+      if (exceedsGiftWrapBudget || this.sql.databaseSize + rawBytes > INBOX_QUOTA_BYTES) {
         if (event.kind === 1059) {
           this.quotaRejected = true
-          void this.storage.put('quotaRejected', true).catch(() => {})
+          this.background(this.storage.put('quotaRejected', true))
         }
         this.send(ws, ['OK', event.id, false, 'full: inbox full; owner must selectively clear messages'])
         if (now - this.lastFullNoticeAt >= 60) {
@@ -546,12 +608,9 @@ export class Inbox {
         return
       }
     }
-    // Signaling chiamate: gli scaduti si tolgono SUBITO (non allo sweep delle
-    // 6 ore) e quelli vivi hanno un tetto in byte per inbox (W-SEC-1).
     if (isCall) {
       this.sql.exec('DELETE FROM events WHERE kind = ? AND expires_at IS NOT NULL AND expires_at < ?', CALL_SIGNAL_KIND, now)
-      const bytes = new TextEncoder().encode(raw).byteLength
-      if (this.callSignalBytes() + bytes > CALL_SIGNAL_BUDGET_BYTES) {
+      if (this.callSignalBytes() + rawBytes > CALL_SIGNAL_BUDGET_BYTES) {
         this.send(ws, ['OK', event.id, false, 'rate-limited: troppo signaling di chiamata, riprova fra poco'])
         return
       }
@@ -581,7 +640,7 @@ export class Inbox {
     }
     if (event.kind === 1059 && this.quotaRejected) {
       this.quotaRejected = false
-      void this.storage.put('quotaRejected', false).catch(() => {})
+      this.background(this.storage.put('quotaRejected', false))
     }
     const esito = this.store(event, isCall ? CALL_SIGNAL_RETENTION_SEC : ent.retentionSec, now)
     if (esito === 'superato') {
@@ -592,15 +651,14 @@ export class Inbox {
       this.send(ws, ['OK', event.id, true, 'duplicate: già presente o superato da una versione più recente'])
       return
     }
-    if (esito != null) void this.ensureAlarm()
+    if (esito != null) this.background(this.ensureAlarm())
     this.rememberId(event.id)
     this.send(ws, ['OK', event.id, true, ''])
     this.broadcast(event)
     // Push event-driven (#22): un gift wrap NUOVO per il titolare → avvisa il
-    // gateway push. La dedup a inizio onEvent (seenIds) garantisce che ci si
-    // arrivi solo per eventi non già visti. FL-49: triggerPush e' strozzato, e
-    // il freno non dipende da questa dedup (che in memoria si azzera al risveglio).
-    if (event.kind === 1059) void this.triggerPush(event.id, now)
+    // gateway push. La dedup SQLite in store() garantisce che un replay dopo
+    // hibernation non ri-invii push né rinnovi expires_at.
+    if (event.kind === 1059) this.background(this.triggerPush(event.id, now))
     else if (isCall) this.triggerCallPush(event.id, now)
   }
 
@@ -615,6 +673,7 @@ export class Inbox {
   // contata dall'inizio del traffico la rimanderebbe di decine di secondi).
   private async triggerPush(eventId: string, now: number): Promise<void> {
     if (!this.env.PUSH_NOTIFY_URL || !this.env.PUSH_NOTIFY_SECRET) return
+    this.ensureSchema()
     this.sql.exec(
       `INSERT INTO pending_message_push(singleton, event_id, due_sec, attempts) VALUES(1, ?, ?, 0)
        ON CONFLICT(singleton) DO UPDATE SET event_id=excluded.event_id`,
@@ -625,6 +684,7 @@ export class Inbox {
 
   /** Coda persistente e invio finale dopo il throttle, anche dopo hibernation. */
   private async flushMessagePush(now: number): Promise<void> {
+    this.ensureSchema()
     const pending = this.sql.exec<{ event_id: string; due_sec: number; attempts: number }>(
       'SELECT event_id, due_sec, attempts FROM pending_message_push WHERE singleton=1',
     ).toArray()[0]
@@ -671,13 +731,13 @@ export class Inbox {
     if (!url || !secret) return
     if (now - this.lastCallPushAt < CALL_PUSH_THROTTLE_SEC) return
     this.lastCallPushAt = now
-    void this.storage.put('lastCallPushAt', now).catch(() => {})
-    void fetch(url, {
+    this.background(this.storage.put('lastCallPushAt', now))
+    this.background(fetch(url, {
       method: 'POST',
       signal: AbortSignal.timeout(PUSH_FETCH_TIMEOUT_MS),
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${secret}` },
       body: JSON.stringify({ pubkey: this.owner, ids: [eventId], call: true }),
-    }).catch(() => { /* best-effort */ })
+    }))
   }
 
   // Registra un id accettato nel dedup, con eviction bounded (ordine d'inserimento
@@ -700,6 +760,7 @@ export class Inbox {
    * → scadenza = ora + retention SLA. Ritorna expires_at impostato (o null).
    */
   private store(e: NostrEvent, retentionSec: number, now: number): number | null | 'superato' {
+    this.ensureSchema()
     // NIP-01: il tag `d` fa parte dell'indirizzo solo per gli addressable; un
     // replaceable si sostituisce su (pubkey, kind) anche se porta un `d`.
     const dTag = isAddressable(e.kind) ? (e.tags.find((t) => t[0] === 'd')?.[1] ?? '') : ''
@@ -724,10 +785,18 @@ export class Inbox {
         `DELETE FROM events WHERE pubkey = ? AND kind = ? AND (? = 0 OR d_tag = ?) AND created_at <= ?`,
         e.pubkey, e.kind, indirizzato, dTag, e.created_at,
       )
+    } else {
+      // CF-04b: dedup persistente su SQLite per eventi regolari/1059 anche dopo
+      // hibernation (quando `seenIds` in RAM viene svuotato).
+      const alreadyStored = this.sql.exec<{ n: number }>(
+        'SELECT COUNT(*) AS n FROM events WHERE id = ?',
+        e.id,
+      ).one().n
+      if (alreadyStored > 0) return 'superato'
     }
     const expires = persistent ? null : now + retentionSec
     this.sql.exec(
-      `INSERT OR REPLACE INTO events (id, pubkey, kind, created_at, content, tags, raw, d_tag, expires_at)
+      `INSERT OR IGNORE INTO events (id, pubkey, kind, created_at, content, tags, raw, d_tag, expires_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       e.id, e.pubkey, e.kind, e.created_at, e.content, JSON.stringify(e.tags), JSON.stringify(e), dTag, expires,
     )
@@ -759,6 +828,7 @@ export class Inbox {
   }
 
   private query(filters: Filter[]): NostrEvent[] {
+    this.ensureSchema()
     const query = buildInboxQuery(filters, Math.floor(Date.now() / 1000))
     if (!query) return []
     return this.sql.exec<{ raw: string }>(query.text, ...query.bindings).toArray()
@@ -787,7 +857,7 @@ export class Inbox {
     if (this.entitlementCache && now < this.entitlementCache.until) {
       return { active: this.entitlementCache.active, retentionSec: this.entitlementCache.retentionSec }
     }
-    let active = true
+    let active = false
     let retentionSec = 90 * DAY
     if (this.env.DB) {
       try {
@@ -821,11 +891,13 @@ export class Inbox {
   }
 
   async alarm() {
+    if (!this.persistedIdentity) return
+    this.ensureSchema()
     const now = Math.floor(Date.now() / 1000)
     await this.flushMessagePush(now)
     if (Date.now() >= this.nextSweepAt) {
       this.sql.exec('DELETE FROM events WHERE expires_at IS NOT NULL AND expires_at < ?', now)
-      try { this.sql.exec('VACUUM') } catch { /* pagine riutilizzate ai prossimi invii */ }
+      try { this.sql.exec('PRAGMA incremental_vacuum(200)') } catch { /* pagine riutilizzate ai prossimi invii */ }
       const remaining = this.sql.exec<{ n: number }>(
         'SELECT COUNT(*) AS n FROM events WHERE expires_at IS NOT NULL',
       ).one().n
@@ -833,6 +905,35 @@ export class Inbox {
       await this.storage.put('nextSweepAt', this.nextSweepAt)
     }
     if (this.nextSweepAt) await this.scheduleAlarmAt(this.nextSweepAt)
+  }
+
+  private async wipeAllData(): Promise<Response> {
+    this.ensureSchema()
+    for (const ws of this.state.getWebSockets()) {
+      try { ws.close(1000, 'inbox wiped') } catch { /* già chiusa */ }
+    }
+    this.sql.exec('DELETE FROM events')
+    this.sql.exec('DELETE FROM write_log')
+    this.sql.exec('DELETE FROM pending_message_push')
+    this.seenIds.clear()
+    this.owner = ''
+    this.selfUrl = ''
+    this.persistedIdentity = false
+    this.entitlementCache = undefined
+    this.lastCallPushAt = 0
+    this.lastMessagePushAt = 0
+    this.nextSweepAt = 0
+    this.quotaRejected = false
+    this.lastFullNoticeAt = 0
+    this.evictedThirdParty = 0
+    this.incrementalVacuumReady = false
+    if (typeof this.storage.deleteAll === 'function') {
+      await this.storage.deleteAll()
+    }
+    return new Response(JSON.stringify({ ok: true, wiped: true }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+    })
   }
 
   private send(ws: WebSocket, msg: unknown) {

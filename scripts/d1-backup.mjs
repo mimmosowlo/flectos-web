@@ -32,14 +32,25 @@ const DB_PRODUZIONE = 'flectos-nip05'
 // backup parziale: è un backup rotto, e accorgersene al ripristino significa
 // accorgersene quando i dati non ci sono più. Tenere in sync con migrations/.
 const TABELLE_ATTESE = [
-  'names',              // i nomi NIP-05: senza questa il servizio non esiste
-  'entitlements',       // chi ha pagato cosa e fino a quando
-  'blobs',              // proprietà dei blob Blossom
   'blob_billing',
+  'blob_gc_meta',
+  'blob_heads',
+  'blob_objects',
+  'blobs',              // proprietà dei blob Blossom
   'blossom_meta',
+  'blossom_upload_log',
+  'entitlements',       // chi ha pagato cosa e fino a quando
+  'names',              // i nomi NIP-05: senza questa il servizio non esiste
+  'nip05_settled_payments',
+  'orphan_payments',
+  'payment_reconciliation',
+  'push_poll_schedule',
+  'push_relay_snapshots',
   'push_subs',
-  'zap_pending',
+  'rate_limit_log',
   'reminder_log',
+  'used_auth_events',
+  'zap_pending',
 ]
 
 // Le due tabelle il cui contenuto vale davvero soldi: se un dump le trova

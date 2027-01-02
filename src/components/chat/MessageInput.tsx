@@ -11,7 +11,7 @@ import { VoiceRecorder } from './VoiceRecorder'
 import { LocationShareModal } from './LocationShareModal'
 import { AttachmentPreviewModal } from './AttachmentPreviewModal'
 import { uploadFileAny } from '../../lib/nostr/nip96'
-import { uploadBlobBlossom, BlossomUploadError } from '../../lib/nostr/blossom'
+import { uploadBlobBlossomWithRetry, mirrorBlobBlossom, BlossomUploadError } from '../../lib/nostr/blossom'
 import {
   encryptFileForUpload,
   classifyMediaType,
@@ -85,7 +85,7 @@ export function classifyUploadError(
 export function MessageInput({ onSend, onSendMedia, onSendLocation, disabled, storageKey, shareTargetKind, shareTargetId, externalFiles, onExternalFilesConsumed, replyTo, replyToSenderLabel, onCancelReply, encryptMedia, mentionCandidates }: Props) {
   const { t } = useTranslation()
   const { publicKey, hasKey, loginMethod } = useAuthStore()
-  const { uploadServer, blossomServer, compressPhotos } = useSettingsStore()
+  const { uploadServer, blossomServer, blossomFallbackServers, blossomAutoMirror, compressPhotos } = useSettingsStore()
   const pendingForChat = useIncomingShareStore((s) => s.pendingForChat)
   const pendingForGroup = useIncomingShareStore((s) => s.pendingForGroup)
   const [text, setText] = useState(() => (storageKey ? readSessionDraft(storageKey) : ''))
@@ -406,12 +406,20 @@ export function MessageInput({ onSend, onSendMedia, onSendLocation, disabled, st
         // Destinazione Blossom, NON NIP-96: i media host NIP-96 rifiutano il
         // ciphertext octet-stream, Blossom lo accetta (store di blob per hash).
         const { encryptedFile, meta } = await encryptFileForUpload(fileToUpload)
-        const url = await uploadBlobBlossom(
+        const url = await uploadBlobBlossomWithRetry(
           encryptedFile,
           blossomServer,
           loginMethod,
-          (pct) => setUploadProgress(pct),
+          {
+            onProgress: (pct) => setUploadProgress(pct),
+            precomputedSha256: meta.hash,
+          },
         )
+        if (blossomAutoMirror && blossomFallbackServers.length > 0 && meta.hash) {
+          for (const target of blossomFallbackServers) {
+            void mirrorBlobBlossom(url, meta.hash, target, loginMethod).catch(() => {})
+          }
+        }
         onSendMedia(url, mediaType, meta)
       } else {
         const url = await uploadFileAny(fileToUpload, uploadServer, loginMethod)

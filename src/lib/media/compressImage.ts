@@ -83,11 +83,20 @@ async function reencodeViaCanvas(
   }
 }
 
+export class ImageMetadataStripError extends Error {
+  constructor(message = 'Unable to strip image metadata') {
+    super(message)
+    this.name = 'ImageMetadataStripError'
+  }
+}
+
 export interface PrepareImageOptions {
   compress?: boolean
   stripMetadata?: boolean
   maxDim?: number
   quality?: number
+  /** Allow returning the original unstripped file when stripping fails (explicit user opt-in only). */
+  allowUnstrippedFallback?: boolean
 }
 
 /**
@@ -97,6 +106,8 @@ export interface PrepareImageOptions {
  *   losslessly instead of falling back to the raw original with metadata intact.
  * - If `compress = false` and `stripMetadata = true`, strips EXIF/GPS losslessly (or bakes
  *   non-normal EXIF orientation via full-resolution re-encode).
+ * - Fail-closed: throws [ImageMetadataStripError] when `stripMetadata = true` and metadata
+ *   cannot be stripped (unless `allowUnstrippedFallback = true`).
  * - If both are `false`, returns the exact original file untouched.
  */
 export async function prepareImageForUpload(
@@ -105,7 +116,12 @@ export async function prepareImageForUpload(
 ): Promise<File> {
   const compress = opts?.compress ?? true
   const stripMetadata = opts?.stripMetadata ?? true
+  const allowUnstrippedFallback = opts?.allowUnstrippedFallback ?? false
   if (!compress && !stripMetadata) return file
+  const normMime = file.type.trim().toLowerCase()
+  if (normMime === 'image/svg+xml' && stripMetadata && !allowUnstrippedFallback) {
+    throw new ImageMetadataStripError('SVG metadata cannot be stripped safely')
+  }
   if (!shouldCompressImage(file.type, true)) return file
 
   const maxDim = opts?.maxDim ?? DEFAULT_IMAGE_MAX_DIM
@@ -143,6 +159,9 @@ export async function prepareImageForUpload(
         lastModified: Date.now(),
       })
     }
+    if (stripMetadata && !allowUnstrippedFallback) {
+      throw new ImageMetadataStripError()
+    }
     return file
   }
 
@@ -169,6 +188,9 @@ export async function prepareImageForUpload(
       type: 'image/jpeg',
       lastModified: Date.now(),
     })
+  }
+  if (stripMetadata && !allowUnstrippedFallback) {
+    throw new ImageMetadataStripError()
   }
   return file
 }

@@ -4,7 +4,7 @@
 // torna → 409, nessun blob spurio entra. SSRF guard obbligatoria sull'URL e sui
 // redirect. Spec: design interno Fase 1 (Blossom server) §4.1.
 
-import { nowSec, type Env } from '../lib/db'
+import { consumeAuthEvent, nowSec, type Env } from '../lib/db'
 import { HEX64, MAX_BLOB_BYTES, withCors, preflight, serverHostOf } from '../lib/blossom/http'
 import { LARGE_BLOB_MIN_BYTES, globalFreeCapBytes } from '../lib/blossom/limits'
 import { getBlobUsage } from '../lib/blossom/blobs'
@@ -21,6 +21,7 @@ const MAX_REDIRECTS = 3
 // Tempo massimo per avere le intestazioni da un host scelto da chi chiama. Solo
 // le intestazioni: il corpo può essere grande e lo limita già la FixedLengthStream.
 const HEADERS_TIMEOUT_MS = 10_000
+const STREAM_TIMEOUT_MS = 60_000
 
 function json(body: unknown, status: number, reason?: string, retryAfterSec?: number): Response {
   const headers = withCors({ 'Content-Type': 'application/json' })
@@ -35,7 +36,7 @@ async function guardedFetch(
 ): Promise<{ ok: true; res: Response } | { ok: false; status: number; reason: string }> {
   let current = startUrl
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-    const chk = checkUrlSsrf(current)
+    const chk = checkUrlSsrf(current, { blockSelfDomain: true })
     if (!chk.ok) return { ok: false, status: chk.reason === 'invalid_url' ? 400 : 403, reason: chk.reason }
 
     const ac = new AbortController()
@@ -70,6 +71,9 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
   const now = nowSec()
   const auth = verifyBlossomAuth(request.headers.get('Authorization'), { verb: 'upload', now, serverHost: serverHostOf(request) })
   if (!auth.ok) return json(corpoErrore(auth.code, auth.dettaglio), 401, 'auth')
+  if (!(await consumeAuthEvent(env.DB, auth.event.id, now))) {
+    return json({ error: 'auth_replay' }, 401, 'auth_replay')
+  }
 
   const xHash = auth.event.tags.find((t) => t[0] === 'x')?.[1]?.toLowerCase()
   if (!xHash || !HEX64.test(xHash)) return json({ error: 'missing_x_tag' }, 400, 'missing_x_tag')
@@ -154,6 +158,9 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
   // contro il tag `x` firmato (BUD-04: hash mismatch → 409).
   const { readable, drained } = fixedLengthBody(res.body, declaredLen)
   const upload = await beginBlobUpload(env.DB, xHash, pubkey, now)
+  const streamTimer = setTimeout(() => {
+    void res.body?.cancel().catch(() => {})
+  }, STREAM_TIMEOUT_MS)
   let obj: R2Object
   try {
     obj = await bucket.put(upload.key, readable, { httpMetadata: { contentType }, sha256: xHash })
@@ -163,6 +170,8 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
     // L'upstream ha mandato piu' byte di quanti ne dichiarava: non e' l'hash.
     if (isOverLength(err)) return json({ error: 'upstream_length_mismatch', declared: declaredLen }, 502, 'upstream_length_mismatch')
     return json({ error: 'hash_mismatch' }, 409, 'sha256_mismatch')
+  } finally {
+    clearTimeout(streamTimer)
   }
   await drained
 

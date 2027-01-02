@@ -72,6 +72,7 @@ export async function resolveBlossomQuota(
   db: D1Database,
   pubkey: string,
   now: number,
+  opts: { readOnly?: boolean } = {},
 ): Promise<{ quotaBytes: number; tier: string }> {
   const row = await getEntitlement(db, pubkey, 'blossom')
   const check = evaluateEntitlement(row, 'blossom', now)
@@ -81,7 +82,8 @@ export async function resolveBlossomQuota(
 
   const freeBytes = getTierDef('blossom', 'free')?.quota?.bytes ?? 0
   // Lazy-free solo se non c'è riga o è già free (non tocca un pagante scaduto).
-  if (!row || row.tier === 'free') {
+  // Con `readOnly` (HEAD preflight) non effettuiamo scritture in D1.
+  if (!opts.readOnly && (!row || row.tier === 'free')) {
     const paidUntil = tierToPaidUntil('blossom', 'free', now)
     if (paidUntil != null) {
       await grantFreeEntitlement(db, { pubkey, service: 'blossom', tier: 'free', paidUntil, now })

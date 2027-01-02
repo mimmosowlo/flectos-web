@@ -22,7 +22,14 @@ async function harness(shared?: ReturnType<typeof storageData>) {
   const state = { storage: data.storage, getWebSockets: () => sockets,
     blockConcurrencyWhile(fn: () => Promise<void>) { init = fn(); return init },
   } as unknown as DurableObjectState
-  const env = { PUSH_NOTIFY_URL: 'https://flectos.test/notify', PUSH_NOTIFY_SECRET: 'test' }
+  const db = {
+    prepare: () => ({
+      bind: () => ({
+        first: async () => ({ status: 'active', paid_until: Math.floor(Date.now() / 1000) + 3600, tier: 'standard' }),
+      }),
+    }),
+  }
+  const env = { DB: db, PUSH_NOTIFY_URL: 'https://flectos.test/notify', PUSH_NOTIFY_SECRET: 'test' }
   const box = new Inbox(state, env as never) as any
   await init
   return { box, data, sockets }

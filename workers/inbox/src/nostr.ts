@@ -36,6 +36,12 @@ export interface Filter {
 }
 
 const HEX64 = /^[0-9a-f]{64}$/
+const HEX128 = /^[0-9a-f]{128}$/
+
+/** Finestre di validità temporale per i kind dell'inbox (CF-02). */
+export const GIFT_WRAP_MAX_PAST_SEC = 7 * 86400
+export const MAX_FUTURE_SEC = 600
+export const CALL_SIGNAL_MAX_SKEW_SEC = 120
 
 /** id NIP-01 = sha256 della serializzazione canonica [0,pubkey,created_at,kind,tags,content]. */
 export function getEventId(e: Pick<NostrEvent, 'pubkey' | 'created_at' | 'kind' | 'tags' | 'content'>): string {
@@ -43,19 +49,43 @@ export function getEventId(e: Pick<NostrEvent, 'pubkey' | 'created_at' | 'kind' 
   return bytesToHex(sha256(new TextEncoder().encode(serial)))
 }
 
-/** Valida struttura + id + firma Schnorr BIP340. Type guard. */
-export function verifyEvent(e: unknown): e is NostrEvent {
+/** Valida la sola struttura economica (senza hash/Schnorr), usata prima del rate-limit. */
+export function hasValidEventShape(e: unknown): e is NostrEvent {
   if (!e || typeof e !== 'object') return false
   const ev = e as NostrEvent
-  if (!HEX64.test(ev.id ?? '') || !HEX64.test(ev.pubkey ?? '') || typeof ev.sig !== 'string' || !/^[0-9a-f]{128}$/.test(ev.sig)) return false
-  if (typeof ev.kind !== 'number' || typeof ev.created_at !== 'number' || typeof ev.content !== 'string') return false
-  if (!Array.isArray(ev.tags) || !ev.tags.every((t) => Array.isArray(t) && t.every((x) => typeof x === 'string'))) return false
-  if (ev.id !== getEventId(ev)) return false
+  if (!HEX64.test(ev.id ?? '') || !HEX64.test(ev.pubkey ?? '') || typeof ev.sig !== 'string' || !HEX128.test(ev.sig)) {
+    return false
+  }
+  if (!Number.isSafeInteger(ev.kind) || ev.kind < 0 || ev.kind > 65535) return false
+  if (!Number.isSafeInteger(ev.created_at) || ev.created_at < 0) return false
+  if (typeof ev.content !== 'string') return false
+  if (!Array.isArray(ev.tags) || !ev.tags.every((t) => Array.isArray(t) && t.every((x) => typeof x === 'string'))) {
+    return false
+  }
+  return true
+}
+
+/** Valida created_at con finestra generosa (~7gg) per gift wrap NIP-59 e stretta per 21059. */
+export function isValidCreatedAt(e: Pick<NostrEvent, 'kind' | 'created_at'>, now: number): boolean {
+  if (!Number.isSafeInteger(e.created_at) || e.created_at < 0) return false
+  if (e.kind === 1059) {
+    return e.created_at >= now - GIFT_WRAP_MAX_PAST_SEC && e.created_at <= now + MAX_FUTURE_SEC
+  }
+  if (e.kind === CALL_SIGNAL_KIND) {
+    return Math.abs(now - e.created_at) <= CALL_SIGNAL_MAX_SKEW_SEC
+  }
+  return e.created_at <= now + MAX_FUTURE_SEC
+}
+
+/** Valida struttura + id + firma Schnorr BIP340. Type guard. */
+export function verifyEvent(e: unknown): e is NostrEvent {
+  if (!hasValidEventShape(e)) return false
+  if (e.id !== getEventId(e)) return false
   try {
     // @noble/curves 2.x vuole byte, non hex: la 1.x accettava le stringhe e le
     // convertiva da sé. Le tre stringhe sono già validate come hex dai test di
     // forma qui sopra, quindi hexToBytes non può fallire su input accettati.
-    return schnorr.verify(hexToBytes(ev.sig), hexToBytes(ev.id), hexToBytes(ev.pubkey))
+    return schnorr.verify(hexToBytes(e.sig), hexToBytes(e.id), hexToBytes(e.pubkey))
   } catch {
     return false
   }

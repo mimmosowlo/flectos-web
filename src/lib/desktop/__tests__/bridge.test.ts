@@ -106,6 +106,7 @@ describe('desktop bridge', () => {
       path: '/api/nip05/status?name=alice',
       method: 'GET',
       headers: { accept: 'application/json' },
+      expectedOrigin: 'https://flectos.com',
     })
 
     await backendFetch('https://flectos.com/.well-known/nostr.json?name=alice')

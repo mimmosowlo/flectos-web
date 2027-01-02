@@ -14,6 +14,7 @@ import { useSettingsStore } from '../../store/settingsStore'
 import { uploadBlobBlossom, deleteBlobBlossom, BlossomUploadError } from '../nostr/blossom'
 import { encryptBytes, decryptBytes, generateFileKey, exportKeyB64, importKeyB64 } from '../crypto/blobCrypto'
 import { decryptMediaToBlob, safeBlobMime } from '../media/mediaCrypto'
+import { prepareImageForUpload, shouldCompressImage } from '../media/compressImage'
 import {
   encryptManifest, decryptManifest, validateManifest, type DriveManifest, type DriveEntry, type DriveChunk,
 } from './manifest'
@@ -316,6 +317,8 @@ export interface UploadOptions {
    * per controllare degli indici.
    */
   chunkBytes?: number
+  /** Preserva esplicitamente i metadati originali (EXIF/GPS) delle foto caricate su Drive. */
+  keepOriginalMetadata?: boolean
 }
 
 /**
@@ -337,14 +340,18 @@ export async function uploadFileBlob(
   opts?: UploadOptions,
 ): Promise<UploadedFile> {
   if (file.size > MAX_FILE_BYTES) throw new Error('file_too_large')
+  const preparedFile =
+    !opts?.keepOriginalMetadata && shouldCompressImage(file.type, true)
+      ? await prepareImageForUpload(file, { compress: false, stripMetadata: true })
+      : file
   const { loginMethod, publicKey } = useAuthStore.getState()
   const server = driveServer()
   const chunkBytes = opts?.chunkBytes ?? CHUNK_SIZE
   // Con la pubkey nella chiave: cambiando identità senza ricaricare la pagina,
   // lo stesso file NON riprende i chunk (e la fileKey) dell'identità precedente.
   const chiaveRipresa = `${publicKey ?? ''}:${improntaFile(file)}`
-  const total = Math.max(1, Math.ceil(file.size / chunkBytes))
-  const improntaTesta = await testaSha(file)
+  const total = Math.max(1, Math.ceil(preparedFile.size / chunkBytes))
+  const improntaTesta = await testaSha(preparedFile)
   // Si riprende solo se la geometria combacia (stesso numero di chunk) E se i
   // primi byte sono gli stessi: l'impronta da sola può combaciare per due file
   // diversi, e riusare i chunk dell'uno dentro l'altro produrrebbe un file
@@ -372,7 +379,7 @@ export async function uploadFileBlob(
       // esattamente il problema che la ripresa esiste per non avere.
       if (chunks[i]) continue
       try {
-        const slice = file.slice(i * chunkBytes, (i + 1) * chunkBytes)
+        const slice = preparedFile.slice(i * chunkBytes, (i + 1) * chunkBytes)
         const ct = await encryptBytes(new Uint8Array(await slice.arrayBuffer()), fileKey)
         const sha = bytesToHex(sha256(ct))
         await caricaChunk(
@@ -418,10 +425,10 @@ export async function uploadFileBlob(
   }
   resumeByFile.delete(chiaveRipresa)
   return {
-    size: file.size,
+    size: preparedFile.size,
     key: await exportKeyB64(fileKey),
-    mime: file.type || 'application/octet-stream',
-    name: file.name,
+    mime: preparedFile.type || 'application/octet-stream',
+    name: preparedFile.name,
     chunks,
   }
 }

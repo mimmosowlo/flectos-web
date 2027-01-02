@@ -12,6 +12,7 @@ import {
   sanitizeAttachmentName,
   type MediaAvailability,
 } from '../../lib/media/mediaCrypto'
+import { resolveFallbackMediaUrls } from '../../lib/nostr/blossomFallback'
 import { getMediaMessages } from '../../lib/db/database'
 import { useAuthStore } from '../../store/authStore'
 import { useDeletedMessagesStore } from '../../store/deletedMessagesStore'
@@ -163,6 +164,7 @@ function PhotoTile({
         message.mediaNonce,
         message.mediaHash ?? '',
         message.mediaMime ?? '',
+        message.mediaHash ? () => resolveFallbackMediaUrls(mUrl, message.mediaHash!, message.senderPubkey) : undefined,
       )
         .then((objUrl) => { if (active) setUrl(objUrl) })
         .catch((err) => {

@@ -1,7 +1,25 @@
 import { describe, it, expect } from 'vitest'
 import { finalizeEvent, generateSecretKey } from 'nostr-tools'
 import { getPublicKey } from 'nostr-tools'
-import { getEventId, verifyEvent, matchFilter, matchFilters, isReplaceable, isAddressable, authedPubkey, canonicalRelayUrl, isAcceptable, requiresOwnerAuth, CALL_SIGNAL_KIND, type NostrEvent } from '../nostr'
+import {
+  getEventId,
+  verifyEvent,
+  hasValidEventShape,
+  isValidCreatedAt,
+  GIFT_WRAP_MAX_PAST_SEC,
+  MAX_FUTURE_SEC,
+  CALL_SIGNAL_MAX_SKEW_SEC,
+  matchFilter,
+  matchFilters,
+  isReplaceable,
+  isAddressable,
+  authedPubkey,
+  canonicalRelayUrl,
+  isAcceptable,
+  requiresOwnerAuth,
+  CALL_SIGNAL_KIND,
+  type NostrEvent,
+} from '../nostr'
 
 const P = 'a'.repeat(64)
 const sk = generateSecretKey()
@@ -135,5 +153,40 @@ describe('classi di kind', () => {
     expect(isReplaceable(1)).toBe(false)
     expect(isAddressable(30078)).toBe(true)
     expect(isAddressable(10050)).toBe(false)
+  })
+})
+
+describe('hasValidEventShape / verifyEvent bounds (CF-02)', () => {
+  it('rifiuta kind o created_at non interi, negativi o fuori range', () => {
+    expect(hasValidEventShape({ ...signed, kind: 1.5 })).toBe(false)
+    expect(hasValidEventShape({ ...signed, kind: NaN })).toBe(false)
+    expect(hasValidEventShape({ ...signed, kind: -1 })).toBe(false)
+    expect(hasValidEventShape({ ...signed, kind: 65536 })).toBe(false)
+    expect(hasValidEventShape({ ...signed, created_at: 1000.5 })).toBe(false)
+    expect(hasValidEventShape({ ...signed, created_at: -1 })).toBe(false)
+    expect(verifyEvent({ ...signed, kind: 1.5 })).toBe(false)
+    expect(verifyEvent({ ...signed, created_at: -1 })).toBe(false)
+  })
+})
+
+describe('isValidCreatedAt (CF-02)', () => {
+  const now = 2_000_000
+  it('usa finestra passata di 7gg e futuro +600s per kind:1059', () => {
+    expect(isValidCreatedAt({ kind: 1059, created_at: now - GIFT_WRAP_MAX_PAST_SEC }, now)).toBe(true)
+    expect(isValidCreatedAt({ kind: 1059, created_at: now - GIFT_WRAP_MAX_PAST_SEC - 1 }, now)).toBe(false)
+    expect(isValidCreatedAt({ kind: 1059, created_at: now + MAX_FUTURE_SEC }, now)).toBe(true)
+    expect(isValidCreatedAt({ kind: 1059, created_at: now + MAX_FUTURE_SEC + 1 }, now)).toBe(false)
+  })
+  it('usa finestra stretta ±120s per kind:21059', () => {
+    expect(isValidCreatedAt({ kind: CALL_SIGNAL_KIND, created_at: now - CALL_SIGNAL_MAX_SKEW_SEC }, now)).toBe(true)
+    expect(isValidCreatedAt({ kind: CALL_SIGNAL_KIND, created_at: now - CALL_SIGNAL_MAX_SKEW_SEC - 1 }, now)).toBe(false)
+    expect(isValidCreatedAt({ kind: CALL_SIGNAL_KIND, created_at: now + CALL_SIGNAL_MAX_SKEW_SEC }, now)).toBe(true)
+    expect(isValidCreatedAt({ kind: CALL_SIGNAL_KIND, created_at: now + CALL_SIGNAL_MAX_SKEW_SEC + 1 }, now)).toBe(false)
+  })
+  it('consente passato storico ma limita il futuro per gli eventi del titolare', () => {
+    expect(isValidCreatedAt({ kind: 10050, created_at: 1000 }, now)).toBe(true)
+    expect(isValidCreatedAt({ kind: 10050, created_at: now + MAX_FUTURE_SEC }, now)).toBe(true)
+    expect(isValidCreatedAt({ kind: 10050, created_at: now + MAX_FUTURE_SEC + 1 }, now)).toBe(false)
+    expect(isValidCreatedAt({ kind: 10050, created_at: -5 }, now)).toBe(false)
   })
 })

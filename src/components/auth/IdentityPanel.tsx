@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
-import { copyText } from '../../lib/clipboard'
+import { copyText, copySecretText } from '../../lib/clipboard'
 import { qrToCanvas } from '../../lib/qr'
 import { useNavigate } from 'react-router'
 import { Modal } from '../ui/Modal'
@@ -224,7 +224,8 @@ export function IdentityPanel({ onClose, onOpenNip05 }: Props) {
   }
 
   const copy = async (text: string, type: 'npub' | 'nsec') => {
-    if (!(await copyText(text))) return
+    const ok = type === 'nsec' ? await copySecretText(text) : await copyText(text)
+    if (!ok) return
     setCopied(type)
     setTimeout(() => setCopied(null), 2000)
   }

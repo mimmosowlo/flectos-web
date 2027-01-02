@@ -22,7 +22,7 @@ export async function fetchDmRelayList(
   pubkeyHex: string,
   timeoutMs = 5000,
 ): Promise<string[]> {
-  const uniq = [...new Set(queryRelays)]
+  const uniq = [...new Set(queryRelays)].slice(0, 8)
   const events = await Promise.all(
     uniq.map((u) => fetchOne10050(u, pubkeyHex, timeoutMs).catch(() => null)),
   )
@@ -35,9 +35,9 @@ export async function fetchDmRelayList(
   if (!best) return []
 
   const relays = best.tags
-    .filter((t) => t[0] === 'relay' && typeof t[1] === 'string' && t[1].startsWith('wss://'))
+    .filter((t) => t[0] === 'relay' && typeof t[1] === 'string' && checkRelayUrlSsrf(t[1]).ok)
     .map((t) => t[1])
-  return [...new Set(relays)]
+  return [...new Set(relays)].slice(0, 8)
 }
 
 async function fetchOne10050(url: string, pubkeyHex: string, timeoutMs: number): Promise<Event | null> {
