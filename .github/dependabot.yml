@@ -5,7 +5,12 @@
 version: 2
 updates:
   - package-ecosystem: "npm"
-    directory: "/"
+    # Radice e Worker inbox insieme: `dipendenzeWorkerInbox.test.ts` impone
+    # versioni identiche di @noble/curves e nostr-tools nei due package.json,
+    # quindi due PR separate si bloccavano a vicenda in CI.
+    directories:
+      - "/"
+      - "/workers/inbox"
     schedule:
       interval: "weekly"
       day: "monday"
@@ -20,24 +25,6 @@ updates:
       - dependency-name: "@vitejs/plugin-react"
         versions:
           - "6.3.1"
-    groups:
-      minor-and-patch:
-        update-types:
-          - "minor"
-          - "patch"
-
-  - package-ecosystem: "npm"
-    directory: "/workers/inbox"
-    schedule:
-      interval: "weekly"
-      day: "monday"
-      time: "07:00"
-      timezone: "Europe/Rome"
-    open-pull-requests-limit: 1
-    ignore:
-      - dependency-name: "*"
-        update-types:
-          - "version-update:semver-major"
     groups:
       minor-and-patch:
         update-types:
